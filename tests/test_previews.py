@@ -16,16 +16,19 @@ from loompa.engine.scheduler import save_state
 from loompa.engine.state import BlockedReason, Stage, StoryState
 from loompa.factory import Factory
 from loompa.previews import (
+    CONFLICT,
+    FEW,
     FINDINGS_KV,
     MAIN,
     NO_COMMAND,
     NOT_IGNORED,
     NOT_TESTABLE,
     SIDE_TASKS,
+    TOGETHER,
     PreviewError,
     Previews,
 )
-from test_engine import factory, make_ctx, seed_story  # noqa: F401
+from test_engine import factory, git, make_ctx, seed_story  # noqa: F401
 
 # serves the tree on $PORT and leaves a file behind, as a dev server's cache would
 SERVER = (
@@ -54,9 +57,13 @@ async def drain() -> None:
         await asyncio.gather(*list(SIDE_TASKS))
 
 
-def awaiting_delivery(ctx) -> StoryState:
-    sid = seed_story(ctx, "Tela de login")
-    wt = ctx.worktrees.create(sid, title="Tela de login")
+def awaiting_delivery(ctx, title: str = "Tela de login", files: dict | None = None) -> StoryState:
+    sid = seed_story(ctx, title)
+    wt = ctx.worktrees.create(sid, title=title)
+    for name, text in (files or {}).items():
+        (wt.path / name).write_text(text)
+        git("add", name, cwd=wt.path)
+        git("commit", "-qm", f"feat: {name}", cwd=wt.path)
     row = ctx.store.get_story(sid)
     state = StoryState.from_row(row)
     state.worktree, state.branch = str(wt.path), wt.branch
@@ -168,3 +175,38 @@ def test_staging_is_a_link_only_when_a_version_is_staged(factory: Factory):
     view = Previews(ctx).overview()
     assert view["staging"] == {"url": "", "active": False}
     assert view["local"]["running"] is False and view["local"]["reason"] == ""
+
+
+async def test_the_deliveries_waiting_are_tested_together_on_the_base(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    serving(ctx)
+    previews = Previews(ctx)
+    a = awaiting_delivery(ctx, "Login", {"login.html": "login", "shared.txt": "a"})
+    with pytest.raises(PreviewError, match=FEW[:20]):
+        await previews.start(TOGETHER)
+    b = awaiting_delivery(ctx, "Perfil", {"perfil.html": "perfil"})
+    c = awaiting_delivery(ctx, "Outro login", {"shared.txt": "c"})  # the same file as `a`
+    assert previews.overview()["together"]["available"]
+    out = await previews.start(TOGETHER)
+    assert out["stories"] == [a.story_id, b.story_id] and out["left_out"] == [c.story_id]
+    for page in ("login.html", "perfil.html"):
+        assert answers(out["url"] + page)  # both deliveries in one tree
+    checkout = Path(previews.load()[TOGETHER]["checkout"])
+    assert previews.overview()["together"]["stale"] is False
+    # the founder decides on one: what is tested together no longer holds
+    a.stage, a.blocked_reason = Stage.DEV, None
+    save_state(ctx, a, "founder_answer")
+    assert TOGETHER not in previews.load() and not checkout.exists()
+    assert not answers(out["url"])
+    # a story's own tree was never touched by the combination
+    assert git("status", "--porcelain", cwd=Path(b.worktree)) == ""
+
+
+async def test_two_deliveries_that_conflict_cannot_be_tested_together(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    serving(ctx)
+    awaiting_delivery(ctx, "Login", {"shared.txt": "a"})
+    awaiting_delivery(ctx, "Outro login", {"shared.txt": "c"})
+    with pytest.raises(PreviewError, match=CONFLICT[:20]):
+        await Previews(ctx).start(TOGETHER)
+    assert Previews(ctx).load() == {}

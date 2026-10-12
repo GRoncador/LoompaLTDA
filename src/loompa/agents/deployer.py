@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from loompa.agents.base import AgentResult, LoompaAgent
 from loompa.agents.inspector import SHOTS_KEY, shots_dir
@@ -247,6 +248,19 @@ class DeployerAgent(LoompaAgent):
             dependencies=sorted(deps),
         )
         return []
+
+    def combine_for_preview(
+        self, path: Path, branches: dict[str, str]
+    ) -> tuple[list[str], list[str]]:
+        """The deliveries waiting for the founder, merged on the base in a throw-away checkout so
+        he can test them together (ADR-0047). `branches` is `{story_id: branch}`. Returns the
+        story ids merged and the ones left out because they conflict with the others."""
+        order = sorted(branches)
+        merged, left_out = self.git.combine(path, [branches[s] for s in order])
+        by_branch = {b: s for s, b in branches.items()}
+        out = [by_branch[b] for b in merged], [by_branch[b] for b in left_out]
+        self.ctx.emit("preview.combined", agent=self.name, merged=out[0], left_out=out[1])
+        return out
 
     def finish_sync(self, state: StoryState, wt: Worktree, files: list[str]) -> bool:
         """Commit the merge once the conflicts were resolved; abort it when markers remain,

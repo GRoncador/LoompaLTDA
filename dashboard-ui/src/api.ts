@@ -107,7 +107,7 @@ export const api = {
   publish: (slug: string) => req<PublishView>(`/api/factories/${slug}/publish`),
   preview: (slug: string) => req<PreviewView>(`/api/factories/${slug}/preview`),
   /** Starts (or renews) the test server of `main` or a story waiting for the founder (ADR-0047). */
-  previewStart: (slug: string, target: string) => req<{ url: string; until: string }>(`/api/factories/${slug}/preview/${encodeURIComponent(target)}`, { method: "POST" }),
+  previewStart: (slug: string, target: string) => req<{ url: string; until: string; stories?: string[]; left_out?: string[] }>(`/api/factories/${slug}/preview/${encodeURIComponent(target)}`, { method: "POST" }),
   previewStop: (slug: string, target: string) => req<{ stopped: boolean }>(`/api/factories/${slug}/preview/${encodeURIComponent(target)}`, { method: "DELETE" }),
   /** The value never comes back: it goes to the secrets file (or the config, for a name). */
   publishValue: (slug: string, step: string, value: string) =>

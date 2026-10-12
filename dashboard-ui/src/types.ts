@@ -124,6 +124,8 @@ export interface PreviewView {
   local: { running: boolean; url: string; until: string; reason: string };
   staging: { url: string; active: boolean };
   stories: { id: string; title: string; running: boolean; url: string; until: string }[];
+  /** every delivery waiting, merged on the main version in a throw-away copy */
+  together: { available: boolean; running: boolean; url: string; until: string; stories: string[]; left_out: string[]; stale: boolean };
 }
 
 export interface PublishView {

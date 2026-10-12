@@ -258,6 +258,34 @@ class WorktreeManager:
                 self.git("branch", "-D", name, check=False)
         return conflicts
 
+    def combine(self, path: Path, branches: list[str]) -> tuple[list[str], list[str]]:
+        """A throw-away detached checkout at `path`: the base with each of `branches` merged in,
+        in order, for the founder to test the deliveries together (ADR-0047). No branch is
+        created. A branch that conflicts with what is already in is left out and the next one
+        is tried. Deployer only (it merges). Returns (merged, left out)."""
+        self._require_deployer("git merge")
+        self.drop_checkout(path)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.git("worktree", "add", "--detach", "-q", str(path), self.default_branch())
+        at = Worktree(story_id="", path=path, branch="", base=self.default_branch())
+        merged: list[str] = []
+        left_out: list[str] = []
+        for branch in branches:
+            self.git(
+                *_BOT, "merge", "--no-ff", "-m", f"merge {branch}", branch, cwd=path, check=False
+            )
+            if self.conflicted_files(at) or self.merge_in_progress(at):
+                self.git("merge", "--abort", cwd=path, check=False)
+                left_out.append(branch)
+            else:
+                merged.append(branch)
+        return merged, left_out
+
+    def drop_checkout(self, path: Path) -> None:
+        """Remove a throw-away checkout made by `combine` (nothing in it is kept)."""
+        self.git("worktree", "remove", "--force", str(path), check=False)
+        self.git("worktree", "prune", check=False)
+
     def create(self, story_id: str, *, title: str = "", base: str | None = None) -> Worktree:
         if not self.head_is_valid():
             raise GitError(

@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("loompa.previews")
 
 MAIN = "main"
+TOGETHER = "together"  # every delivery waiting for the founder, merged on the base
 MAX_SERVERS = 3  # the main checkout and two stories
 TTL = timedelta(minutes=60)  # after the last time the founder opened it
 TESTABLE = {BlockedReason.DELIVERY, BlockedReason.WAIVER}  # the Inspector passed, nobody edits
@@ -78,6 +79,11 @@ DID_NOT_START = "A versão não abriu. Um Loompa vai olhar o que aconteceu."
 BUSY = "Indisponível por um momento: integrando entregas na versão principal."
 NOT_TESTABLE = "Esta história só pode ser testada enquanto espera a sua decisão sobre a entrega."
 GONE = "A pasta desta entrega não está mais no disco."
+CONFLICT = (
+    "Estas entregas mexem nas mesmas partes e não dá para juntá-las sem escolher um lado. "
+    "Teste cada uma separada e aceite uma primeiro."
+)
+FEW = "Juntas só faz sentido com duas ou mais entregas esperando a sua decisão."
 
 
 class PreviewError(ValueError):
@@ -157,6 +163,10 @@ def _halt(item: dict[str, Any]) -> None:
         if _alive(pid):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(pid, signal.SIGKILL)
+    if item.get("checkout"):  # the deliveries together: the whole checkout goes
+        _git(Path(item["repo"]), "worktree", "remove", "--force", item["checkout"])
+        _git(Path(item["repo"]), "worktree", "prune")
+        return
     root = Path(item.get("root") or "")
     if not item.get("root") or not root.is_dir():
         return
@@ -183,6 +193,14 @@ def _stop_spawned() -> None:
             _halt({"pid": pid})
         with contextlib.suppress(OSError):
             registry.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _story(target: str) -> str | None:
+    return None if target in (MAIN, TOGETHER) else target
+
+
+def _shown(item: dict[str, Any]) -> dict[str, Any]:
+    return {k: item[k] for k in ("url", "until", "stories", "left_out") if k in item}
 
 
 def testable(state: StoryState) -> bool:
@@ -256,10 +274,7 @@ class Previews:
         elif self.busy():
             local["reason"] = BUSY
         stories = []
-        for row in self.ctx.store.list_stories(self.ctx.slug, stage=Stage.AWAITING_FOUNDER.value):
-            state = StoryState.from_row(row)
-            if not testable(state) or not state.worktree:
-                continue
+        for state in self._waiting():
             item = running.get(state.story_id) or {}
             stories.append(
                 {
@@ -274,11 +289,48 @@ class Previews:
 
         pub = Publisher(self.ctx)
         staged = pub.current("staging") if pub.active else None
+        both = running.get(TOGETHER) or {}
         return {
             "local": local,
             "staging": {"url": (staged or {}).get("url", ""), "active": pub.active},
             "stories": stories,
+            "together": {
+                "available": len(stories) >= 2,
+                "running": bool(both),
+                "url": both.get("url", ""),
+                "until": both.get("until", ""),
+                "stories": both.get("stories", []),
+                "left_out": both.get("left_out", []),
+                # a delivery arrived since: opening again rebuilds it with the new one
+                "stale": bool(both)
+                and set(both.get("stories", [])) | set(both.get("left_out", []))
+                != {s["id"] for s in stories},
+            },
         }
+
+    def _waiting(self) -> list[StoryState]:
+        """The deliveries waiting for the founder, with their tree on disk."""
+        out = []
+        for row in self.ctx.store.list_stories(self.ctx.slug, stage=Stage.AWAITING_FOUNDER.value):
+            state = StoryState.from_row(row)
+            if testable(state) and state.worktree and state.branch:
+                out.append(state)
+        return out
+
+    def _combine(self) -> tuple[Path, list[str], list[str]]:
+        from loompa.agents.deployer import DeployerAgent
+
+        waiting = self._waiting()
+        if len(waiting) < 2:
+            raise PreviewError(FEW)
+        path = self.ctx.worktrees.dir / f"_preview-{TOGETHER}"
+        merged, left_out = DeployerAgent(self.ctx).combine_for_preview(
+            path, {s.story_id: s.branch for s in waiting}
+        )
+        if len(merged) < 2:
+            self.ctx.worktrees.drop_checkout(path)
+            raise PreviewError(CONFLICT)
+        return path, merged, left_out
 
     # ----------------------------------------------------------------- start
     def _target(self, target: str) -> Path:
@@ -298,22 +350,42 @@ class Previews:
         return path
 
     async def start(self, target: str) -> dict[str, Any]:
-        """Start (or renew) the test server of `target`: `main` or a story id. Returns
-        `{url, until}`; raises `PreviewError` with the founder's sentence."""
-        root = self._target(target)
+        """Start (or renew) the test server of `target`: `main`, a story id or `together`.
+        Returns `{url, until}` (plus `stories` and `left_out` for `together`); raises
+        `PreviewError` with the founder's sentence."""
         self.expire()
         running = self.load()
+        if target == TOGETHER and running.get(TOGETHER) and self.overview()["together"]["stale"]:
+            self.stop(TOGETHER)  # the set of deliveries changed: rebuild it
+            running = self.load()
         if item := running.get(target):
+            if target != TOGETHER:
+                self._target(target)  # still allowed (a story may have moved on meanwhile)
             item["until"] = _iso(_now() + TTL)
             self._save(running)
-            return {"url": item["url"], "until": item["until"]}
+            return _shown(item)
+        extra: dict[str, Any] = {}
+        if target == TOGETHER:
+            root, merged, left_out = self._combine()
+            extra = {
+                "checkout": str(root),
+                "repo": str(self.ctx.root),
+                "stories": merged,
+                "left_out": left_out,
+            }
+        else:
+            root = self._target(target)
         command = start_command(root, self.ctx.config.quality.smoke_command)
+        problem = None
         if not command:
-            self._finding("no_command", "")
-            raise PreviewError(NO_COMMAND)
-        if loose := not_ignored(root):
-            self._finding("not_ignored", ", ".join(loose))
-            raise PreviewError(NOT_IGNORED)
+            problem = ("no_command", "", NO_COMMAND)
+        elif not extra and (loose := not_ignored(root)):  # a throw-away checkout never commits
+            problem = ("not_ignored", ", ".join(loose), NOT_IGNORED)
+        if problem:
+            if extra:
+                self.ctx.worktrees.drop_checkout(root)
+            self._finding(problem[0], problem[1])
+            raise PreviewError(problem[2])
         self._make_room(running)
         port = _free_port()
         url = f"http://127.0.0.1:{port}/"
@@ -338,6 +410,7 @@ class Previews:
             "started": _iso(_now()),
             "until": _iso(_now() + TTL),
             "untracked": sorted(before),
+            **extra,
         }
         running = self.load()
         running[target] = item
@@ -351,8 +424,8 @@ class Previews:
             self.stop(target)
             self._finding("did_not_start", f"`{command}` did not serve {url}: {tail.strip()}")
             raise PreviewError(DID_NOT_START)
-        self.ctx.emit("preview.started", story_id=None if target == MAIN else target, url=url)
-        return {"url": url, "until": item["until"]}
+        self.ctx.emit("preview.started", story_id=_story(target), url=url)
+        return _shown(item)
 
     async def _answers(self, url: str, proc: subprocess.Popen[bytes]) -> bool:
         end = time.monotonic() + START_TIMEOUT_S
@@ -380,7 +453,7 @@ class Previews:
             return False
         self._save(running)
         _halt(item)
-        self.ctx.emit("preview.stopped", story_id=None if target == MAIN else target)
+        self.ctx.emit("preview.stopped", story_id=_story(target))
         return True
 
     def stop_all(self) -> None:
@@ -482,10 +555,12 @@ FINDING_TEXT = {
 def on_story_saved(ctx: EngineContext, state: StoryState) -> None:
     """`save_state`'s hook: a story that left the founder's decision loses its test server
     before anything else touches its worktree."""
-    if testable(state):
-        return
     previews = Previews(ctx)
-    if not previews._registry.is_file():  # the common case: no server at all
+    if testable(state) or not previews._registry.is_file():  # the common case: no server at all
         return
-    if state.story_id in previews.load():
+    running = previews.load()
+    if state.story_id in running:
         previews.stop(state.story_id)
+    both = running.get(TOGETHER) or {}
+    if state.story_id in both.get("stories", []):
+        previews.stop(TOGETHER)  # what the founder tests together no longer holds

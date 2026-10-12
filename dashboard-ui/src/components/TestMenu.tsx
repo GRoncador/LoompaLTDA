@@ -37,6 +37,7 @@ export default function TestMenu({ slug, onPublish }: { slug: string; onPublish:
   };
   const local = view?.local;
   const staging = view?.staging;
+  const together = view?.together;
   return (
     <div className="relative" ref={box}>
       <button className="btn-ghost" title="Abrir a versão de teste do produto: no seu computador, em staging ou a de uma entrega" onClick={() => setOpen((o) => !o)}>
@@ -74,6 +75,10 @@ export default function TestMenu({ slug, onPublish }: { slug: string; onPublish:
                 <Line key={s.id} label={`${s.id} · ${s.title}`} hint={s.running ? until(s.until) : ""}
                   running={s.running} busy={busy === s.id} onOpen={() => start(s.id)} onStop={() => stop(s.id)} />
               ))
+            )}
+            {together?.available && (
+              <Line label="Todas juntas" hint={togetherHint(together)}
+                running={together.running} busy={busy === "together"} onOpen={() => start("together")} onStop={() => stop("together")} />
             )}
           </section>
           {error && <p className="rounded bg-slate-800 px-2 py-1 text-slate-200">{error}</p>}
@@ -117,6 +122,16 @@ export function previewError(e: unknown): string {
     if (typeof detail === "string") return detail;
   } catch { /* not JSON */ }
   return "A versão não abriu. Tente de novo em instantes.";
+}
+
+/** What the combined copy holds: the deliveries in it, the ones that did not fit, and whether a
+ *  new delivery arrived since (opening again rebuilds it). */
+function togetherHint(t: PreviewView["together"]): string {
+  if (!t.running) return "as entregas somadas à versão principal, numa cópia à parte";
+  const parts = [until(t.until), t.stories.join(" + ")];
+  if (t.left_out.length) parts.push(`fora: ${t.left_out.join(", ")} (mexe nas mesmas partes)`);
+  if (t.stale) parts.push("chegou entrega nova: abra de novo para incluir");
+  return parts.join(" · ");
 }
 
 function remote(): boolean {

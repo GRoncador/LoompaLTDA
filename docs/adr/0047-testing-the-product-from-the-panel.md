@@ -56,11 +56,21 @@ risk at its source:
 7. **Localhost is the founder's machine.** A panel opened from another device warns that the
    local links open there, and offers staging.
 
+8. **The deliveries together.** With two or more deliveries waiting, "Todas juntas" asks the
+   Deployer (it merges, ADR-0008) for a throw-away detached checkout: the base with each
+   delivery's branch merged in, by story id. A delivery that conflicts with the ones already in is
+   left out and named in the menu; when fewer than two fit, the founder is told to test them one
+   by one and accept one first (ADR-0027 §2: picking a side is his call). No branch is created
+   and no story's tree is touched. The checkout is removed when its server stops; it stops as
+   soon as one of its deliveries leaves the founder's decision, and a delivery that arrived since
+   marks it outdated (opening it again rebuilds it).
+
 ## Consequences
 
 - The founder tests exactly what the Inspector passed, in the tree it passed in, and the test
   never changes what an agent will commit.
-- Testing the combination of deliveries on the integration branch (ADR-0027) is left out for now.
+- The deliveries can also be tested **together** (§8), the way ADR-0027 builds an integration
+  branch for a story with several parents.
 - No model is involved in starting a server; the dry-run uses the same flow (with no command
   configured it says the product cannot be opened locally).
 
@@ -78,3 +88,5 @@ risk at its source:
   ones this process started.
 - Seen in headless Chrome at 1280 and 390 px; at 390 px the header's right side now wraps (it
   already overflowed before the new button) and the menu spans the screen.
+- 12/10, same day: "Todas juntas" (§8): `WorktreeManager.combine`/`drop_checkout`,
+  `DeployerAgent.combine_for_preview`, target `together` in `Previews`, the line in the menu.
