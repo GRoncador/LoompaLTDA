@@ -169,18 +169,18 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
             onClick={() => onChat("meeting")}><Icon name="calendar" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Reunião de Sprint</button>
         </div>
       </div>
-      <div className="scroll-thin grid flex-1 gap-2 overflow-x-auto p-3 transition-[grid-template-columns] duration-300"
+      <div className="scroll-thin grid flex-1 gap-2 overflow-x-auto px-3 pb-3 transition-[grid-template-columns] duration-300"
         style={{ gridTemplateColumns: columns.map((c) => (folded(c) ? "1.75rem" : "minmax(150px, 1fr)")).join(" ") }}>
         {columns.map((c) => folded(c) ? (
           c.key === "BACKLOG" ? (
-            <button key={c.key} type="button" className="flex flex-col items-center rounded-md bg-ink/50 pb-1 text-xs font-semibold text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+            <button key={c.key} type="button" className="mt-3 flex flex-col items-center rounded-md bg-ink/50 pb-1 text-xs font-semibold text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
               title="Sprint em andamento: clique para ver o Backlog" onClick={() => setBacklogOpen(true)}>
               <span className={`sticky top-0 z-20 block h-1 w-full shrink-0 rounded-t-md ${TONE_BAR[c.key] ?? "bg-slate-600"}`} />
               <span className="pt-1">{c.stories.length}</span>
               <span className="mt-2 [writing-mode:vertical-rl]">{c.label}</span>
             </button>
           ) : (
-          <div key={c.key} className="flex flex-col items-center rounded-md bg-ink/50 pb-1 text-xs font-semibold text-slate-500"
+          <div key={c.key} className="mt-3 flex flex-col items-center rounded-md bg-ink/50 pb-1 text-xs font-semibold text-slate-500"
             title={`${c.label}: sem cards fora de um sprint`}>
             <span className={`sticky top-0 z-20 block h-1 w-full shrink-0 rounded-t-md ${TONE_BAR[c.key] ?? "bg-slate-600"}`} />
             <span className="pt-1">0</span>
@@ -188,7 +188,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
           </div>
           )
         ) : (
-          <div key={c.key} className="flex min-w-[150px] flex-col rounded-md bg-ink/50">
+          <div key={c.key} className="mt-3 flex min-w-[150px] flex-col rounded-md bg-ink/50">
             <div className={`sticky top-0 z-20 h-1 w-full shrink-0 rounded-t-md ${TONE_BAR[c.key] ?? "bg-slate-600"}`} />
             <div className="flex items-center justify-between px-2 py-1 text-xs font-semibold text-slate-300">
               {c.key === "BACKLOG" && running
