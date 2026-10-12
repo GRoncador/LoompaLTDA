@@ -30,6 +30,15 @@ export default function Office({ agents, onSelect }: { agents: Agent[]; onSelect
     return () => { game.current?.destroy(true); game.current = null; scene.current = null; };
   }, []);
 
+  // the block grows and shrinks when one is maximized: the canvas follows its box at once,
+  // not at Phaser's own half-second check
+  useEffect(() => {
+    if (!host.current) return;
+    const ro = new ResizeObserver(() => game.current?.scale.refresh());
+    ro.observe(host.current);
+    return () => ro.disconnect();
+  }, []);
+
   useEffect(() => {
     const sc = scene.current;
     if (!sc) return;

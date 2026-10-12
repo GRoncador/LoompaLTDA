@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Message } from "../types";
 import { DesignScreens } from "./DesignScreens";
 import { Icon } from "./Icon";
@@ -22,6 +22,7 @@ export default function Inbox(props: {
   onOpenStory: (id: string) => void;
   onOpenSprint: (id: string) => void;
   onOpenMeeting?: (id: string) => void;
+  windowButton?: ReactNode;
 }) {
   const { messages } = props;
   const [read, setRead] = useState(loadRead);
@@ -65,7 +66,8 @@ export default function Inbox(props: {
     <>
       <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
         <div className="flex items-center gap-2">
-          <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+          {props.windowButton}
+          <h2 className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold">
             <Icon name="inbox" className="h-4 w-4 text-slate-400" />
             Caixa de Entrada{unread > 0 && ` (${unread})`}
           </h2>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import LoompaFigure from "./LoompaFigure";
 import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryResult, SprintSummary, StoryActivity, StoryCard } from "../types";
 import { Icon, type IconName } from "./Icon";
@@ -19,7 +19,7 @@ export function released(d: StoryCard | undefined): boolean {
 
 const KIND_LABEL: Record<string, string> = { bugfix: "correção", research: "pesquisa", feature: "funcionalidade" };
 
-export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, kickoff = false, epics = {}, phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin }: {
+export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, kickoff = false, epics = {}, phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
   onOpenSprint: (id: string) => void; kickoff?: boolean;
   epics?: Record<string, string>; // product epics by id (plan 16.7)
   phase?: { name: string; percent: number; cards: number } | null; onProduct?: () => void;
@@ -29,6 +29,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
   engine?: boolean; // a esteira está rodando: só então um card pode estar em execução
   onChat: (kind: ConversationKind, resumeId?: string, text?: string) => void; onOpen: (id: string) => void;
   onCreate: (title: string) => Promise<QuickStoryResult | null>; onReorder: (ids: string[], dragged: string | null) => Promise<void>; onUnpin: (id: string) => Promise<void>;
+  windowButton?: ReactNode;
 }) {
   // every card by id, so a dependency tag can read what its dependency has reached
   const byId = new Map(columns.flatMap((c) => c.stories).map((s) => [s.id, s] as const));
@@ -107,6 +108,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
+          {windowButton}
           <h2 className="flex items-center gap-1.5 text-sm font-semibold"><Icon name="clipboard" className="h-4 w-4 text-slate-400" />Kanban</h2>
           {phase && (
             <button className="chip bg-violet-900/50 text-violet-200 hover:bg-violet-800/60" title="Fase do produto e o quanto dos cards dos épicos dela já foi entregue" onClick={onProduct}>

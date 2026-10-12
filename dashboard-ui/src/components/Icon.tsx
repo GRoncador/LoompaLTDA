@@ -50,9 +50,11 @@ const PATHS: Record<IconName, React.ReactNode> = {
   chevronRight: <path d="M9 18l6-6-6-6" />,
   chevronsLeft: <><path d="M11 17l-5-5 5-5" /><path d="M18 17l-5-5 5-5" /></>,
   chevronsRight: <><path d="M13 17l5-5-5-5" /><path d="M6 17l5-5-5-5" /></>,
+  maximize: <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />,
+  minimize: <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />,
 };
 
-export type IconName = "lightbulb" | "calendar" | "clipboard" | "wrench" | "search" | "pin" | "inbox" | "pause" | "stop" | "play" | "mic" | "check" | "x" | "palette" | "puzzle" | "lock" | "unlock" | "flag" | "wallet" | "compass" | "megaphone" | "image" | "building" | "message" | "bug" | "user" | "smile" | "settings" | "flask" | "brain" | "refresh" | "rocket" | "ban" | "sparkles" | "barChart" | "globe" | "key" | "edit" | "star" | "arrowUp" | "square" | "checkSquare" | "landmark" | "radio" | "filterEye" | "chevronLeft" | "chevronRight" | "chevronsLeft" | "chevronsRight";
+export type IconName = "lightbulb" | "calendar" | "clipboard" | "wrench" | "search" | "pin" | "inbox" | "pause" | "stop" | "play" | "mic" | "check" | "x" | "palette" | "puzzle" | "lock" | "unlock" | "flag" | "wallet" | "compass" | "megaphone" | "image" | "building" | "message" | "bug" | "user" | "smile" | "settings" | "flask" | "brain" | "refresh" | "rocket" | "ban" | "sparkles" | "barChart" | "globe" | "key" | "edit" | "star" | "arrowUp" | "square" | "checkSquare" | "landmark" | "radio" | "filterEye" | "chevronLeft" | "chevronRight" | "chevronsLeft" | "chevronsRight" | "maximize" | "minimize";
 
 export function Icon({ name, className = "h-4 w-4" }: { name: IconName; className?: string }) {
   return (

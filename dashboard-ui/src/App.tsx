@@ -19,6 +19,7 @@ import DesignModal from "./components/DesignModal";
 import ProductModal from "./components/ProductModal";
 import GrowthModal from "./components/GrowthModal";
 import { Icon } from "./components/Icon";
+import { PanelStrip, usePanels, WindowButton } from "./components/Panels";
 
 export default function App() {
   const [factories, setFactories] = useState<FactoryRef[]>([]);
@@ -87,6 +88,7 @@ export default function App() {
     }
   }, [refresh]);
   const connected = useSocket(slug, onEvent);
+  const panels = usePanels();
   // every card by id, for the story drawer to tell which dependencies are already released
   const storiesById = useMemo(() => new Map((overview?.columns ?? []).flatMap((c) => c.stories).map((s) => [s.id, s] as const)), [overview]);
 
@@ -147,18 +149,22 @@ export default function App() {
         </div>
       )}
       {error && <div className="bg-red-900/60 px-4 py-2 text-sm text-red-100">{error}</div>}
-      <main className="grid flex-1 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-2">
-        <section className="card flex min-h-[320px] flex-col overflow-hidden">
-          <div className="flex items-center justify-between border-b border-line px-3 py-2">
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold"><Icon name="building" className="h-4 w-4 text-slate-400" />Escritório</h2>
+      <main className="panels grid flex-1 grid-cols-1 gap-3 overflow-hidden p-3" style={panels.style}>
+        <section ref={panels.refs.office} data-fold={panels.fold("office") ?? undefined} className="panel card relative flex min-h-[320px] flex-col overflow-hidden lg:min-h-0">
+          <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+            <WindowButton on={panels.max === "office"} label="o Escritório" onClick={() => panels.toggle("office")} />
+            <h2 className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold"><Icon name="building" className="h-4 w-4 text-slate-400" />Escritório</h2>
           </div>
           <Office agents={overview?.agents ?? []} onSelect={setAgentName} />
+          <PanelStrip active={panels.fold("office") === "strip"} icon="building" title="Escritório" label="o Escritório" onClick={() => panels.toggle("office")} />
         </section>
-        <section className="card flex min-h-[320px] flex-col overflow-hidden">
-          <Inbox messages={overview?.inbox ?? []} onReply={reply} onArchive={async (m) => { if (slug) { await api.archive(slug, m.id); refresh(); } }} onOpenStory={setStoryId} onOpenSprint={setSprintsAt} onOpenMeeting={resumeConversation} />
+        <section ref={panels.refs.inbox} data-fold={panels.fold("inbox") ?? undefined} className="panel card relative flex min-h-[320px] flex-col overflow-hidden lg:min-h-0">
+          <Inbox windowButton={<WindowButton on={panels.max === "inbox"} label="a Caixa de Entrada" onClick={() => panels.toggle("inbox")} />} messages={overview?.inbox ?? []} onReply={reply} onArchive={async (m) => { if (slug) { await api.archive(slug, m.id); refresh(); } }} onOpenStory={setStoryId} onOpenSprint={setSprintsAt} onOpenMeeting={resumeConversation} />
+          <PanelStrip active={panels.fold("inbox") === "strip"} icon="inbox" title="Caixa de Entrada" label="a Caixa de Entrada" onClick={() => panels.toggle("inbox")} />
         </section>
-        <section className="card flex min-h-[260px] flex-col overflow-hidden lg:col-span-2">
+        <section ref={panels.refs.kanban} data-fold={panels.fold("kanban") ?? undefined} className="panel card flex min-h-[260px] flex-col overflow-hidden lg:col-span-2 lg:min-h-0">
           <Kanban
+            windowButton={<WindowButton on={panels.max === "kanban"} label="o Kanban" onClick={() => panels.toggle("kanban")} />}
             onOpenSprint={setSprintsAt}
             columns={overview?.columns ?? []} agents={overview?.factory.engine ? overview.agents : []} sprint={overview?.sprint ?? null} nextSprint={overview?.next_sprint ?? null} conversations={overview?.conversations ?? []} live={live} now={now} storyCap={overview?.finance.story_cap_usd ?? 0} engine={!!overview?.factory.engine}
             kickoff={!!overview?.factory.kickoff}

@@ -31,3 +31,20 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
   50% { box-shadow: 0 0 10px 2px rgba(245, 158, 11, 0.35); }
 }
 @media (prefers-reduced-motion: reduce) { .running-glow { animation: none; } }
+/* The three blocks of the panel (Escritório, Caixa de Entrada, Kanban), side by side from lg up:
+   one can take the screen while the others fold to their title bar. The grid's tracks (set by
+   usePanels) slide to the new split, the folded block's content fades out, a strip fades in. */
+.panel-strip { display: none; }
+@media (min-width: 1024px) {
+  .panels {
+    grid-template-columns: var(--panel-cols, 1fr 1fr);
+    grid-template-rows: var(--panel-rows, 1fr 1fr);
+    transition: grid-template-columns 380ms cubic-bezier(0.4, 0, 0.2, 1), grid-template-rows 380ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .panel > * { transition: opacity 220ms ease; }
+  .panel-strip { display: flex; opacity: 0; pointer-events: none; }
+  .panel[data-fold="row"] > :not(:first-child),
+  .panel[data-fold="strip"] > :not(.panel-strip) { opacity: 0; pointer-events: none; }
+  .panel[data-fold="strip"] > .panel-strip { opacity: 1; pointer-events: auto; transition-delay: 160ms; }
+}
+@media (prefers-reduced-motion: reduce) { .panels, .panel > * { transition: none !important; } }
