@@ -30,8 +30,10 @@ founder has the last word.
 
 - **Kaizen** has no refusal: findings are never lost (ADR-0008 §4). The Product Owner may rewrite a
   finding's wording, point it at an open card that covers the same problem *by meaning* (the old
-  check compared normalized titles and file names only), and slot it. The `[Bug colateral]`-style
-  label is kept by code. Still automatic and immediate, no founder in the loop.
+  check compared normalized titles and file names only), and classify bug/feature. Redundant
+  relative slotting (`after`) in the triage prompt was removed (2026-10-12) to eliminate token
+  waste, since backlog ordering is done cleanly during sprint planning/meetings. The
+  `[Bug colateral]`-style label is kept by code. Still automatic and immediate, no founder in the loop.
 - **Quick story, approved**: filed as the Product Owner wrote it. Whenever the card's text is not
   literally the founder's, everything the founder wrote becomes the card's `founder_notes`, so the
   spec review's "No Invention" gate still traces each criterion to the founder's own words.
