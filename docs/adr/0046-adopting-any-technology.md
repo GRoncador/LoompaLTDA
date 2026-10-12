@@ -1,6 +1,6 @@
 # ADR-0046: Adopting any technology — adoption epics, recorded decisions, learned recipes
 
-Date: 2026-10-12 · Status: accepted (Phase 19)
+Date: 2026-10-12 · Status: accepted, built 2026-10-12 (Phase 19; no real adoption yet)
 
 ## Context
 
@@ -104,3 +104,32 @@ against it. The next viability study on the same technology starts from it.
   register like any deploy failure.
 - New model-facing text (the `adopt` op line, the viability and recipe story texts) goes through
   the bench once real calls exist (ADR-0034).
+
+## As built (2026-10-12)
+
+Commits `2743e19` (engine) and `8eea82a` (panel).
+
+- `adoption.py` (`Adopter`): the `adoptions` kv records, `start` (epic and viability story filed by
+  `ProductOwnerAgent.add_item`, as a meeting's cards are), `tick` (a delivered study becomes the
+  *seguir com X?* card, run by the scheduler each cycle), `decide` (product ADR through
+  `ArchitectAgent.write_adr`, `record_tech_decision` in the constitution, knowledge entry, the chain
+  with dependencies, or the epic dropped), `learn`/`knowledge` for the hub base.
+- `conversations.py`: the `adopt` op (and `publish` with an unknown name becomes one for hosting);
+  `Conversations.commit` starts each adoption once. `Publisher.decide` with an unknown name starts
+  one too, so the CLI and the inbox never refuse. `loompa adopt start|list`.
+- `platforms/recipe.py`: `parse_recipe` (the rules), `RecipePlatform` (runs only the approved hash),
+  `make_platform` builds it for any name outside the catalogue.
+- `publishing.py`: `scan_recipes` on every merge and at line start (an invalid recipe becomes a
+  card to fix it; a new or changed one becomes the approval card), `approve_recipe` (pins the hash
+  and makes it the platform), `_prove` after a passing staging deploy, `promote` refuses an
+  unproven recipe. Upkeep incidents of the platform in use go to the knowledge base.
+
+**Not done as written:**
+- The approval card shows the commands in plain words and the programs they run. It does not show
+  the recipe's raw text: the founder is not technical and the executive audit would strip it. The
+  text is in the product's repository, reviewed by the story that wrote it.
+- The built-in adapters stay as code. They were not rewritten as YAML recipes, because rewriting
+  tested code as data would only add risk.
+
+**Not verified yet:** no real technology has gone through the whole flow. The first adoption is
+the test, especially the first learned recipe running against a real provider.
