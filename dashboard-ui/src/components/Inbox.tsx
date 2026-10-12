@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Message } from "../types";
+import { api } from "../api";
 import { DesignScreens } from "./DesignScreens";
 import { Icon } from "./Icon";
 import { loompaName } from "../names";
@@ -165,6 +166,62 @@ function Shots({ m }: { m: Message }) {
   );
 }
 
+/** A step only the founder can do (ADR-0044 §4): the links, a field whose value goes straight
+ * to the secrets file and never comes back, and the check in code that says what is missing. */
+function GuideBox({ m, closed }: { m: Message; closed: boolean }) {
+  const g = m.guide!;
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; missing: string } | null>(g.missing ? { ok: false, missing: g.missing } : null);
+  const [error, setError] = useState("");
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setError("");
+    try { await fn(); } catch (e) { setError(String(e).replace(/^Error: \d+ /, "")); } finally { setBusy(false); }
+  };
+  const save = () => run(async () => { await api.publishValue(m.factory, g.step, value); setValue(""); setSaved(true); });
+  const verify = () => run(async () => {
+    if (value.trim()) { await api.publishValue(m.factory, g.step, value); setValue(""); setSaved(true); }
+    setResult(await api.publishVerify(m.factory, g.step));
+  });
+  return (
+    <div className="mt-3 space-y-2 rounded-md border border-line bg-panel/60 p-2 text-xs">
+      {g.links.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {g.links.map((l) => (
+            <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded border border-line px-2 py-0.5 text-sky-300 hover:border-sky-400 hover:text-sky-200">
+              <Icon name="globe" className="h-3 w-3" />{l.label}
+            </a>
+          ))}
+        </div>
+      )}
+      {!closed && g.step && g.field && (
+        <label className="block">
+          <span className="text-slate-300">{g.field}</span>
+          <span className="ml-1 text-slate-500"><Icon name="lock" className="mr-0.5 inline h-3 w-3 align-[-2px]" />vai direto para o arquivo de segredos do seu computador; nenhum modelo vê</span>
+          <div className="mt-1 flex gap-2">
+            {g.kind === "json" ? (
+              <textarea value={value} onChange={(e) => setValue(e.target.value)} rows={3} spellCheck={false} autoComplete="off" placeholder="Cole aqui todo o conteúdo do arquivo" className="flex-1 rounded-md border border-line bg-ink px-2 py-1 font-mono" />
+            ) : (
+              <input type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" placeholder="Cole aqui" className="flex-1 rounded-md border border-line bg-ink px-2 py-1" />
+            )}
+            <button className="btn-ghost" disabled={busy || !value.trim()} onClick={save}>Guardar</button>
+          </div>
+          {saved && <span className="mt-1 block text-emerald-300">Guardado.</span>}
+        </label>
+      )}
+      {!closed && g.step && (
+        <button className="btn-primary" disabled={busy} onClick={verify}>
+          {busy ? "conferindo…" : g.manual ? "Pronto, já fiz" : "Pronto, verificar"}
+        </button>
+      )}
+      {result && !result.ok && <p className="text-amber-300">Ainda falta: {result.missing}</p>}
+      {result?.ok && <p className="text-emerald-300"><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Conferido. O próximo passo, se houver, chega aqui.</p>}
+      {error && <p className="text-red-300">{error}</p>}
+    </div>
+  );
+}
+
 export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArchive, onOpenStory, onOpenSprint, onOpenMeeting }: { m: Message; unread?: boolean; onOpen?: () => void; onClose?: () => void } &Pick<Parameters<typeof Inbox>[0], "onReply" | "onArchive" | "onOpenStory" | "onOpenSprint" | "onOpenMeeting">) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -214,6 +271,7 @@ export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArc
           {(m.screens?.length ?? 0) > 0 && (
             <DesignScreens slug={m.factory} screens={m.screens!} notes={m.status === "pending" ? notes : undefined} onNote={(key, v) => setNotes((n) => ({ ...n, [key]: v }))} />
           )}
+          {m.guide && <GuideBox m={m} closed={closed} />}
           {(m.questions?.length ?? 0) > 0 && (
             <div className="mt-3 space-y-3 rounded-md border border-line bg-panel/60 p-2">
               {m.questions!.map((q) => {
@@ -270,7 +328,7 @@ export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArc
             </div>
           )}
           {closed && <Closed m={m} when={when} />}
-          {!closed && m.options.length > 0 && (
+          {!closed && m.options.length > 0 && !m.guide?.step && (
             <div className="mt-2 flex flex-wrap gap-2">
               {m.options.map((o) => (
                 <button key={o.key} disabled={busy} title={o.description} onClick={() => send(o.key)} className={o.recommended ? "btn-primary" : "btn-ghost"}>

@@ -102,6 +102,37 @@ export interface Message {
   images?: string[]; // screenshots of the page with a delivery (ADR-0030)
   questions?: Question[]; // answered together (plan 15.4)
   screens?: DesignScreen[]; // a design approval (ADR-0039): paths under .loompa/design/
+  guide?: Guide | null; // a guided founder step (ADR-0044 §4)
+}
+
+/** A step only the founder can do: links, a field whose value goes straight to the secrets file,
+ * and a check in code ("pronto, verificar"). */
+export interface Guide {
+  step: string; links: { label: string; url: string }[]; field: string; kind: "text" | "json";
+  manual: boolean; missing: string;
+}
+
+export interface PublishRelease {
+  env: "staging" | "production"; id: string; url: string; sha: string; at: string;
+  status: "staged" | "live" | "superseded" | "rolled_back";
+  check?: { ok: boolean; problems: string[]; at: string; shots: string[] };
+  accepted?: { at: string; by: string };
+}
+
+export interface PublishView {
+  platform: "local" | "undecided" | "firebase" | "cloudflare"; label: string;
+  choices: Record<string, { label: string; about: string }>;
+  story_id: string;
+  steps: { key: string; owner: "factory" | "founder"; title: string; ok: boolean | null; missing: string }[];
+  releases: PublishRelease[]; staging: PublishRelease | null; production: PublishRelease | null;
+  staging_due: boolean; last_upkeep: string;
+  register: { signature: string; source: string; title: string; severity: string; count: number; first_seen: string; last_seen: string; story_id: string; status: string }[];
+  costs: HostingCosts; budget_usd_month: number;
+}
+
+export interface HostingCosts {
+  known?: boolean; usd?: number; projected?: number | null; budget?: number; reason?: string;
+  lines?: [string, number][]; month?: string; at?: string; provider_alert?: boolean | null; platform?: string;
 }
 
 export interface Question { id: string; text: string; why: string; options: Option[] }

@@ -183,6 +183,19 @@ class Publisher:
         wants = self.active or self.cfg.platform == "undecided"
         return wants and decided.get("platform") != self.cfg.platform
 
+    def story_owed(self) -> bool:
+        """The environment story could not be filed when the decision came (a new product whose
+        opening brainstorm was still owed): it is filed once the Product Owner's door is open."""
+        from loompa.kickoff import needs_kickoff
+
+        data = self.load()
+        return (
+            self.active
+            and (data.get("decided") or {}).get("platform") == self.cfg.platform
+            and data.get("story_platform") != self.cfg.platform
+            and not needs_kickoff(self.ctx)
+        )
+
     async def decide_owed(self) -> dict[str, Any]:
         return await self.decide(self.cfg.platform, where="config")
 

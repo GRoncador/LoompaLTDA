@@ -1,6 +1,6 @@
 import type { AASuggestion, AvailableDTO, FactoryFinding, FactoryScan, ProductFinding } from "./types";
 import type { TraceDetail, TraceOutline } from "./types";
-import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, ProductView, StoryDesign } from "./types";
+import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, ProductView, PublishView, StoryDesign } from "./types";
 import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
 
 /** The backend did not answer at all (terminal closed, server stopped, network down). */
@@ -104,6 +104,12 @@ export const api = {
   report: (slug: string) => req<Message>(`/api/factories/${slug}/report`, { method: "POST" }),
   imageSuggest: (slug: string, refresh = false) => req<ImageSuggestion>(`/api/factories/${slug}/images/suggest${refresh ? "?refresh=true" : "?cached=true"}`),
   growth: (slug: string) => req<GrowthView>(`/api/factories/${slug}/growth`),
+  publish: (slug: string) => req<PublishView>(`/api/factories/${slug}/publish`),
+  /** The value never comes back: it goes to the secrets file (or the config, for a name). */
+  publishValue: (slug: string, step: string, value: string) =>
+    req<{ saved: boolean }>(`/api/factories/${slug}/publish/steps/${encodeURIComponent(step)}/value`, { method: "POST", body: JSON.stringify({ value }) }),
+  publishVerify: (slug: string, step: string) =>
+    req<{ ok: boolean; missing: string }>(`/api/factories/${slug}/publish/steps/${encodeURIComponent(step)}/verify`, { method: "POST" }),
   growthPiece: (slug: string, body: { kind: string; brief: string; networks?: string[] }) => req<{ id: string }>(`/api/factories/${slug}/growth/pieces`, { method: "POST", body: JSON.stringify(body) }),
   growthLanding: (slug: string) => req<{ story_id: string | null; refused: boolean }>(`/api/factories/${slug}/growth/landing`, { method: "POST" }),
   product: (slug: string) => req<ProductView>(`/api/factories/${slug}/product`),

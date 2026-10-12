@@ -300,3 +300,20 @@ def test_fake_platform_is_what_the_dry_run_uses(factory: Factory):
     ctx.config.publish.platform = "firebase"
     assert isinstance(Publisher(ctx).adapter(), FakePlatform)
     ctx.close()
+
+
+async def test_a_story_deferred_by_the_opening_is_filed_once_the_door_opens(
+    factory: Factory, monkeypatch
+):
+    import loompa.kickoff as kickoff
+
+    ctx = make_ctx(factory, dry_run=True)
+    monkeypatch.setattr(kickoff, "needs_kickoff", lambda c: True)
+    pub = Publisher(ctx)
+    await pub.decide("cloudflare")
+    assert not pub.load().get("story_id") and not pub.story_owed()  # still gated
+    monkeypatch.setattr(kickoff, "needs_kickoff", lambda c: False)
+    assert pub.story_owed()
+    await Scheduler(ctx).run(until_idle=True, poll_interval=0.01, max_cycles=20)
+    assert pub.load()["story_id"] and not pub.story_owed()
+    await ctx.aclose()

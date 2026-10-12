@@ -265,6 +265,8 @@ class Scheduler:
         pub = Publisher(self.ctx)
         if pub.decision_owed():
             self._publish = asyncio.create_task(pub.decide_owed(), name="publish")
+        elif pub.story_owed():
+            self._publish = asyncio.create_task(pub.file_environment_story(), name="publish")
         elif pub.staging_due() and pub.ready():
             self._publish = asyncio.create_task(pub.deploy_staging(), name="publish")
         elif pub.upkeep_due():

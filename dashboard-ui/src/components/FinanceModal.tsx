@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 import { loompaName, ROLE_NAME } from "../names";
+import type { HostingCosts } from "../types";
 
 type Row = { key: string; cost_usd: number; calls: number; input_tokens?: number; output_tokens?: number };
 type Day = { day: string; cost_usd: number; calls: number };
@@ -11,6 +12,7 @@ type Finance = {
   by_day: Day[];
   by_tool: { agent: string; tool: string; calls: number; tokens: number }[];
   suggestions: string[];
+  hosting?: HostingCosts; // a published product's server bill (ADR-0044 §7)
 };
 
 const BAR = "#f59e0b"; // brand amber: one series, one hue
@@ -169,6 +171,21 @@ export default function FinanceModal({ slug, onClose }: { slug: string; onClose:
               {asTable
                 ? <Table head="Loompa · ferramenta" valueHead="Tokens" fmt={(v) => v.toLocaleString("pt-BR")} rows={data.by_tool.map((r) => ({ k: `${loompaName(r.agent)} · ${r.tool}`, cost: r.tokens, calls: r.calls }))} />
                 : <Bars rows={data.by_tool.map((r) => ({ key: `${loompaName(r.agent)} · ${r.tool}`, cost_usd: r.tokens, calls: r.calls }))} label={(k) => k} fmt={(v) => (v < 1000 ? `${v} tokens` : `${(v / 1000).toFixed(1)} mil tokens`)} />}
+            </section>
+          )}
+          {data.hosting?.platform && (
+            <section>
+              <h4 className="mb-1 text-sm font-semibold text-slate-200">Conta do servidor · este mês</h4>
+              {data.hosting.at ? (
+                data.hosting.known ? (
+                  <p className="text-xs text-slate-300">
+                    {usd(data.hosting.usd ?? 0)} até agora
+                    {data.hosting.projected != null && <> · projeção para o mês {usd(data.hosting.projected)}</>}
+                    {data.hosting.budget ? <> · orçamento {usd(data.hosting.budget)}</> : null}
+                    <span className="text-slate-500"> · soma-se aos tokens acima</span>
+                  </p>
+                ) : <p className="text-xs text-slate-400">Sem leitura: {data.hosting.reason}</p>
+              ) : <p className="text-xs text-slate-500">Lida na primeira manutenção, depois da primeira publicação.</p>}
             </section>
           )}
           {data.suggestions.length > 0 && (
