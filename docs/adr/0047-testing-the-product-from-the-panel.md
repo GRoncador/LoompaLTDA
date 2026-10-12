@@ -37,9 +37,12 @@ risk at its source:
    Developer or the Deployer never meets a running server. `Previews.main_busy()` wraps the
    Deployer's merge and the Publisher's build: it stops the main server and marks it busy until
    they finish; the panel shows "indisponível, integrando entregas…".
-3. **Nothing the server writes reaches a commit.** Before starting, the generated folders a stack
-   leaves (`node_modules` when there is a `package.json`, and `dist`, `.vite`, `.next`, caches…
-   already on disk) must be ignored by git; if one is not, it does not start. The untracked files
+3. **Nothing the server writes reaches a commit.** Before starting, the generated folders on disk
+   (`dist`, `build`, `.vite`, `.next`…) must be ignored by git; if one is not, it does not start.
+   `node_modules` and the tool caches are not checked: every commit the factory makes leaves them
+   out (`WorktreeManager.JUNK`). At first a `package.json` alone required `node_modules` in
+   `.gitignore`, and tamagotchi (no dependencies, never a `node_modules`) was refused and got a
+   needless card, S-114. The untracked files
    are listed at start and anything new is removed when the server stops (nobody else writes to
    that tree meanwhile).
 4. **Failures go to a Loompa, not to the founder as an error.** No command, a generated folder

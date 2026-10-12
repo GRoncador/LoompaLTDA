@@ -61,6 +61,10 @@ GENERATED = (
     "__pycache__",
     "target",
 )
+# left out of every commit the factory makes (`WorktreeManager.JUNK`)
+NEVER_COMMITTED = frozenset(
+    {"node_modules", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
+)
 FINDINGS_KV = "previews:findings"  # kind -> the backlog card it became
 SIDE_TASKS: set[asyncio.Task[Any]] = set()
 # the servers this process started, so they go down with it even when the dashboard's lifespan
@@ -136,14 +140,14 @@ def untracked(root: Path) -> set[str]:
 
 
 def not_ignored(root: Path) -> list[str]:
-    """The generated folders of this tree that git would commit: the ones on disk, and
-    `node_modules` wherever there is a `package.json` (a server installs it)."""
-    names = [n for n in GENERATED if (root / n).is_dir()]
-    if (root / "package.json").is_file() and "node_modules" not in names:
-        names.insert(0, "node_modules")
+    """The generated folders on disk in this tree that a commit would pick up. The ones the
+    factory's commits always leave out (`WorktreeManager.JUNK`: `node_modules`, the caches) are
+    not a risk, and a folder that does not exist is not either: tamagotchi has a `package.json`
+    with no dependencies, never a `node_modules`, and was refused for it."""
+    names = [n for n in GENERATED if n not in NEVER_COMMITTED and (root / n).is_dir()]
     if not names:
         return []
-    # a file inside, so a `folder/` pattern matches a folder that does not exist yet
+    # a file inside, so a `folder/` pattern matches
     probes = {f"{n}/.loompa-probe": n for n in names}
     res = _git(root, "check-ignore", *probes)
     ignored = {line.strip() for line in res.stdout.splitlines()}

@@ -150,15 +150,22 @@ async def test_a_product_that_cannot_open_becomes_one_card_for_the_product_owner
 async def test_a_generated_folder_git_would_commit_keeps_the_server_off(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     serving(ctx)
-    (ctx.root / "package.json").write_text('{"scripts": {"start": "vite"}}')
+    # a package.json with no dependencies has no node_modules, and the factory's commits leave
+    # node_modules out anyway: nothing to refuse (tamagotchi, 12/10)
+    (ctx.root / "package.json").write_text(
+        '{"scripts": {"start": "node s.js"}, "dependencies": {}}'
+    )
+    (ctx.root / "node_modules" / "x").mkdir(parents=True)
     previews = Previews(ctx)
+    out = await previews.start(MAIN)
+    previews.stop(MAIN)
+    (ctx.root / "dist").mkdir()
+    (ctx.root / "dist" / "app.js").write_text("x")
     with pytest.raises(PreviewError, match=NOT_IGNORED[:20]):
         await previews.start(MAIN)
     await drain()
     assert previews.load() == {}
-    (ctx.root / ".gitignore").write_text(
-        (ctx.root / ".gitignore").read_text() + "\nnode_modules/\n"
-    )
+    (ctx.root / ".gitignore").write_text((ctx.root / ".gitignore").read_text() + "\ndist/\n")
     out = await previews.start(MAIN)
     assert answers(out["url"])
     previews.stop(MAIN)
