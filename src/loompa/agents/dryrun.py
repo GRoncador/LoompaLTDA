@@ -28,7 +28,7 @@ def role_of(messages: list[Message]) -> str:
 def _story_title(messages: list[Message]) -> str:
     for m in messages:
         if m.role == "user":
-            mm = re.search(r"(?:Story|story)(?: (S-\d+[A-Z]?))?[:—\- ]+\s*(.+)", m.content)
+            mm = re.search(r"(?:Story|story)(?: ([A-Z]{1,3}-\d+[A-Z]?))?[:—\- ]+\s*(.+)", m.content)
             if mm:
                 return mm.group(2).splitlines()[0].strip()
     return "história"
@@ -84,7 +84,7 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
             }
         )
     if role == "master" and "second pair of eyes" in messages[0].content:
-        refs = re.findall(r"^- (S-\d+[A-Z]?) ·", messages[-1].content, re.M)
+        refs = re.findall(r"^- ([A-Z]{1,3}-\d+[A-Z]?) ·", messages[-1].content, re.M)
         return json.dumps(
             {"decisions": [{"ref": r, "confirm": True, "reason": "simulação"} for r in refs]}
         )
@@ -101,10 +101,10 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
     if role == "master":
         if "Classify the story" in messages[0].content:
             researching = re.search(
-                r"^# Story S-\d+[A-Z]?: (pesquis|research)", messages[-1].content, re.I
+                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (pesquis|research)", messages[-1].content, re.I
             )
             screen = re.search(
-                r"^# Story S-\d+[A-Z]?: .*\b(tela|página|pagina|screen|page)\b",
+                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: .*\b(tela|página|pagina|screen|page)\b",
                 messages[-1].content,
                 re.I | re.M,
             )

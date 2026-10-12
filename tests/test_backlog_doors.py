@@ -65,7 +65,7 @@ def test_a_new_card_is_slotted_without_moving_anyone_else(factory: Factory):
     last = po.add_item("Por último", priority=1, after=c).story_id
     assert order(ctx)[-1] == last
     po.add_item("Sem lugar", priority=999, after="S-404")  # an unknown reference: number only
-    assert order(ctx)[-1] == "S-007"
+    assert order(ctx)[-1] == "SF-007"
     assert events(ctx, "backlog.placed")
     ctx.close()
 
@@ -105,12 +105,12 @@ def test_dragging_pins_the_card_and_ranking_never_moves_or_passes_it(factory: Fa
 async def test_a_meeting_can_release_a_pinned_card_and_closes_with_a_ranking(factory: Factory):
     def rank(messages: list[Message]) -> dict:
         assert "pinned" not in messages[-1].content  # released before the ranking ran
-        return {"order": ["S-003", "S-002", "S-001"], "notes": "ok"}
+        return {"order": ["SF-003", "SF-002", "SF-001"], "notes": "ok"}
 
     def turn(model: str, messages: list[Message], tools: Any) -> Any:
         if role_of(messages) == "master" and "Sprint Meeting" in messages[0].content:
             return json.dumps(
-                {"reply": "Soltei.", "ops": [{"op": "update", "ref": "S-002", "pinned": False}]}
+                {"reply": "Soltei.", "ops": [{"op": "update", "ref": "SF-002", "pinned": False}]}
             )
         return script(model, messages, tools)
 
@@ -118,14 +118,14 @@ async def test_a_meeting_can_release_a_pinned_card_and_closes_with_a_ranking(fac
     ctx = make_ctx(factory, turn)
     po = ProductOwnerAgent(ctx)
     ids = [po.add_item(t).story_id for t in ("Um", "Dois", "Três")]
-    po.reorder(ids, dragged="S-002")
+    po.reorder(ids, dragged="SF-002")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "pode soltar o S-002")
-    assert chats.board.require(conv.id).draft.find("S-002").unpin
+    await chats.say(conv.id, "pode soltar o SF-002")
+    assert chats.board.require(conv.id).draft.find("SF-002").unpin
     await chats.commit(conv.id)
-    assert ctx.store.get_story("S-002")["priority_pinned"] == 0
-    assert order(ctx) == ["S-003", "S-002", "S-001"]  # the closing ranking (plan 10.5)
+    assert ctx.store.get_story("SF-002")["priority_pinned"] == 0
+    assert order(ctx) == ["SF-003", "SF-002", "SF-001"]  # the closing ranking (plan 10.5)
     assert len(script.seen["rank the backlog"]) == 1
     await ctx.aclose()
 
@@ -138,7 +138,7 @@ async def test_kaizen_findings_are_read_by_the_product_owner_before_they_become_
 ):
     def triage(messages: list[Message]) -> dict:
         user = messages[-1].content
-        assert "- F1 · Bug colateral · " in user and "S-001" in user  # the backlog is in view
+        assert "- F1 · Bug colateral · " in user and "SF-001" in user  # the backlog is in view
         return {
             "findings": [
                 {
@@ -149,7 +149,7 @@ async def test_kaizen_findings_are_read_by_the_product_owner_before_they_become_
                     "kind": "bugfix",
                     "after": "top",
                 },
-                {"key": "F2", "duplicate_of": "S-001", "title": "", "description": ""},
+                {"key": "F2", "duplicate_of": "SF-001", "title": "", "description": ""},
                 {"key": "F3", "duplicate_of": "", "after": "F1"},
             ]
         }
@@ -157,9 +157,9 @@ async def test_kaizen_findings_are_read_by_the_product_owner_before_they_become_
     script = po_answers(**{"Triage the findings": triage})
     ctx = make_ctx(factory, script)
     po = ProductOwnerAgent(ctx)
-    po.add_item("Limpar arquivos temporários do relatório", priority=300)  # S-001
-    po.add_item("Exportar CSV", priority=200)  # S-002
-    state = StoryState(story_id="S-009", title="Relatório mensal")
+    po.add_item("Limpar arquivos temporários do relatório", priority=300)  # SF-001
+    po.add_item("Exportar CSV", priority=200)  # SF-002
+    state = StoryState(story_id="SF-009", title="Relatório mensal")
     created = await KaizenAgent(ctx).capture(
         state,
         items=[
@@ -170,10 +170,10 @@ async def test_kaizen_findings_are_read_by_the_product_owner_before_they_become_
     )
     assert len(script.seen["Triage the findings"]) == 1  # one call for the whole capture
     f1, f2, f3 = created
-    assert f2 == "S-001" and f1 != f3  # covered by meaning: no second card
+    assert f2 == "SF-001" and f1 != f3  # covered by meaning: no second card
     row = ctx.store.get_story(f1)
     assert row["title"] == "[Bug colateral] Total do mês ignora estornos em cli.py"
-    assert "Descoberto durante S-009" in row["description"]
+    assert "Descoberto durante SF-009" in row["description"]
     st = StoryState.from_row(row)
     assert st.kind.value == "bugfix" and st.extra[TRIAGE_KEY]["rewritten"] is True
     assert st.extra[TRIAGE_KEY]["original"].startswith("estorno somado")
@@ -183,14 +183,14 @@ async def test_kaizen_findings_are_read_by_the_product_owner_before_they_become_
         f2,
         f3,
     }
-    assert state.finding_cards == [f1, "S-001", f3]
+    assert state.finding_cards == [f1, "SF-001", f3]
     await ctx.aclose()
 
 
 async def test_findings_go_in_as_written_when_the_product_owner_is_unavailable(factory: Factory):
     script = po_answers(**{"Triage the findings": RuntimeError("fora do ar")})
     ctx = make_ctx(factory, script)
-    state = StoryState(story_id="S-009", title="Relatório")
+    state = StoryState(story_id="SF-009", title="Relatório")
     [sid] = await KaizenAgent(ctx).capture(
         state, items=[{"kind": "bug", "title": "estorno somado", "detail": "x"}]
     )
@@ -205,27 +205,27 @@ async def test_a_finding_the_story_already_filed_is_folded_in(factory: Factory):
     """tamagotchi S-048 (plan 12.2): four tasks reported the same stale comment; the Product
     Owner pointed each at S-051, yet every round wrote another learning and paid a triage."""
     script = po_answers(
-        **{"Triage the findings": {"findings": [{"key": "F1", "duplicate_of": "S-002"}]}}
+        **{"Triage the findings": {"findings": [{"key": "F1", "duplicate_of": "SF-002"}]}}
     )
     ctx = make_ctx(factory, script)
     po = ProductOwnerAgent(ctx)
-    po.add_item("Exportar CSV", priority=200)  # S-001
-    state = StoryState(story_id="S-009", title="Relatório")
+    po.add_item("Exportar CSV", priority=200)  # SF-001
+    state = StoryState(story_id="SF-009", title="Relatório")
     first = {"kind": "tech_debt", "title": "Comentário obsoleto em a.test.js", "detail": "x"}
     [card] = await KaizenAgent(ctx).capture(state, items=[first])
-    assert card == "S-002"
+    assert card == "SF-002"
     learned = len(ctx.store.list_learnings())
     same = {"kind": "tech_debt", "title": "comentário  obsoleto em a.test.js", "detail": "y"}
     reworded = {"kind": "tech_debt", "title": "Comentário velho em a.test.js", "detail": "z"}
     created = await KaizenAgent(ctx).capture(state, items=[same])
-    assert created == ["S-002"] and len(script.seen["Triage the findings"]) == 1  # no call
-    created = await KaizenAgent(ctx).capture(state, items=[reworded])  # the PO says S-002
-    assert created == ["S-002"] and len(script.seen["Triage the findings"]) == 2
+    assert created == ["SF-002"] and len(script.seen["Triage the findings"]) == 1  # no call
+    created = await KaizenAgent(ctx).capture(state, items=[reworded])  # the PO says SF-002
+    assert created == ["SF-002"] and len(script.seen["Triage the findings"]) == 2
     assert len(ctx.store.list_learnings()) == learned  # no second learning
-    assert ctx.factory.paths.learnings.read_text(encoding="utf-8").count("(card S-002)") == 1
+    assert ctx.factory.paths.learnings.read_text(encoding="utf-8").count("(card SF-002)") == 1
     assert [e["payload"].get("repeat") for e in events(ctx, "backlog.duplicate")] == [True, True]
     assert same.get("_captured") and reworded.get("_captured")
-    assert state.finding_cards == ["S-002"]
+    assert state.finding_cards == ["SF-002"]
     await ctx.aclose()
 
 
@@ -244,7 +244,7 @@ async def test_an_approved_quick_story_is_filed_as_the_product_owner_wrote_it(fa
             "description": "O total do mês de março conta cada gasto duas vezes.",
             "kind": "bugfix",
             "epic": "",
-            "after": "S-001",
+            "after": "SF-001",
         }
 
     ctx = make_ctx(factory, po_answers(**{"Triage the founder's request": triage}))
@@ -252,8 +252,8 @@ async def test_an_approved_quick_story_is_filed_as_the_product_owner_wrote_it(fa
     po.add_item("Primeiro", priority=100)
     po.add_item("Segundo", priority=200)
     out = await Conversations(ctx).quick_story("total errado", "o mês de março soma duas vezes")
-    assert out.story_id == "S-003" and out.conversation is None
-    row = ctx.store.get_story("S-003")
+    assert out.story_id == "SB-001" and out.conversation is None
+    row = ctx.store.get_story("SB-001")
     st = StoryState.from_row(row)
     assert row["title"] == "Corrigir o total mensal que soma março duas vezes"
     assert st.kind.value == "bugfix"
@@ -261,10 +261,10 @@ async def test_an_approved_quick_story_is_filed_as_the_product_owner_wrote_it(fa
     assert st.founder_notes == ["total errado\no mês de março soma duas vezes"]
     assert st.extra[TRIAGE_KEY]["rewritten"] is True
     assert st.extra[TRIAGE_KEY]["original"] == "total errado\no mês de março soma duas vezes"
-    assert order(ctx) == ["S-001", "S-003", "S-002"]  # slotted; the others kept their order
+    assert order(ctx) == ["SF-001", "SB-001", "SF-002"]  # slotted; the others kept their order
     # intake keeps the kind the Product Owner gave the card
-    po.admit("S-003")
-    state = await node_intake(ctx, StoryState.from_row(ctx.store.get_story("S-003")))
+    po.admit("SB-001")
+    state = await node_intake(ctx, StoryState.from_row(ctx.store.get_story("SB-001")))
     assert state.kind.value == "bugfix"
     await ctx.aclose()
 
@@ -306,8 +306,8 @@ async def test_a_refused_quick_story_opens_a_review_and_the_founder_can_clarify(
     second = script.seen["Triage the founder's request"][1][-1].content
     assert "## Conversation since" in second and "média por dia" in second
     conv = chats.board.require(conv.id, open_only=False)
-    assert conv.status == ConversationStatus.COMMITTED and conv.result["created"] == ["S-001"]
-    st = StoryState.from_row(ctx.store.get_story("S-001"))
+    assert conv.status == ConversationStatus.COMMITTED and conv.result["created"] == ["SF-001"]
+    st = StoryState.from_row(ctx.store.get_story("SF-001"))
     assert st.title == "Mostrar a média diária no relatório mensal"
     assert st.founder_notes == ["melhorar o relatório", "o mensal: quero ver a média por dia"]
     assert "forced" not in st.extra[TRIAGE_KEY]
@@ -334,8 +334,8 @@ async def test_the_founder_has_the_last_word_and_the_objection_stays_on_the_card
     await chats.say(conv.id, "Mudei de ideia sobre a constituição; quero a web.")
     assert chats.board.require(conv.id).open  # the Product Owner kept its refusal
     result = await chats.commit(conv.id, force=True)
-    assert result.created == ["S-001"]
-    st = StoryState.from_row(ctx.store.get_story("S-001"))
+    assert result.created == ["SF-001"]
+    st = StoryState.from_row(ctx.store.get_story("SF-001"))
     record = st.extra[TRIAGE_KEY]
     assert record["forced"] is True and record["objection"] == refusal["reason"]
     assert st.title == "Criar uma interface web"  # classified by the Product Owner all the same
@@ -349,7 +349,7 @@ async def test_a_quick_story_with_an_open_title_is_a_duplicate_to_talk_about(fac
     ProductOwnerAgent(ctx).add_item("Exportar CSV")
     out = await Conversations(ctx).quick_story("exportar csv")
     assert out.story_id is None and out.triage.reason_code == "duplicate"
-    assert out.triage.duplicate_of == "S-001" and "S-001" in out.conversation.turns[-1].text
+    assert out.triage.duplicate_of == "SF-001" and "SF-001" in out.conversation.turns[-1].text
     assert len(ctx.store.list_stories(ctx.slug)) == 1
     with pytest.raises(ConversationError):
         Conversations(ctx).open(ConversationKind.REVIEW)  # only born from a quick story
@@ -368,13 +368,13 @@ async def test_a_quick_story_is_filed_as_written_when_the_product_owner_is_down(
 def test_quick_story_over_the_api(client):
     r = client.post(f"{BASE}/stories", json={"title": "Exportar CSV"})
     body = r.json()
-    assert body["status"] == "created" and body["id"] == "S-001"
+    assert body["status"] == "created" and body["id"] == "SF-001"
     assert body["story"]["title"] == "Exportar CSV" and body["triage"]["admit"] is True
     r = client.post(f"{BASE}/stories", json={"title": "exportar csv!"})
     body = r.json()
     assert body["status"] == "refused" and body["id"] is None
     cid = body["conversation"]["id"]
-    assert body["conversation"]["kind"] == "review" and body["triage"]["duplicate_of"] == "S-001"
+    assert body["conversation"]["kind"] == "review" and body["triage"]["duplicate_of"] == "SF-001"
     ov = client.get(f"{BASE}/overview").json()
     assert [c["id"] for c in ov["conversations"]] == [cid]
     r = client.post(f"{BASE}/conversations/{cid}/draft", json={"ops": []})
@@ -402,7 +402,7 @@ def test_unpin_and_drag_over_the_api(client):
 def test_story_add_from_the_terminal(git_repo, hub, monkeypatch):
     init_factory(git_repo, monkeypatch)
     r = runner.invoke(app, ["story", "add", "Exportar", "CSV", "--dry-run"])
-    assert r.exit_code == 0 and "S-001 gravada pelo Product Owner" in r.stdout, r.stdout
+    assert r.exit_code == 0 and "SF-001 gravada pelo Product Owner" in r.stdout, r.stdout
     r = runner.invoke(app, ["story", "add", "Exportar CSV", "--dry-run"])
     assert r.exit_code == 0 and "não gravou" in r.stdout and "chat resume C-001" in r.stdout
     r = runner.invoke(app, ["chat", "resume", "C-001", "--dry-run"], input="/gravar\n")
@@ -436,7 +436,7 @@ async def test_the_briefing_calls_no_model(factory: Factory):
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
     text = await chats.brief(conv.id)
-    assert "Primeiros da fila:\n• S-001 · Relatório" in text
+    assert "Primeiros da fila:\n• SF-001 · Relatório" in text
     assert "peça a proposta do Product Owner" in text
     await ctx.aclose()
 
@@ -454,7 +454,7 @@ async def test_the_product_owner_proposes_from_the_backlog_with_an_empty_draft(f
         **{
             "Propose the sprint": {
                 "reply": "Proponho o relatório.",
-                "picks": [{"ref": "S-001", "in_sprint": True, "priority": 1}],
+                "picks": [{"ref": "SF-001", "in_sprint": True, "priority": 1}],
             }
         }
     )
@@ -466,7 +466,7 @@ async def test_the_product_owner_proposes_from_the_backlog_with_an_empty_draft(f
     await chats.say(conv.id, "Qual a proposta do PO?")
     conv = chats.board.require(conv.id)
     assert conv.draft.proposal is not None
-    assert [(i.key, i.in_sprint) for i in conv.draft.items] == [("S-001", True)]
+    assert [(i.key, i.in_sprint) for i in conv.draft.items] == [("SF-001", True)]
     await ctx.aclose()
 
 
@@ -492,7 +492,7 @@ async def test_the_master_hands_the_sprint_to_the_product_owner(factory: Factory
                 "picks": [
                     {"ref": "D1", "in_sprint": True, "priority": 1, "note": "Vem primeiro."},
                     {"ref": "D2", "in_sprint": False, "note": "Não serve à meta."},
-                    {"ref": "S-001", "in_sprint": True, "priority": 2, "note": "Usa o login."},
+                    {"ref": "SF-001", "in_sprint": True, "priority": 2, "note": "Usa o login."},
                     {"ref": "S-404", "in_sprint": True},
                 ],
             }
@@ -508,10 +508,10 @@ async def test_the_master_hands_the_sprint_to_the_product_owner(factory: Factory
     assert [(i.key, i.in_sprint, i.priority) for i in conv.draft.items] == [
         ("D1", True, 1),
         ("D2", False, 3),
-        ("S-001", True, 2),
+        ("SF-001", True, 2),
     ]
     assert conv.draft.items[2].note == "Usa o login."
-    assert conv.draft.proposal.keys == ["D1", "D2", "S-001"] and conv.draft.proposal.reviewed
+    assert conv.draft.proposal.keys == ["D1", "D2", "SF-001"] and conv.draft.proposal.reviewed
     proposal_messages = script.seen["Propose the sprint"][0][-1].content
     assert "## Current draft" in proposal_messages and "Quero login" in proposal_messages
     # the founder adjusts: fine. A card the proposal never saw: a new proposal first
@@ -522,7 +522,7 @@ async def test_the_master_hands_the_sprint_to_the_product_owner(factory: Factory
     chats.edit(conv.id, [{"op": "drop", "ref": "D3"}])
     result = await chats.commit(conv.id, start_sprint=True)
     sprint = SprintBoard(ctx.store, ctx.slug).get(result.sprint_id)
-    assert sorted(sprint.story_ids) == ["S-001", "S-002", "S-003"]
+    assert sorted(sprint.story_ids) == ["SF-001", "SF-002", "SF-003"]
     await ctx.aclose()
 
 
@@ -556,7 +556,7 @@ def test_the_cli_keeps_an_unreviewed_start(factory: Factory):
     """`loompa sprint start` (and automation, and `live` tests) still start without a meeting."""
     ctx = make_ctx(factory)
     ProductOwnerAgent(ctx).add_item("Login")
-    assert MasterAgent(ctx).start_sprint().story_ids == ["S-001"]
+    assert MasterAgent(ctx).start_sprint().story_ids == ["SF-001"]
     ctx.close()
 
 
@@ -574,7 +574,7 @@ async def test_a_meeting_sees_what_was_delivered_and_the_po_refuses_it_again(fac
     def master(model: str, messages: list[Message], tools: Any) -> Any:
         if role_of(messages) == "master" and "Sprint Meeting" in messages[0].content:
             seen.append(messages[-1].content)
-            return json.dumps({"reply": "Isso já foi entregue no S-001.", "ops": []})
+            return json.dumps({"reply": "Isso já foi entregue no SF-001.", "ops": []})
         return script(model, messages, tools)
 
     script = po_answers(
@@ -582,8 +582,8 @@ async def test_a_meeting_sees_what_was_delivered_and_the_po_refuses_it_again(fac
             "Triage the founder's request": {
                 "admit": False,
                 "reason_code": "duplicate",
-                "reason": "O S-001 já entregou isso.",
-                "duplicate_of": "S-001",
+                "reason": "O SF-001 já entregou isso.",
+                "duplicate_of": "SF-001",
                 "title": "Alimentar o pet",
                 "description": "Ação de alimentar.",
                 "kind": "feature",
@@ -602,12 +602,12 @@ async def test_a_meeting_sees_what_was_delivered_and_the_po_refuses_it_again(fac
     conv = chats.open(ConversationKind.MEETING)
     await chats.say(conv.id, "Quero ações do jogador sobre o pet")
     assert "Already delivered" in seen[0]
-    assert '- S-001 · "Alimentar, dormir e brincar" — Ações de cuidado: recuperam fome' in seen[0]
+    assert '- SF-001 · "Alimentar, dormir e brincar" — Ações de cuidado: recuperam fome' in seen[0]
     assert (
-        "S-002" in seen[0].split("Already delivered")[0]
+        "SF-002" in seen[0].split("Already delivered")[0]
     )  # the open card stays in the backlog part
     out = await chats.quick_story("alimentar o pet")
-    assert out.story_id is None and out.triage.duplicate_of == "S-001"  # a delivered id counts
+    assert out.story_id is None and out.triage.duplicate_of == "SF-001"  # a delivered id counts
     assert "Already delivered" in script.seen["Triage the founder's request"][0][-1].content
     await ctx.aclose()
 

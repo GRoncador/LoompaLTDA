@@ -58,6 +58,40 @@ class StoryKind(StrEnum):
     FEATURE = "feature"
     BUGFIX = "bugfix"
     RESEARCH = "research"
+    DEBT = "debt"
+    INFRA = "infra"
+    DESIGN = "design"
+    SECURITY = "security"
+    DOCS = "docs"
+    UPKEEP = "upkeep"
+
+
+STORY_KIND_PREFIX: dict[StoryKind, str] = {
+    StoryKind.FEATURE: "SF",
+    StoryKind.BUGFIX: "SB",
+    StoryKind.RESEARCH: "SR",
+    StoryKind.DEBT: "ST",
+    StoryKind.INFRA: "SI",
+    StoryKind.DESIGN: "SX",
+    StoryKind.SECURITY: "SS",
+    StoryKind.DOCS: "SD",
+    StoryKind.UPKEEP: "SU",
+}
+
+PREFIX_STORY_KIND: dict[str, StoryKind] = {
+    prefix: kind for kind, prefix in STORY_KIND_PREFIX.items()
+}
+
+
+def story_prefix(kind: StoryKind | str) -> str:
+    """Two-letter prefix for a story id from its category (e.g. SF, SB, SR)."""
+    if isinstance(kind, str) and kind.upper() in PREFIX_STORY_KIND:
+        return kind.upper()
+    try:
+        k = StoryKind(kind) if isinstance(kind, str) else kind
+        return STORY_KIND_PREFIX.get(k, "SF")
+    except ValueError:
+        return "SF"
 
 
 class Complexity(StrEnum):

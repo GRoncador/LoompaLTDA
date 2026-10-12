@@ -37,7 +37,7 @@ MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif
 SCREEN_CSP = (
     "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:"
 )
-STORY_ID = re.compile(r"S-\d+[A-Z]?")
+STORY_ID = re.compile(r"[A-Z]{1,3}-\d+[A-Z]?")
 
 
 def _screens(ctx: EngineContext, folder, data: dict[str, Any]) -> list[dict[str, Any]]:

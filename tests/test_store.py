@@ -4,35 +4,36 @@ from loompa.store import Store
 
 def test_story_roundtrip_and_updates():
     s = Store(":memory:")
-    assert s.next_story_id("f") == "S-001"
+    assert s.next_story_id("f") == "SF-001"
     s.upsert_story(
-        {"id": "S-001", "factory": "f", "title": "Login", "stage": "BACKLOG", "state": {"a": 1}}
+        {"id": "SF-001", "factory": "f", "title": "Login", "stage": "BACKLOG", "state": {"a": 1}}
     )
-    story = s.get_story("S-001")
+    story = s.get_story("SF-001")
     assert story["state"] == {"a": 1} and story["priority"] == 100 and story["origin"] == "founder"
-    s.update_story("S-001", stage="DEV", state={"a": 2}, attempts_tier2=1)
-    story = s.get_story("S-001")
+    s.update_story("SF-001", stage="DEV", state={"a": 2}, attempts_tier2=1)
+    story = s.get_story("SF-001")
     assert story["stage"] == "DEV" and story["state"]["a"] == 2 and story["attempts_tier2"] == 1
-    s.upsert_story({"id": "S-001", "factory": "f", "title": "Login 2", "stage": "DEV"})
+    s.upsert_story({"id": "SF-001", "factory": "f", "title": "Login 2", "stage": "DEV"})
     assert (
-        s.get_story("S-001")["title"] == "Login 2" and s.get_story("S-001")["attempts_tier2"] == 1
+        s.get_story("SF-001")["title"] == "Login 2" and s.get_story("SF-001")["attempts_tier2"] == 1
     )
-    assert [x["id"] for x in s.list_stories("f", stage="DEV")] == ["S-001"]
-    assert s.next_story_id("f") == "S-002"
+    assert [x["id"] for x in s.list_stories("f", stage="DEV")] == ["SF-001"]
+    assert s.next_story_id("f") == "SF-002"
+    assert s.next_story_id("f", "bugfix") == "SB-001"
 
 
 def test_ids_follow_the_highest_number_used_not_the_count():
-    """A deleted story must never hand its id out again, and S-999 is followed by S-1000."""
+    """A deleted story must never hand its id out again, and SF-999 is followed by SF-1000."""
     s = Store(":memory:")
-    for sid in ("S-001", "S-002", "S-003"):
+    for sid in ("SF-001", "SF-002", "SF-003"):
         s.upsert_story({"id": sid, "factory": "f", "title": sid, "stage": "BACKLOG"})
-    s._x("DELETE FROM stories WHERE id = ?", ("S-002",))
-    assert s.next_story_id("f") == "S-004"  # the count (2) would repeat S-003
-    s.upsert_story({"id": "S-999", "factory": "f", "title": "x", "stage": "BACKLOG"})
-    assert s.next_story_id("f") == "S-1000"  # as text, "S-1000" < "S-999"
-    s.upsert_story({"id": "S-1000", "factory": "f", "title": "y", "stage": "BACKLOG"})
-    assert s.next_story_id("f") == "S-1001"
-    assert s.next_story_id("other") == "S-001"  # numbered per factory
+    s._x("DELETE FROM stories WHERE id = ?", ("SF-002",))
+    assert s.next_story_id("f") == "SF-004"  # the count (2) would repeat SF-003
+    s.upsert_story({"id": "SF-999", "factory": "f", "title": "x", "stage": "BACKLOG"})
+    assert s.next_story_id("f") == "SF-1000"  # as text, "SF-1000" < "SF-999"
+    s.upsert_story({"id": "SF-1000", "factory": "f", "title": "y", "stage": "BACKLOG"})
+    assert s.next_story_id("f") == "SF-1001"
+    assert s.next_story_id("other") == "SF-001"  # numbered per factory
     for n in (1, 2, 3):
         s.put_sprint(
             {
@@ -45,7 +46,7 @@ def test_ids_follow_the_highest_number_used_not_the_count():
             }
         )
     s._x("DELETE FROM sprints WHERE id = ?", ("SP-001",))
-    assert s.next_sprint_id("f") == "SP-004"
+    assert s.next_sprint_id("f") == "S-004"
     s.put_sprint(
         {
             "id": "SP-999",
@@ -56,7 +57,7 @@ def test_ids_follow_the_highest_number_used_not_the_count():
             "created_at": "t",
         }
     )
-    assert s.next_sprint_id("f") == "SP-1000"
+    assert s.next_sprint_id("f") == "S-1000"
 
 
 def test_checkpoints_and_events():

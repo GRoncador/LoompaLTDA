@@ -179,7 +179,7 @@ class Backlog:
         if dup:
             self.ctx.emit("backlog.duplicate", story_id=dup, agent=self.agent, title=title)
             return Admission(dup, created=False, duplicate_of=dup)
-        story_id = self.ctx.store.next_story_id(self.ctx.slug)
+        story_id = self.ctx.store.next_story_id(self.ctx.slug, kind=kind or "feature")
         state = StoryState(
             story_id=story_id,
             title=title,

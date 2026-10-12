@@ -171,8 +171,8 @@ async def test_the_proposal_brings_a_dependency_into_the_sprint_and_the_commit_s
         await chats.commit(conv.id, start_sprint=True)
     chats.edit(conv.id, [{"op": "update", "ref": "D1", "in_sprint": True}])
     result = await chats.commit(conv.id, start_sprint=True)
-    assert result.sprint_id == "SP-001"
-    assert ctx.store.get_story("S-002")["depends_on"] == ["S-001"]
+    assert result.sprint_id == "S-001"
+    assert ctx.store.get_story("SF-002")["depends_on"] == ["SF-001"]
     await ctx.aclose()
 
 
@@ -460,7 +460,7 @@ async def test_the_plan_sees_what_its_dependencies_delivered_and_can_send_the_sp
     }
     ctx.store.update_story(a, stage=Stage.DONE.value, state=state)
     brief = delivered_brief(ctx.store, b)
-    assert "S-001: Centavos" in brief and "aceita '12.50' e '12,50'" in brief
+    assert f"{a}: Centavos" in brief and "aceita '12.50' e '12,50'" in brief
     assert "arquivo antigo continua sendo lido" in brief and "T1: centavos" in brief
 
     st = load_state(ctx, b)
@@ -480,7 +480,7 @@ async def test_what_the_founder_writes_on_approving_reaches_the_stories_built_on
     ctx = make_ctx(factory, dry_run=True)
     MasterAgent(ctx).start_sprint([ProductOwnerAgent(ctx).add_item("Recálculo").story_id])
     await Scheduler(ctx).run()
-    sid = "S-001"
+    sid = "SF-001"
     delivery = ctx.store.get_message(load_state(ctx, sid).blocked_message_id)
     await Scheduler(ctx).aanswer(
         delivery.id, FounderAnswer(option_key="approve", text="o reabrir_app fica para a S-002")

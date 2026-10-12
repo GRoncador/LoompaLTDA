@@ -30,16 +30,16 @@ def test_add_item_creates_a_card_and_refuses_duplicates(factory: Factory):
     ctx = make_ctx(factory)
     po = ProductOwnerAgent(ctx)
     first = po.add_item("Exportar relatório em CSV", "todas as colunas", priority=200)
-    assert first.created and first.story_id == "S-001"
-    row = ctx.store.get_story("S-001")
+    assert first.created and first.story_id == "SF-001"
+    row = ctx.store.get_story("SF-001")
     assert row["stage"] == Stage.BACKLOG and row["priority"] == 200 and row["origin"] == "founder"
     assert StoryState.from_row(row).description == "todas as colunas"
     # same title, different case/accents/punctuation: same card
     again = po.add_item("exportar relatorio em csv!")
-    assert not again.created and again.duplicate_of == "S-001"
+    assert not again.created and again.duplicate_of == "SF-001"
     assert len(ctx.store.list_stories(ctx.slug)) == 1
     # a finished card does not block a new one with the same title
-    ctx.store.update_story("S-001", stage=Stage.DONE.value)
+    ctx.store.update_story("SF-001", stage=Stage.DONE.value)
     assert po.add_item("Exportar relatório em CSV").created
     with pytest.raises(BacklogError):
         po.add_item("   ")

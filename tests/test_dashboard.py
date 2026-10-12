@@ -97,9 +97,9 @@ def test_meeting_run_inbox_flow(client: TestClient):
     # sprint starts from a Sprint Meeting; the unreviewed start is the CLI's `loompa sprint start`
     assert client.post("/api/factories/demo-hq/sprints/start", json={}).status_code in (404, 405)
     sprint = _start_sprint_as_the_cli_does(client)
-    assert sprint.id == "SP-001" and sprint.story_ids == ["S-001", "S-002"]
+    assert sprint.id == "S-001" and sprint.story_ids == ["SF-001", "SF-002"]
     ov = client.get("/api/factories/demo-hq/overview").json()
-    assert ov["sprint"]["id"] == "SP-001" and ov["columns"][0]["stories"] == []
+    assert ov["sprint"]["id"] == "S-001" and ov["columns"][0]["stories"] == []
     # run the engine until the stories await the founder
     assert client.post("/api/factories/demo-hq/engine/start").json()["engine"] is True
     import time
@@ -129,7 +129,7 @@ def test_meeting_run_inbox_flow(client: TestClient):
     ov = client.get("/api/factories/demo-hq/overview").json()
     waiting = next(c for c in ov["columns"] if c["key"] == "AWAITING_FOUNDER")["stories"]
     assert len(waiting) == 2 and all(s["blocked_reason"] == "delivery" for s in waiting)
-    story = client.get("/api/factories/demo-hq/stories/S-001").json()
+    story = client.get("/api/factories/demo-hq/stories/SF-001").json()
     assert "spec" in story["docs"] and story["state"]["tasks_done"] == [1] and story["commits"]
     assert story["usage"]["calls"] >= 3 and [c["node"] for c in story["checkpoints"]][:3] == [
         "admit",
@@ -142,10 +142,10 @@ def test_meeting_run_inbox_flow(client: TestClient):
     assert steps[0]["role"] == "product_owner" and steps[1]["role"] == "master"
     assert any(h["role"] == "inspector" and h["summary"] for h in steps)
     assert all(not audit_executive_text(h["summary"]) for h in steps)
-    diff = client.get("/api/factories/demo-hq/stories/S-001/diff").json()
+    diff = client.get("/api/factories/demo-hq/stories/SF-001/diff").json()
     assert diff["source"] == "branch" and "loompa_dryrun" in diff["stat"]
     assert diff["diff"].startswith("diff --git")
-    msg = next(m for m in inbox if m["story_id"] == "S-001")
+    msg = next(m for m in inbox if m["story_id"] == "SF-001")
     r = client.post(
         f"/api/factories/demo-hq/inbox/{msg['id']}/reply", json={"option_key": "approve"}
     )
@@ -164,7 +164,7 @@ def test_meeting_run_inbox_flow(client: TestClient):
     client.post(f"/api/factories/demo-hq/inbox/{msg['id']}/archive")
     ov = client.get("/api/factories/demo-hq/overview").json()
     assert msg["id"] not in {m["id"] for m in ov["inbox"]}
-    merged = client.get("/api/factories/demo-hq/stories/S-001/diff").json()
+    merged = client.get("/api/factories/demo-hq/stories/SF-001/diff").json()
     assert merged["source"] == "merged" and merged["diff"] == diff["diff"]
     assert client.get("/api/factories/demo-hq/stories/S-404/diff").status_code == 404
     assert client.post("/api/factories/demo-hq/inbox/unknown/reply", json={}).status_code == 404

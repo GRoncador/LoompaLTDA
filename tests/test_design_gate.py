@@ -79,7 +79,7 @@ async def test_a_screen_story_gets_a_base_then_screens_then_the_plan(web: Factor
     await master.meeting("Tela de cadastro")
     master.start_sprint()
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     # first the visual base: two alternatives, photographed, for the founder to pick
     assert state.stage == Stage.AWAITING_FOUNDER and state.blocked_reason == "design_base"
     assert state.extra[BASE_KEY] == "asked" and state.extra[DESIGN_KEY]["mode"] == "light"
@@ -90,23 +90,23 @@ async def test_a_screen_story_gets_a_base_then_screens_then_the_plan(web: Factor
     assert load_tokens(web.root)["color"]["primary"] == "#0b57d0"
     assert "## Front-end" in web.paths.constitution.read_text()
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     # no open question (dry run), so the screens were drawn and wait for approval
     assert state.blocked_reason == "design", state.blocked_reason
     msg = ctx.store.get_message(state.blocked_message_id)
-    assert msg.screens and msg.screens[0]["html"].startswith("S-001/round-1/")
+    assert msg.screens and msg.screens[0]["html"].startswith("SF-001/round-1/")
     assert (DesignPaths.of(web.root).root / msg.screens[0]["html"]).is_file()
     # an adjustment makes a second round
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="adjust", text="botão maior"))
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     assert state.extra[DESIGN_KEY]["round"] == 2 and state.blocked_reason == "design"
     msg = ctx.store.get_message(state.blocked_message_id)
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="approve"))
-    assert (DesignPaths.of(web.root).approved("S-001") / "manifest.json").is_file()
-    assert "Approved screens" in approved_html(web.root, "S-001")
+    assert (DesignPaths.of(web.root).approved("SF-001") / "manifest.json").is_file()
+    assert "Approved screens" in approved_html(web.root, "SF-001")
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     assert state.plan_ready and state.blocked_reason == "delivery"
 
 
@@ -117,7 +117,7 @@ async def test_a_second_screen_story_waits_for_the_base_of_the_first(web: Factor
     master.start_sprint()
     web.config.schedule.max_parallel = 1
     await Scheduler(ctx, max_parallel=1).run()
-    states = [load_state(ctx, s) for s in ("S-001", "S-002")]
+    states = [load_state(ctx, s) for s in ("SF-001", "SF-002")]
     asked = [s for s in states if s.blocked_reason == "design_base"]
     parked = [s for s in states if s.blocked_reason != "design_base"]
     assert len(asked) == 1 and len(parked) == 1
@@ -125,7 +125,7 @@ async def test_a_second_screen_story_waits_for_the_base_of_the_first(web: Factor
     msg = ctx.store.get_message(asked[0].blocked_message_id)
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="1"))
     await Scheduler(ctx).run()
-    for sid in ("S-001", "S-002"):
+    for sid in ("SF-001", "SF-002"):
         assert load_state(ctx, sid).blocked_reason == "design"
 
 
@@ -143,7 +143,7 @@ async def test_a_factory_without_a_screen_skips_the_gate(git_repo: Path, hub):
     await master.meeting("Página de ajuda")
     master.start_sprint()
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     assert "design" not in state.route and state.blocked_reason == "delivery"
     assert json.dumps(state.extra).find(DESIGN_KEY) == -1
 
@@ -237,7 +237,7 @@ async def test_front_end_questions_are_asked_once_and_answered_together(web: Fac
     await master.meeting("Tela de histórico")
     master.start_sprint()
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     assert state.blocked_reason == "design_questions"
     msg = ctx.store.get_message(state.blocked_message_id)
     assert [q.id for q in msg.questions] == ["q1", "q2"]
@@ -246,7 +246,7 @@ async def test_front_end_questions_are_asked_once_and_answered_together(web: Fac
         msg.id, FounderAnswer(option_key="answer", answers={"q1": "1", "q2": "uma ilustração"})
     )
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     assert state.blocked_reason == "design" and state.extra[DESIGN_KEY]["asked"]
     assert "Aparelho principal? → Computador" in seen[-1]
     assert "Lista vazia mostra? → uma ilustração" in seen[-1]
@@ -274,14 +274,14 @@ def test_references_are_kept_listed_and_served(web: Factory, hub):
         assert ref["id"] == "R-001" and ref["file"] == "R-001.png"
         r = c.post(
             f"/api/factories/{slug}/design/references",
-            data={"kind": "text", "note": "minimalista", "story_id": "S-009"},
+            data={"kind": "text", "note": "minimalista", "story_id": "SF-009"},
         )
-        assert r.json()["reference"]["story_id"] == "S-009"
+        assert r.json()["reference"]["story_id"] == "SF-009"
         assert c.get(f"/api/factories/{slug}/design/file/references/R-001.png").content == png
         assert c.get(f"/api/factories/{slug}/design/file/../config.yaml").status_code == 404
         view = c.get(f"/api/factories/{slug}/design").json()
-        assert [r["id"] for r in view["references"]] == ["R-001"]  # S-009's is the story's
-        story = c.get(f"/api/factories/{slug}/stories/S-009/design").json()
+        assert [r["id"] for r in view["references"]] == ["R-001"]  # SF-009's is the story's
+        story = c.get(f"/api/factories/{slug}/stories/SF-009/design").json()
         assert [r["id"] for r in story["references"]] == ["R-001", "R-002"]
         assert c.delete(f"/api/factories/{slug}/design/references/R-001").status_code == 200
         bad = c.post(
@@ -305,13 +305,13 @@ async def test_the_built_page_is_compared_with_the_approved_screen(web: Factory,
     if find_chrome() is None:
         pytest.skip("no Chrome or Chromium here")
     paths = DesignPaths.of(web.root)
-    approved = paths.approved("S-001") / "home"
+    approved = paths.approved("SF-001") / "home"
     approved.mkdir(parents=True)
     page = "<!doctype html><html lang='pt'><body style='margin:0'><div style='height:900px;background:{c}'>x</div></body></html>"
     (approved / "main.html").write_text(page.format(c="#ffffff"))
     await look_at([(file_url(approved / "main.html"), approved / "main")])
     write_json(
-        paths.approved("S-001") / "manifest.json",
+        paths.approved("SF-001") / "manifest.json",
         {
             "screens": [
                 {"id": "home", "dir": "home", "title": "Início", "route": "/", "states": ["main"]}
@@ -334,7 +334,7 @@ async def test_the_built_page_is_compared_with_the_approved_screen(web: Factory,
     out = await check_design(
         web.root,
         built,
-        StoryState(story_id="S-001", title="Início"),
+        StoryState(story_id="SF-001", title="Início"),
         "",
         smoke_cmd=serve,
         shots_dir=tmp_path / "shots",
@@ -377,16 +377,16 @@ async def test_a_commercial_product_gets_a_logo_traced_in_code(web: Factory):
     await master.meeting("Tela inicial")
     master.start_sprint()
     await Scheduler(ctx).run()
-    msg = ctx.store.get_message(load_state(ctx, "S-001").blocked_message_id)
+    msg = ctx.store.get_message(load_state(ctx, "SF-001").blocked_message_id)
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="1"))  # the visual base
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     assert state.blocked_reason == "design_logo"
     msg = ctx.store.get_message(state.blocked_message_id)
     assert len(msg.screens) == 8 and msg.options[0].key == "logo_1"
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="adjust", text="2, mais grosso"))
     await Scheduler(ctx).run()
-    msg = ctx.store.get_message(load_state(ctx, "S-001").blocked_message_id)
+    msg = ctx.store.get_message(load_state(ctx, "SF-001").blocked_message_id)
     assert msg.options[0].key == "logo_adj_1"
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="logo_adj_2"))
     await Scheduler(ctx).run()
@@ -395,10 +395,10 @@ async def test_a_commercial_product_gets_a_logo_traced_in_code(web: Factory):
     logo = json.loads((brand / "logo.json").read_text())
     assert logo["from"].startswith("logo-adj-2") and "mais grosso" in logo["prompt"]
     assert "## Logo" in (web.paths.company / "brand.md").read_text()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     assert state.blocked_reason == "design"  # on to the screens (full mode: commercial)
     assert state.extra["images_made"] == 12
-    usage = ctx.store.usage_totals(ctx.slug, story_id="S-001")
+    usage = ctx.store.usage_totals(ctx.slug, story_id="SF-001")
     assert usage is not None
 
 
@@ -435,7 +435,7 @@ async def test_pieces_the_screens_need_are_made_and_placed_in_the_product(web: F
     await master.meeting("Tela do herói")
     master.start_sprint()
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     msg = ctx.store.get_message(state.blocked_message_id)
     titles = [s["title"] for s in msg.screens]
     assert "Peça: heroi" in titles and "Peça: fora" in titles
@@ -443,11 +443,11 @@ async def test_pieces_the_screens_need_are_made_and_placed_in_the_product(web: F
     assert "../../pieces/heroi.png" in html
     from PIL import Image
 
-    hero = Image.open(paths.story("S-001") / "pieces" / "heroi.png")
+    hero = Image.open(paths.story("SF-001") / "pieces" / "heroi.png")
     assert hero.size == (64, 64) and len(hero.getcolors(4096) or []) <= 4
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="approve"))
     await Scheduler(ctx).run()
-    state = load_state(ctx, "S-001")
+    state = load_state(ctx, "SF-001")
     assert state.extra[DESIGN_KEY]["pieces_placed"]
     log = git("log", "--all", "--name-only", "--format=%s", cwd=web.root)
     assert "public/img/heroi.png" in log and "etc/x.png" not in log

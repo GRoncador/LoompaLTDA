@@ -17,7 +17,17 @@ export function released(d: StoryCard | undefined): boolean {
   return TEST_PASSED_STAGES.has(d.stage) && (d.qa_verdict === "PASS" || d.qa_verdict === "CONCERNS");
 }
 
-const KIND_LABEL: Record<string, string> = { bugfix: "correção", research: "pesquisa", feature: "funcionalidade" };
+const KIND_LABEL: Record<string, string> = {
+  feature: "funcionalidade",
+  bugfix: "correção",
+  research: "pesquisa",
+  debt: "débito técnico",
+  infra: "infraestrutura",
+  design: "design / UX",
+  security: "segurança",
+  docs: "documentação",
+  upkeep: "manutenção",
+};
 
 export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, kickoff = false, epics = {}, phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
   onOpenSprint: (id: string) => void; kickoff?: boolean;
@@ -251,10 +261,33 @@ function working(s: StoryCard, live: Record<string, StoryActivity>, now: number,
   return (now - Date.parse(a.last_at)) / 1000 <= 300;
 }
 
-// one fixed glyph per kind, left of the id, like an issue-type icon (11.1)
-const KIND_ICON: Record<string, { icon: IconName; label: string }> = {
-  feature: { icon: "sparkles", label: "funcionalidade" }, bugfix: { icon: "bug", label: "correção" }, research: { icon: "search", label: "pesquisa" },
+// one fixed glyph and color per kind, left of the id, like an issue-type icon
+export const KIND_ICON: Record<string, { icon: IconName; label: string; color: string }> = {
+  feature: { icon: "sparkles", label: "funcionalidade", color: "text-emerald-400" },
+  bugfix: { icon: "bug", label: "correção", color: "text-rose-400" },
+  research: { icon: "flask", label: "pesquisa", color: "text-violet-400" },
+  debt: { icon: "wrench", label: "débito técnico", color: "text-amber-400" },
+  infra: { icon: "settings", label: "infraestrutura", color: "text-cyan-400" },
+  design: { icon: "palette", label: "design / UX", color: "text-pink-400" },
+  security: { icon: "shield", label: "segurança", color: "text-red-400" },
+  docs: { icon: "clipboard", label: "documentação", color: "text-blue-400" },
+  upkeep: { icon: "refresh", label: "manutenção", color: "text-teal-400" },
 };
+
+function kindOfCard(s: StoryCard): { icon: IconName; label: string; color: string } {
+  if (s.kind && KIND_ICON[s.kind]) return KIND_ICON[s.kind];
+  const p = s.id?.split("-")[0]?.toUpperCase();
+  if (p === "SF") return KIND_ICON.feature;
+  if (p === "SB") return KIND_ICON.bugfix;
+  if (p === "SR") return KIND_ICON.research;
+  if (p === "ST") return KIND_ICON.debt;
+  if (p === "SI") return KIND_ICON.infra;
+  if (p === "SX") return KIND_ICON.design;
+  if (p === "SS") return KIND_ICON.security;
+  if (p === "SD") return KIND_ICON.docs;
+  if (p === "SU") return KIND_ICON.upkeep;
+  return KIND_ICON.feature;
+}
 
 const SEVERITY = ["low", "medium", "high"]; // worst last: the chip names the worst one
 const FINDING: Record<string, string> = { SEC: "segurança", PERF: "desempenho", TEST: "testes", ARCH: "arquitetura" };
@@ -270,7 +303,7 @@ const COMPLEXITY: Record<string, { text: string; cls: string; title: string }> =
 
 function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, deps }: { deps?: Map<string, StoryCard>; epicName?: string; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
   const pinned = s.priority_pinned && s.stage === "BACKLOG";
-  const kind = KIND_ICON[s.kind] ?? KIND_ICON.feature;
+  const kind = kindOfCard(s);
   const open = !["DONE", "CANCELLED"].includes(s.stage);
   // alerts: what needs a look, coloured and kept apart from the card's classification
   const alerts: { text: string; cls: string; title?: string }[] = [];
@@ -332,8 +365,8 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
   return (
     <div className={`group relative rounded-md border p-2 text-xs transition-transform duration-200 ease-out hover:scale-[1.03] ${pointed ? "scale-[1.03]" : ""} ${running ? "border-brand bg-brand/[0.07] ring-1 ring-brand running-glow" : "border-transparent bg-raised hover:border-slate-500 hover:bg-raised-hover"}`}>
       <div className="flex items-center gap-1 text-[10px] text-slate-500">
-        <span className="text-[12px] leading-none" title={kind.label}><Icon name={kind.icon} className="h-3.5 w-3.5" /></span>
-        <button className="hover:text-slate-300" onClick={() => onOpen(s.id)}>{s.id}</button>
+        <span className={`inline-flex items-center justify-center ${kind.color}`} title={kind.label}><Icon name={kind.icon} className="h-3.5 w-3.5" /></span>
+        <button className="hover:text-slate-300 font-mono font-medium" onClick={() => onOpen(s.id)}>{s.id}</button>
         <span className={`chip px-1.5 py-0 text-[9px] ${size.cls}`} title={size.title}>{size.text}</span>
         {s.sprint_id && (
           <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-500/80 hover:text-sky-300" title={`Sprint ${s.sprint_id}: passe o mouse para destacar as histórias dele`}

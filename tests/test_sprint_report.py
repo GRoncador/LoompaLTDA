@@ -25,7 +25,7 @@ BASE = "/api/factories/demo-hq"
 
 
 def sprint_with_history(ctx, *, traced: bool = True) -> tuple[str, str, str]:
-    """SP-001 with two planned stories and one that joined mid-sprint; a, the slow one, was
+    """S-001 with two planned stories and one that joined mid-sprint; a, the slow one, was
     retried, escalated, blocked once and the founder asked for changes on its delivery."""
     po = ProductOwnerAgent(ctx)
     a, b = (po.add_item(t).story_id for t in ("Login", "Relatório"))
@@ -74,8 +74,8 @@ def sprint_with_history(ctx, *, traced: bool = True) -> tuple[str, str, str]:
     # a card joins the running sprint in a meeting; Kaizen files a finding for later
     c = po.add_item("Exportar").story_id
     board = SprintBoard(ctx.store, ctx.slug)
-    board.add(c, "SP-001")
-    emit("sprint.adjusted", sprint_id="SP-001", joined=[c], withdrawn=[], restarted=[])
+    board.add(c, "S-001")
+    emit("sprint.adjusted", sprint_id="S-001", joined=[c], withdrawn=[], restarted=[])
     later = po.add_item("[Débito técnico] limpar", origin="kaizen").story_id
     emit("kaizen.learning", story_id=a, kind="tech_debt", title="limpar", created_story_id=later)
     for sid in (a, b, c):
@@ -89,7 +89,7 @@ async def test_the_report_measures_each_story_and_what_was_not_planned(factory: 
     a, b, c = sprint_with_history(ctx)
     await MasterAgent(ctx).close_finished_sprints()
 
-    report = sprint_report.load(factory.paths.reports, "SP-001")
+    report = sprint_report.load(factory.paths.reports, "S-001")
     assert report is not None and report["summary"]
     t = report["totals"]
     assert (t["stories"], t["planned"], t["joined"], t["delivered"]) == (3, 2, 1, 3)
@@ -110,39 +110,39 @@ async def test_the_report_measures_each_story_and_what_was_not_planned(factory: 
     # the burn-up ends with everything done
     assert report["timeline"][-1]["DONE"] == 3
 
-    md = (factory.paths.reports / "SP-001.md").read_text()
-    assert "# Relatório do SP-001" in md and "Entrar e ver o mês" in md and "não medido" not in md
+    md = (factory.paths.reports / "S-001.md").read_text()
+    assert "# Relatório do S-001" in md and "Entrar e ver o mês" in md and "não medido" not in md
     assert (factory.paths.reports / ".gitignore").read_text().strip().endswith("*")
 
     # the inbox note carries the summary and leads to the report
     note = next(
-        m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint SP-001 concluído"
+        m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint S-001 concluído"
     )
-    assert note.sprint_id == "SP-001" and note.context == report["summary"]
+    assert note.sprint_id == "S-001" and note.context == report["summary"]
     assert "aba Sprints" in note.impact and note.executive_audit() == []
     await ctx.aclose()
 
 
 async def test_an_epic_is_not_counted_as_a_delivery(factory: Factory):
-    """tamagotchi SP-001: "4 de 5 entregues" counted S-002, split into an epic with no code of
+    """tamagotchi S-001: "4 de 5 entregues" counted S-002, split into an epic with no code of
     its own; its parts are the deliveries."""
     ctx = make_ctx(factory, dry_run=True)
     a, b, c = sprint_with_history(ctx)
     ctx.emit("story.split", story_id=a, children=[b])
     await MasterAgent(ctx).close_finished_sprints()
-    report = sprint_report.load(factory.paths.reports, "SP-001")
+    report = sprint_report.load(factory.paths.reports, "S-001")
     t = report["totals"]
     assert (t["stories"], t["delivered"], t["split"]) == (3, 2, 1)
     assert next(s for s in report["stories"] if s["id"] == a)["result"] == "split"
     assert "split into an epic" in sprint_report.summary_facts(report)
-    assert "dividida em épico" in (factory.paths.reports / "SP-001.md").read_text()
+    assert "dividida em épico" in (factory.paths.reports / "S-001.md").read_text()
     await ctx.aclose()
 
 
 async def test_a_sprint_before_the_trace_says_not_measured(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     sprint_with_history(ctx, traced=False)
-    sprint = SprintBoard(ctx.store, ctx.slug).get("SP-001")
+    sprint = SprintBoard(ctx.store, ctx.slug).get("S-001")
     report = sprint_report.measure(ctx.store, ctx.slug, sprint)
     assert report["measured"]["traced"] is False
     assert report["unplanned"]["tasks_added"] is None and report["totals"]["cuts"] is None
@@ -161,9 +161,9 @@ async def test_the_next_sprint_is_compared_with_the_one_before(factory: Factory)
     master.start_sprint([d])
     ctx.store.update_story(d, stage=Stage.DONE.value)
     await master.close_finished_sprints()
-    report = sprint_report.load(factory.paths.reports, "SP-002")
-    assert report["previous"]["id"] == "SP-001" and report["previous"]["totals"]["delivered"] == 3
-    assert "Comparação com o SP-001" in sprint_report.render_markdown(report)
+    report = sprint_report.load(factory.paths.reports, "S-002")
+    assert report["previous"]["id"] == "S-001" and report["previous"]["totals"]["delivered"] == 3
+    assert "Comparação com o S-001" in sprint_report.render_markdown(report)
     await ctx.aclose()
 
 
@@ -179,12 +179,12 @@ def summary_says(text: str):
 async def test_the_masters_summary_is_audited(factory: Factory):
     ctx = make_ctx(factory, summary_says("Entregamos tudo; o atraso veio de /Users/x/app.py."))
     sprint_with_history(ctx)
-    sprint = SprintBoard(ctx.store, ctx.slug).get("SP-001")
+    sprint = SprintBoard(ctx.store, ctx.slug).get("S-001")
     _, summary = await MasterAgent(ctx).write_sprint_report(sprint)
-    assert "/Users" not in summary and summary.startswith("O SP-001 entregou")  # code wrote it
-    good = make_ctx(factory, summary_says("O SP-001 entregou as três histórias."))
+    assert "/Users" not in summary and summary.startswith("O S-001 entregou")  # code wrote it
+    good = make_ctx(factory, summary_says("O S-001 entregou as três histórias."))
     _, summary = await MasterAgent(good).write_sprint_report(sprint)
-    assert summary == "O SP-001 entregou as três histórias."
+    assert summary == "O S-001 entregou as três histórias."
     await ctx.aclose()
     await good.aclose()
 
@@ -192,10 +192,10 @@ async def test_the_masters_summary_is_audited(factory: Factory):
 async def test_a_cancelled_sprint_is_reported_too(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     sprint_with_history(ctx)
-    sprint = SprintBoard(ctx.store, ctx.slug).close("SP-001", cancelled=True)
+    sprint = SprintBoard(ctx.store, ctx.slug).close("S-001", cancelled=True)
     report, _ = await MasterAgent(ctx).write_sprint_report(sprint)
     assert report["sprint"]["status"] == "cancelled"
-    assert (factory.paths.reports / "SP-001.md").is_file()
+    assert (factory.paths.reports / "S-001.md").is_file()
     await ctx.aclose()
 
 
@@ -203,16 +203,16 @@ def test_the_sprints_tab_and_the_card_marker(client):
     ctx = client.app.state.hub.get("demo-hq").ctx
     a, _, _ = sprint_with_history(ctx)
     listed = client.get(f"{BASE}/sprints").json()
-    assert listed[0]["id"] == "SP-001" and listed[0]["totals"]["stories"] == 3
-    live = client.get(f"{BASE}/sprints/SP-001/report").json()  # still running: measured now
+    assert listed[0]["id"] == "S-001" and listed[0]["totals"]["stories"] == 3
+    live = client.get(f"{BASE}/sprints/S-001/report").json()  # still running: measured now
     assert (
         live["saved"] is False
         and live["summary"] == ""
-        and "# Relatório do SP-001" in live["markdown"]
+        and "# Relatório do S-001" in live["markdown"]
     )
     cards = [c for col in client.get(f"{BASE}/overview").json()["columns"] for c in col["stories"]]
-    assert next(c for c in cards if c["id"] == a)["sprint_id"] == "SP-001"
-    assert client.get(f"{BASE}/stories/{a}").json()["sprints"] == ["SP-001"]
+    assert next(c for c in cards if c["id"] == a)["sprint_id"] == "S-001"
+    assert client.get(f"{BASE}/stories/{a}").json()["sprints"] == ["S-001"]
     assert client.get(f"{BASE}/sprints/SP-404/report").status_code == 404
 
 
@@ -224,14 +224,14 @@ def test_the_cli_prints_and_saves_the_report(factory: Factory):
 
     ctx = make_ctx(factory, dry_run=True)
     sprint_with_history(ctx)
-    SprintBoard(ctx.store, ctx.slug).close("SP-001")
+    SprintBoard(ctx.store, ctx.slug).close("S-001")
     asyncio.run(ctx.aclose())
     reopen = lambda *_a, **_k: Factory.open(Path(factory.paths.root))  # noqa: E731
     with mock.patch.object(ops, "resolve_factory", reopen):
         r = CliRunner().invoke(app, ["sprint", "report", "--dry-run"], env={"COLUMNS": "160"})
     assert r.exit_code == 0, r.output
-    assert "Relatório do SP-001" in r.output and "Resumo executivo" in r.output
-    assert (factory.paths.reports / "SP-001.json").is_file()
+    assert "Relatório do S-001" in r.output and "Resumo executivo" in r.output
+    assert (factory.paths.reports / "S-001.json").is_file()
 
 
 async def test_a_story_retired_as_covered_is_not_reported_as_returned_work(factory: Factory):
@@ -242,17 +242,17 @@ async def test_a_story_retired_as_covered_is_not_reported_as_returned_work(facto
     po = ProductOwnerAgent(ctx)
     x = po.add_item("Ações de cuidado").story_id
     board = SprintBoard(ctx.store, ctx.slug)
-    board.add(x, "SP-001")
+    board.add(x, "S-001")
     board.withdraw(x)
-    ctx.emit("sprint.adjusted", sprint_id="SP-001", joined=[], withdrawn=[x], restarted=[])
+    ctx.emit("sprint.adjusted", sprint_id="S-001", joined=[], withdrawn=[x], restarted=[])
     ctx.store.update_story(x, stage=Stage.CANCELLED.value)
     ctx.emit("backlog.retired", story_id=x, reason="coberta pela S-001")
     await MasterAgent(ctx).close_finished_sprints()
-    report = sprint_report.load(factory.paths.reports, "SP-001")
+    report = sprint_report.load(factory.paths.reports, "S-001")
     assert next(s for s in report["stories"] if s["id"] == x)["result"] == "retired"
     assert report["totals"]["withdrawn"] == 0 and report["totals"]["retired"] == 1
     assert "NOT missing work" in sprint_report.summary_facts(report)
-    md = (factory.paths.reports / "SP-001.md").read_text()
+    md = (factory.paths.reports / "S-001.md").read_text()
     assert "aposentada (coberta pela S-001)" in md and "Devolvidas ao backlog" not in md
     await ctx.aclose()
 
@@ -261,13 +261,13 @@ async def test_a_pause_while_a_sprint_closes_never_leaves_it_without_its_report(
     """SP-010 (06/10): the founder paused as the last story merged; the summary's model call
     raised the pause, which went past every `except Exception`, and the sprint stayed closed
     with no report and no inbox note."""
-    ctx = make_ctx(factory, summary_says("O SP-001 entregou as três histórias."))
+    ctx = make_ctx(factory, summary_says("O S-001 entregou as três histórias."))
     sprint_with_history(ctx)
     ctx.router.holding = True  # the pause: no new model call starts
     await MasterAgent(ctx).close_finished_sprints()
-    report = sprint_report.load(factory.paths.reports, "SP-001")
-    assert report is not None and report["summary"].startswith("O SP-001 entregou")  # in code
-    notes = [m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint SP-001 concluído"]
+    report = sprint_report.load(factory.paths.reports, "S-001")
+    assert report is not None and report["summary"].startswith("O S-001 entregou")  # in code
+    notes = [m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint S-001 concluído"]
     assert len(notes) == 1
     await ctx.aclose()
 
@@ -277,13 +277,13 @@ async def test_a_close_cut_short_is_reported_on_the_next_pass(factory: Factory):
 
     ctx = make_ctx(factory, dry_run=True)
     sprint_with_history(ctx)
-    SprintBoard(ctx.store, ctx.slug).close("SP-001")  # closed, then the process died
-    ctx.store.set(REPORT_PENDING + "SP-001", "1")
+    SprintBoard(ctx.store, ctx.slug).close("S-001")  # closed, then the process died
+    ctx.store.set(REPORT_PENDING + "S-001", "1")
     master = MasterAgent(ctx)
     await master.close_finished_sprints()
-    assert sprint_report.load(factory.paths.reports, "SP-001") is not None
+    assert sprint_report.load(factory.paths.reports, "S-001") is not None
     await master.close_finished_sprints()  # owed once: no second note
-    notes = [m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint SP-001 concluído"]
+    notes = [m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint S-001 concluído"]
     assert len(notes) == 1
     await ctx.aclose()
 
@@ -292,10 +292,10 @@ async def test_a_summary_that_denies_a_measured_fact_is_replaced(factory: Factor
     """SP-010: 'nenhum retrabalho nem espera pelo fundador' over 1h32 of founder wait."""
     ctx = make_ctx(factory, summary_says("Tudo certo, sem bloqueios nem espera pelo fundador."))
     sprint_with_history(ctx)
-    sprint = SprintBoard(ctx.store, ctx.slug).get("SP-001")
+    sprint = SprintBoard(ctx.store, ctx.slug).get("S-001")
     report, summary = await MasterAgent(ctx).write_sprint_report(sprint)
     assert report["totals"]["blocks"] > 0
-    assert summary.startswith("O SP-001 entregou")  # the summary written in code
+    assert summary.startswith("O S-001 entregou")  # the summary written in code
     assert sprint_report.denies_facts(report, "Houve 1 bloqueio e nenhum retrabalho.") == (
         ["rework"] if report["totals"]["rework"] else []
     )
@@ -312,8 +312,8 @@ async def test_two_passes_closing_the_same_sprint_send_one_report(factory: Facto
 
     ctx = make_ctx(factory, dry_run=True)
     sprint_with_history(ctx)
-    SprintBoard(ctx.store, ctx.slug).close("SP-001")
-    ctx.store.set(REPORT_PENDING + "SP-001", "1")
+    SprintBoard(ctx.store, ctx.slug).close("S-001")
+    ctx.store.set(REPORT_PENDING + "S-001", "1")
     real = MasterAgent.write_sprint_report
 
     async def slow(self, *a, **kw):  # the summary's model call takes a while
@@ -324,7 +324,7 @@ async def test_two_passes_closing_the_same_sprint_send_one_report(factory: Facto
         await asyncio.gather(
             MasterAgent(ctx).close_finished_sprints(), MasterAgent(ctx).close_finished_sprints()
         )
-    notes = [m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint SP-001 concluído"]
+    notes = [m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint S-001 concluído"]
     assert len(notes) == 1
     await ctx.aclose()
 

@@ -106,8 +106,10 @@ def build_route(
         route = with_preflight(route)
     if (
         complexity == Complexity.SIMPLE
-        or kind == StoryKind.BUGFIX
-        and complexity != Complexity.COMPLEX
+        or (
+            kind in (StoryKind.BUGFIX, StoryKind.DEBT, StoryKind.DOCS, StoryKind.UPKEEP)
+            and complexity != Complexity.COMPLEX
+        )
     ):
         route.remove("spec_review")  # cheap stories: the Inspector gate is enough
     return with_design(route) if design else route

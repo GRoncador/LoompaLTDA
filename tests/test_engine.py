@@ -110,8 +110,8 @@ async def test_dry_run_pipeline_delivers_and_founder_approves(factory: Factory):
     assert await Scheduler(ctx).run() == []  # nothing runs until a sprint starts
     master.start_sprint()
     done = await Scheduler(ctx).run()
-    assert sorted(done) == ["S-001", "S-002"]
-    for sid in ("S-001", "S-002"):
+    assert sorted(done) == ["SF-001", "SF-002"]
+    for sid in ("SF-001", "SF-002"):
         state = load_state(ctx, sid)
         assert state.stage == Stage.AWAITING_FOUNDER and state.blocked_reason == "delivery"
         assert (
@@ -134,32 +134,32 @@ async def test_dry_run_pipeline_delivers_and_founder_approves(factory: Factory):
     # stories are isolated: two worktrees, two branches, root untouched
     assert len(ctx.worktrees.list()) == 2 and not (factory.root / "loompa_dryrun").exists()
     # founder approves one delivery in the evening review
-    approve = next(m for m in msgs if m.story_id == "S-001")
+    approve = next(m for m in msgs if m.story_id == "SF-001")
     config = factory.paths.loompa / "config.yaml"
     config.write_text(config.read_text() + "# the founder's own edit\n")
     state = await Scheduler(ctx).aanswer(approve.id, FounderAnswer(option_key="approve"))
     assert state.stage == Stage.DONE and state.merged_sha
     assert (factory.root / "loompa_dryrun").is_dir()
     log = git("log", "--oneline", "-2", cwd=factory.root)
-    assert "docs(s-001)" in log.splitlines()[0] and "feat(s-001)" in log.splitlines()[1]
+    assert "docs(sf-001)" in log.splitlines()[0] and "feat(sf-001)" in log.splitlines()[1]
     # the merged story's record went in with it (plan 8.6.6); the founder's edit did not
     tracked = git("ls-files", ".loompa", cwd=factory.root).split()
-    assert ".loompa/specs/S-001/spec.md" in tracked and ".loompa/specs/S-002/spec.md" not in tracked
+    assert ".loompa/specs/SF-001/spec.md" in tracked and ".loompa/specs/SF-002/spec.md" not in tracked
     assert ".loompa/config.yaml" in git("status", "--porcelain", cwd=factory.root)
-    assert ctx.worktrees.get("S-001") is None and ctx.worktrees.get("S-002") is not None
+    assert ctx.worktrees.get("SF-001") is None and ctx.worktrees.get("SF-002") is not None
     # the merged story's branch is gone; the other story's stays with its worktree
     branches = git("branch", "--list", "loompa/*", "--format=%(refname:short)", cwd=factory.root)
-    assert not any(b.startswith("loompa/s-001") for b in branches.split())
-    assert any(b.startswith("loompa/s-002") for b in branches.split())
+    assert not any(b.startswith("loompa/sf-001") for b in branches.split())
+    assert any(b.startswith("loompa/sf-002") for b in branches.split())
     # and asks for changes on the other
-    changes = next(m for m in msgs if m.story_id == "S-002")
+    changes = next(m for m in msgs if m.story_id == "SF-002")
     state = await Scheduler(ctx).aanswer(
         changes.id, FounderAnswer(option_key="changes", text="quero também o formato Excel")
     )
     assert state.stage == Stage.DEV and "Excel" in state.founder_notes[0]
-    assert ctx.store.checkpoints("S-002")[-1]["node"] == "founder_answer"
+    assert ctx.store.checkpoints("SF-002")[-1]["node"] == "founder_answer"
     # usage was metered per story
-    assert ctx.store.usage_totals(factory.slug, story_id="S-001")["calls"] >= 3
+    assert ctx.store.usage_totals(factory.slug, story_id="SF-001")["calls"] >= 3
     await ctx.aclose()
 
 
@@ -2045,10 +2045,10 @@ async def test_a_sprint_that_ran_restarts_as_a_copy(factory: Factory):
     board = SprintBoard(ctx.store, ctx.slug)
     assert new_id == f"{sprint.id}B" and board.get(sprint.id).status == SprintStatus.CANCELLED
     fresh = board.get(new_id)
-    assert fresh.status == SprintStatus.RUNNING and fresh.story_ids == ["S-001B"]
+    assert fresh.status == SprintStatus.RUNNING and fresh.story_ids == ["SF-001B"]
     outcome = _json.loads(ctx.store.get(f"sprint_outcome:{sprint.id}"))
     assert outcome["as"] == new_id and outcome["reason"] == "outra abordagem"
-    assert board.get(sprint.id).story_ids == ["S-001"]  # the original keeps what it spent
+    assert board.get(sprint.id).story_ids == ["SF-001"]  # the original keeps what it spent
     await ctx.aclose()
 
 

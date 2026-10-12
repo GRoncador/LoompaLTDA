@@ -13,28 +13,28 @@ def test_meeting_run_inbox_dry_run(git_repo: Path, hub, monkeypatch):
     assert runner.invoke(app, ["init", ".", "--yes", "--name", "Ops"]).exit_code == 0
     r = runner.invoke(app, ["meeting", "Cadastro de clientes; Relatório mensal", "--dry-run"])
     assert r.exit_code == 0, r.stdout
-    assert "S-001" in r.stdout and "S-002" in r.stdout and "loompa sprint start" in r.stdout
+    assert "SF-001" in r.stdout and "SF-002" in r.stdout and "loompa sprint start" in r.stdout
     r = runner.invoke(app, ["run", "--dry-run"])  # the backlog waits for a sprint
     assert r.exit_code == 0 and "0 histórias processadas" in r.stdout, r.stdout
     r = runner.invoke(app, ["sprint", "start", "--dry-run", "--goal", "Primeira entrega"])
-    assert r.exit_code == 0 and "SP-001 iniciado" in r.stdout, r.stdout
+    assert r.exit_code == 0 and "S-001 iniciado" in r.stdout, r.stdout
     r = runner.invoke(app, ["sprint", "start", "--dry-run"])  # one sprint at a time (ADR-0018)
     assert r.exit_code == 1 and "só um sprint roda por vez" in " ".join(r.stdout.split())
     r = runner.invoke(app, ["run", "--dry-run"])
     assert r.exit_code == 0, r.stdout
     assert "2 histórias processadas" in r.stdout
     r = runner.invoke(app, ["sprint", "status"])
-    assert r.exit_code == 0 and "SP-001" in r.stdout and "rodando" in r.stdout
+    assert r.exit_code == 0 and "S-001" in r.stdout and "rodando" in r.stdout
     out = " ".join(r.stdout.split())
     assert "aguardando decisão" in out and "Primeira entrega" in out
     r = runner.invoke(app, ["inbox", "list"])
-    assert r.exit_code == 0 and "DELIVERY" in r.stdout and "S-001" in r.stdout
+    assert r.exit_code == 0 and "DELIVERY" in r.stdout and "SF-001" in r.stdout
     msg_id = r.stdout.split("DELIVERY · ")[1].split(" ")[0]
     r = runner.invoke(app, ["inbox", "reply", msg_id, "--option", "approve", "--dry-run"])
     assert r.exit_code == 0 and "DONE" in r.stdout
     r = runner.invoke(app, ["status"])
     assert r.exit_code == 0 and "Kanban" in r.stdout
-    assert "Entregas para revisar: 1" in r.stdout  # S-002 is still waiting for a look
+    assert "Entregas para revisar: 1" in r.stdout  # SF-002 is still waiting for a look
     r = runner.invoke(app, ["report"])
     assert r.exit_code == 0 and "Resumo do dia" in r.stdout
     r = runner.invoke(app, ["kaizen"])

@@ -500,15 +500,18 @@ class Store:
             (*fields.values(), factory, signature),
         )
 
-    def next_story_id(self, factory: str) -> str:
-        return f"S-{self._next_number('stories', 'S-', factory):03d}"
+    def next_story_id(self, factory: str, kind: str = "feature") -> str:
+        from loompa.engine.state import story_prefix
+
+        prefix = story_prefix(kind)
+        return f"{prefix}-{self._next_number('stories', f'{prefix}-', factory):03d}"
 
     def next_restart_id(self, old_id: str, table: str = "stories") -> str:
         """The id of a story (or sprint) started over as a fresh copy: the same number with the
-        next letter (S-061 → S-061B → S-061C), so the lineage reads in the id and the original
+        next letter (SF-061 → SF-061B → SF-061C), so the lineage reads in the id and the original
         keeps its history and cost. `_next_number` reads only the digits, so ordinary ids go on
         from the highest number as before."""
-        m = re.fullmatch(r"((?:S|SP)-\d+)([A-Z]?)", old_id)
+        m = re.fullmatch(r"((?:[A-Z]{1,3})-\d+)([A-Z]?)", old_id)
         if m is None:
             raise ValueError(f"id inesperado: {old_id}")
         base, letter = m.groups()
@@ -1020,7 +1023,18 @@ class Store:
 
     # ------------------------------------------------------------------ sprints
     def next_sprint_id(self, factory: str) -> str:
-        return f"SP-{self._next_number('sprints', 'SP-', factory):03d}"
+        # Sprints are numbered with S- (plan 2026-10, ADR-0049). Check both S- and historical SP-
+        # so existing factories (e.g. tamagotchi at SP-014) continue seamlessly to S-015 without resetting.
+        rows = self._q(
+            "SELECT id FROM sprints WHERE factory = ? AND (id LIKE 'S-%' OR id LIKE 'SP-%')",
+            (factory,),
+        )
+        highest = 0
+        for r in rows:
+            m = re.match(r"^(?:S|SP)-(\d+)", r["id"])
+            if m:
+                highest = max(highest, int(m.group(1)))
+        return f"S-{highest + 1:03d}"
 
     def put_sprint(self, sprint: dict[str, Any]) -> None:
         row = {**sprint, "story_ids_json": json.dumps(sprint["story_ids"])}

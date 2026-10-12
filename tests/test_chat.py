@@ -74,12 +74,12 @@ def test_a_sprint_meeting_over_the_api(client: TestClient):
     assert r.status_code == 200
     assert client.get(f"{BASE}/overview").json()["factory"]["engine"] is False
     result = r.json()["result"]
-    assert result["created"] == ["S-001", "S-002", "S-003"] and result["sprint_id"] == "SP-001"
+    assert result["created"] == ["SF-001", "SF-002", "SF-003"] and result["sprint_id"] == "S-001"
     assert r.json()["conversation"]["status"] == "committed"
     ov = client.get(f"{BASE}/overview").json()
-    assert ov["sprint"]["id"] == "SP-001" and ov["sprint"]["goal"] == "Meta"
-    assert ov["sprint"]["story_ids"] == ["S-001", "S-003"]  # D2 stayed out of the sprint
-    assert [s["id"] for s in column(ov, "BACKLOG")] == ["S-002"] and ov["conversations"] == []
+    assert ov["sprint"]["id"] == "S-001" and ov["sprint"]["goal"] == "Meta"
+    assert ov["sprint"]["story_ids"] == ["SF-001", "SF-003"]  # D2 stayed out of the sprint
+    assert [s["id"] for s in column(ov, "BACKLOG")] == ["SF-002"] and ov["conversations"] == []
 
     assert (
         client.post(f"{BASE}/conversations/{cid}/messages", json={"text": "x"}).status_code == 409
@@ -122,7 +122,7 @@ def test_a_brainstorm_over_the_api_ends_in_the_backlog(client: TestClient):
     )
     assert r.json()["conversation"]["draft"]["split"][0]["priority"] == 1
     r = client.post(f"{BASE}/conversations/{cid}/commit", json={})
-    assert r.status_code == 200 and r.json()["result"]["created"] == ["S-001"]
+    assert r.status_code == 200 and r.json()["result"]["created"] == ["SF-001"]
     assert r.json()["conversation"]["status"] == "committed"
     ov = client.get(f"{BASE}/overview").json()
     assert [s["origin"] for s in column(ov, "BACKLOG")] == ["brainstorm"]
@@ -158,7 +158,7 @@ def test_conversation_errors_are_plain_http_errors(client: TestClient):
 
 def test_the_morning_meeting_endpoint_keeps_its_shape(client: TestClient):
     r = client.post(f"{BASE}/meeting", json={"goals": "Tela de login; Exportar CSV"})
-    assert [s["id"] for s in r.json()["stories"]] == ["S-001", "S-002"]
+    assert [s["id"] for s in r.json()["stories"]] == ["SF-001", "SF-002"]
     history = client.get(f"{BASE}/conversations").json()
     assert [(c["id"], c["status"]) for c in history] == [("C-001", "committed")]
 
@@ -185,10 +185,10 @@ def test_chat_meeting_starts_a_sprint_from_the_terminal(git_repo: Path, hub, mon
     # the sprint waits for the Product Owner's proposal (ADR-0017)
     assert "peça a proposta do Product Owner" in r.stdout
     assert "Product Owner Loompa" in r.stdout and "Simulação: mantive o rascunho" in r.stdout
-    assert "SP-001 iniciado" in r.stdout and "loompa run" in r.stdout
+    assert "S-001 iniciado" in r.stdout and "loompa run" in r.stdout
     r = runner.invoke(app, ["sprint", "status"])
-    assert "SP-001" in r.stdout and "Primeira entrega" in r.stdout and "S-001" in r.stdout
-    assert "S-002" not in r.stdout  # the dropped card never became a story
+    assert "S-001" in r.stdout and "Primeira entrega" in r.stdout and "SF-001" in r.stdout
+    assert "SF-002" not in r.stdout  # the dropped card never became a story
     r = runner.invoke(app, ["chat", "list", "--all"])
     assert "salva" in r.stdout and "C-001" in r.stdout
 
@@ -204,7 +204,7 @@ def test_a_chat_can_be_left_and_resumed(git_repo: Path, hub, monkeypatch):
     )
     assert r.exit_code == 0, r.stdout
     assert "Login" in r.stdout and "Comando desconhecido" in r.stdout
-    assert "backlog atualizado (S-001, S-002)" in r.stdout
+    assert "backlog atualizado (SF-001, SF-002)" in r.stdout
     r = runner.invoke(app, ["chat", "resume", "C-001", "--dry-run"])
     assert r.exit_code == 1 and "já foi encerrada" in r.stdout
     r = runner.invoke(app, ["chat", "list"])
@@ -231,7 +231,7 @@ def test_chat_brainstorm_sends_ideas_through_the_product_owner(git_repo: Path, h
     assert "Comando desconhecido" in r.stdout  # a brainstorm has no /sprint
     assert "aprove o rumo" in r.stdout  # no second OK before the first
     assert "Proposta do Product Owner" in r.stdout
-    assert "backlog atualizado (S-001)" in r.stdout
+    assert "backlog atualizado (SF-001)" in r.stdout
     r = runner.invoke(app, ["status"])
     assert r.exit_code == 0 and "Kanban" in r.stdout
 

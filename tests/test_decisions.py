@@ -67,7 +67,7 @@ async def test_delivery_offers_each_finding_as_its_own_decision(factory: Factory
     assert msg.executive_audit() == [] and [o.key for o in msg.options] == ["approve", "changes"]
     by_id = {d.id: d for d in msg.decisions}
     assert [o.key for o in by_id[bug].options] == ["backlog", "sprint", "drop"]
-    assert by_id[bug].options[1].label == "Incluir neste sprint (SP-001)"  # never the next one
+    assert by_id[bug].options[1].label == "Incluir neste sprint (S-001)"  # never the next one
     # the backlog is always the recommendation (ADR-0036 §7): one click on "Aprovar" put four
     # findings into tamagotchi SP-013 when collateral bugs recommended the sprint
     assert next(o for o in by_id[bug].options if o.recommended).key == "backlog"

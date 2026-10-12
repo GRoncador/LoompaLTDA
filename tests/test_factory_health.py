@@ -193,12 +193,12 @@ async def test_a_sprint_close_scans_the_factory_and_the_report_points_to_it(fact
     msg.title = "Revise o merge do worktree"  # jargon the founder should never have read
     ctx.store.put_message(msg)
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="approve"))
-    assert SprintBoard(ctx.store, factory.slug).get("SP-001").status == "closed"
+    assert SprintBoard(ctx.store, factory.slug).get("S-001").status == "closed"
     scans = hub_book().scans(factory.slug)
-    assert len(scans) == 1 and scans[0]["sprint_id"] == "SP-001"
-    report = json.loads((factory.paths.reports / "SP-001.json").read_text())
+    assert len(scans) == 1 and scans[0]["sprint_id"] == "S-001"
+    report = json.loads((factory.paths.reports / "S-001.json").read_text())
     assert any(f["signature"] == "comms.jargon:jargon" for f in report["factory"])
-    assert "Achados da fábrica neste sprint" in (factory.paths.reports / "SP-001.md").read_text()
+    assert "Achados da fábrica neste sprint" in (factory.paths.reports / "S-001.md").read_text()
     await ctx.aclose()
 
 

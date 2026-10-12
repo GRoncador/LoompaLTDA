@@ -61,7 +61,7 @@ async def test_only_one_sprint_runs_at_a_time(factory: Factory):
     planned = board.add(later)  # assembling the next one is fine
     with pytest.raises(SprintError, match="só um sprint roda por vez"):
         board.start(planned.id)
-    await finish(ctx, "SP-001")
+    await finish(ctx, "S-001")
     assert MasterAgent(ctx).start_sprint().id == planned.id
     ctx.close()
 
@@ -79,11 +79,11 @@ async def test_a_story_sent_back_to_the_backlog_leaves_the_running_sprint(factor
 
     save_state(ctx, state, "block")
     await Scheduler(ctx).aanswer(state.blocked_message_id, FounderAnswer(option_key="skip"))
-    sprint = SprintBoard(ctx.store, ctx.slug).get("SP-001")
+    sprint = SprintBoard(ctx.store, ctx.slug).get("S-001")
     assert sprint.story_ids == [b] and ctx.store.get_story(a)["stage"] == Stage.BACKLOG
     ctx.store.update_story(b, stage=Stage.DONE.value)
     await MasterAgent(ctx).close_finished_sprints()
-    assert SprintBoard(ctx.store, ctx.slug).get("SP-001").status == SprintStatus.CLOSED
+    assert SprintBoard(ctx.store, ctx.slug).get("S-001").status == SprintStatus.CLOSED
     await ctx.aclose()
 
 
@@ -97,7 +97,7 @@ async def test_with_a_sprint_running_the_meeting_asks_what_it_is_about(factory: 
     conv = chats.open(ConversationKind.MEETING)
     assert conv.mode is None and conv.draft.items == []
     text = await chats.brief(conv.id)
-    assert "O SP-001 está rodando" in text and "pré-montar o próximo" in text
+    assert "O S-001 está rodando" in text and "pré-montar o próximo" in text
     for attempt in (
         lambda: chats.say(conv.id, "oi"),
         lambda: chats.propose(conv.id),
@@ -108,9 +108,9 @@ async def test_with_a_sprint_running_the_meeting_asks_what_it_is_about(factory: 
     with pytest.raises(ConversationError, match="escolha primeiro"):
         chats.edit(conv.id, [])
     conv = chats.choose(conv.id, MeetingMode.CURRENT)
-    assert conv.mode == MeetingMode.CURRENT and conv.draft.members == ["S-001"]
-    assert [(i.key, i.in_sprint, i.stage) for i in conv.draft.items] == [("S-001", True, "SPEC")]
-    assert "vamos olhar o SP-001" in conv.turns[-1].text
+    assert conv.mode == MeetingMode.CURRENT and conv.draft.members == ["SF-001"]
+    assert [(i.key, i.in_sprint, i.stage) for i in conv.draft.items] == [("SF-001", True, "SPEC")]
+    assert "vamos olhar o S-001" in conv.turns[-1].text
     with pytest.raises(ConversationError, match="já sabe"):
         chats.choose(conv.id, MeetingMode.NEXT)
     await ctx.aclose()
@@ -126,10 +126,10 @@ async def test_adjusting_the_running_sprint(factory: Factory):
                 {
                     "reply": "Tiro o relatório, recomeço o login e trago a exportação.",
                     "ops": [
-                        {"op": "update", "ref": "S-002", "in_sprint": False},
-                        {"op": "restart", "ref": "S-001", "reason": "usar a tabela nova"},
-                        {"op": "update", "ref": "S-004", "in_sprint": True},
-                        {"op": "restart", "ref": "S-004"},  # not in the sprint: refused
+                        {"op": "update", "ref": "SF-002", "in_sprint": False},
+                        {"op": "restart", "ref": "SF-001", "reason": "usar a tabela nova"},
+                        {"op": "update", "ref": "SF-004", "in_sprint": True},
+                        {"op": "restart", "ref": "SF-004"},  # not in the sprint: refused
                     ],
                 }
             )
@@ -137,14 +137,14 @@ async def test_adjusting_the_running_sprint(factory: Factory):
 
     ctx = make_ctx(factory, script)
     a, b, c = running_sprint(ctx, "Login", "Relatório", "Perfil")
-    waiting = ProductOwnerAgent(ctx).add_item("Exportar CSV").story_id  # S-004
+    waiting = ProductOwnerAgent(ctx).add_item("Exportar CSV").story_id  # SF-004
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
     chats.choose(conv.id, MeetingMode.CURRENT)
     turn = await chats.say(conv.id, "quero tirar o relatório e recomeçar o login")
     assert "não está no sprint em andamento" in " ".join(turn.ignored)
     assert (
-        "## Running sprint SP-001" in seen[0] and 'S-002 · SPEC · intake · "Relatório"' in seen[0]
+        "## Running sprint S-001" in seen[0] and 'SF-002 · SPEC · intake · "Relatório"' in seen[0]
     )
     # whatever joins a running sprint is reviewed by the Product Owner first
     with pytest.raises(ConversationError, match="avaliação dele"):
@@ -161,14 +161,14 @@ async def test_adjusting_the_running_sprint(factory: Factory):
         lock.release()
     result = await chats.commit(conv.id)
     assert result.withdrawn == [b] and result.restarted == [a] and result.joined == [waiting]
-    sprint = SprintBoard(ctx.store, ctx.slug).get("SP-001")
+    sprint = SprintBoard(ctx.store, ctx.slug).get("S-001")
     assert sprint.status == SprintStatus.RUNNING and sprint.story_ids == [a, c, waiting]
     assert ctx.store.get_story(b)["stage"] == Stage.BACKLOG
     assert ctx.store.get_story(waiting)["stage"] == Stage.SPEC  # admitted into the sprint
     restarted = load_state(ctx, a)
     assert restarted.phase == "intake" and "usar a tabela nova" in restarted.founder_notes
     conv = chats.board.require(conv.id, open_only=False)
-    assert "SP-001 ajustado" in conv.turns[-1].text and conv.result["joined"] == [waiting]
+    assert "S-001 ajustado" in conv.turns[-1].text and conv.result["joined"] == [waiting]
     await ctx.aclose()
 
 
@@ -188,12 +188,12 @@ async def test_cancelling_the_running_sprint(factory: Factory):
     assert chats.board.require(conv.id).draft.cancel_sprint
     result = await chats.commit(conv.id)
     assert result.withdrawn == [b]
-    sprint = SprintBoard(ctx.store, ctx.slug).get("SP-001")
+    sprint = SprintBoard(ctx.store, ctx.slug).get("S-001")
     assert sprint.status == SprintStatus.CANCELLED and sprint.story_ids == [a, b]  # the record
     assert ctx.store.get_story(b)["stage"] == Stage.BACKLOG
     assert ctx.store.get_story(a)["stage"] == Stage.DONE
-    assert "SP-001 foi cancelado" in chats.board.require(conv.id, open_only=False).turns[-1].text
-    assert MasterAgent(ctx).start_sprint([b]).id == "SP-002"  # nothing runs: a new one may start
+    assert "S-001 foi cancelado" in chats.board.require(conv.id, open_only=False).turns[-1].text
+    assert MasterAgent(ctx).start_sprint([b]).id == "S-002"  # nothing runs: a new one may start
     await ctx.aclose()
 
 
@@ -202,7 +202,7 @@ async def test_restart_and_cancel_belong_to_a_meeting_about_the_running_sprint(f
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
     assert conv.mode == MeetingMode.NEXT  # nothing running: it plans the next sprint
-    report = chats.edit(conv.id, [{"op": "cancel_sprint"}, {"op": "restart", "ref": "S-001"}])
+    report = chats.edit(conv.id, [{"op": "cancel_sprint"}, {"op": "restart", "ref": "SF-001"}])
     assert len(report.ignored) == 2 and not chats.board.require(conv.id).draft.cancel_sprint
     await ctx.aclose()
 
@@ -216,7 +216,7 @@ async def test_the_next_sprint_is_assembled_then_reviewed_and_started(factory: F
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
     conv = chats.choose(conv.id, MeetingMode.NEXT)
-    assert "fica esperando o SP-001 terminar" in conv.turns[-1].text
+    assert "fica esperando o S-001 terminar" in conv.turns[-1].text
     await chats.say(conv.id, "Relatório; Exportar CSV")
     with pytest.raises(ConversationError, match="só um sprint roda por vez"):
         await chats.commit(conv.id, start_sprint=True)
@@ -226,16 +226,16 @@ async def test_the_next_sprint_is_assembled_then_reviewed_and_started(factory: F
     result = await chats.commit(conv.id, plan_next=True, goal="Relatórios")
     board = SprintBoard(ctx.store, ctx.slug)
     planned = board.get(result.sprint_id)
-    assert planned.status == SprintStatus.OPEN and planned.story_ids == ["S-002", "S-003"]
-    assert planned.goal == "Relatórios" and board.running().id == "SP-001"
+    assert planned.status == SprintStatus.OPEN and planned.story_ids == ["SF-002", "SF-003"]
+    assert planned.goal == "Relatórios" and board.running().id == "S-001"
     assert {ctx.store.get_story(s)["stage"] for s in planned.story_ids} == {Stage.BACKLOG}
     closing = chats.board.require(conv.id, open_only=False).turns[-1].text
     assert "está montado" in closing and "abra uma reunião de sprint" in closing
 
     # the running sprint ends: nothing starts by itself, the founder is told how to go on
-    await finish(ctx, "SP-001")
+    await finish(ctx, "S-001")
     assert board.running() is None and board.get(planned.id).status == SprintStatus.OPEN
-    note = [m for m in ctx.store.list_messages(ctx.slug) if "SP-001 concluído" in m.title][0]
+    note = [m for m in ctx.store.list_messages(ctx.slug) if "S-001 concluído" in m.title][0]
     assert f"O {planned.id} já está montado" in note.impact
 
     # the next meeting is there to review and start it
@@ -244,7 +244,7 @@ async def test_the_next_sprint_is_assembled_then_reviewed_and_started(factory: F
     assert f"O {planned.id} já está montado com 2 histórias" in text
     conv = chats.board.require(conv.id)
     assert conv.mode == MeetingMode.NEXT and conv.draft.sprint_id == planned.id
-    assert [(i.key, i.in_sprint) for i in conv.draft.items] == [("S-002", True), ("S-003", True)]
+    assert [(i.key, i.in_sprint) for i in conv.draft.items] == [("SF-002", True), ("SF-003", True)]
     assert conv.draft.goal == "Relatórios"
     await chats.propose(conv.id)
     result = await chats.commit(conv.id, start_sprint=True)
@@ -270,7 +270,7 @@ def test_the_meeting_api_offers_the_choice_and_applies_it(client):
     body = client.post(f"{BASE}/conversations", json={"kind": "meeting"}).json()
     cid = body["conversation"]["id"]
     assert body["conversation"]["mode"] is None
-    assert body["sprints"]["running"]["id"] == "SP-001" and body["sprints"]["planned"] is None
+    assert body["sprints"]["running"]["id"] == "S-001" and body["sprints"]["planned"] is None
     r = client.post(f"{BASE}/conversations/{cid}/messages", json={"text": "oi"})
     assert r.status_code == 409 and "escolha primeiro" in r.json()["detail"]
     body = client.post(f"{BASE}/conversations/{cid}/mode", json={"mode": "current"}).json()
@@ -292,32 +292,34 @@ def test_the_meeting_api_offers_the_choice_and_applies_it(client):
     )
     client.post(f"{BASE}/conversations/{oid}/propose")
     r = client.post(f"{BASE}/conversations/{oid}/commit", json={"plan_next": True})
-    assert r.status_code == 200 and r.json()["result"]["sprint_id"] == "SP-002"
+    assert r.status_code == 200 and r.json()["result"]["sprint_id"] == "S-002"
     ov = client.get(f"{BASE}/overview").json()
-    assert ov["sprint"]["id"] == "SP-001" and ov["next_sprint"]["story_ids"] == [b]
+    assert ov["sprint"]["id"] == "S-001" and ov["next_sprint"]["story_ids"] == [b]
 
 
 def test_the_terminal_meeting_asks_too(git_repo, hub, monkeypatch):
+    import loompa.cli.chat  # noqa: F401
     from loompa.cli.main import app
     from test_chat import init_factory, runner
 
     init_factory(git_repo, monkeypatch)
     for title in ("Login", "Relatório"):
-        assert runner.invoke(app, ["story", "add", title, "--dry-run"]).exit_code == 0
+        res = runner.invoke(app, ["story", "add", title, "--dry-run"])
+        assert res.exit_code == 0, f"code={res.exit_code} out={res.output!r} exc={res.exception!r}"
     assert runner.invoke(app, ["sprint", "start", "--dry-run"]).exit_code == 0
     r = runner.invoke(
         app,
         ["chat", "meeting", "--dry-run"],
-        input="tira o relatório\n/atual\n/excluir S-002\n/sprint\n/aplicar\n",
+        input="tira o relatório\n/atual\n/excluir SF-002\n/sprint\n/aplicar\n",
     )
     assert r.exit_code == 0, r.stdout
     out = " ".join(r.stdout.replace("│", " ").split())  # Rich wraps the panels
-    assert "O SP-001 está rodando" in out and "/atual" in out
+    assert "O S-001 está rodando" in out and "/atual" in out
     assert "escolha primeiro" in out  # a message before the choice is not lost silently
-    assert "vamos olhar o SP-001" in out and "Comando desconhecido" in out  # no /sprint here
-    assert "voltaram ao backlog: S-002" in out
+    assert "vamos olhar o S-001" in out and "Comando desconhecido" in out  # no /sprint here
+    assert "voltaram ao backlog: SF-002" in out
     r = runner.invoke(app, ["sprint", "status"])
-    assert "S-001" in r.stdout and "S-002" not in r.stdout
+    assert "SF-001" in r.stdout and "SF-002" not in r.stdout
 
 
 def test_a_proposal_finished_after_the_founder_left_reaches_the_inbox(client):
@@ -386,7 +388,7 @@ async def test_the_meetings_ok_leaves_the_ranking_owed_and_done_once(factory: Fa
     po.add_item("Tema escuro")  # two cards left waiting: there is an order to rank
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    chats.edit(conv.id, [{"op": "update", "ref": "S-001", "in_sprint": True}])
+    chats.edit(conv.id, [{"op": "update", "ref": "SF-001", "in_sprint": True}])
     await chats.propose(conv.id)
     result = await chats.commit(conv.id, start_sprint=True, rank_later=True)
     assert result.sprint_id and ctx.store.get(RERANK_PENDING) == "1"

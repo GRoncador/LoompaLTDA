@@ -237,15 +237,15 @@ async def test_the_draft_evolves_over_turns_and_committing_starts_the_sprint(fac
         await chats.commit(conv.id, start_sprint=True)  # never the first act of a meeting
     await chats.propose(conv.id)
     result = await chats.commit(conv.id, start_sprint=True)
-    assert result.created == ["S-001"] and result.sprint_id == "SP-001"
-    story = ctx.store.get_story("S-001")
+    assert result.created == ["SF-001"] and result.sprint_id == "S-001"
+    story = ctx.store.get_story("SF-001")
     assert story["stage"] == Stage.SPEC and story["origin"] == "founder"  # admitted by the PO
-    sprint = SprintBoard(ctx.store, factory.slug).get("SP-001")
+    sprint = SprintBoard(ctx.store, factory.slug).get("S-001")
     assert sprint.status == SprintStatus.RUNNING and sprint.goal == "Entrar no sistema"
-    assert sprint.story_ids == ["S-001"]
+    assert sprint.story_ids == ["SF-001"]
     conv = chats.board.require(conv.id, open_only=False)
-    assert conv.status == ConversationStatus.COMMITTED and conv.result["sprint_id"] == "SP-001"
-    assert "sprint SP-001 começou" in conv.turns[-1].text
+    assert conv.status == ConversationStatus.COMMITTED and conv.result["sprint_id"] == "S-001"
+    assert "sprint S-001 começou" in conv.turns[-1].text
     assert events(ctx, "conversation.committed")
     with pytest.raises(ConversationError, match="já foi encerrada"):
         await chats.say(conv.id, "mais uma coisa")
@@ -258,7 +258,7 @@ async def test_saving_without_a_sprint_only_fills_the_backlog(factory: Factory):
     conv = chats.open(ConversationKind.MEETING)
     await chats.say(conv.id, "Login; CSV")
     result = await chats.commit(conv.id)
-    assert result.created == ["S-001", "S-002"] and result.sprint_id is None
+    assert result.created == ["SF-001", "SF-002"] and result.sprint_id is None
     assert {s["stage"] for s in ctx.store.list_stories(factory.slug)} == {Stage.BACKLOG}
     assert Scheduler(ctx).runnable() == []
     assert SprintBoard(ctx.store, factory.slug).sprints() == []
@@ -272,7 +272,7 @@ async def test_existing_cards_join_the_sprint_and_change_priority_through_the_po
         {
             "reply": "Puxei o card e criei outro.",
             "ops": [
-                {"op": "update", "ref": "S-001", "in_sprint": True, "priority": 1},
+                {"op": "update", "ref": "SF-001", "in_sprint": True, "priority": 1},
                 add("Login", in_sprint=True),
             ],
         }
@@ -286,17 +286,17 @@ async def test_existing_cards_join_the_sprint_and_change_priority_through_the_po
     await chats.say(conv.id, "Quero o relatório e um login")
     await chats.propose(conv.id)
     result = await chats.commit(conv.id, start_sprint=True, goal="Meta")
-    assert result.existing == ["S-001"] and result.created == ["S-003"]
-    assert ctx.store.get_story("S-001")["priority"] == 100  # re-ranked by the Product Owner
+    assert result.existing == ["SF-001"] and result.created == ["SF-003"]
+    assert ctx.store.get_story("SF-001")["priority"] == 100  # re-ranked by the Product Owner
     board = SprintBoard(ctx.store, factory.slug)
-    assert board.get("SP-001").story_ids == ["S-001", "S-003"]
-    assert ctx.store.get_story("S-002")["stage"] == Stage.BACKLOG  # untouched card stays put
+    assert board.get("S-001").story_ids == ["SF-001", "SF-003"]
+    assert ctx.store.get_story("SF-002")["stage"] == Stage.BACKLOG  # untouched card stays put
     await ctx.aclose()
 
 
 async def test_commit_checks_everything_before_it_writes(factory: Factory):
     script = turn_script(
-        {"reply": "ok", "ops": [{"op": "update", "ref": "S-001", "in_sprint": True}]},
+        {"reply": "ok", "ops": [{"op": "update", "ref": "SF-001", "in_sprint": True}]},
         {"reply": "ok", "ops": [add("Nova", in_sprint=True)]},
     )
     ctx = make_ctx(factory, script)
@@ -305,13 +305,13 @@ async def test_commit_checks_everything_before_it_writes(factory: Factory):
     conv = chats.open(ConversationKind.MEETING)
     with pytest.raises(ConversationError, match="rascunho está vazio"):
         await chats.commit(conv.id)
-    await chats.say(conv.id, "puxe o S-001")
+    await chats.say(conv.id, "puxe o SF-001")
     await chats.say(conv.id, "e crie uma nova")
     await chats.propose(conv.id)
-    ProductOwnerAgent(ctx).admit("S-001")  # someone else started it in the meantime
-    with pytest.raises(ConversationError, match="S-001 não está mais esperando"):
+    ProductOwnerAgent(ctx).admit("SF-001")  # someone else started it in the meantime
+    with pytest.raises(ConversationError, match="SF-001 não está mais esperando"):
         await chats.commit(conv.id, start_sprint=True)
-    assert [s["id"] for s in ctx.store.list_stories(factory.slug)] == ["S-001"]  # no half-commit
+    assert [s["id"] for s in ctx.store.list_stories(factory.slug)] == ["SF-001"]  # no half-commit
     assert chats.board.require(conv.id).open
     conv = chats.open(ConversationKind.MEETING)
     await chats.say(conv.id, "Login; CSV")  # dry-run marks them for the sprint
@@ -334,7 +334,7 @@ async def test_a_sprint_never_sweeps_in_the_backlog_when_every_pick_was_taken(fa
     with pytest.raises(ConversationError, match="nenhuma das histórias do sprint"):
         await chats.commit(conv.id, start_sprint=True)
     assert SprintBoard(ctx.store, factory.slug).sprints() == []
-    assert ctx.store.get_story("S-001")["stage"] == Stage.BACKLOG  # "Outro card" stayed put
+    assert ctx.store.get_story("SF-001")["stage"] == Stage.BACKLOG  # "Outro card" stayed put
     assert chats.board.require(conv.id).open
     await ctx.aclose()
 
@@ -426,14 +426,14 @@ async def test_the_morning_meeting_is_a_one_turn_session(factory: Factory):
     ctx = make_ctx(factory, script)
     result = await MasterAgent(ctx).meeting("Quero cobrar os clientes")
     assert result["stories"] == [
-        {"id": "S-001", "title": "Cobrança", "epic": "financeiro", "priority": 2}
+        {"id": "SF-001", "title": "Cobrança", "epic": "financeiro", "priority": 2}
     ]
     assert result["clarifications"] == ["Cobrar por assento ou por uso?"]
     asked = [m for m in ctx.store.list_messages(factory.slug) if m.kind == MessageKind.DECISION]
     assert len(asked) == 1 and asked[0].executive_audit() == []
     conv = ConversationBoard(ctx.store, factory.slug).get("C-001")
-    assert conv.status == ConversationStatus.COMMITTED and conv.result["created"] == ["S-001"]
-    assert ctx.store.get_story("S-001")["stage"] == Stage.BACKLOG
+    assert conv.status == ConversationStatus.COMMITTED and conv.result["created"] == ["SF-001"]
+    assert ctx.store.get_story("SF-001")["stage"] == Stage.BACKLOG
     assert events(ctx, "meeting.done")
     await ctx.aclose()
 
@@ -452,7 +452,7 @@ async def test_the_one_turn_meeting_recovers_when_the_model_drafts_nothing(facto
     ctx = make_ctx(factory, script)
     result = await MasterAgent(ctx).meeting("Página de login; Exportar CSV")
     assert [s["title"] for s in result["stories"]] == ["Página de login", "Exportar CSV"]
-    assert {s["id"] for s in result["stories"]} == {"S-001", "S-002"}
+    assert {s["id"] for s in result["stories"]} == {"SF-001", "SF-002"}
     recovered = events(ctx, "meeting.recovered")
     assert len(recovered) == 1 and recovered[0]["payload"]["cards"] == 2
     await ctx.aclose()
@@ -556,8 +556,8 @@ async def test_a_brainstorm_is_led_by_the_master_and_files_only_after_two_oks(fa
     assert ctx.store.list_stories(factory.slug) == []  # nothing written yet
 
     result = await chats.commit(conv.id)  # second OK
-    assert result.created == ["S-001"]
-    row = ctx.store.get_story("S-001")
+    assert result.created == ["SF-001"]
+    row = ctx.store.get_story("SF-001")
     assert row["origin"] == "brainstorm"
     assert row["state"]["extra"]["brainstorm"]["conversation"] == conv.id
     conv = chats.board.require(conv.id, open_only=False)
@@ -677,9 +677,9 @@ async def test_a_role_that_cannot_answer_leaves_a_failed_opinion(factory: Factor
 
 async def test_the_product_owner_splits_into_new_cards_additions_and_held_ideas(factory: Factory):
     po = ProductOwnerAgent(factory_ctx := make_ctx(factory, dry_run=True))
-    po.add_item("Convite por e-mail")  # S-001, waiting
-    po.add_item("Tela de boas-vindas")  # S-002, about to be in progress
-    factory_ctx.store.update_story("S-002", stage=Stage.DEV.value)
+    po.add_item("Convite por e-mail")  # SF-001, waiting
+    po.add_item("Tela de boas-vindas")  # SF-002, about to be in progress
+    factory_ctx.store.update_story("SF-002", stage=Stage.DEV.value)
     await factory_ctx.aclose()
 
     answer = {
@@ -706,7 +706,7 @@ async def test_the_product_owner_splits_into_new_cards_additions_and_held_ideas(
                 "description": "Reenviar o convite após 3 dias",
                 "priority": 2,
                 "ideas": ["D2"],
-                "into": "S-001",
+                "into": "SF-001",
                 "note": "complementa o convite",
             },
             {
@@ -714,7 +714,7 @@ async def test_the_product_owner_splits_into_new_cards_additions_and_held_ideas(
                 "description": "Saudar pelo nome",
                 "priority": 3,
                 "ideas": [],
-                "into": "S-002",
+                "into": "SF-002",
                 "depends_on": ["C1"],
                 "note": "",
             },
@@ -729,8 +729,8 @@ async def test_the_product_owner_splits_into_new_cards_additions_and_held_ideas(
     conv = chats.board.require(conv.id)
     cards = {c.key: c for c in conv.draft.split}
     assert cards["C1"].title == "Entrar por link mágico" and cards["C1"].kind == "feature"
-    assert (cards["C2"].story_id, cards["C2"].amend) == ("S-001", "Reenviar o convite após 3 dias")
-    assert cards["C3"].story_id is None and "em andamento" in cards["C3"].note  # S-002 is busy
+    assert (cards["C2"].story_id, cards["C2"].amend) == ("SF-001", "Reenviar o convite após 3 dias")
+    assert cards["C3"].story_id is None and "em andamento" in cards["C3"].note  # SF-002 is busy
     assert cards["C4"].ideas == ["D4"] and "não citou" in cards["C4"].note  # a hold needs a reason
     assert [i.note for i in conv.draft.items if i.key == "D3"] == ["Vago demais para construir."]
 
@@ -739,13 +739,13 @@ async def test_the_product_owner_splits_into_new_cards_additions_and_held_ideas(
     )
     assert report.ignored and chats.board.require(conv.id).draft.approved is not None
     result = await chats.commit(conv.id)
-    assert result.created == ["S-003", "S-004"] and result.amended == ["S-001"]
+    assert result.created == ["SF-003", "SF-004"] and result.amended == ["SF-001"]
     assert (
         "Acrescentado (brainstorm C-001): Reenviar o convite"
-        in ctx.store.get_story("S-001")["description"]
+        in ctx.store.get_story("SF-001")["description"]
     )
-    assert ctx.store.get_story("S-003")["state"]["kind"] == "feature"
-    assert ctx.store.get_story("S-004")["depends_on"] == ["S-003"]  # C3 needs C1 first
+    assert ctx.store.get_story("SF-003")["state"]["kind"] == "feature"
+    assert ctx.store.get_story("SF-004")["depends_on"] == ["SF-003"]  # C3 needs C1 first
     conv = chats.board.require(conv.id)  # D3 (held) and D4 (its card was dropped) stay
     assert conv.open and [i.key for i in conv.draft.items] == ["D3", "D4"]
     assert conv.draft.split is None and conv.draft.approved is None
@@ -788,7 +788,7 @@ async def test_the_split_falls_back_to_one_card_per_idea_when_the_po_is_down(fac
     turn = await chats.approve(conv.id)
     conv = chats.board.require(conv.id)
     assert turn.failed and not conv.draft.approved.reviewed and len(conv.draft.split) == 1
-    assert (await chats.commit(conv.id)).created == ["S-001"]
+    assert (await chats.commit(conv.id)).created == ["SF-001"]
     await ctx.aclose()
 
 
@@ -799,10 +799,10 @@ async def test_a_repeated_idea_points_at_the_existing_card(factory: Factory):
     conv = chats.open(ConversationKind.BRAINSTORM)
     await chats.say(conv.id, "onboarding melhor")
     conv = chats.board.require(conv.id)
-    assert conv.draft.items[0].story_id == "S-001"  # recognised in the draft already
+    assert conv.draft.items[0].story_id == "SF-001"  # recognised in the draft already
     await chats.approve(conv.id)
     result = await chats.commit(conv.id)
-    assert result.created == [] and result.existing == ["S-001"]
+    assert result.created == [] and result.existing == ["SF-001"]
     assert len(ctx.store.list_stories(factory.slug)) == 1
     await ctx.aclose()
 
@@ -947,9 +947,9 @@ async def test_the_product_owner_reviews_old_cards_against_the_code_and_drafts_r
         return {
             "reply": "Aposento um card e mantenho outro.",
             "cards": [
-                {"ref": "S-001", "verdict": "retire", "reason": "O teste citado já verifica isso."},
-                {"ref": "S-002", "verdict": "keep", "reason": "A falha ainda existe."},
-                {"ref": "S-003", "verdict": "retire", "reason": "não foi pedido"},  # founder's card
+                {"ref": "SF-001", "verdict": "retire", "reason": "O teste citado já verifica isso."},
+                {"ref": "SF-002", "verdict": "keep", "reason": "A falha ainda existe."},
+                {"ref": "SF-003", "verdict": "retire", "reason": "não foi pedido"},  # founder's card
             ],
         }
 
@@ -963,13 +963,13 @@ async def test_the_product_owner_reviews_old_cards_against_the_code_and_drafts_r
     conv = chats.open(ConversationKind.MEETING)
     await chats.say(conv.id, "Revise os cards antigos e aposente os que não valem mais")
     conv = chats.board.require(conv.id)
-    assert "S-001" in seen[0] and "O teste X não verifica Y." in seen[0]
-    assert "S-003" not in seen[0]  # only what the factory found, when no ids are named
+    assert "SF-001" in seen[0] and "O teste X não verifica Y." in seen[0]
+    assert "SF-003" not in seen[0]  # only what the factory found, when no ids are named
     assert conv.turns[-1].name == "Product Owner Loompa"
-    assert conv.draft.retire == {"S-001": "O teste citado já verifica isso."}
-    assert any("S-002 fica" in c for c in conv.turns[-1].changes)
-    assert events(ctx, "backlog.reviewed")[0]["payload"]["retire"] == ["S-001"]
-    chats.edit(conv.id, [{"op": "unretire", "ref": "S-001"}])  # the founder keeps it after all
+    assert conv.draft.retire == {"SF-001": "O teste citado já verifica isso."}
+    assert any("SF-002 fica" in c for c in conv.turns[-1].changes)
+    assert events(ctx, "backlog.reviewed")[0]["payload"]["retire"] == ["SF-001"]
+    chats.edit(conv.id, [{"op": "unretire", "ref": "SF-001"}])  # the founder keeps it after all
     assert chats.board.require(conv.id).draft.retire == {}
     await ctx.aclose()
 

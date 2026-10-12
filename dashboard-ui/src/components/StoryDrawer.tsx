@@ -144,7 +144,17 @@ const TAB_HINT: Record<string, string> = {
   agent: "Bastidores: cada consulta ao modelo e cada ferramenta usada, com o que foi enviado e recebido",
 };
 
-const KIND_LABEL: Record<string, string> = { feature: "funcionalidade", bugfix: "correção", research: "pesquisa" };
+const KIND_LABEL: Record<string, string> = {
+  feature: "funcionalidade",
+  bugfix: "correção",
+  research: "pesquisa",
+  debt: "débito técnico",
+  infra: "infraestrutura",
+  design: "design / UX",
+  security: "segurança",
+  docs: "documentação",
+  upkeep: "manutenção",
+};
 const COMPLEXITY_LABEL: Record<string, string> = { SIMPLE: "simples", STANDARD: "padrão", COMPLEX: "complexa" };
 /** Opens this delivery on localhost, from its own folder, before the founder decides. */
 function TestThis({ slug, id }: { slug: string; id: string }) {

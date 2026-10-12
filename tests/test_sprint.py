@@ -30,14 +30,14 @@ async def test_backlog_waits_for_a_sprint_and_the_sprint_closes_when_all_finish(
     assert {s["stage"] for s in ctx.store.list_stories(factory.slug)} == {Stage.BACKLOG}
 
     sprint = master.start_sprint(goal="Primeira entrega")
-    assert sprint.id == "SP-001" and sprint.status == SprintStatus.RUNNING
-    assert sprint.story_ids == ["S-001", "S-002"] and events(ctx, "sprint.started")
-    assert sorted(await Scheduler(ctx).run()) == ["S-001", "S-002"]
+    assert sprint.id == "S-001" and sprint.status == SprintStatus.RUNNING
+    assert sprint.story_ids == ["SF-001", "SF-002"] and events(ctx, "sprint.started")
+    assert sorted(await Scheduler(ctx).run()) == ["SF-001", "SF-002"]
 
     board = SprintBoard(ctx.store, factory.slug)
     # both deliveries wait for the founder, so the sprint is still running
-    assert board.get("SP-001").status == SprintStatus.RUNNING
-    assert board.progress(board.get("SP-001")) == {
+    assert board.get("S-001").status == SprintStatus.RUNNING
+    assert board.progress(board.get("S-001")) == {
         "total": 2,
         "done": 0,
         "cancelled": 0,
@@ -47,16 +47,16 @@ async def test_backlog_waits_for_a_sprint_and_the_sprint_closes_when_all_finish(
         m for m in ctx.store.list_messages(factory.slug, "pending") if m.kind == "delivery"
     ]
     await Scheduler(ctx).aanswer(deliveries[0].id, FounderAnswer(option_key="approve"))
-    assert board.get("SP-001").status == SprintStatus.RUNNING and not events(ctx, "sprint.done")
+    assert board.get("S-001").status == SprintStatus.RUNNING and not events(ctx, "sprint.done")
     await Scheduler(ctx).aanswer(deliveries[1].id, FounderAnswer(option_key="drop"))
-    closed = board.get("SP-001")
+    closed = board.get("S-001")
     assert closed.status == SprintStatus.CLOSED and closed.closed_at
     done = events(ctx, "sprint.done")
     assert (
         len(done) == 1 and done[0]["payload"]["done"] == 1 and done[0]["payload"]["cancelled"] == 1
     )
     info = [
-        m for m in ctx.store.list_messages(factory.slug) if m.title == "Sprint SP-001 concluído"
+        m for m in ctx.store.list_messages(factory.slug) if m.title == "Sprint S-001 concluído"
     ]
     assert (
         len(info) == 1 and info[0].executive_audit() == [] and "Primeira entrega" in info[0].context
@@ -87,18 +87,18 @@ async def test_a_blocked_story_waits_alone_and_does_not_hold_the_batch(factory: 
     master = MasterAgent(ctx)
     master.start_sprint()
     await Scheduler(ctx).run()
-    blocked, other = load_state(ctx, "S-001"), load_state(ctx, "S-002")
+    blocked, other = load_state(ctx, "SF-001"), load_state(ctx, "SF-002")
     assert blocked.blocked_reason == "question" and other.blocked_reason == "delivery"
     board = SprintBoard(ctx.store, factory.slug)
-    assert board.get("SP-001").status == SprintStatus.RUNNING
-    assert board.progress(board.get("SP-001"))["waiting"] == 2
+    assert board.get("S-001").status == SprintStatus.RUNNING
+    assert board.progress(board.get("S-001"))["waiting"] == 2
     # one sprint at a time (ADR-0018): the next one is assembled and waits for this one
     nxt = po.add_item("Perfil do usuário").story_id
     with pytest.raises(SprintError, match="só um sprint roda por vez"):
         master.start_sprint()
     assert ctx.store.get_story(nxt)["stage"] == Stage.BACKLOG  # checked before anything moved
     board.add(nxt)
-    assert board.open_sprint().story_ids == [nxt] and board.running().id == "SP-001"
+    assert board.open_sprint().story_ids == [nxt] and board.running().id == "S-001"
     await ctx.aclose()
 
 
@@ -167,12 +167,12 @@ async def test_epic_children_join_the_parents_sprint_and_run(factory: Factory):
     ctx = make_ctx(factory, script, dry_run=True)
     ProductOwnerAgent(ctx).add_item("Plataforma completa")
     sprint = MasterAgent(ctx).start_sprint()
-    assert sprint.story_ids == ["S-001"]
+    assert sprint.story_ids == ["SF-001"]
     await Scheduler(ctx).run()
     board = SprintBoard(ctx.store, factory.slug)
-    assert board.get(sprint.id).story_ids == ["S-001", "S-002", "S-003"]
-    assert load_state(ctx, "S-001").stage == Stage.DONE
-    assert {load_state(ctx, s).stage for s in ("S-002", "S-003")} == {Stage.AWAITING_FOUNDER}
+    assert board.get(sprint.id).story_ids == ["SF-001", "SF-002", "SF-003"]
+    assert load_state(ctx, "SF-001").stage == Stage.DONE
+    assert {load_state(ctx, s).stage for s in ("SF-002", "SF-003")} == {Stage.AWAITING_FOUNDER}
     assert (
         board.get(sprint.id).status == SprintStatus.RUNNING
     )  # children still wait for the founder

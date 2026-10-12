@@ -805,7 +805,7 @@ def create_app(
         known = name in {f"{v[0]}.png" for v in VIEWPORTS} or re.fullmatch(
             r"compare-[a-z0-9-]+-(desktop|mobile)\.png", name
         )  # the smoke's pictures and the design check's side-by-side ones (ADR-0039)
-        if not known or not re.fullmatch(r"S-\d+[A-Z]?", story_id):
+        if not known or not re.fullmatch(r"[A-Z]{1,3}-\d+[A-Z]?", story_id):
             raise HTTPException(404, name)
         path = shots_dir(slug, story_id) / name
         if not path.is_file():

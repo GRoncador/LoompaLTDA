@@ -113,14 +113,14 @@ async def test_intake_classifies_and_splits_epics(factory: Factory):
     small = seed_story(ctx, "Corrigir acento no título")
     done = await Scheduler(ctx).run()
     parent = load_state(ctx, epic)
-    assert parent.stage == Stage.DONE and parent.extra["children"] == ["S-003", "S-004"]
+    assert parent.stage == Stage.DONE and parent.extra["children"] == ["SF-003", "SF-004"]
     assert parent.kind == StoryKind.FEATURE and parent.complexity == Complexity.COMPLEX
     kids = [s for s in ctx.store.list_stories(factory.slug) if s["origin"] == "epic"]
     assert [k["title"] for k in kids] == ["Cadastro de usuários", "Cobrança recorrente"]
     assert all(k["epic"] == "Plataforma completa" for k in kids)
     # children ran on their own and the small bugfix skipped the spec review
-    assert sorted(done) == sorted([small, epic, "S-003", "S-004"])
-    for sid in ("S-003", "S-004"):
+    assert sorted(done) == sorted([small, epic, "SF-003", "SF-004"])
+    for sid in ("SF-003", "SF-004"):
         assert load_state(ctx, sid).stage == Stage.AWAITING_FOUNDER
     s = load_state(ctx, small)
     assert s.kind == StoryKind.BUGFIX and s.complexity == Complexity.SIMPLE

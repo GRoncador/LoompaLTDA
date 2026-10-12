@@ -325,7 +325,8 @@ def sprint_restart(
     async def go() -> None:
         sched = Scheduler(ctx)
         for sid in ids:
-            if sid.upper().startswith("SP-"):
+            is_sprint = ctx.store.get_sprint(sid.upper()) is not None or sid.upper().startswith("SP-")
+            if is_sprint:
                 try:
                     runs = await sched.restart_sprint(sid.upper(), reason)
                 except (KeyError, ValueError, RuntimeError) as exc:

@@ -26,7 +26,17 @@ const COPY: Record<ConversationKind, { title: React.ReactNode; hint: string; pla
   },
 };
 
-const KIND_LABEL: Record<string, string> = { bugfix: "correção", research: "pesquisa", feature: "funcionalidade" };
+const KIND_LABEL: Record<string, string> = {
+  feature: "funcionalidade",
+  bugfix: "correção",
+  research: "pesquisa",
+  debt: "débito técnico",
+  infra: "infraestrutura",
+  design: "design / UX",
+  security: "segurança",
+  docs: "documentação",
+  upkeep: "manutenção",
+};
 const STAGE_LABEL: Record<string, string> = {
   BACKLOG: "backlog", SPEC: "especificação", PLAN: "plano", DEV: "desenvolvimento", TEST: "testes", REVIEW: "revisão",
   AWAITING_FOUNDER: "aguardando decisão", DONE: "concluída", CANCELLED: "cancelada",
