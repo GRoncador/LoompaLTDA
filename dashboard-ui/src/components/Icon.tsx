@@ -45,9 +45,14 @@ const PATHS: Record<IconName, React.ReactNode> = {
   checkSquare: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M8 12.5l3 3 5-6" /></>,
   landmark: <><path d="M3 21h18M5 21V10M10 21V10M14 21V10M19 21V10M12 3l9 5H3z" /></>,
   radio: <><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2" /></>,
+  filterEye: <><path d="M11 3H2l8 9.46V19l4 2v-8.54l1.5-1.78" /><path d="M14.5 6.5s1.5-2.5 4-2.5 4 2.5 4 2.5-1.5 2.5-4 2.5-4-2.5-4-2.5z" /><circle cx="18.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></>,
+  chevronLeft: <path d="M15 18l-6-6 6-6" />,
+  chevronRight: <path d="M9 18l6-6-6-6" />,
+  chevronsLeft: <><path d="M11 17l-5-5 5-5" /><path d="M18 17l-5-5 5-5" /></>,
+  chevronsRight: <><path d="M13 17l5-5-5-5" /><path d="M6 17l5-5-5-5" /></>,
 };
 
-export type IconName = "lightbulb" | "calendar" | "clipboard" | "wrench" | "search" | "pin" | "inbox" | "pause" | "stop" | "play" | "mic" | "check" | "x" | "palette" | "puzzle" | "lock" | "unlock" | "flag" | "wallet" | "compass" | "megaphone" | "image" | "building" | "message" | "bug" | "user" | "smile" | "settings" | "flask" | "brain" | "refresh" | "rocket" | "ban" | "sparkles" | "barChart" | "globe" | "key" | "edit" | "star" | "arrowUp" | "square" | "checkSquare" | "landmark" | "radio";
+export type IconName = "lightbulb" | "calendar" | "clipboard" | "wrench" | "search" | "pin" | "inbox" | "pause" | "stop" | "play" | "mic" | "check" | "x" | "palette" | "puzzle" | "lock" | "unlock" | "flag" | "wallet" | "compass" | "megaphone" | "image" | "building" | "message" | "bug" | "user" | "smile" | "settings" | "flask" | "brain" | "refresh" | "rocket" | "ban" | "sparkles" | "barChart" | "globe" | "key" | "edit" | "star" | "arrowUp" | "square" | "checkSquare" | "landmark" | "radio" | "filterEye" | "chevronLeft" | "chevronRight" | "chevronsLeft" | "chevronsRight";
 
 export function Icon({ name, className = "h-4 w-4" }: { name: IconName; className?: string }) {
   return (

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Message } from "../types";
 import { DesignScreens } from "./DesignScreens";
 import { Icon } from "./Icon";
@@ -12,6 +12,8 @@ const KIND: Record<Message["kind"], { label: string; cls: string }> = {
   finance: { label: "Finanças", cls: "bg-amber-900/60 text-amber-200" },
   kaizen: { label: "Kaizen", cls: "bg-lime-900/60 text-lime-200" },
 };
+
+const PAGE_SIZE = 20;
 
 export default function Inbox(props: {
   messages: Message[];
@@ -39,28 +41,98 @@ export default function Inbox(props: {
   // they leave the list when the founder minimizes them (or answers them), once they are read.
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [kept, setKept] = useState<Set<string>>(new Set());
+  const [page, setPage] = useState(1);
+  const listRef = useRef<HTMLDivElement>(null);
+
   const toggleUnread = () => {
     if (!onlyUnread) setKept(new Set(sorted.filter(isUnread).map((m) => m.id)));
     setOnlyUnread(!onlyUnread);
+    setPage(1);
   };
   const shown = onlyUnread ? sorted.filter((m) => isUnread(m) || kept.has(m.id)) : sorted;
+  const total = shown.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const start = total === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const end = Math.min(currentPage * PAGE_SIZE, total);
+  const paged = shown.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [currentPage]);
+
   return (
     <>
       <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold"><Icon name="inbox" className="h-4 w-4 text-slate-400" />Caixa de Entrada{unread > 0 && ` (${unread})`}</h2>
-        <button
-          type="button"
-          aria-pressed={onlyUnread}
-          onClick={toggleUnread}
-          title={onlyUnread ? "Mostrar todas as notas" : "Mostrar só as notas não lidas"}
-          className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${onlyUnread ? "border-brand bg-brand/20 text-slate-50" : "border-line text-slate-400 hover:text-slate-200"}`}
-        >
-          Só não lidas
-        </button>
+        <div className="flex items-center gap-2">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+            <Icon name="inbox" className="h-4 w-4 text-slate-400" />
+            Caixa de Entrada{unread > 0 && ` (${unread})`}
+          </h2>
+          <button
+            type="button"
+            aria-pressed={onlyUnread}
+            onClick={toggleUnread}
+            title={onlyUnread ? "Mostrar todas as notas" : "Mostrar só as notas não lidas"}
+            aria-label={onlyUnread ? "Mostrar todas as notas" : "Mostrar só as notas não lidas"}
+            className={`flex items-center justify-center rounded-md border p-1 text-xs transition-colors ${
+              onlyUnread
+                ? "border-brand bg-brand/20 text-brand shadow-sm"
+                : "border-line text-slate-400 hover:border-slate-500 hover:text-slate-200"
+            }`}
+          >
+            <Icon name="filterEye" className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="flex items-center gap-0.5 text-xs text-slate-400 select-none">
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() => setPage(1)}
+            title="Primeira página"
+            aria-label="Primeira página"
+            className="rounded p-1 text-slate-400 hover:bg-line hover:text-slate-200 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 transition-colors"
+          >
+            <Icon name="chevronsLeft" className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            title="Página anterior"
+            aria-label="Página anterior"
+            className="rounded p-1 text-slate-400 hover:bg-line hover:text-slate-200 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 transition-colors"
+          >
+            <Icon name="chevronLeft" className="h-3.5 w-3.5" />
+          </button>
+          <span className="px-1.5 font-mono text-[11px] tabular-nums text-slate-300">
+            {total === 0 ? "0 / 0" : `${start} - ${end} / ${total}`}
+          </span>
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            title="Próxima página"
+            aria-label="Próxima página"
+            className="rounded p-1 text-slate-400 hover:bg-line hover:text-slate-200 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 transition-colors"
+          >
+            <Icon name="chevronRight" className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() => setPage(totalPages)}
+            title="Última página"
+            aria-label="Última página"
+            className="rounded p-1 text-slate-400 hover:bg-line hover:text-slate-200 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 transition-colors"
+          >
+            <Icon name="chevronsRight" className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
-      <div className="scroll-thin flex-1 space-y-2 overflow-y-auto p-3">
-        {shown.length === 0 && <p className="py-8 text-center text-sm text-slate-500">{onlyUnread && messages.length > 0 ? "Nenhuma nota não lida." : "Nada pendente. Aproveite o dia."}</p>}
-        {shown.map((m) => <MessageCard key={m.id} m={m} unread={isUnread(m)} onOpen={() => markRead(m.id)} onClose={() => setKept((k) => { const next = new Set(k); next.delete(m.id); return next; })} {...props} />)}
+      <div ref={listRef} className="scroll-thin flex-1 space-y-2 overflow-y-auto p-3">
+        {paged.length === 0 && <p className="py-8 text-center text-sm text-slate-500">{onlyUnread && messages.length > 0 ? "Nenhuma nota não lida." : "Nada pendente. Aproveite o dia."}</p>}
+        {paged.map((m) => <MessageCard key={m.id} m={m} unread={isUnread(m)} onOpen={() => markRead(m.id)} onClose={() => setKept((k) => { const next = new Set(k); next.delete(m.id); return next; })} {...props} />)}
       </div>
     </>
   );
