@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option
 from loompa.engine.state import BlockedReason, Stage, StoryState
 from loompa.run_contract import CONTRACT, ContractError, RunContract, resolve
 from loompa.run_contract import install as install_deps
@@ -65,8 +66,9 @@ GENERATED = (
 NEVER_COMMITTED = frozenset(
     {"node_modules", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
 )
-FINDINGS_KV = "previews:findings"  # kind -> the backlog card it became
-SIDE_TASKS: set[asyncio.Task[Any]] = set()
+FINDINGS_KV = "previews:findings"  # kind -> the backlog card the founder asked for
+EVIDENCE_KV = "previews:evidence"  # kind -> the technical signal, for the card if he asks
+REF = "preview:"  # + kind: the inbox note that offers the fix
 # the servers this process started, so they go down with it even when the dashboard's lifespan
 # is cancelled on the way out (uvicorn does that with websockets open)
 _SPAWNED: dict[int, Path] = {}
@@ -74,13 +76,12 @@ _AT_EXIT: list[bool] = []
 
 # pt-BR, for the founder: what is wrong in one plain sentence, the rest goes to a Loompa
 NO_COMMAND = (
-    "Este produto ainda não tem um jeito de abrir localmente. Pedi a um Loompa para preparar."
+    "Este produto ainda não diz como roda no computador. Deixei uma nota na Caixa de Entrada."
 )
 NOT_IGNORED = (
-    "O produto ainda não está pronto para teste local: abrir agora sujaria a próxima entrega. "
-    "Pedi a um Loompa para preparar."
+    "Abrir agora sujaria a próxima entrega com pastas geradas. Deixei uma nota na Caixa de Entrada."
 )
-DID_NOT_START = "A versão não abriu. Um Loompa vai olhar o que aconteceu."
+DID_NOT_START = "A versão não abriu. Deixei uma nota na Caixa de Entrada."
 BUSY = "Indisponível por um momento: integrando entregas na versão principal."
 NOT_TESTABLE = "Esta história só pode ser testada enquanto espera a sua decisão sobre a entrega."
 GONE = "A pasta desta entrega não está mais no disco."
@@ -502,21 +503,62 @@ class Previews:
 
     # -------------------------------------------------------------- findings
     def _finding(self, kind: str, evidence: str) -> None:
-        """Once per kind while its card is open: a finding for the Product Owner's triage."""
-        try:
-            filed = json.loads(self.ctx.store.get(FINDINGS_KV) or "{}")
-        except ValueError:
-            filed = {}
+        """A note in the founder's inbox that offers the fix; the card exists only if he asks
+        (the founder, 12/10: a click on Testar filed S-114 with nobody asked, from a false
+        premise). Once per kind while the note waits or the card it became is open."""
+        filed = self._kv(FINDINGS_KV)
         if (sid := filed.get(kind)) and (row := self.ctx.store.get_story(sid)):
             if row.get("stage") not in (Stage.DONE.value, Stage.CANCELLED.value):
                 return
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
+        if any(
+            m.technical_ref == REF + kind
+            for m in self.ctx.store.list_messages(self.ctx.slug, "pending")
+        ):
             return
-        task = loop.create_task(self._to_backlog(kind, evidence))
-        SIDE_TASKS.add(task)
-        task.add_done_callback(SIDE_TASKS.discard)
+        evidence_by_kind = self._kv(EVIDENCE_KV)
+        evidence_by_kind[kind] = evidence[-1500:]
+        self.ctx.store.set(EVIDENCE_KV, json.dumps(evidence_by_kind))
+        why, fix = NOTE_TEXT[kind]
+        self.ctx.inbox(
+            FounderMessage(
+                factory=self.ctx.slug,
+                kind=MessageKind.DECISION,
+                sender="Inspector Loompa",
+                title="O teste local não abriu",
+                context=(
+                    f"{why}\n\nSe você pedir a correção:\n"
+                    "• o Product Owner avalia e põe um card no backlog\n"
+                    f"• {fix}\n"
+                    "• ele entra numa próxima sprint, como qualquer card"
+                ),
+                impact="Nada muda até você decidir. O resto da fábrica segue normalmente.",
+                options=[
+                    Option(key="fix", label="Pedir correção ao Product Owner", recommended=True),
+                    Option(key="leave", label="Deixar como está"),
+                ],
+                allow_free_text=False,
+                technical_ref=REF + kind,
+            )
+        )
+        self.ctx.emit("preview.noted", kind=kind)
+
+    def on_answer(self, msg: FounderMessage, answer: FounderAnswer) -> Any:
+        """The founder's answer to the note: "fix" files the card through the Product Owner's
+        triage, beside the reply; anything else leaves it."""
+        ref = msg.technical_ref or ""
+        if not ref.startswith(REF) or answer.option_key != "fix":
+            return None
+        kind = ref.removeprefix(REF)
+        if kind not in NOTE_TEXT:
+            return None
+        return self._to_backlog(kind, self._kv(EVIDENCE_KV).get(kind, ""))
+
+    def _kv(self, key: str) -> dict[str, Any]:
+        try:
+            data = json.loads(self.ctx.store.get(key) or "{}")
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
 
     async def _to_backlog(self, kind: str, evidence: str) -> None:
         from loompa.agents.product_owner import ProductOwnerAgent
@@ -542,7 +584,7 @@ class Previews:
                 or po.add_item(
                     v.title or title,
                     (v.description or detail)
-                    + "\n\nVisto quando o fundador tentou abrir o produto pelo botão Testar."
+                    + "\n\nPedido pelo fundador depois que o botão Testar não abriu o produto."
                     + (f"\n\nSinal técnico:\n{evidence}" if evidence else ""),
                     priority=200,
                     origin="preview",
@@ -564,7 +606,22 @@ class Previews:
         self.ctx.emit("preview.finding", story_id=story_id, kind=kind)
 
 
-# the card a failed start becomes (pt-BR: backlog cards are the founder's)
+# the inbox note: why it did not open, and what the fix would be
+NOTE_TEXT = {
+    "no_command": (
+        "O produto ainda não diz como roda no computador, então não há como abri-lo para teste.",
+        "o Developer escreve o arquivo que diz como instalar e iniciar o produto",
+    ),
+    "not_ignored": (
+        "Abrir o produto agora criaria pastas que entrariam na próxima entrega.",
+        "o Developer marca essas pastas para ficarem fora das entregas",
+    ),
+    "did_not_start": (
+        "O produto foi iniciado, mas não respondeu a tempo.",
+        "o Developer descobre por quê e corrige",
+    ),
+}
+# the card the founder asks for (pt-BR: backlog cards are the founder's)
 FINDING_TEXT = {
     "no_command": (
         "Deixar o produto abrível localmente",

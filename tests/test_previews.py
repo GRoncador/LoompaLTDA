@@ -23,7 +23,7 @@ from loompa.previews import (
     NO_SCREEN,
     NOT_IGNORED,
     NOT_TESTABLE,
-    SIDE_TASKS,
+    REF,
     TOGETHER,
     PreviewError,
     Previews,
@@ -56,6 +56,8 @@ def answers(url: str) -> bool:
 
 async def drain() -> None:
     import asyncio
+
+    from loompa.engine.scheduler import SIDE_TASKS
 
     while SIDE_TASKS:
         await asyncio.gather(*list(SIDE_TASKS))
@@ -130,9 +132,14 @@ async def test_the_main_server_steps_aside_while_the_deployer_writes_there(facto
     previews.stop(MAIN)
 
 
-async def test_a_product_that_cannot_open_becomes_one_card_for_the_product_owner(
+async def test_a_product_that_cannot_open_leaves_a_note_and_a_card_only_if_asked(
     factory: Factory,
 ):
+    """The founder, 12/10: a click on Testar filed S-114 by itself. Now a note offers the fix and
+    the card exists only when he asks for it, through the Product Owner's triage."""
+    from loompa.comms import FounderAnswer
+    from loompa.engine import Scheduler
+
     ctx = make_ctx(factory, dry_run=True)
     ctx.config.quality.smoke_command = None
     (ctx.root / "loompa.run.yaml").unlink()  # the product does not say how it runs
@@ -141,10 +148,38 @@ async def test_a_product_that_cannot_open_becomes_one_card_for_the_product_owner
     for _ in range(2):
         with pytest.raises(PreviewError, match=NO_COMMAND):
             await previews.start(MAIN)
-        await drain()
+    notes = [
+        m
+        for m in ctx.store.list_messages(ctx.slug, "pending")
+        if m.technical_ref == REF + "no_command"
+    ]
+    assert len(notes) == 1 and notes[0].executive_audit() == []  # once, in plain words
+    assert len(notes[0].title) <= 60
+    cards = lambda: [r for r in ctx.store.list_stories(ctx.slug) if r.get("origin") == "preview"]  # noqa: E731
+    assert cards() == []  # nothing in the backlog until he decides
+
+    await Scheduler(ctx).aanswer(notes[0].id, FounderAnswer(option_key="fix"))
+    await drain()
     filed = json.loads(ctx.store.get(FINDINGS_KV))
-    cards = [r for r in ctx.store.list_stories(ctx.slug) if r.get("origin") == "preview"]
-    assert len(cards) == 1 and filed["no_command"] == cards[0]["id"]  # once while it is open
+    assert len(cards()) == 1 and filed["no_command"] == cards()[0]["id"]
+    with pytest.raises(PreviewError):  # the card is open: no second note
+        await previews.start(MAIN)
+    assert not [m for m in ctx.store.list_messages(ctx.slug, "pending") if m.technical_ref]
+
+
+async def test_leaving_it_files_nothing(factory: Factory):
+    from loompa.comms import FounderAnswer
+    from loompa.engine import Scheduler
+
+    ctx = make_ctx(factory, dry_run=True)
+    ctx.config.quality.smoke_command = None
+    (ctx.root / "loompa.run.yaml").unlink()
+    with pytest.raises(PreviewError):
+        await Previews(ctx).start(MAIN)
+    note = next(m for m in ctx.store.list_messages(ctx.slug, "pending") if m.technical_ref)
+    await Scheduler(ctx).aanswer(note.id, FounderAnswer(option_key="leave"))
+    await drain()
+    assert not [r for r in ctx.store.list_stories(ctx.slug) if r.get("origin") == "preview"]
 
 
 async def test_a_generated_folder_git_would_commit_keeps_the_server_off(factory: Factory):

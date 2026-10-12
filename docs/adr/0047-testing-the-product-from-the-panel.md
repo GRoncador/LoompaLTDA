@@ -45,10 +45,15 @@ risk at its source:
    needless card, S-114. The untracked files
    are listed at start and anything new is removed when the server stops (nobody else writes to
    that tree meanwhile).
-4. **Failures go to a Loompa, not to the founder as an error.** No command, a generated folder
-   not ignored, or a server that does not answer becomes a finding through the Product Owner's
-   triage (ADR-0017), once per kind while its card is open; the founder reads one plain pt-BR
-   sentence.
+4. **A failure is a note that offers the fix; the card only if the founder asks.** No contract,
+   a generated folder not ignored, or a server that does not answer shows one plain pt-BR
+   sentence in the menu and leaves a note in the inbox (why it did not open, what the fix would
+   be) with "Pedir correção ao Product Owner" or "Deixar como está". Only the first files the
+   card, through the Product Owner's triage (ADR-0017). One note per kind while it waits or while
+   the card it became is open. At first the click itself filed the card: tamagotchi's S-114 came
+   from a false premise (see §3), and the triage, which reads wording, duplicates and order but
+   trusts a finding's premise, let it in. Gustavo: a click on Testar must not change the backlog
+   without him deciding. S-114 was cancelled through the Product Owner.
 5. **Lifecycle.** Each server is a process group on a free port, logged under
    `.loompa/logs/previews/` (ignored by git), listed in its `registry.json` so the engine (even in
    another process) can stop it by pid. At most three at once (main + two stories; the oldest

@@ -63,7 +63,7 @@ from loompa.lifecycle import Lifecycle
 from loompa.llm import EnginePaused
 from loompa.memory.sources import answer_document
 from loompa.models_sync import ModelSync
-from loompa.previews import on_story_saved
+from loompa.previews import Previews, on_story_saved
 from loompa.publishing import Publisher
 from loompa.store import now_iso
 
@@ -639,8 +639,10 @@ class Scheduler:
             task = asyncio.create_task(growth_redo(self.ctx))
             SIDE_TASKS.add(task)  # held here: a Scheduler made for one reply does not outlive it
             task.add_done_callback(SIDE_TASKS.discard)
-        work = Publisher(self.ctx).on_answer(msg, answer) or Adopter(self.ctx).on_answer(
-            msg, answer
+        work = (
+            Publisher(self.ctx).on_answer(msg, answer)
+            or Adopter(self.ctx).on_answer(msg, answer)
+            or Previews(self.ctx).on_answer(msg, answer)  # the Testar note (ADR-0047 §4)
         )
         if work is not None:
             # a deploy or a model call (ADR-0044): beside the reply, which returns at once
