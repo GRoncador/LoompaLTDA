@@ -780,7 +780,7 @@ class MasterAgent(LoompaAgent):
         store, po = self.ctx.store, ProductOwnerAgent(self.ctx)
         draft = conv.draft
         board = SprintBoard(store, self.ctx.slug)
-        if not draft.items and not draft.retire:
+        if not draft.items and not draft.retire and not draft.publish:
             raise ConversationError("o rascunho está vazio")
         sprinting = start_sprint or plan_next
         if sprinting and not draft.in_sprint():

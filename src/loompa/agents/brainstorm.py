@@ -88,6 +88,13 @@ when it did not change; "" only before there is one). Operations on the ideas:
 - {{"op": "update", "ref": "D1", "title"?: str, "description"?: str, "priority"?: 1-5}}
 - {{"op": "drop", "ref": "D1"}}
 - {{"op": "dismiss", "ref": "O1"}}  (sets an opinion aside; only when the founder asks)
+- {{"op": "publish", "platform": "firebase"|"cloudflare"|"undecided"|"local", "reason": str,
+   "budget"?: number}}  (the founder's decision about putting the product online, applied when
+   the conversation is saved: only when the founder states it. "undecided" when they want it
+   online without naming a platform, so the Architect suggests and they choose; "local" when they
+   want it kept off the internet; "budget" is the monthly hosting budget in US$ they named. The
+   factory publishes only on the platforms listed: for any other, say so in the reply. The
+   platform's setup becomes a story of its own, so never add a card for it)
 `consult` names roles from "Who you can consult", or is empty when no opinion is needed.
 `questions` repeats any question you asked in the reply (at most two), or is empty.
 Write `reply`, `direction`, the ideas and each consult `question` in {language}.

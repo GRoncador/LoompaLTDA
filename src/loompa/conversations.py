@@ -18,11 +18,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
 from loompa.backlog import DEFAULT_PRIORITY, Triage, normalize_title
+from loompa.config.schema import PublishTarget
 from loompa.engine.state import TERMINAL, Stage
 from loompa.store import Store, now_iso
 
@@ -165,7 +166,10 @@ class Kickoff(BaseModel):
 
 
 GROOM_ACTIONS = ("retire", "merge", "split")
-FACTORY_ORIGINS = ("kaizen",)  # cards the factory filed itself; every other origin is the founder's
+FACTORY_ORIGINS = (
+    "kaizen",
+    "upkeep",
+)  # cards the factory filed itself; every other origin is the founder's
 
 
 class GroomProposal(BaseModel):
@@ -214,6 +218,9 @@ class Draft(BaseModel):
     approved: Approval | None = None
     split: list[DraftItem] | None = None
     kickoff: Kickoff | None = None  # a greenfield factory's opening brainstorm (plan 10.10)
+    # the founder's decision about publishing (plan 18.2, ADR-0044 §2): {"platform", "reason",
+    # "budget"}; applied by `Publisher.decide` when the conversation is saved, never in a turn
+    publish: dict[str, Any] = Field(default_factory=dict)
 
     def opinions(self) -> list[Opinion]:
         """The opinions still in play (not set aside by the founder, not failed)."""
@@ -392,6 +399,9 @@ def apply_ops(
         if op == "choose_stack":
             _choose_stack(draft, raw, report)
             continue
+        if op == "publish":
+            _publish(draft, raw, report)
+            continue
         if op == "add":
             _add(
                 draft,
@@ -433,6 +443,41 @@ def apply_ops(
         else:
             report.ignored.append(f"operação desconhecida: {op or '(vazia)'}")
     return report
+
+
+PUBLISH_WORDS = {
+    "local": "o produto fica só no computador",
+    "undecided": "o produto vai para a internet; a plataforma será escolhida",
+    "firebase": "o produto será publicado no Firebase",
+    "cloudflare": "o produto será publicado na Cloudflare",
+}
+
+
+def _publish(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
+    """Where the product goes (plan 18.2): only the catalogue, `local` or `undecided`. Applied
+    on commit; `{"op": "publish", "platform": ""}` takes it back."""
+    platform = str(raw.get("platform") or "").strip().lower()
+    if not platform:
+        if draft.publish:
+            report.changes.append("decisão de publicação retirada")
+        draft.publish = {}
+        return
+    if platform not in get_args(PublishTarget):
+        report.ignored.append(
+            "a fábrica publica só no Firebase ou na Cloudflare; outra plataforma vira uma "
+            "melhoria da fábrica"
+        )
+        return
+    try:
+        budget = float(raw.get("budget")) if raw.get("budget") not in (None, "") else None
+    except (TypeError, ValueError):
+        budget = None
+    draft.publish = {
+        "platform": platform,
+        "reason": (_text(raw, "reason", 300) or "").strip(),
+        **({"budget": budget} if budget is not None and budget >= 0 else {}),
+    }
+    report.changes.append(PUBLISH_WORDS[platform])
 
 
 def _choose_stack(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:

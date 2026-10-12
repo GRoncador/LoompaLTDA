@@ -48,6 +48,7 @@ from loompa.engine.lock import DryRunOnLiveFactory, EngineBusy, EngineLock
 from loompa.engine.merge_queue import merge_queue
 from loompa.factory import Factory
 from loompa.finance import period_start_iso, today_start_iso
+from loompa.publishing import Publisher
 from loompa.sprints import SprintBoard, SprintError
 from loompa.story_history import story_history
 
@@ -517,7 +518,9 @@ def create_app(
                     note.get("unmerged") or [], str(note.get("label") or "")
                 ) | {"ready": True}
             column = board_column(s)
-            card["archived"] = column == Stage.DONE.value and kept is not None and s["id"] not in kept
+            card["archived"] = (
+                column == Stage.DONE.value and kept is not None and s["id"] not in kept
+            )
             columns[column].append(card)
         backend_services = {"ops", "finance", "kaizen"}
         agents = {
@@ -1512,6 +1515,8 @@ def create_app(
                 slug, (datetime.now(UTC) - timedelta(days=29)).strftime("%Y-%m-%d")
             ),
             "suggestions": ctx.tracker.suggestions(),
+            # the hosting bill of a published product, read at each upkeep (ADR-0044 §7)
+            "hosting": Publisher(ctx).hosting(),
         }
 
     @app.get("/api/factories/{slug}/agents/{name}")
@@ -1613,11 +1618,12 @@ def create_app(
         finally:
             rt.listeners.discard(queue)
 
-    from loompa.dashboard import design_api, growth_api, product_api
+    from loompa.dashboard import design_api, growth_api, product_api, publish_api
 
     design_api.register(app, hub)
     product_api.register(app, hub)
     growth_api.register(app, hub)
+    publish_api.register(app, hub)
 
     # ---------------------------------------------------------------- static
     if (STATIC_DIR / "assets").is_dir():

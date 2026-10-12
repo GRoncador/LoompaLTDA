@@ -531,3 +531,32 @@ async def smoke(
         else:
             out.notes.append("no Chrome or Chromium found: the page was loaded but not rendered")
         return out
+
+
+async def smoke_url(
+    url: str,
+    *,
+    chrome: str | None = None,
+    shots_dir: Path | None = None,
+    timeout: float = 20.0,
+) -> SmokeResult:
+    """The same check as `smoke`, against an address already online (the staging or production
+    URL of a published product, ADR-0044 §5) instead of a server started here."""
+    out = SmokeResult(ran=True)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            r = await client.get(url)
+            if r.status_code != 200:
+                out.problems.append(f"{url} answers {r.status_code}")
+                return out
+            base = str(r.url)
+            await _check_modules(client, base, r.text, out)
+    except httpx.HTTPError as exc:
+        out.problems.append(f"{url} did not answer: {type(exc).__name__}")
+        return out
+    browser = chrome if chrome is not None else find_chrome()
+    if browser:
+        await _render(browser, base, out, shots_dir=shots_dir)
+    else:
+        out.notes.append("no Chrome or Chromium found: the page was loaded but not rendered")
+    return out

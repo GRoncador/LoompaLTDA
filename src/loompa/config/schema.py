@@ -319,6 +319,20 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         hint="reescreve as notas do Worker para o Founder; custa centavos de real por sprint no tier 2",
         default_tier="tier2",
     ),
+    RoleTask(
+        key="deployer.upkeep",
+        role="deployer",
+        label="Manutenção periódica do produto no ar",
+        hint="agrupa sinais de logs, status e custos e propõe o que fazer; uma vez por semana",
+        default_tier="tier2",
+    ),
+    RoleTask(
+        key="architect.platform",
+        role="architect",
+        label="Sugerir onde publicar",
+        hint="compara as plataformas do catálogo com o produto e o orçamento; raro",
+        default_tier="tier2",
+    ),
 )
 
 ROLE_TASKS_BY_KEY: dict[str, RoleTask] = {t.key: t for t in ROLE_TASKS}

@@ -85,6 +85,13 @@ Never say a card was created or a sprint started. Operations:
    Product Owner's backlog proposals the draft lists as waiting; also undoes one already in the
    draft. Only for a proposal the founder answers)
 - {{"op": "goal", "text": str}}  (the sprint goal, one sentence)
+- {{"op": "publish", "platform": "firebase"|"cloudflare"|"undecided"|"local", "reason": str,
+   "budget"?: number}}  (the founder's decision about putting the product online, applied when
+   the conversation is saved: only when the founder states it. "undecided" when they want it
+   online without naming a platform, so the Architect suggests and they choose; "local" when they
+   want it kept off the internet; "budget" is the monthly hosting budget in US$ they named. The
+   factory publishes only on the platforms listed: for any other, say so in the reply. The
+   platform's setup becomes a story of its own, so never add a card for it)
 `priority` is 1 (urgent) to 5 (nice to have). `questions` repeats any question you asked in the
 reply (at most two), or is empty. Return "ops": [] when the message needs no change to the draft.
 The reply and the ops must say the same thing: every story you describe in `reply` needs its own
@@ -710,6 +717,20 @@ class Conversations:
                     self.ctx.emit("kickoff.done", conversation_id=conv.id)
         finally:
             self.board.save(conv)  # ids assigned before a failure survive for the retry
+        pub = conv.draft.publish
+        if pub.get("platform") and not pub.get("applied"):
+            from loompa.conversations import PUBLISH_WORDS
+            from loompa.publishing import Publisher
+
+            # plan 18.2: the decision is the founder's, applied only now that they saved it
+            await Publisher(self.ctx).decide(
+                pub["platform"],
+                reason=str(pub.get("reason") or ""),
+                budget=pub.get("budget"),
+                where=conv.kind.value,
+            )
+            pub["applied"] = True
+            closing = closing[0], f"{closing[1]}\n\nPublicação: {PUBLISH_WORDS[pub['platform']]}."
         conv.turns.append(Turn(who="agent", name=closing[0], text=closing[1]))
         conv.result = result.as_dict()
         if not (conv.kind == ConversationKind.BRAINSTORM and conv.draft.items):

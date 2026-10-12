@@ -78,6 +78,11 @@ def init(
     overwrite_constitution: bool = typer.Option(
         False, "--overwrite-constitution", help="Regrava constitution.md."
     ),
+    publish: str = typer.Option(
+        "local",
+        "--publish",
+        help="Onde publicar: local | undecided | firebase | cloudflare (decide-se depois também).",
+    ),
 ) -> None:
     """Conecta a fábrica a um repositório novo (greenfield) ou existente (brownfield)."""
     path = _init_root(target, yes)
@@ -117,6 +122,13 @@ def init(
         overwrite_constitution=overwrite_constitution,
     )
     f = result.factory
+    if publish != "local":
+        from loompa.publishing import CHOICES
+
+        if publish not in CHOICES:
+            raise typer.BadParameter(", ".join(CHOICES), param_hint="--publish")
+        f.config.publish.platform = publish  # type: ignore[assignment]
+        f.save()  # the next line start files the environment story (plan 18.2)
     console.print(
         f"[green]✔[/green] Fábrica [bold]{f.config.factory.name}[/bold] ([cyan]{f.slug}[/cyan]) pronta em {f.paths.loompa}"
     )
@@ -316,6 +328,7 @@ try:  # extended commands (meeting/run/inbox/dashboard) registered when the engi
     from loompa.cli import ops as _ops  # noqa: F401
     from loompa.cli import prompts as _prompts  # noqa: F401
     from loompa.cli import providers as _providers  # noqa: F401
+    from loompa.cli import publish as _publish  # noqa: F401
     from loompa.cli import schedule as _schedule  # noqa: F401
     from loompa.cli import setup as _setup  # noqa: F401
     from loompa.cli import trace as _trace  # noqa: F401

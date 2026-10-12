@@ -62,6 +62,7 @@ from loompa.lifecycle import Lifecycle
 from loompa.llm import EnginePaused
 from loompa.memory.sources import answer_document
 from loompa.models_sync import ModelSync
+from loompa.publishing import Publisher
 from loompa.store import now_iso
 
 log = logging.getLogger("loompa.scheduler")
@@ -166,6 +167,7 @@ class Scheduler:
     _paused_said: bool = False
     started: dict[str, float] = field(default_factory=dict)  # story -> wall time dispatched
     _line: asyncio.Task | None = None  # the base's suite running after the base moved (§4)
+    _publish: asyncio.Task | None = None  # a deploy or an upkeep of a published product (18.5)
 
     def pause(self, reason: str = "founder") -> None:
         if self.pausing:
@@ -250,6 +252,23 @@ class Scheduler:
         watch = LineWatch(self.ctx)
         if watch.due():
             self._line = asyncio.create_task(watch.check(), name="line")
+
+    def _watch_publish(self) -> None:
+        """ADR-0044: a merged base goes to staging, and the periodic upkeep runs, beside the
+        dispatch loop (a build and a deploy take minutes). One at a time."""
+        if self._publish is not None:
+            if not self._publish.done():
+                return
+            if not self._publish.cancelled() and (exc := self._publish.exception()) is not None:
+                log.warning("publishing failed: %s", exc)
+            self._publish = None
+        pub = Publisher(self.ctx)
+        if pub.decision_owed():
+            self._publish = asyncio.create_task(pub.decide_owed(), name="publish")
+        elif pub.staging_due() and pub.ready():
+            self._publish = asyncio.create_task(pub.deploy_staging(), name="publish")
+        elif pub.upkeep_due():
+            self._publish = asyncio.create_task(pub.upkeep(), name="publish")
 
     async def close_sprints(self) -> None:
         """Close sprints whose stories all finished (the Master reports to the founder)."""
@@ -512,9 +531,13 @@ class Scheduler:
                 self._dispatch()
                 if not self.pausing:
                     self._watch_line()
+                    self._watch_publish()
                 awake.hold(bool(self.running))
                 await self.close_sprints()
-                if not self.running:
+                if not self.running and self._publish is not None and not self._publish.done():
+                    # a deploy in flight is waited for, never cut: it would leave staging half-done
+                    await asyncio.wait({self._publish}, timeout=poll_interval)
+                elif not self.running:
                     wait = self.waiting_for()
                     if wait is not None and until_idle:
                         await asyncio.sleep(min(wait, poll_interval) if wait else 0)
@@ -531,6 +554,9 @@ class Scheduler:
             if self._line is not None and not self._line.done():
                 self._line.cancel()  # the next run checks the same base again
                 await asyncio.gather(self._line, return_exceptions=True)
+            if self._publish is not None and not self._publish.done():
+                self._publish.cancel()  # interrupted: the merged base stays due for next time
+                await asyncio.gather(self._publish, return_exceptions=True)
             for task in self.running.values():
                 task.cancel()
             if self.running:
@@ -604,6 +630,11 @@ class Scheduler:
             # a new round calls models: it runs beside the reply, which returns at once
             task = asyncio.create_task(growth_redo(self.ctx))
             SIDE_TASKS.add(task)  # held here: a Scheduler made for one reply does not outlive it
+            task.add_done_callback(SIDE_TASKS.discard)
+        if (work := Publisher(self.ctx).on_answer(msg, answer)) is not None:
+            # a deploy or a model call (ADR-0044): beside the reply, which returns at once
+            task = asyncio.create_task(work)
+            SIDE_TASKS.add(task)
             task.add_done_callback(SIDE_TASKS.discard)
         if not msg.story_id:
             return None

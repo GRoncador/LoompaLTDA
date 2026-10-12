@@ -161,6 +161,20 @@ CREATE TABLE IF NOT EXISTS epics (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS upkeep (
+    factory TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    source TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    severity TEXT NOT NULL DEFAULT 'low',
+    count INTEGER NOT NULL DEFAULT 1,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    story_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    PRIMARY KEY (factory, signature)
+);
 """
 
 
@@ -435,6 +449,56 @@ class Store:
             sets = ", ".join(f"{k} = ?" for k in fields)
             self._x(f"UPDATE epics SET {sets} WHERE id = ?", (*fields.values(), epic["id"]))
         return str(epic["id"])
+
+    # ------------------------------------------------ upkeep register (plan 18.7, ADR-0044 §6)
+    def list_upkeep(self, factory: str, status: str | None = None) -> list[dict[str, Any]]:
+        sql, params = "SELECT * FROM upkeep WHERE factory = ?", [factory]
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        return self._q(sql + " ORDER BY last_seen DESC", tuple(params))
+
+    def record_upkeep(
+        self,
+        factory: str,
+        signature: str,
+        *,
+        source: str,
+        title: str,
+        detail: str = "",
+        severity: str = "low",
+    ) -> tuple[dict[str, Any], bool]:
+        """Add a signal to the register, or count it again. Returns the row and whether it is
+        new (a signal seen before keeps its story and is not filed twice)."""
+        now = now_iso()
+        rows = self._q(
+            "SELECT * FROM upkeep WHERE factory = ? AND signature = ?", (factory, signature)
+        )
+        if rows:
+            self._x(
+                "UPDATE upkeep SET count = count + 1, last_seen = ?, detail = ?, severity = ?,"
+                " status = 'open' WHERE factory = ? AND signature = ?",
+                (now, detail, severity, factory, signature),
+            )
+            row = dict(rows[0], count=rows[0]["count"] + 1, last_seen=now, status="open")
+            return row, False
+        self._x(
+            "INSERT INTO upkeep (factory, signature, source, title, detail, severity, first_seen,"
+            " last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (factory, signature, source, title, detail, severity, now, now),
+        )
+        return self._q(
+            "SELECT * FROM upkeep WHERE factory = ? AND signature = ?", (factory, signature)
+        )[0], True
+
+    def update_upkeep(self, factory: str, signature: str, **fields: Any) -> None:
+        if not fields:
+            return
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        self._x(
+            f"UPDATE upkeep SET {sets} WHERE factory = ? AND signature = ?",
+            (*fields.values(), factory, signature),
+        )
 
     def next_story_id(self, factory: str) -> str:
         return f"S-{self._next_number('stories', 'S-', factory):03d}"

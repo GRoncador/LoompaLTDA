@@ -134,6 +134,10 @@ class FounderMessage(BaseModel):
     questions: list[Question] = Field(default_factory=list)  # answered together (plan 15.4)
     # a design approval (ADR-0039): the screens to show, as paths under `.loompa/design/`
     screens: list[dict] = Field(default_factory=list)
+    # a guided founder step (ADR-0044 §4): `{"step", "links": [{"label", "url"}], "field",
+    # "kind", "manual", "missing"}`. The panel shows the links, a field whose value goes straight
+    # to the secrets file (never through a model) and a "pronto, verificar" button.
+    guide: dict | None = None
     allow_free_text: bool = True
     technical_ref: str | None = None  # pointer to the filtered technical log, never shown inline
     sprint_id: str | None = None  # a note about a sprint opens its report in the Sprints tab
