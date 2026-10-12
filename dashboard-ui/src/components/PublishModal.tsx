@@ -7,6 +7,8 @@ import { Modal } from "./Modal";
 const ENV: Record<string, string> = { staging: "Versão de teste", production: "Versão no ar" };
 const SEVERITY: Record<string, string> = { high: "bg-red-900/60 text-red-200", medium: "bg-amber-900/60 text-amber-200", low: "bg-slate-700 text-slate-200" };
 const SEVERITY_LABEL: Record<string, string> = { high: "grave", medium: "médio", low: "leve" };
+const AREA: Record<string, string> = { hosting: "hospedagem", database: "banco de dados", auth: "login e contas", payments: "pagamentos", email: "envio de e-mails", storage: "armazenamento", framework: "framework", language: "linguagem", other: "outra área" };
+const ADOPTION: Record<string, string> = { studying: "estudando a viabilidade", deciding: "esperando a sua decisão", adopting: "adotada; plano e instalação no backlog", rejected: "você decidiu não seguir", dropped: "estudo cancelado" };
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 
 function Release({ r, env }: { r: PublishRelease | null; env: "staging" | "production" }) {
@@ -52,12 +54,14 @@ export default function PublishModal({ slug, onClose }: { slug: string; onClose:
               <p className="mt-1 text-xs text-slate-400">Para publicar, diga numa reunião, no chat ou no brainstorm de abertura (por exemplo, “quero colocar no ar”). A fábrica publica em:</p>
               <ul className="mt-1 space-y-0.5 text-xs text-slate-400">
                 {Object.entries(view.choices).map(([k, v]) => <li key={k}><span className="text-slate-200">{v.label}</span>: {v.about}</li>)}
+                <li><span className="text-slate-200">Qualquer outra</span>: diga o nome; a fábrica estuda se vale a pena, você decide, e ela aprende a publicar lá.</li>
               </ul>
             </div>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2 text-slate-300">
                 <span className="chip bg-sky-900/60 text-sky-200">{view.label}</span>
+                {view.learned && <span className="text-xs text-slate-400">receita aprendida{view.recipes.find((r) => r.in_use)?.proven ? ", já ensaiada" : ", ainda sem ensaio na versão de teste"}</span>}
                 {view.story_id && <span className="text-xs text-slate-400">preparação na história {view.story_id}</span>}
                 {view.staging_due && <span className="text-xs text-amber-300">versão nova esperando para ir ao teste</span>}
                 {view.budget_usd_month > 0 && <span className="text-xs text-slate-400">orçamento da hospedagem: US$ {view.budget_usd_month.toFixed(0)}/mês</span>}
@@ -109,6 +113,32 @@ export default function PublishModal({ slug, onClose }: { slug: string; onClose:
                 )}
               </section>
             </>
+          )}
+          {(view.adoptions.length > 0 || view.recipes.length > 0) && (
+            <section>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Tecnologias em adoção</h3>
+              <ul className="mt-1 space-y-1">
+                {view.adoptions.map((a) => (
+                  <li key={a.id} className="text-xs">
+                    <span className="text-slate-100">{a.technology}</span>
+                    <span className="text-slate-500"> · {AREA[a.area] ?? a.area} · </span>
+                    <span className={a.status === "deciding" ? "text-amber-300" : "text-slate-300"}>{ADOPTION[a.status] ?? a.status}</span>
+                    <span className="text-slate-500"> · estudo {a.viability_story}{a.chain.length > 0 && <> · histórias {a.chain.join(", ")}</>}</span>
+                  </li>
+                ))}
+                {view.recipes.map((r) => (
+                  <li key={r.name} className="text-xs">
+                    <span className="text-slate-100">Receita {r.label}</span>
+                    <span className="text-slate-500"> · </span>
+                    {!r.valid ? <span className="text-red-300">com problema (há um card para corrigir)</span>
+                      : !r.approved ? <span className="text-amber-300">esperando a sua aprovação na Caixa de Entrada</span>
+                      : r.proven ? <span className="text-emerald-300">aprovada e ensaiada</span>
+                      : <span className="text-slate-300">aprovada; ensaio na próxima versão de teste</span>}
+                    {r.in_use && <span className="text-slate-500"> · em uso</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
       )}

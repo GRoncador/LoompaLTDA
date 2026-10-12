@@ -128,6 +128,9 @@ export interface PublishView {
   staging_due: boolean; last_upkeep: string;
   register: { signature: string; source: string; title: string; severity: string; count: number; first_seen: string; last_seen: string; story_id: string; status: string }[];
   costs: HostingCosts; budget_usd_month: number;
+  learned: boolean; // the platform is a learned recipe (ADR-0046)
+  recipes: { name: string; label: string; valid: boolean; approved: boolean; proven: boolean; in_use: boolean }[];
+  adoptions: { id: string; technology: string; area: string; status: "studying" | "deciding" | "adopting" | "rejected" | "dropped"; viability_story: string; chain: string[]; adr?: string }[];
 }
 
 export interface HostingCosts {
