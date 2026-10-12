@@ -4,7 +4,6 @@ waits for the founder's decision, never a tree an agent is writing, never a file
 from __future__ import annotations
 
 import json
-import shlex
 import sys
 import urllib.request
 from datetime import UTC, datetime, timedelta
@@ -21,6 +20,7 @@ from loompa.previews import (
     FINDINGS_KV,
     MAIN,
     NO_COMMAND,
+    NO_SCREEN,
     NOT_IGNORED,
     NOT_TESTABLE,
     SIDE_TASKS,
@@ -39,7 +39,11 @@ SERVER = (
 
 
 def serving(ctx) -> None:
-    ctx.config.quality.smoke_command = f"{shlex.quote(sys.executable)} -c {shlex.quote(SERVER)}"
+    """The product declares how it runs (ADR-0048), committed so story trees carry it too."""
+    contract = {"interface": "web", "start": [sys.executable, "-c", SERVER]}
+    (ctx.root / "loompa.run.yaml").write_text(json.dumps(contract))
+    git("add", "loompa.run.yaml", cwd=ctx.root)
+    git("commit", "-qm", "chore: how it runs", cwd=ctx.root)
 
 
 def answers(url: str) -> bool:
@@ -130,8 +134,10 @@ async def test_a_product_that_cannot_open_becomes_one_card_for_the_product_owner
     factory: Factory,
 ):
     ctx = make_ctx(factory, dry_run=True)
-    ctx.config.quality.smoke_command = ""
+    ctx.config.quality.smoke_command = None
+    (ctx.root / "loompa.run.yaml").unlink()  # the product does not say how it runs
     previews = Previews(ctx)
+    assert previews.overview()["interface"] == "missing"
     for _ in range(2):
         with pytest.raises(PreviewError, match=NO_COMMAND):
             await previews.start(MAIN)
@@ -210,3 +216,42 @@ async def test_two_deliveries_that_conflict_cannot_be_tested_together(factory: F
     with pytest.raises(PreviewError, match=CONFLICT[:20]):
         await Previews(ctx).start(TOGETHER)
     assert Previews(ctx).load() == {}
+
+
+async def test_a_product_without_screens_has_nothing_to_open(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    (ctx.root / "loompa.run.yaml").write_text("interface: none\n")
+    previews = Previews(ctx)
+    assert previews.overview()["interface"] == "none"
+    with pytest.raises(PreviewError, match=NO_SCREEN[:20]):
+        await previews.start(MAIN)
+    assert ctx.store.get(FINDINGS_KV) is None  # declared, so nothing to fix
+
+
+async def test_the_contract_installs_once_and_starts_on_its_port(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    ctx.config.quality.smoke_command = None
+    (ctx.root / ".gitignore").write_text(
+        (ctx.root / ".gitignore").read_text() + "\nnode_modules/\n"
+    )
+    serve = SERVER.replace("int(os.environ['PORT'])", "int(sys.argv[1])").replace(
+        "import os,", "import os, sys,"
+    )
+    # the install writes a marker; a second open finds it done and does not run it again
+    install = "import pathlib; p = pathlib.Path('installed.txt'); p.write_text(p.read_text() + 'x' if p.exists() else 'x')"
+    (ctx.root / "loompa.run.yaml").write_text(
+        json.dumps(
+            {
+                "interface": "web",
+                "install": [sys.executable, "-c", install],
+                "start": [sys.executable, "-c", serve, "{port}"],
+            }
+        )
+    )
+    previews = Previews(ctx)
+    out = await previews.start(MAIN)
+    assert answers(out["url"])
+    previews.stop(MAIN)
+    out = await previews.start(MAIN)
+    previews.stop(MAIN)
+    assert (ctx.root / "installed.txt").read_text() == "x"

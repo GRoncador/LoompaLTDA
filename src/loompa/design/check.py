@@ -80,7 +80,7 @@ async def check_design(
     state: StoryState,
     diff: str,
     *,
-    smoke_cmd: str,
+    smoke_cmd: str | list[str],
     shots_dir: Path,
     threshold: float,
     ux: UXAgent | None,

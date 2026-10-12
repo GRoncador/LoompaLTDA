@@ -36,7 +36,9 @@ from loompa.hygiene import (
 )
 from loompa.onboarding.greenfield import test_command_for
 from loompa.prompt_ab import finding_prefixes
-from loompa.smoke import smoke, start_command
+from loompa.run_contract import MISSING, ContractError, RunContract, resolve
+from loompa.run_contract import install as install_deps
+from loompa.smoke import smoke
 from loompa.speckit import story_dir
 from loompa.speckit.artifacts import SPEC_FOR_JUDGING, SPEC_JUDGE_ROOM, fit_sections
 from loompa.worktrees import Worktree, WorktreeManager
@@ -253,14 +255,24 @@ class InspectorAgent(LoompaAgent):
             )
             ok = ok and res.ok
             others_ok = others_ok and res.ok
-        # a web product is opened in a browser (tamagotchi S-015: 108 green tests, a blank screen)
-        smoke_cmd = start_command(wt.path, q.smoke_command) if ok and not self.ctx.dry_run else ""
-        if smoke_cmd:
+        # a web product is opened in a browser (tamagotchi S-015: 108 green tests, a blank screen),
+        # with the run contract the product declares (ADR-0048): none, or a broken one, fails
+        run = (
+            await self._run_contract(wt, q.smoke_command, parts)
+            if ok and not self.ctx.dry_run
+            else None
+        )
+        if run is False:
+            ok = others_ok = False
+        smoke_cmd: list[str] = run.start if isinstance(run, RunContract) and run.opens else []
+        if isinstance(run, RunContract) and run.opens:
             self.set_state("TESTING", state, detail="abrindo o produto no navegador")
-            known = await self._layout_baseline(state, wt, smoke_cmd)
+            known = await self._layout_baseline(state, wt, run)
             shots = shots_dir(self.ctx.slug, state.story_id)
             shutil.rmtree(shots, ignore_errors=True)  # never a screenshot of an older run
-            sm = await smoke(wt.path, smoke_cmd, shots_dir=shots, layout_baseline=known)
+            sm = await smoke(
+                wt.path, smoke_cmd, shots_dir=shots, layout_baseline=known, ready=run.ready
+            )
             state.extra[SHOTS_KEY] = sm.shots
             parts.append(sm.report())
             ok = ok and sm.ok
@@ -404,7 +416,25 @@ class InspectorAgent(LoompaAgent):
         )
         return result
 
-    async def _layout_baseline(self, state: StoryState, wt: Worktree, smoke_cmd: str) -> set[str]:
+    async def _run_contract(
+        self, wt: Worktree, configured: str | None, parts: list[str]
+    ) -> RunContract | bool:
+        """The story's run contract with its dependencies installed; False (with the reason in
+        `parts`, for the Developer) when it is missing, broken or does not install."""
+        try:
+            run = resolve(wt.path, configured)
+        except ContractError as exc:
+            parts.append(f"[run] FAIL\n- {exc}")
+            return False
+        if run is None:
+            parts.append(f"[run] FAIL\n- {MISSING}")
+            return False
+        if run.opens and (problem := await install_deps(wt.path, run)):
+            parts.append(f"[run] FAIL\n- the install in the run contract failed: {problem}")
+            return False
+        return run
+
+    async def _layout_baseline(self, state: StoryState, wt: Worktree, run: RunContract) -> set[str]:
         """The layout problems the base already has, measured once per baseline: a page that
         already scrolls sideways on a phone is not this story's doing (tamagotchi's main did, and
         S-054 would have failed for it). Measured on a checkout of the base, like the tests'
@@ -412,7 +442,15 @@ class InspectorAgent(LoompaAgent):
         baseline = state.extra.setdefault("baseline", {})
         if LAYOUT_KEY not in baseline:
             with self.ctx.worktrees.base_checkout(wt.base) as base_path:
-                sm = await smoke(base_path, smoke_cmd)
+                # the base may predate the contract: it opens the way the story says it does
+                sm = (
+                    await smoke(base_path, run.start, ready=run.ready)
+                    if not await install_deps(base_path, run)
+                    else None
+                )
+            if sm is None:
+                baseline[LAYOUT_KEY] = []
+                return set()
             baseline[LAYOUT_KEY] = sorted(sm.layout) if sm.rendered else []
         return set(baseline.get(LAYOUT_KEY) or [])
 

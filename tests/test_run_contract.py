@@ -1,0 +1,95 @@
+"""The run contract (ADR-0048): the product says how it installs and starts, the code knows no
+stack, and the Inspector refuses a delivery whose product does not say it."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from loompa.factory import Factory
+from loompa.run_contract import (
+    CONTRACT,
+    MISSING,
+    ContractError,
+    RunContract,
+    install,
+    parse,
+    resolve,
+)
+from test_engine import factory, git, make_ctx, seed_story  # noqa: F401
+
+
+def test_a_web_contract_and_one_without_screens():
+    run = parse(
+        'interface: web\ninstall: [npm, ci]\nstart: [npm, run, dev, --, --port, "{port}"]\n'
+    )
+    assert run.opens and run.install == ["npm", "ci"] and run.ready == "/"
+    assert run.start_argv(5173) == ["npm", "run", "dev", "--", "--port", "5173"]
+    none = parse("interface: none\n")
+    assert not none.opens and none.start == []
+
+
+@pytest.mark.parametrize(
+    ("text", "says"),
+    [
+        ("interface: web\nstart: npm run dev\n", "list of arguments"),  # a shell line
+        ("interface: web\nstart: [bash, -c, 'npm run dev']\n", "may not run"),
+        ("interface: web\n", "needs `start`"),
+        ("interface: desktop\n", "`web` or `none`"),
+        ("interface: web\nstart: [x]\nready: health\n", "starting with /"),
+        ("start: [x\n", "not valid YAML"),
+        ("- web\n", "must be a mapping"),
+    ],
+)
+def test_a_broken_contract_says_what_is_wrong(text: str, says: str):
+    with pytest.raises(ContractError, match=says.replace("`", ".")):
+        parse(text)
+
+
+def test_the_file_wins_over_the_factory_config(tmp_path: Path):
+    assert resolve(tmp_path, None) is None  # nobody said how it runs
+    assert resolve(tmp_path, "").interface == "none"  # the older config, turned off
+    assert resolve(tmp_path, "make serve").start == ["make", "serve"]
+    (tmp_path / CONTRACT).write_text("interface: none\n")
+    assert resolve(tmp_path, "make serve").interface == "none"
+
+
+async def test_the_install_runs_again_only_when_the_lockfiles_change(tmp_path: Path, hub):
+    count = tmp_path / "count.txt"
+    script = (
+        "import pathlib; p = pathlib.Path('count.txt'); "
+        "p.write_text(str(int(p.read_text()) + 1) if p.exists() else '1')"
+    )
+    run = RunContract(start=["x"], install=[sys.executable, "-c", script])
+    (tmp_path / "package-lock.json").write_text("{}")
+    assert await install(tmp_path, run) == ""
+    assert await install(tmp_path, run) == ""
+    assert count.read_text() == "1"
+    (tmp_path / "package-lock.json").write_text('{"v": 2}')
+    assert await install(tmp_path, run) == ""
+    assert count.read_text() == "2"
+    broken = RunContract(start=["x"], install=[sys.executable, "-c", "raise SystemExit(3)"])
+    assert "exited 3" in await install(tmp_path, broken)
+
+
+async def test_the_inspector_refuses_a_product_that_does_not_say_how_it_runs(factory: Factory):
+    from loompa.agents.inspector import InspectorAgent
+
+    git("rm", "-q", CONTRACT, cwd=factory.root)
+    git("commit", "-qm", "chore: no contract", cwd=factory.root)
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Página")
+    wt = ctx.worktrees.create(sid, title="Página")
+    parts: list[str] = []
+    assert await InspectorAgent(ctx)._run_contract(wt, None, parts) is False
+    assert parts == [f"[run] FAIL\n- {MISSING}"]
+    (wt.path / CONTRACT).write_text("interface: web\nstart: npm start\n")
+    parts.clear()
+    assert await InspectorAgent(ctx)._run_contract(wt, None, parts) is False
+    assert "list of arguments" in parts[0]
+    (wt.path / CONTRACT).write_text("interface: none\n")
+    run = await InspectorAgent(ctx)._run_contract(wt, None, [])
+    assert isinstance(run, RunContract) and not run.opens
+    await ctx.aclose()

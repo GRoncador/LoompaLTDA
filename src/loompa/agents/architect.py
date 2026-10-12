@@ -43,7 +43,11 @@ Plan in this order:
    trade-off and why it lost, citing the constitution when it decides. A trivial change may list one.
 2. Files. `files` is the exhaustive list of paths (files or directories, relative to the repo root)
    the Worker may create or edit, test paths included. The Worker cannot touch anything else, so a
-   missing path blocks the story.
+   missing path blocks the story. `loompa.run.yaml` at the root says how the product installs and
+   starts (`interface: web` with `install` and `start` argument lists, or `interface: none` when
+   it has no screens); the factory opens the product with it before every delivery and refuses
+   one without it. When the story creates the product or changes how it installs or starts, list
+   that file and give it to the task that makes the change.
 3. Tasks. 2-8 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str}}: the task names the exact files it
    touches, and `verify` the check that proves it done (a test, a command). A task is what the
@@ -110,7 +114,8 @@ Plan in this order:
    designs, this story is not simple.
 2. Files. `files` is the exhaustive list of paths (files or directories, relative to the repo root)
    the Worker may create or edit, test paths included. The Worker cannot touch anything else, so a
-   missing path blocks the story.
+   missing path blocks the story. If the change alters how the product installs or starts, list
+   `loompa.run.yaml` (the root file the factory opens the product with) and update it.
 3. Tasks. 1-3 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str}}: the task names the exact files it
    touches, and `verify` the check that proves it done (a test, a command).

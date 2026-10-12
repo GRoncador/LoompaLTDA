@@ -121,6 +121,8 @@ export interface PublishRelease {
 
 /** The Testar menu (ADR-0047): localhost from the main checkout, staging, deliveries waiting. */
 export interface PreviewView {
+  /** what the main version declares in loompa.run.yaml (ADR-0048) */
+  interface: "web" | "none" | "missing";
   local: { running: boolean; url: string; until: string; reason: string };
   staging: { url: string; active: boolean };
   stories: { id: string; title: string; running: boolean; url: string; until: string }[];

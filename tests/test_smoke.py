@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
 import pytest
 
-from loompa.smoke import find_chrome, module_refs, smoke, start_command
+from loompa.smoke import find_chrome, module_refs, smoke
 from test_engine import factory  # noqa: F401
 
 SERVE = f"""sh -c '"{sys.executable}" -m http.server $PORT --bind 127.0.0.1'"""
@@ -28,15 +27,6 @@ def _site(root: Path, draw: str) -> Path:
         "c.fillStyle = '#8bac0f'; c.fillRect(0, 0, 40, 40);\n" + draw
     )
     return root
-
-
-def test_the_start_command_is_found_for_a_web_page(tmp_path: Path):
-    assert start_command(tmp_path, None) == ""  # not a web page
-    (tmp_path / "index.html").write_text("<p>oi</p>")
-    (tmp_path / "package.json").write_text(json.dumps({"scripts": {"start": "node s.js"}}))
-    assert start_command(tmp_path, None) == "npm start"
-    assert start_command(tmp_path, "") == ""  # configured off
-    assert start_command(tmp_path, "make serve") == "make serve"
 
 
 def test_module_imports_are_followed():
@@ -91,7 +81,8 @@ async def test_the_inspector_fails_a_page_that_does_not_load(factory, monkeypatc
 
     root = factory.root
     (root / "index.html").write_text('<script type="module" src="./src/falta.js"></script>')
-    git("add", ".", cwd=root)
+    (root / "loompa.run.yaml").unlink()  # the factory's configured command, the older way
+    git("add", "-A", ".", cwd=root)
     git("commit", "-qm", "feat: page", cwd=root)
     factory.config.quality.smoke_command = SERVE
     factory.config.design.gate = "off"  # the smoke is under test, not the screens before code
@@ -204,7 +195,7 @@ async def test_a_delivery_carries_the_screenshots_and_the_base_is_measured_once(
 
     runs: list[str] = []
 
-    async def fake_smoke(root, command, *, chrome=None, shots_dir=None, layout_baseline=None):  # type: ignore[no-untyped-def]
+    async def fake_smoke(root, command, *, chrome=None, shots_dir=None, layout_baseline=None, ready="/"):  # type: ignore[no-untyped-def]
         runs.append("story" if shots_dir else "base")
         out = SmokeResult(ran=True, rendered=True, layout={"mobile:scroll": "x"})
         if shots_dir is not None:
@@ -216,7 +207,11 @@ async def test_a_delivery_carries_the_screenshots_and_the_base_is_measured_once(
         return out
 
     monkeypatch.setattr("loompa.agents.inspector.smoke", fake_smoke)
-    monkeypatch.setattr("loompa.agents.inspector.start_command", lambda root, cmd: "serve")
+    from loompa.run_contract import RunContract
+
+    monkeypatch.setattr(
+        "loompa.agents.inspector.resolve", lambda root, cmd: RunContract(start=["serve"])
+    )
     ctx = make_ctx(factory)
     sid = seed_story(ctx, "Página")
     await Scheduler(ctx).run()

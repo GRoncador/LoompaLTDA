@@ -1,0 +1,206 @@
+"""How a product runs (ADR-0048): `loompa.run.yaml` at the repository root, versioned with the
+code it describes.
+
+```yaml
+interface: web                     # web: opens in a browser · none: no screens (CLI, library, API)
+install: [npm, ci]                 # optional: once per tree, again when the lockfiles change
+start: [npm, run, dev, --, --port, "{port}"]   # serves the app on {port} (also given as $PORT)
+ready: /                           # optional: the path that answers 200 once it is up
+```
+
+The Architect writes it when the stack is chosen and the Developer updates it in the story that
+changes how the product starts; the Inspector opens the product with it on every delivery, so a
+delivery never reaches the founder with a contract that does not work. The founder's Testar button
+(ADR-0047) reads the same file. No stack is known to the code: it runs what the product declares,
+as an argument list (no shell), never one of the programs in `DENY`.
+
+A factory whose config already says how to start (`quality.smoke_command`) keeps working: a
+command is a `web` contract and an empty one is `none`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import os
+import shlex
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+CONTRACT = "loompa.run.yaml"
+INTERFACES = ("web", "none")
+PORT = "{port}"
+# programs a contract may never run: they delete, escalate, download, open a shell or reach git
+# (the Deployer's alone, ADR-0008). Interpreters are allowed: the product is code that runs.
+DENY = frozenset(
+    {
+        "rm", "rmdir", "sudo", "su", "doas", "dd", "mkfs", "chmod", "chown", "chgrp", "mv",
+        "curl", "wget", "scp", "ssh", "nc", "sh", "bash", "zsh", "fish", "dash", "ksh", "csh",
+        "eval", "exec", "env", "xargs", "osascript", "open", "git", "launchctl", "crontab",
+        "kill", "killall",
+    }
+)  # fmt: skip
+LOCKFILES = (
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lockb",
+    "uv.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "requirements.txt",
+    "Gemfile.lock",
+    "composer.lock",
+    "go.sum",
+    "Cargo.lock",
+    "pubspec.lock",
+)
+INSTALL_TIMEOUT_S = 900
+EXAMPLE = (
+    f"`{CONTRACT}` at the repository root, YAML:\n"
+    "interface: web          # or `none` when the product has no screens (CLI, library, API)\n"
+    "install: [<program>, <args>...]   # optional, installs the dependencies\n"
+    'start: [<program>, <args>..., "{port}"]   # serves the app on {port}; $PORT is set too\n'
+    "ready: /                # optional, the path that answers 200 once it is up\n"
+    "Commands are argument lists, run without a shell."
+)
+# what the Inspector tells the Developer (English: a model reads it)
+MISSING = (
+    f"no run contract: the product does not say how it starts. Add {EXAMPLE} "
+    "Use the commands this project's own tooling already uses to install and serve it."
+)
+
+
+class ContractError(ValueError):
+    """The contract breaks a rule; English, for the Developer."""
+
+
+@dataclass
+class RunContract:
+    interface: str = "web"
+    start: list[str] = field(default_factory=list)
+    install: list[str] = field(default_factory=list)
+    ready: str = "/"
+    source: str = CONTRACT  # or "config" for `quality.smoke_command`
+
+    @property
+    def opens(self) -> bool:
+        return self.interface == "web"
+
+    def start_argv(self, port: int) -> list[str]:
+        return [a.replace(PORT, str(port)) for a in self.start]
+
+
+def _argv(key: str, raw: object, problems: list[str]) -> list[str]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not raw or not all(isinstance(a, (str, int)) for a in raw):
+        problems.append(f"`{key}` must be a list of arguments, e.g. [npm, ci] (no shell)")
+        return []
+    argv = [str(a) for a in raw]
+    program = Path(argv[0]).name.lower()
+    if program in DENY:
+        problems.append(f"`{key}` may not run {argv[0]!r}")
+    return argv
+
+
+def parse(text: str) -> RunContract:
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ContractError(f"{CONTRACT} is not valid YAML: {exc}") from None
+    if not isinstance(data, dict):
+        raise ContractError(f"{CONTRACT} must be a mapping. Expected {EXAMPLE}")
+    problems: list[str] = []
+    interface = str(data.get("interface") or "").strip().lower()
+    if interface not in INTERFACES:
+        problems.append("`interface` must be `web` or `none`")
+    start = _argv("start", data.get("start"), problems)
+    install = _argv("install", data.get("install"), problems)
+    ready = str(data.get("ready") or "/").strip()
+    if not ready.startswith("/"):
+        problems.append("`ready` is a path starting with /")
+    if interface == "web" and not start:
+        problems.append("`interface: web` needs `start`")
+    if problems:
+        raise ContractError(f"{CONTRACT}: " + "; ".join(problems) + f". Expected {EXAMPLE}")
+    return RunContract(interface=interface, start=start, install=install, ready=ready)
+
+
+def load(root: Path) -> RunContract | None:
+    """The tree's contract; None when it has none. Raises `ContractError` when it is broken."""
+    path = Path(root) / CONTRACT
+    if not path.is_file():
+        return None
+    return parse(path.read_text(encoding="utf-8"))
+
+
+def resolve(root: Path, configured: str | None) -> RunContract | None:
+    """The contract in `root`, else the factory's configured command, else None (missing).
+    Raises `ContractError` for a broken file."""
+    found = load(root)
+    if found is not None:
+        return found
+    if configured is None:
+        return None
+    command = configured.strip()
+    if not command:
+        return RunContract(interface="none", source="config")
+    return RunContract(interface="web", start=shlex.split(command), source="config")
+
+
+# ----------------------------------------------------------------- installing
+def _stamp_path(root: Path) -> Path:
+    from loompa.config.secrets import hub_home
+
+    tag = hashlib.sha1(str(Path(root).resolve()).encode()).hexdigest()[:16]
+    return hub_home() / "run-stamps" / tag
+
+
+def _fingerprint(root: Path, contract: RunContract) -> str:
+    h = hashlib.sha1(" ".join(contract.install).encode())
+    for name in LOCKFILES:
+        p = Path(root) / name
+        if p.is_file():
+            h.update(name.encode())
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+async def install(root: Path, contract: RunContract) -> str:
+    """Run the contract's install in `root` unless it already ran there for the same lockfiles.
+    "" when installed (or nothing to do); otherwise why not, in English."""
+    if not contract.install:
+        return ""
+    stamp = _stamp_path(root)
+    mark = _fingerprint(root, contract)
+    with contextlib.suppress(OSError):
+        if stamp.read_text() == mark:
+            return ""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *contract.install,
+            cwd=root,
+            env=os.environ.copy(),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            stdin=asyncio.subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        return f"`{' '.join(contract.install)}` could not start: {exc}"
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), INSTALL_TIMEOUT_S)
+    except TimeoutError:
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+        return f"`{' '.join(contract.install)}` took longer than {INSTALL_TIMEOUT_S}s"
+    if proc.returncode != 0:
+        tail = out.decode("utf-8", "replace").strip()[-600:]
+        return f"`{' '.join(contract.install)}` exited {proc.returncode}: {tail}"
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(mark)
+    return ""

@@ -25,6 +25,7 @@ from loompa.hygiene import cited_criteria, covered, new_files, scan_diff, tests_
 from loompa.llm import EnginePaused, Message
 from loompa.llm.router import TIER_ABOVE
 from loompa.prompt_ab import prompt_for
+from loompa.run_contract import CONTRACT
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import (
     PLAN_FOR_BUILDING,
@@ -64,6 +65,11 @@ How to work:
    implementation detail pinned (an exact pixel, the stylesheet's text) and the current code's
    data pasted in as the expected value: they break on the next legitimate change and catch no
    bug. How the page looks is checked by the factory in a browser.
+   `loompa.run.yaml` at the repository root says how the product installs and starts; the
+   factory opens the product with it before every delivery. When your task changes how the
+   product installs or starts (a new dependency manager, server, framework or dev command),
+   update that file in the same task; when the review says it is missing or broken, write it
+   with the commands the project's own tooling already uses. It is always inside your paths.
 3. Each write reports syntax errors and undefined names at once, under `[quick check]`: fix those
    first. Then run `run_tests` (and `run_lint` when configured) until they pass. For mechanical lint
    findings (import order, spacing, formatting) call `fix_lint` instead of editing by hand.
@@ -667,7 +673,9 @@ class WorkerAgent(LoompaAgent):
             mine = self.ctx.worktrees.changed_files(wt)
         except Exception:  # noqa: BLE001 - the plan's fence still stands
             mine = []
-        return list(dict.fromkeys([*state.allowed_paths, *mine]))
+        # how the product runs (ADR-0048) is always the story's to keep right: the Inspector
+        # refuses a delivery without it
+        return list(dict.fromkeys([*state.allowed_paths, *mine, CONTRACT]))
 
     async def autofix_lint(self, state: StoryState, wt: Worktree) -> bool:
         """Self-healing without a model (Fase 7, 7.2): the tests are green and only the linter

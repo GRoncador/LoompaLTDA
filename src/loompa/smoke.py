@@ -191,21 +191,6 @@ class SmokeResult:
         return "\n".join([head, *lines])
 
 
-def start_command(root: Path, configured: str | None) -> str:
-    """The configured command; with none configured (None), `npm start` when the project is a web
-    page with a start script; "" turns the smoke test off."""
-    if configured is not None:
-        return configured.strip()
-    pkg = root / "package.json"
-    if not (root / "index.html").is_file() or not pkg.is_file():
-        return ""
-    try:
-        scripts = json.loads(pkg.read_text(encoding="utf-8")).get("scripts") or {}
-    except (OSError, ValueError):
-        return ""
-    return "npm start" if scripts.get("start") else ""
-
-
 def find_chrome() -> str | None:
     if env := os.environ.get("LOOMPA_CHROME"):
         return env if Path(env).exists() else None
@@ -474,13 +459,17 @@ class Served:
 
 
 @contextlib.asynccontextmanager
-async def served(root: Path, command: str):  # type: ignore[no-untyped-def]
-    """Start `command` in `root` with a free `PORT` and wait for the home page; the app is always
-    stopped on the way out."""
+async def served(root: Path, command: str | list[str], ready: str = "/"):  # type: ignore[no-untyped-def]
+    """Start `command` in `root` with a free `PORT` (and `{port}` in its arguments replaced) and
+    wait for `ready` to answer; the app is always stopped on the way out."""
     port = _free_port()
+    argv = shlex.split(command) if isinstance(command, str) else list(command)
+    argv = [a.replace("{port}", str(port)) for a in argv]
+    shown = " ".join(argv)
     env = {**os.environ, "PORT": str(port)}
     base = f"http://127.0.0.1:{port}/"
-    server = await _spawn(shlex.split(command), root, env)
+    probe = base + ready.lstrip("/")
+    server = await _spawn(argv, root, env)
     out = Served()
     try:
         async with httpx.AsyncClient(timeout=5) as client:
@@ -488,15 +477,18 @@ async def served(root: Path, command: str):  # type: ignore[no-untyped-def]
             end = loop.time() + START_TIMEOUT_S
             while loop.time() < end and server.returncode is None:
                 with contextlib.suppress(httpx.HTTPError):
-                    r = await client.get(base)
+                    r = await client.get(probe)
                     if r.status_code == 200:
                         out.base, out.page = base, r.text
+                        if probe != base:
+                            home = await client.get(base)
+                            out.page = home.text if home.status_code == 200 else ""
                         break
                 await asyncio.sleep(0.3)
         if not out.base:
             tail = await _stop(server)
             out.problem = (
-                f"`{command}` did not serve the page on {base} within {START_TIMEOUT_S:.0f}s"
+                f"`{shown}` did not serve the page on {probe} within {START_TIMEOUT_S:.0f}s"
                 + (f"; its output ended with: {tail.strip()[-300:]}" if tail.strip() else "")
             )
         yield out
@@ -506,18 +498,19 @@ async def served(root: Path, command: str):  # type: ignore[no-untyped-def]
 
 async def smoke(
     root: Path,
-    command: str,
+    command: str | list[str],
     *,
     chrome: str | None = None,
     shots_dir: Path | None = None,
     layout_baseline: set[str] | None = None,
+    ready: str = "/",
 ) -> SmokeResult:
     """Start `command` in `root`, check the page and its modules, render it when a browser is
     found. The app and the browser are always stopped. `layout_baseline` are the layout problems
     the base already has (keys of `SmokeResult.layout`); `shots_dir` gets one screenshot per
     viewport."""
     out = SmokeResult(ran=True)
-    async with served(root, command) as app:
+    async with served(root, command, ready) as app:
         if not app.base:
             out.problems.append(app.problem)
             return out

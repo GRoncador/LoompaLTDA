@@ -29,9 +29,9 @@ risk at its source:
 `loompa/previews.py` (`Previews`) runs the founder's test servers; the panel calls it.
 
 1. **Targets.** `main` (the factory root) and a story id. A story is eligible only in the state
-   above and with its worktree on disk. The command is the one the Inspector uses
-   (`quality.smoke_command`, or `npm start` found in a web page); none means the product cannot be
-   opened locally yet.
+   above and with its worktree on disk. The command is the one the Inspector uses: the product's
+   `loompa.run.yaml` since ADR-0048 (at first `quality.smoke_command`, or `npm start` guessed in a
+   web page); none means the product cannot be opened locally yet.
 2. **The server follows the state.** `save_state` stops a story's server as soon as the story is
    saved in any other state: the founder's answer is saved before the graph resumes, so the
    Developer or the Deployer never meets a running server. `Previews.main_busy()` wraps the

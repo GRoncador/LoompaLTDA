@@ -221,6 +221,8 @@ def git_repo(tmp_path: Path) -> Path:
     git("config", "user.email", "test@loompa.local", cwd=repo)
     git("config", "user.name", "Loompa Test", cwd=repo)
     (repo / "README.md").write_text("# demo\n")
+    # how it runs (ADR-0048): the Inspector requires it; these products have no screens
+    (repo / "loompa.run.yaml").write_text("interface: none\n")
     git("add", ".", cwd=repo)
     git("commit", "-qm", "init", cwd=repo)
     return repo

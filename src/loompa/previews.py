@@ -17,7 +17,6 @@ import contextlib
 import json
 import logging
 import os
-import shlex
 import shutil
 import signal
 import socket
@@ -31,7 +30,9 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from loompa.engine.state import BlockedReason, Stage, StoryState
-from loompa.smoke import START_TIMEOUT_S, start_command
+from loompa.run_contract import CONTRACT, ContractError, RunContract, resolve
+from loompa.run_contract import install as install_deps
+from loompa.smoke import START_TIMEOUT_S
 
 if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
@@ -83,6 +84,7 @@ CONFLICT = (
     "Estas entregas mexem nas mesmas partes e não dá para juntá-las sem escolher um lado. "
     "Teste cada uma separada e aceite uma primeiro."
 )
+NO_SCREEN = "Este produto não tem tela para abrir: ele declara que roda sem interface."
 FEW = "Juntas só faz sentido com duas ou mais entregas esperando a sua decisão."
 
 
@@ -291,6 +293,7 @@ class Previews:
         staged = pub.current("staging") if pub.active else None
         both = running.get(TOGETHER) or {}
         return {
+            "interface": self._interface(),
             "local": local,
             "staging": {"url": (staged or {}).get("url", ""), "active": pub.active},
             "stories": stories,
@@ -307,6 +310,14 @@ class Previews:
                 != {s["id"] for s in stories},
             },
         }
+
+    def _interface(self) -> str:
+        """What the main version declares: `web`, `none`, or `missing` (no contract yet)."""
+        try:
+            run = resolve(self.ctx.root, self.ctx.config.quality.smoke_command)
+        except ContractError:
+            return "missing"
+        return "missing" if run is None else run.interface
 
     def _waiting(self) -> list[StoryState]:
         """The deliveries waiting for the founder, with their tree on disk."""
@@ -375,26 +386,23 @@ class Previews:
             }
         else:
             root = self._target(target)
-        command = start_command(root, self.ctx.config.quality.smoke_command)
-        problem = None
-        if not command:
-            problem = ("no_command", "", NO_COMMAND)
-        elif not extra and (loose := not_ignored(root)):  # a throw-away checkout never commits
-            problem = ("not_ignored", ", ".join(loose), NOT_IGNORED)
-        if problem:
+        try:
+            run = await self._ready_to_run(root, throwaway=bool(extra))
+        except PreviewError:
             if extra:
                 self.ctx.worktrees.drop_checkout(root)
-            self._finding(problem[0], problem[1])
-            raise PreviewError(problem[2])
+            raise
         self._make_room(running)
         port = _free_port()
         url = f"http://127.0.0.1:{port}/"
+        argv = run.start_argv(port)
+        command = " ".join(argv)
         self.dir.mkdir(parents=True, exist_ok=True)
         logfile = self.dir / f"{target.lower()}.log"
         before = untracked(root)
         with logfile.open("wb") as out:
             proc = subprocess.Popen(  # noqa: S603 - the product's own start command
-                shlex.split(command),
+                argv,
                 cwd=root,
                 env={**os.environ, "PORT": str(port)},
                 stdout=out,
@@ -419,13 +427,34 @@ class Previews:
         if not _AT_EXIT:
             atexit.register(_stop_spawned)
             _AT_EXIT.append(True)
-        if not await self._answers(url, proc):
+        if not await self._answers(url + run.ready.lstrip("/"), proc):
             tail = logfile.read_text(encoding="utf-8", errors="replace")[-600:]
             self.stop(target)
             self._finding("did_not_start", f"`{command}` did not serve {url}: {tail.strip()}")
             raise PreviewError(DID_NOT_START)
         self.ctx.emit("preview.started", story_id=_story(target), url=url)
         return _shown(item)
+
+    async def _ready_to_run(self, root: Path, *, throwaway: bool) -> RunContract:
+        """The tree's run contract with its dependencies installed, or `PreviewError` with the
+        founder's sentence (and a finding for the Product Owner when something must be fixed)."""
+        try:
+            run = resolve(root, self.ctx.config.quality.smoke_command)
+        except ContractError as exc:
+            self._finding("no_command", str(exc))
+            raise PreviewError(NO_COMMAND) from None
+        if run is None:
+            self._finding("no_command", "")
+            raise PreviewError(NO_COMMAND)
+        if not run.opens:
+            raise PreviewError(NO_SCREEN)  # declared: nothing to open, nothing to fix
+        if not throwaway and (loose := not_ignored(root)):  # a throw-away checkout never commits
+            self._finding("not_ignored", ", ".join(loose))
+            raise PreviewError(NOT_IGNORED)
+        if failed := await install_deps(root, run):
+            self._finding("did_not_start", failed)
+            raise PreviewError(DID_NOT_START)
+        return run
 
     async def _answers(self, url: str, proc: subprocess.Popen[bytes]) -> bool:
         end = time.monotonic() + START_TIMEOUT_S
@@ -535,9 +564,9 @@ class Previews:
 FINDING_TEXT = {
     "no_command": (
         "Deixar o produto abrível localmente",
-        "O fundador quer testar o produto no próprio computador, mas não há um comando para "
-        "iniciá-lo. Configurar um comando que suba o produto numa porta lida da variável PORT "
-        "(o mesmo que o teste no navegador usa).",
+        "O fundador quer testar o produto no próprio computador, mas o produto não declara como "
+        f"roda. Escrever o {CONTRACT} na raiz (como instalar e iniciar, ou que não tem tela), o "
+        "mesmo que o Inspetor usa para abrir o produto.",
     ),
     "not_ignored": (
         "Ignorar no git as pastas geradas ao rodar o produto",

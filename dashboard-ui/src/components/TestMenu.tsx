@@ -48,11 +48,15 @@ export default function TestMenu({ slug, onPublish }: { slug: string; onPublish:
           {remote() && <p className="rounded bg-amber-900/40 px-2 py-1 text-amber-200">Os links locais abrem no computador onde a Loompa roda. Daqui, use a versão em staging.</p>}
           <section>
             <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">No seu computador</h4>
-            <Line
-              label="Versão principal" hint={local?.reason || (local?.running ? until(local.until) : "o que já foi aprovado")}
-              running={!!local?.running} disabled={!!local?.reason} busy={busy === "main"}
-              onOpen={() => start("main")} onStop={() => stop("main")}
-            />
+            {view?.interface === "none" ? (
+              <p className="px-2 text-slate-500">Este produto não tem tela: ele roda sem interface, então não há o que abrir.</p>
+            ) : (
+              <Line
+                label="Versão principal" hint={local?.reason || (local?.running ? until(local.until) : view?.interface === "missing" ? "o produto ainda não diz como roda; um Loompa prepara ao abrir" : "o que já foi aprovado")}
+                running={!!local?.running} disabled={!!local?.reason} busy={busy === "main"}
+                onOpen={() => start("main")} onStop={() => stop("main")}
+              />
+            )}
           </section>
           <section>
             <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Staging</h4>
