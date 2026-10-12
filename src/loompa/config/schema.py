@@ -753,7 +753,7 @@ class DesignConfig(BaseModel):
     images: ImagesConfig = Field(default_factory=ImagesConfig)
 
 
-PublishTarget = Literal["local", "undecided", "firebase", "cloudflare"]
+PublishTarget = Literal["local", "undecided", "firebase", "cloudflare"]  # the built-in choices
 
 
 class PublishConfig(BaseModel):
@@ -762,7 +762,9 @@ class PublishConfig(BaseModel):
     want it online and the platform is still to be chosen. Only names live here: credentials are
     variables in the secrets files (`*_env`), never values."""
 
-    platform: PublishTarget = "local"
+    # local | undecided | a built-in adapter (firebase, cloudflare) | a learned recipe's name
+    # (`.loompa/platforms/<name>.yaml`, plan 19.4, ADR-0046)
+    platform: str = "local"
     # Firebase: the project that holds the site (staging is its `staging` preview channel) and,
     # optionally, a separate project for the staging Functions. Cloudflare: the Pages project or
     # the Worker's name.
@@ -781,6 +783,8 @@ class PublishConfig(BaseModel):
     budget_usd_month: float = Field(0.0, ge=0)  # the hosting budget; 0 = none set yet
     # the post-deploy check: the page that must answer, and smoke + screenshots against it
     check_path: str = "/"
+    # the public address, when a learned recipe's promote does not print it
+    production_url: str = ""
 
 
 class UpkeepConfig(BaseModel):

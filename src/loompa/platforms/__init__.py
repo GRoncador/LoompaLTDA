@@ -57,11 +57,21 @@ def make_platform(
     runner: Runner | None = None,
     http: Http | None = None,
     slug: str = "",
+    approved: str = "",
 ) -> Platform:
-    cls = FakePlatform if name == "fake" else CATALOGUE.get(name)
-    if cls is None:
-        raise PlatformError(f"no adapter for {name!r}")
-    return cls(cfg, root, secrets, runner=runner, http=http, slug=slug)
+    """A built-in adapter, the dry-run's fake, or a learned recipe (ADR-0046), which runs only
+    while the file is the one whose hash the founder approved (`approved`)."""
+    if name == "fake" or name in CATALOGUE:
+        cls = FakePlatform if name == "fake" else CATALOGUE[name]
+        return cls(cfg, root, secrets, runner=runner, http=http, slug=slug)
+    from loompa.platforms.recipe import RecipeError, RecipePlatform
+
+    try:
+        return RecipePlatform(
+            cfg, root, secrets, runner=runner, http=http, slug=slug, approved=approved
+        )
+    except RecipeError as exc:
+        raise PlatformError(f"no adapter or valid recipe for {name!r}: {exc}") from None
 
 
 __all__ = [

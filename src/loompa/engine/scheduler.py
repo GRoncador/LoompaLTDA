@@ -27,6 +27,7 @@ import traceback
 from dataclasses import dataclass, field
 from typing import Any
 
+from loompa.adoption import Adopter
 from loompa.agents.deployer import DeployerAgent
 from loompa.agents.ops import INCIDENT_KEY, OpsAgent, StoryStalled, triage
 from loompa.comms import (
@@ -262,6 +263,7 @@ class Scheduler:
             if not self._publish.cancelled() and (exc := self._publish.exception()) is not None:
                 log.warning("publishing failed: %s", exc)
             self._publish = None
+        Adopter(self.ctx).tick()  # a delivered viability study becomes a decision (ADR-0046)
         pub = Publisher(self.ctx)
         if pub.decision_owed():
             self._publish = asyncio.create_task(pub.decide_owed(), name="publish")
@@ -517,6 +519,7 @@ class Scheduler:
         lock.acquire()
         ensure_gitignore(self.ctx.root)  # older factories get the newer lines (plan 8.6.6)
         ensure_templates(self.ctx.factory.paths.loompa)  # and the company templates (13.2)
+        Publisher(self.ctx).scan_recipes()  # a recipe committed by hand still needs approval
         if not self.ctx.dry_run:
             DeployerAgent(self.ctx).record_company()  # the founder's edits go into git
         self.ctx.listeners.append(self._heard)
@@ -633,7 +636,10 @@ class Scheduler:
             task = asyncio.create_task(growth_redo(self.ctx))
             SIDE_TASKS.add(task)  # held here: a Scheduler made for one reply does not outlive it
             task.add_done_callback(SIDE_TASKS.discard)
-        if (work := Publisher(self.ctx).on_answer(msg, answer)) is not None:
+        work = Publisher(self.ctx).on_answer(msg, answer) or Adopter(self.ctx).on_answer(
+            msg, answer
+        )
+        if work is not None:
             # a deploy or a model call (ADR-0044): beside the reply, which returns at once
             task = asyncio.create_task(work)
             SIDE_TASKS.add(task)

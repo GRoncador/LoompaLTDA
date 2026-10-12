@@ -221,6 +221,9 @@ class Draft(BaseModel):
     # the founder's decision about publishing (plan 18.2, ADR-0044 §2): {"platform", "reason",
     # "budget"}; applied by `Publisher.decide` when the conversation is saved, never in a turn
     publish: dict[str, Any] = Field(default_factory=dict)
+    # technologies the founder wants studied for adoption (plan 19.1, ADR-0046):
+    # [{"technology", "area", "why"}]; each opens an adoption epic when the conversation is saved
+    adopt: list[dict[str, Any]] = Field(default_factory=list)
 
     def opinions(self) -> list[Opinion]:
         """The opinions still in play (not set aside by the founder, not failed)."""
@@ -402,6 +405,9 @@ def apply_ops(
         if op == "publish":
             _publish(draft, raw, report)
             continue
+        if op == "adopt":
+            _adopt(draft, raw, report)
+            continue
         if op == "add":
             _add(
                 draft,
@@ -463,9 +469,15 @@ def _publish(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
         draft.publish = {}
         return
     if platform not in get_args(PublishTarget):
-        report.ignored.append(
-            "a fábrica publica só no Firebase ou na Cloudflare; outra plataforma vira uma "
-            "melhoria da fábrica"
+        # a platform the factory does not know yet: studied for adoption, never refused (ADR-0046)
+        _adopt(
+            draft,
+            {
+                "technology": str(raw.get("platform")).strip(),
+                "area": "hosting",
+                "why": raw.get("reason") or "publicar o produto",
+            },
+            report,
         )
         return
     try:
@@ -478,6 +490,44 @@ def _publish(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
         **({"budget": budget} if budget is not None and budget >= 0 else {}),
     }
     report.changes.append(PUBLISH_WORDS[platform])
+
+
+ADOPT_AREAS = (
+    "hosting",
+    "database",
+    "auth",
+    "payments",
+    "email",
+    "storage",
+    "framework",
+    "language",
+    "other",
+)
+
+
+def _adopt(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
+    """A technology to study for adoption (plan 19.1). `{"op": "adopt", "technology": X,
+    "drop": true}` takes it back."""
+    tech = (_text(raw, "technology", 60) or "").strip()
+    if not tech:
+        report.ignored.append("diga qual tecnologia estudar")
+        return
+    kept = [a for a in draft.adopt if a["technology"].lower() != tech.lower()]
+    if raw.get("drop") is True:
+        if len(kept) != len(draft.adopt):
+            report.changes.append(f"{tech} saiu da lista de estudos")
+        draft.adopt = kept
+        return
+    area = str(raw.get("area") or "other").strip().lower()
+    draft.adopt = [
+        *kept,
+        {
+            "technology": tech,
+            "area": area if area in ADOPT_AREAS else "other",
+            "why": (_text(raw, "why", 300) or "").strip(),
+        },
+    ]
+    report.changes.append(f"{tech}: a fábrica estuda a viabilidade antes de adotar")
 
 
 def _choose_stack(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:

@@ -92,9 +92,14 @@ when it did not change; "" only before there is one). Operations on the ideas:
    "budget"?: number}}  (the founder's decision about putting the product online, applied when
    the conversation is saved: only when the founder states it. "undecided" when they want it
    online without naming a platform, so the Architect suggests and they choose; "local" when they
-   want it kept off the internet; "budget" is the monthly hosting budget in US$ they named. The
-   factory publishes only on the platforms listed: for any other, say so in the reply. The
+   want it kept off the internet; "budget" is the monthly hosting budget in US$ they named. Any
+   other platform they name goes in as that name: the factory studies it before adopting it. The
    platform's setup becomes a story of its own, so never add a card for it)
+- {{"op": "adopt", "technology": str, "area": "hosting"|"database"|"auth"|"payments"|"email"|
+   "storage"|"framework"|"language"|"other", "why": str}}  (the founder wants the product to use
+   a technology, service or provider: the factory studies its viability, the founder decides, and
+   only then it is planned and installed, so never add cards for it yourself. Only when the
+   founder asks for it by name; `"drop": true` takes it back)
 `consult` names roles from "Who you can consult", or is empty when no opinion is needed.
 `questions` repeats any question you asked in the reply (at most two), or is empty.
 Write `reply`, `direction`, the ideas and each consult `question` in {language}.

@@ -62,6 +62,7 @@ REF_PLATFORM = "publish:platform"
 REF_PROMOTE = "publish:promote:"  # + staging release id
 REF_MIGRATION = "publish:migration:"  # + release id + "|" + migration key
 REF_ROLLBACK = "publish:rollback:"  # + production release id to go back to
+REF_RECIPE = "publish:recipe:"  # + recipe name + "|" + the first 16 hex of its hash
 ENV_LABEL = {"staging": "versão de teste", "production": "versão no ar"}
 CHOICES = ("local", "undecided", *CATALOGUE)
 SLOW_S = 4.0  # an address slower than this to answer is a warning in the upkeep
@@ -107,7 +108,16 @@ class Publisher:
 
     @property
     def active(self) -> bool:
-        return self.cfg.platform in CATALOGUE
+        return self.cfg.platform in CATALOGUE or self.recipe_state(self.cfg.platform) is not None
+
+    @property
+    def learned(self) -> bool:
+        """The platform is a learned recipe, not a built-in adapter (ADR-0046 §3)."""
+        return self.cfg.platform not in CATALOGUE and self.active
+
+    def recipe_state(self, name: str) -> dict[str, Any] | None:
+        """The founder's approval of a recipe: `{"hash", "approved_at", "proven"}`."""
+        return (self.load().get("recipes") or {}).get(name)
 
     def adapter(self) -> Platform:
         if self._platform is not None:
@@ -115,7 +125,10 @@ class Publisher:
         if not self.active:
             raise PublishError("o produto ainda não tem onde ser publicado")
         name = "fake" if self.ctx.dry_run else self.cfg.platform
-        return make_platform(name, self.cfg, self.ctx.root, self.ctx.secrets, slug=self.ctx.slug)
+        approved = (self.recipe_state(self.cfg.platform) or {}).get("hash", "")
+        return make_platform(
+            name, self.cfg, self.ctx.root, self.ctx.secrets, slug=self.ctx.slug, approved=approved
+        )
 
     def load(self) -> dict[str, Any]:
         raw = self.ctx.store.get(KV)
@@ -150,11 +163,14 @@ class Publisher:
     ) -> dict[str, Any]:
         """The founder's decision, from a conversation's commit, the inbox or `loompa init`."""
         platform = (platform or "").strip().lower()
-        if platform not in CHOICES:
-            raise PublishError(
-                "a fábrica publica só no Firebase ou na Cloudflare; outra plataforma vira uma "
-                "melhoria da fábrica"
+        if platform not in CHOICES and self.recipe_state(platform) is None:
+            # a platform the factory does not know yet: an adoption study (ADR-0046), not a no
+            from loompa.adoption import Adopter
+
+            item = await Adopter(self.ctx).start(
+                platform, area="hosting", why=reason or "publicar o produto", where=where
             )
+            return {"platform": platform, "adoption": item["id"], "at": _iso(), "where": where}
         before = self.cfg.platform
         self.cfg.platform = platform  # type: ignore[assignment]
         if budget is not None and budget >= 0:
@@ -164,8 +180,14 @@ class Publisher:
         data["decided"] = {"platform": platform, "at": _iso(), "where": where, "reason": reason}
         self.save(data)
         self.ctx.emit("publish.decided", platform=platform, before=before, where=where)
+        data = self.load()
         if platform == "undecided":
             await self.ask_platform()
+        elif platform not in CATALOGUE:
+            # a learned recipe: the adoption epic already planned and installed it
+            data["story_platform"] = platform
+            self.save(data)
+            self.send_next_step()
         elif platform in CATALOGUE:
             from loompa.conversations import ConversationError
 
@@ -411,7 +433,9 @@ class Publisher:
 
     # ---------------------------------------------------------- 18.5 staging
     def note_merge(self, sha: str) -> None:
-        """Called on every merge into the base: the base is due on staging."""
+        """Called on every merge into the base: a recipe that arrived or changed goes to the
+        founder, and a published product's base is due on staging."""
+        self.scan_recipes()
         if not self.active or not sha:
             return
         data = self.load()
@@ -462,6 +486,8 @@ class Publisher:
         self.ctx.emit(
             "publish.deployed", env="staging", release=rel.id, ok=check["ok"], agent=SENDER
         )
+        if check["ok"] and self.learned and not self.ctx.dry_run:
+            self._prove(record)
         if check["ok"]:
             self._ask_promotion(record)
         else:
@@ -574,6 +600,9 @@ class Publisher:
             raise PublishError("esta versão de teste não existe mais")
         if not rel.get("accepted"):
             raise PublishRefused(f"release {release_id} has no recorded acceptance")
+        state = self.recipe_state(self.cfg.platform) if self.learned else None
+        if state is not None and not state.get("proven"):
+            raise PublishRefused(f"recipe {self.cfg.platform} has not passed a staging rehearsal")
         adapter = self.adapter()
         prod = self.current("production")
         if waiting := self._migrations(adapter, rel, prod):
@@ -800,6 +829,115 @@ class Publisher:
             )
         )
 
+    # ------------------------------------------------- 19.4 learned recipes
+    def scan_recipes(self) -> list[str]:
+        """Recipes in the repository whose text the founder has not approved: one approval card
+        each (a broken one is a card for the backlog instead). Returns the names asked about."""
+        from loompa.platforms.recipe import RecipeError, load_recipe, recipes_in
+
+        asked = []
+        for name in recipes_in(self.ctx.root):
+            try:
+                recipe = load_recipe(self.ctx.root, name)
+            except RecipeError as exc:
+                key = f"recipe-invalid:{name}"
+                data = self.load()
+                if data.get(key) == str(exc):
+                    continue
+                data[key] = str(exc)
+                self.save(data)
+                from loompa.agents.product_owner import ProductOwnerAgent
+
+                ProductOwnerAgent(self.ctx).add_item(
+                    f"Corrigir a receita de operação {name}",
+                    "A receita não passou na conferência da fábrica e não pode ser usada até ser "
+                    f"corrigida.\n\nO que a conferência apontou:\n{exc}",
+                    epic=f"Adotar {name}",
+                    priority=200,
+                    origin="upkeep",
+                    kind="bugfix",
+                )
+                continue
+            state = self.recipe_state(name) or {}
+            if state.get("hash") == recipe.digest:
+                continue
+            ref = f"{REF_RECIPE}{name}|{recipe.digest[:16]}"
+            if self._pending(ref) is not None:
+                continue
+            for m in self.ctx.store.list_messages(self.ctx.slug, "pending"):
+                if (m.technical_ref or "").startswith(f"{REF_RECIPE}{name}|"):
+                    self.ctx.store.withdraw_message(m.id)  # an older text of the same recipe
+            self.ctx.inbox(self._recipe_card(recipe, ref, edited=bool(state)))
+            asked.append(name)
+        return asked
+
+    def _recipe_card(self, recipe: Any, ref: str, *, edited: bool) -> FounderMessage:
+        steps = "\n".join(f"• {line}" for line in recipe.plain())
+        founder = "\n".join(f"• {st['title']}" for st in recipe.steps) or "• nenhum"
+        return FounderMessage(
+            factory=self.ctx.slug,
+            kind=MessageKind.DECISION,
+            sender=SENDER,
+            title=f"Aprovar a receita de publicação: {recipe.label}"[:60],
+            context=(
+                ("A receita mudou desde a sua aprovação. " if edited else "")
+                + f"É assim que a fábrica vai publicar o produto em {recipe.label}:\n{steps}"
+                + f"\n\nO que fica com você:\n{founder}"
+                + f"\n\nProgramas que ela pode rodar: {', '.join(recipe.binaries)}. Nada "
+                "além disso roda, e as chaves só chegam a esses programas."
+            ),
+            impact=(
+                "Aprovada, ela é ensaiada na versão de teste antes de valer para os clientes. "
+                "Se o texto mudar depois, ela volta para a sua aprovação."
+            ),
+            options=[
+                Option(key="approve", label="Aprovar a receita", recommended=True),
+                Option(key="adjust", label="Pedir ajustes", description="Escreva o que mudar."),
+            ],
+            allow_free_text=True,
+            technical_ref=ref,
+        )
+
+    async def approve_recipe(self, name: str, digest: str) -> dict[str, Any]:
+        from loompa.platforms.recipe import load_recipe
+
+        recipe = load_recipe(self.ctx.root, name)
+        if not recipe.digest.startswith(digest):
+            raise PublishRefused(f"recipe {name} changed after the card was sent")
+        data = self.load()
+        data.setdefault("recipes", {})[name] = {
+            "hash": recipe.digest,
+            "approved_at": _iso(),
+            "proven": False,
+        }
+        self.save(data)
+        self.ctx.emit("publish.recipe_approved", recipe=name)
+        if self.cfg.platform != name:
+            await self.decide(name, where="recipe")
+        else:
+            self.send_next_step()
+        return data["recipes"][name]
+
+    def _prove(self, record: dict[str, Any]) -> None:
+        """A staging deploy and its check passed with the approved recipe: it is proven."""
+        from loompa.adoption import learn
+
+        data = self.load()
+        state = (data.get("recipes") or {}).get(self.cfg.platform)
+        if state is None or state.get("proven"):
+            return
+        state["proven"] = True
+        state["proven_at"] = _iso()
+        state["proven_by"] = record["id"]
+        self.save(data)
+        self.ctx.emit("publish.recipe_proven", recipe=self.cfg.platform)
+        learn(
+            self.cfg.platform,
+            "receita ensaiada",
+            "A receita de operação publicou a versão de teste e passou na conferência.",
+            factory=self.ctx.slug,
+        )
+
     # ---------------------------------------------------------- answers
     def on_answer(self, msg: FounderMessage, answer: FounderAnswer) -> Any:
         """Route an inbox answer. Returns a coroutine for work that runs beside the reply
@@ -810,6 +948,22 @@ class Publisher:
         key = answer.option_key or ""
         if ref == REF_PLATFORM and key in CHOICES:
             return self.decide(key, where="inbox")
+        if ref.startswith(REF_RECIPE):
+            name, digest = ref.removeprefix(REF_RECIPE).split("|", 1)
+            if key == "approve":
+                return self.approve_recipe(name, digest)
+            if answer.text or key == "adjust":
+                from loompa.agents.product_owner import ProductOwnerAgent
+
+                ProductOwnerAgent(self.ctx).add_item(
+                    f"Ajustar a receita de operação {name}",
+                    f"O fundador pediu ajustes na receita antes de aprová-la: {answer.text or ''}",
+                    epic=f"Adotar {name}",
+                    priority=150,
+                    origin="founder",
+                    kind="feature",
+                )
+            return None
         if ref.startswith(REF_STEP) and key == "verify":
             check = self.verify_step(ref.removeprefix(REF_STEP))
             if not check.ok:  # the card was answered by the click: a new one says what is missing
@@ -945,6 +1099,16 @@ class Publisher:
             out.append(row)
             if fresh or not row.get("story_id"):
                 new.append((row, f))
+        if new and self.active:
+            from loompa.adoption import learn
+
+            name = self.cfg.platform  # what the next factory on this platform should know (19.5)
+            learn(
+                name,
+                "incidentes",
+                "\n".join(f"- {f['title']}" for _, f in new),
+                factory=self.ctx.slug,
+            )
         if new:
             await self._to_backlog(new)
             known = {r["signature"]: r for r in self.ctx.store.list_upkeep(self.ctx.slug)}
@@ -1086,6 +1250,14 @@ class Publisher:
             return {}
         return dict(self.load().get("costs") or {}, platform=self.cfg.platform)
 
+    def _recipes_view(self, data: dict[str, Any]) -> list[dict[str, Any]]:
+        return _recipes_view_impl(self, data)
+
+    def _adoptions(self) -> list[dict[str, Any]]:
+        from loompa.adoption import Adopter
+
+        return Adopter(self.ctx).all()
+
     # ------------------------------------------------------------- panel
     def overview(self) -> dict[str, Any]:
         data = self.load()
@@ -1103,6 +1275,23 @@ class Publisher:
             "register": self.ctx.store.list_upkeep(self.ctx.slug)[:30],
             "costs": data.get("costs") or {},
             "budget_usd_month": self.cfg.budget_usd_month,
+            "learned": self.learned,
+            "recipes": self._recipes_view(data),
+            "adoptions": [
+                {
+                    k: a.get(k)
+                    for k in (
+                        "id",
+                        "technology",
+                        "area",
+                        "status",
+                        "viability_story",
+                        "chain",
+                        "adr",
+                    )
+                }
+                for a in self._adoptions()
+            ],
         }
         if self.active:
             for r in self.requirements():
@@ -1117,6 +1306,30 @@ class Publisher:
                     }
                 )
         return out
+
+
+def _recipes_view_impl(pub: Publisher, data: dict[str, Any]) -> list[dict[str, Any]]:
+    from loompa.platforms.recipe import RecipeError, load_recipe, recipes_in
+
+    out = []
+    for name in recipes_in(pub.ctx.root):
+        state = (data.get("recipes") or {}).get(name) or {}
+        try:
+            recipe = load_recipe(pub.ctx.root, name)
+            valid, label, current = True, recipe.label, state.get("hash") == recipe.digest
+        except RecipeError:
+            valid, label, current = False, name, False
+        out.append(
+            {
+                "name": name,
+                "label": label,
+                "valid": valid,
+                "approved": bool(state) and current,
+                "proven": bool(state.get("proven")) and current,
+                "in_use": pub.cfg.platform == name,
+            }
+        )
+    return out
 
 
 def signature_of(source: str, message: str) -> str:

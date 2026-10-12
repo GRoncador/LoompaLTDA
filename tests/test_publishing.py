@@ -62,11 +62,11 @@ async def drain() -> None:
         await asyncio.gather(*list(SIDE_TASKS))
 
 
-def test_the_publish_op_takes_only_the_catalogue():
+def test_the_publish_op_records_the_catalogue_and_studies_the_rest():
     draft = Draft()
-    rep = apply_ops(draft, [{"op": "publish", "platform": "heroku"}], {})
-    assert rep.ignored and not draft.publish
-    rep = apply_ops(draft, [{"op": "publish", "platform": "Firebase", "budget": "20"}], {})
+    apply_ops(draft, [{"op": "publish", "platform": "heroku"}], {})
+    assert not draft.publish and draft.adopt[0]["technology"] == "heroku"  # ADR-0046
+    apply_ops(draft, [{"op": "publish", "platform": "Firebase", "budget": "20"}], {})
     assert draft.publish == {"platform": "firebase", "reason": "", "budget": 20.0}
     apply_ops(draft, [{"op": "publish", "platform": ""}], {})
     assert draft.publish == {}

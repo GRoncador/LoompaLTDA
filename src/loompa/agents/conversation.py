@@ -89,9 +89,14 @@ Never say a card was created or a sprint started. Operations:
    "budget"?: number}}  (the founder's decision about putting the product online, applied when
    the conversation is saved: only when the founder states it. "undecided" when they want it
    online without naming a platform, so the Architect suggests and they choose; "local" when they
-   want it kept off the internet; "budget" is the monthly hosting budget in US$ they named. The
-   factory publishes only on the platforms listed: for any other, say so in the reply. The
+   want it kept off the internet; "budget" is the monthly hosting budget in US$ they named. Any
+   other platform they name goes in as that name: the factory studies it before adopting it. The
    platform's setup becomes a story of its own, so never add a card for it)
+- {{"op": "adopt", "technology": str, "area": "hosting"|"database"|"auth"|"payments"|"email"|
+   "storage"|"framework"|"language"|"other", "why": str}}  (the founder wants the product to use
+   a technology, service or provider: the factory studies its viability, the founder decides, and
+   only then it is planned and installed, so never add cards for it yourself. Only when the
+   founder asks for it by name; `"drop": true` takes it back)
 `priority` is 1 (urgent) to 5 (nice to have). `questions` repeats any question you asked in the
 reply (at most two), or is empty. Return "ops": [] when the message needs no change to the draft.
 The reply and the ops must say the same thing: every story you describe in `reply` needs its own
@@ -731,6 +736,30 @@ class Conversations:
             )
             pub["applied"] = True
             closing = closing[0], f"{closing[1]}\n\nPublicação: {PUBLISH_WORDS[pub['platform']]}."
+        studies = []
+        for want in conv.draft.adopt:
+            if want.get("applied"):
+                continue
+            from loompa.adoption import Adopter
+
+            # plan 19.1: a technology the founder named becomes an adoption epic, now saved
+            item = await Adopter(self.ctx).start(
+                want["technology"],
+                area=want.get("area", "other"),
+                why=want.get("why", ""),
+                where=conv.kind.value,
+            )
+            want["applied"] = True
+            studies.append(f"{item['technology']} ({item['viability_story']})")
+        if studies:
+            closing = (
+                closing[0],
+                (
+                    f"{closing[1]}\n\nEstudo de viabilidade no backlog: "
+                    + ", ".join(studies)
+                    + ". Quando ficar pronto, você decide se seguimos."
+                ),
+            )
         conv.turns.append(Turn(who="agent", name=closing[0], text=closing[1]))
         conv.result = result.as_dict()
         if not (conv.kind == ConversationKind.BRAINSTORM and conv.draft.items):
