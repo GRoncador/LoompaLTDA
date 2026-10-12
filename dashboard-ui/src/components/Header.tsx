@@ -1,6 +1,7 @@
 import type { EngineState, FactoryRef, InFlight, Overview } from "../types";
 import logo from "../assets/loompa-logo.png";
 import { Icon } from "./Icon";
+import TestMenu from "./TestMenu";
 
 export default function Header(props: {
   factories: FactoryRef[]; slug: string | null; overview: Overview | null; connected: boolean;
@@ -42,11 +43,12 @@ export default function Header(props: {
           {overview.factory.dry_run && <span className="chip bg-amber-900/60 text-amber-200">simulação</span>}
         </>
       )}
-      {/* the right side: sprints and design, then stop, then play/pause at the far edge */}
-      <div className="ml-auto flex items-center gap-3">
+      {/* the right side: sprints, testar and design, then stop, then play/pause at the far edge */}
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
         {overview && (
           <>
             <button className="btn-ghost" title="Histórico de sprints: andamento, custo, tempo e relatórios" onClick={props.onSprints}><Icon name="flag" className="mr-1 h-3.5 w-3.5" />Sprints</button>
+            {slug && <TestMenu slug={slug} onPublish={props.onPublish} />}
             <button className="btn-ghost" title="Telas para aprovar, base visual e referências" onClick={props.onDesign}><Icon name="palette" className="mr-1 h-3.5 w-3.5" />Design{props.designPending > 0 ? ` (${props.designPending})` : ""}</button>
             <button className="btn-ghost" title="Onde o produto está publicado: versão de teste, versão no ar, manutenção e conta do servidor" onClick={props.onPublish}><Icon name="globe" className="mr-1 h-3.5 w-3.5" />Publicação</button>
             {props.onGrowth && <button className="btn-ghost" title="Plano de marketing, textos, e-mails, posts e anúncios para você revisar" onClick={props.onGrowth}><Icon name="megaphone" className="mr-1 h-3.5 w-3.5" />Growth</button>}

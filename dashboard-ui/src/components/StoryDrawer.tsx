@@ -5,6 +5,7 @@ import LoompaFigure, { ROLE_NAME } from "./LoompaFigure";
 import Markdown from "./Markdown";
 import AgentTrace from "./AgentTrace";
 import { Icon } from "./Icon";
+import { openPreview, previewError } from "./TestMenu";
 import { released } from "./Kanban";
 import type { StoryCard } from "../types";
 
@@ -39,6 +40,8 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
   const blockers: string[] = open ? [...new Set([...(s.waiting?.gone ?? []), ...(s.waiting?.pending ?? []), ...(s.waiting?.chain ?? []), ...unreleased])] : [];
   const notes: string[] = st.founder_notes ?? [];
   const original: string = triage?.original ?? "";
+  // only while the delivery waits for the founder: the Inspector passed it and nobody edits it (ADR-0047)
+  const testable = s.stage === "AWAITING_FOUNDER" && ["delivery", "waiver"].includes(s.blocked_reason);
   return (
     <Drawer title={`${s.id} · ${s.title}`} onClose={onClose} fill>
       {/* one line of status and the tabs stay put; the active tab gets the whole column */}
@@ -97,6 +100,7 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
               );
             })}{blockers.length && s.waiting?.label ? <span className="text-red-300">· {s.waiting.label}</span> : null}</span>} />}
             {s.blocked_reason && <Row k="Esperando você" v={<span className="text-amber-200">{BLOCKED_LABEL[s.blocked_reason] ?? s.blocked_reason}</span>} />}
+            {testable && <Row k="Testar" v={<TestThis slug={slug} id={s.id} />} />}
             {st.qa_verdict && <Row k="Veredito do Revisor" v={
               <span className={st.qa_verdict === "FAIL" ? "text-red-300" : st.qa_verdict === "CONCERNS" ? "text-orange-200" : "text-slate-200"}>
                 {QA_LABEL[st.qa_verdict] ?? st.qa_verdict}
@@ -142,6 +146,24 @@ const TAB_HINT: Record<string, string> = {
 
 const KIND_LABEL: Record<string, string> = { feature: "funcionalidade", bugfix: "correção", research: "pesquisa" };
 const COMPLEXITY_LABEL: Record<string, string> = { SIMPLE: "simples", STANDARD: "padrão", COMPLEX: "complexa" };
+/** Opens this delivery on localhost, from its own folder, before the founder decides. */
+function TestThis({ slug, id }: { slug: string; id: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const go = async () => {
+    setBusy(true); setError("");
+    try { await openPreview(slug, id); } catch (e) { setError(previewError(e)); } finally { setBusy(false); }
+  };
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <button className="btn-ghost text-xs" disabled={busy} onClick={go} title="Sobe esta entrega no seu computador e abre numa aba nova; para sozinha quando você decidir">
+        <Icon name="flask" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{busy ? "abrindo…" : "Testar esta entrega"}
+      </button>
+      {error && <span className="text-slate-300">{error}</span>}
+    </span>
+  );
+}
+
 const BLOCKED_LABEL: Record<string, string> = { delivery: "revisar a entrega", question: "responder uma dúvida", waiver: "decidir sobre um risco", dependency: "uma dependência saiu", cost_cap: "liberar mais custo", persistent_failure: "decidir depois de três tentativas", conflict: "resolver um conflito", stack: "decidir sobre a stack" };
 const QA_LABEL: Record<string, string> = { PASS: "aprovada", CONCERNS: "aprovada com ressalvas", FAIL: "reprovada", WAIVED: "achado sério: decisão sua" };
 

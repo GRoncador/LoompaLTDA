@@ -1,0 +1,170 @@
+"""The founder's test servers (ADR-0047): localhost from the main checkout, a delivery while it
+waits for the founder's decision, never a tree an agent is writing, never a file in a commit."""
+
+from __future__ import annotations
+
+import json
+import shlex
+import sys
+import urllib.request
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from loompa.engine.scheduler import save_state
+from loompa.engine.state import BlockedReason, Stage, StoryState
+from loompa.factory import Factory
+from loompa.previews import (
+    FINDINGS_KV,
+    MAIN,
+    NO_COMMAND,
+    NOT_IGNORED,
+    NOT_TESTABLE,
+    SIDE_TASKS,
+    PreviewError,
+    Previews,
+)
+from test_engine import factory, make_ctx, seed_story  # noqa: F401
+
+# serves the tree on $PORT and leaves a file behind, as a dev server's cache would
+SERVER = (
+    "import os, http.server as h; open('left-by-server.txt', 'w').write('x'); "
+    "h.ThreadingHTTPServer(('127.0.0.1', int(os.environ['PORT'])), "
+    "h.SimpleHTTPRequestHandler).serve_forever()"
+)
+
+
+def serving(ctx) -> None:
+    ctx.config.quality.smoke_command = f"{shlex.quote(sys.executable)} -c {shlex.quote(SERVER)}"
+
+
+def answers(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=2) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+async def drain() -> None:
+    import asyncio
+
+    while SIDE_TASKS:
+        await asyncio.gather(*list(SIDE_TASKS))
+
+
+def awaiting_delivery(ctx) -> StoryState:
+    sid = seed_story(ctx, "Tela de login")
+    wt = ctx.worktrees.create(sid, title="Tela de login")
+    row = ctx.store.get_story(sid)
+    state = StoryState.from_row(row)
+    state.worktree, state.branch = str(wt.path), wt.branch
+    state.stage, state.blocked_reason = Stage.AWAITING_FOUNDER, BlockedReason.DELIVERY
+    save_state(ctx, state, "deliver")
+    return state
+
+
+async def test_main_opens_on_localhost_and_leaves_nothing_behind(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    serving(ctx)
+    previews = Previews(ctx)
+    out = await previews.start(MAIN)
+    try:
+        assert answers(out["url"])
+        assert (ctx.root / "left-by-server.txt").exists()
+        again = await previews.start(MAIN)  # opening again renews, never a second server
+        assert again["url"] == out["url"] and len(previews.load()) == 1
+    finally:
+        assert previews.stop(MAIN)
+    assert not answers(out["url"])
+    assert not (ctx.root / "left-by-server.txt").exists()  # it would have gone into a commit
+    assert previews.load() == {}
+
+
+async def test_a_story_is_tested_only_while_its_delivery_waits_for_the_founder(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    serving(ctx)
+    previews = Previews(ctx)
+    sid = seed_story(ctx, "Ainda no backlog")
+    with pytest.raises(PreviewError, match=NOT_TESTABLE):
+        await previews.start(sid)
+
+    state = awaiting_delivery(ctx)
+    assert [s["id"] for s in previews.overview()["stories"]] == [state.story_id]
+    out = await previews.start(state.story_id)
+    assert answers(out["url"])
+    # the founder asks for a change: the story is saved back at work, and the server is gone
+    # before the Developer gets the tree back
+    state.stage, state.blocked_reason = Stage.DEV, None
+    save_state(ctx, state, "founder_answer")
+    assert state.story_id not in previews.load()
+    assert not answers(out["url"])
+    assert not (Path(state.worktree) / "left-by-server.txt").exists()
+    assert previews.overview()["stories"] == []
+
+
+async def test_the_main_server_steps_aside_while_the_deployer_writes_there(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    serving(ctx)
+    previews = Previews(ctx)
+    out = await previews.start(MAIN)
+    with previews.main_busy("merge"):
+        assert not answers(out["url"])
+        assert previews.overview()["local"]["reason"].startswith("Indisponível")
+        with pytest.raises(PreviewError, match="integrando"):
+            await previews.start(MAIN)
+    assert not previews.busy()
+    out = await previews.start(MAIN)
+    previews.stop(MAIN)
+
+
+async def test_a_product_that_cannot_open_becomes_one_card_for_the_product_owner(
+    factory: Factory,
+):
+    ctx = make_ctx(factory, dry_run=True)
+    ctx.config.quality.smoke_command = ""
+    previews = Previews(ctx)
+    for _ in range(2):
+        with pytest.raises(PreviewError, match=NO_COMMAND):
+            await previews.start(MAIN)
+        await drain()
+    filed = json.loads(ctx.store.get(FINDINGS_KV))
+    cards = [r for r in ctx.store.list_stories(ctx.slug) if r.get("origin") == "preview"]
+    assert len(cards) == 1 and filed["no_command"] == cards[0]["id"]  # once while it is open
+
+
+async def test_a_generated_folder_git_would_commit_keeps_the_server_off(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    serving(ctx)
+    (ctx.root / "package.json").write_text('{"scripts": {"start": "vite"}}')
+    previews = Previews(ctx)
+    with pytest.raises(PreviewError, match=NOT_IGNORED[:20]):
+        await previews.start(MAIN)
+    await drain()
+    assert previews.load() == {}
+    (ctx.root / ".gitignore").write_text(
+        (ctx.root / ".gitignore").read_text() + "\nnode_modules/\n"
+    )
+    out = await previews.start(MAIN)
+    assert answers(out["url"])
+    previews.stop(MAIN)
+
+
+async def test_a_server_closes_an_hour_after_it_was_last_opened(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    serving(ctx)
+    previews = Previews(ctx)
+    out = await previews.start(MAIN)
+    data = previews.load()
+    data[MAIN]["until"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+    previews._save(data)
+    previews.expire()
+    assert previews.load() == {} and not answers(out["url"])
+
+
+def test_staging_is_a_link_only_when_a_version_is_staged(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    view = Previews(ctx).overview()
+    assert view["staging"] == {"url": "", "active": False}
+    assert view["local"]["running"] is False and view["local"]["reason"] == ""

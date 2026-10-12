@@ -119,6 +119,13 @@ export interface PublishRelease {
   accepted?: { at: string; by: string };
 }
 
+/** The Testar menu (ADR-0047): localhost from the main checkout, staging, deliveries waiting. */
+export interface PreviewView {
+  local: { running: boolean; url: string; until: string; reason: string };
+  staging: { url: string; active: boolean };
+  stories: { id: string; title: string; running: boolean; url: string; until: string }[];
+}
+
 export interface PublishView {
   platform: "local" | "undecided" | "firebase" | "cloudflare"; label: string;
   choices: Record<string, { label: string; about: string }>;

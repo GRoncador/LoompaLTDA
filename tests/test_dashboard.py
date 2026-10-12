@@ -629,3 +629,15 @@ def test_the_screenshots_of_a_delivery_are_served_and_nothing_else_is(client: Te
     assert (
         client.get("/api/factories/demo-hq/stories/..%2F..%2Fx/shots/mobile.png").status_code == 404
     )
+
+
+def test_the_testar_menu_lists_what_can_be_opened(client: TestClient):
+    """ADR-0047: localhost, staging only when a version is staged, and deliveries waiting."""
+    view = client.get("/api/factories/demo-hq/preview").json()
+    assert view["local"]["running"] is False
+    assert view["staging"]["url"] == "" and view["stories"] == []
+    assert client.post("/api/factories/demo-hq/preview/S-999").status_code == 404
+    # no start command in this product: one plain sentence, never an error name
+    r = client.post("/api/factories/demo-hq/preview/main")
+    assert r.status_code == 409 and audit_executive_text(r.json()["detail"]) == []
+    assert client.delete("/api/factories/demo-hq/preview/main").json() == {"stopped": False}

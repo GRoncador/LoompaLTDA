@@ -1,0 +1,80 @@
+# ADR-0047: Testing the product from the panel — the main checkout, a delivery, staging
+
+Date: 2026-10-12 · Status: accepted, built 2026-10-12
+
+## Context
+
+On 12/10 Gustavo asked for a **Testar** button in the dashboard header, beside Sprints, that
+opens the product's test version: on localhost (always there), on staging (only when publishing
+is active, ADR-0044), and for one story's feature before he decides on it.
+
+Most of the parts exist: the Inspector already starts the product on a free port for the smoke
+check (`smoke.start_command`, ADR-0030), the Publisher keeps the staging address, and every story
+has its worktree. What was missing is a server the founder can open and that never gets in the
+way of an agent.
+
+The first proposal was a separate detached checkout per story, so the founder would never test a
+tree an agent is writing. Gustavo narrowed when the button exists instead, which removes that
+risk at its source:
+
+- **A story can be tested only while it waits for the founder's decision on its delivery**
+  (`AWAITING_FOUNDER` with `delivery` or `waiver`): the Inspector has passed it and nobody touches
+  its worktree. The engine brings the base in only *after* the acceptance (`_bring_up_to_date`).
+  At any other stage the option does not exist.
+- **Localhost serves the main checkout**, which nobody edits either; while the Deployer merges
+  into it (or the Publisher builds there) it is unavailable for a moment.
+
+## Decision
+
+`loompa/previews.py` (`Previews`) runs the founder's test servers; the panel calls it.
+
+1. **Targets.** `main` (the factory root) and a story id. A story is eligible only in the state
+   above and with its worktree on disk. The command is the one the Inspector uses
+   (`quality.smoke_command`, or `npm start` found in a web page); none means the product cannot be
+   opened locally yet.
+2. **The server follows the state.** `save_state` stops a story's server as soon as the story is
+   saved in any other state: the founder's answer is saved before the graph resumes, so the
+   Developer or the Deployer never meets a running server. `Previews.main_busy()` wraps the
+   Deployer's merge and the Publisher's build: it stops the main server and marks it busy until
+   they finish; the panel shows "indisponível, integrando entregas…".
+3. **Nothing the server writes reaches a commit.** Before starting, the generated folders a stack
+   leaves (`node_modules` when there is a `package.json`, and `dist`, `.vite`, `.next`, caches…
+   already on disk) must be ignored by git; if one is not, it does not start. The untracked files
+   are listed at start and anything new is removed when the server stops (nobody else writes to
+   that tree meanwhile).
+4. **Failures go to a Loompa, not to the founder as an error.** No command, a generated folder
+   not ignored, or a server that does not answer becomes a finding through the Product Owner's
+   triage (ADR-0017), once per kind while its card is open; the founder reads one plain pt-BR
+   sentence.
+5. **Lifecycle.** Each server is a process group on a free port, logged under
+   `.loompa/logs/previews/` (ignored by git), listed in its `registry.json` so the engine (even in
+   another process) can stop it by pid. At most three at once (main + two stories; the oldest
+   story's closes for a new one). A server closes 60 minutes after it was last opened, when the founder closes it, and
+   when the dashboard stops.
+6. **Staging** is a link only when the Publisher has a staged release; otherwise the menu says
+   where to turn publishing on.
+7. **Localhost is the founder's machine.** A panel opened from another device warns that the
+   local links open there, and offers staging.
+
+## Consequences
+
+- The founder tests exactly what the Inspector passed, in the tree it passed in, and the test
+  never changes what an agent will commit.
+- Testing the combination of deliveries on the integration branch (ADR-0027) is left out for now.
+- No model is involved in starting a server; the dry-run uses the same flow (with no command
+  configured it says the product cannot be opened locally).
+
+## As built (2026-10-12)
+
+- `loompa/previews.py` (`Previews`: `overview`, `start`, `stop`, `expire`, `main_busy`;
+  `on_story_saved` for `save_state`), `dashboard/preview_api.py` (`GET/POST/DELETE
+  /api/factories/{slug}/preview[/{target}]`), the `TestMenu` in the header beside Sprints and a
+  "Testar esta entrega" row in the story window.
+- `main_busy` wraps `DeployerAgent.merge` and the Publisher's build; the marker carries the pid
+  of its owner, so a crash never leaves the main server unavailable.
+- Opening a running server again renews its hour. The janitor runs every minute in the
+  dashboard. Uvicorn cancels the lifespan on Ctrl+C while websockets are open, so the shutdown
+  hook alone did not stop the servers (seen in the visual check); an `atexit` handler stops the
+  ones this process started.
+- Seen in headless Chrome at 1280 and 390 px; at 390 px the header's right side now wraps (it
+  already overflowed before the new button) and the menu spans the screen.

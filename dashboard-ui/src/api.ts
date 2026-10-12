@@ -1,6 +1,6 @@
 import type { AASuggestion, AvailableDTO, FactoryFinding, FactoryScan, ProductFinding } from "./types";
 import type { TraceDetail, TraceOutline } from "./types";
-import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, ProductView, PublishView, StoryDesign } from "./types";
+import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, PreviewView, ProductView, PublishView, StoryDesign } from "./types";
 import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
 
 /** The backend did not answer at all (terminal closed, server stopped, network down). */
@@ -105,6 +105,10 @@ export const api = {
   imageSuggest: (slug: string, refresh = false) => req<ImageSuggestion>(`/api/factories/${slug}/images/suggest${refresh ? "?refresh=true" : "?cached=true"}`),
   growth: (slug: string) => req<GrowthView>(`/api/factories/${slug}/growth`),
   publish: (slug: string) => req<PublishView>(`/api/factories/${slug}/publish`),
+  preview: (slug: string) => req<PreviewView>(`/api/factories/${slug}/preview`),
+  /** Starts (or renews) the test server of `main` or a story waiting for the founder (ADR-0047). */
+  previewStart: (slug: string, target: string) => req<{ url: string; until: string }>(`/api/factories/${slug}/preview/${encodeURIComponent(target)}`, { method: "POST" }),
+  previewStop: (slug: string, target: string) => req<{ stopped: boolean }>(`/api/factories/${slug}/preview/${encodeURIComponent(target)}`, { method: "DELETE" }),
   /** The value never comes back: it goes to the secrets file (or the config, for a name). */
   publishValue: (slug: string, step: string, value: string) =>
     req<{ saved: boolean }>(`/api/factories/${slug}/publish/steps/${encodeURIComponent(step)}/value`, { method: "POST", body: JSON.stringify({ value }) }),

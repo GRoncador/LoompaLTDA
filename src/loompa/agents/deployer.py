@@ -278,7 +278,13 @@ class DeployerAgent(LoompaAgent):
             self.ctx.emit(
                 "deployer.records_dropped", story_id=state.story_id, agent=self.name, paths=dropped
             )
-        sha = self.git.merge_into_base(wt, message=f"feat({state.story_id.lower()}): {state.title}")
+        from loompa.previews import Previews
+
+        # the founder's server on the main checkout stops while it changes (ADR-0047)
+        with Previews(self.ctx).main_busy("merge"):
+            sha = self.git.merge_into_base(
+                wt, message=f"feat({state.story_id.lower()}): {state.title}"
+            )
         state.merged_sha = sha
         # The branch is in the base now; kept, it only piles up (`contas` had one per delivery).
         # Old ones from before this rule go too, the first time something is merged.

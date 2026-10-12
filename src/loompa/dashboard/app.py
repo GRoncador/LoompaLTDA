@@ -48,6 +48,7 @@ from loompa.engine.lock import DryRunOnLiveFactory, EngineBusy, EngineLock
 from loompa.engine.merge_queue import merge_queue
 from loompa.factory import Factory
 from loompa.finance import period_start_iso, today_start_iso
+from loompa.previews import Previews
 from loompa.publishing import Publisher
 from loompa.sprints import SprintBoard, SprintError
 from loompa.story_history import story_history
@@ -301,6 +302,8 @@ class Hub:
     async def shutdown(self) -> None:
         for slug in list(self.runtimes):
             await self.stop_engine(slug)
+            with contextlib.suppress(Exception):  # the founder's test servers go with the panel
+                Previews(self.runtimes[slug].ctx).stop_all()
             await self.runtimes[slug].ctx.aclose()
         self.runtimes.clear()
 
@@ -367,6 +370,15 @@ def _is_listed(
     )
 
 
+async def _expire_previews(hub: Hub) -> None:
+    """The founder's test servers close an hour after they were last opened (ADR-0047)."""
+    while True:
+        await asyncio.sleep(60)
+        for rt in list(hub.runtimes.values()):
+            with contextlib.suppress(Exception):
+                Previews(rt.ctx).expire()
+
+
 def create_app(
     *, dry_run: bool = False, run_engine: bool = True, store: ConfigStore | None = None
 ) -> FastAPI:
@@ -377,7 +389,9 @@ def create_app(
         if hub.run_engine:
             with contextlib.suppress(HTTPException):
                 await hub.start_engine(hub.active_slug())
+        janitor = asyncio.create_task(_expire_previews(hub), name="previews")
         yield
+        janitor.cancel()
         await hub.shutdown()
 
     app = FastAPI(title="Loompa LTDA", version=__version__, lifespan=lifespan)
@@ -1618,12 +1632,13 @@ def create_app(
         finally:
             rt.listeners.discard(queue)
 
-    from loompa.dashboard import design_api, growth_api, product_api, publish_api
+    from loompa.dashboard import design_api, growth_api, preview_api, product_api, publish_api
 
     design_api.register(app, hub)
     product_api.register(app, hub)
     growth_api.register(app, hub)
     publish_api.register(app, hub)
+    preview_api.register(app, hub)
 
     # ---------------------------------------------------------------- static
     if (STATIC_DIR / "assets").is_dir():

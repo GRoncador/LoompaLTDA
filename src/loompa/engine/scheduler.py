@@ -63,6 +63,7 @@ from loompa.lifecycle import Lifecycle
 from loompa.llm import EnginePaused
 from loompa.memory.sources import answer_document
 from loompa.models_sync import ModelSync
+from loompa.previews import on_story_saved
 from loompa.publishing import Publisher
 from loompa.store import now_iso
 
@@ -118,6 +119,8 @@ def save_state(ctx: EngineContext, state: StoryState, node: str) -> None:
     )
     ctx.store.checkpoint(state.story_id, node, state.stage.value, state.model_dump(mode="json"))
     ctx.emit("story.stage", story_id=state.story_id, stage=state.stage.value, node=node)
+    # a story that left the founder's decision loses its test server first (ADR-0047)
+    on_story_saved(ctx, state)
 
 
 def runtime_for(ctx: EngineContext) -> GraphRuntime:

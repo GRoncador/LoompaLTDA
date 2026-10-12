@@ -510,7 +510,11 @@ class Publisher:
             return None
         cmd = self.cfg.build_command.strip()
         if cmd:
-            res = adapter.runner(["sh", "-c", cmd], self.ctx.root, {}, 900.0)
+            from loompa.previews import Previews
+
+            # the founder's server on the main checkout stops while it builds (ADR-0047)
+            with Previews(self.ctx).main_busy("build"):
+                res = adapter.runner(["sh", "-c", cmd], self.ctx.root, {}, 900.0)
             if not res.ok:
                 raise PlatformError(f"build `{cmd}` exited {res.code}: {res.tail()}")
         built = self.ctx.root / self.cfg.output_dir
