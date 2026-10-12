@@ -139,3 +139,36 @@ is still code. This reuses the wizard/doctor machinery of ADR-0012.
 - Open before building: each provider's billing API coverage (Cloudflare's especially) and how
   much of Firebase's logs its MCP server exposes. These are read in the supplier docs at the start
   of each adapter.
+
+## Supplier docs, read 2026-10-12 (before building)
+
+What each provider documents today, and what the adapters do with it:
+
+- **Firebase MCP server** (`npx -y firebase-tools@latest mcp`, stdio, the CLI's credentials):
+  `functions_get_logs` (Cloud Logging) and the `crashlytics_*` tools; **no Hosting logs and no
+  billing or cost tool**. The adapter reads Functions logs with the CLI (`functions:log`) so the
+  periodic check needs no model; the MCP server stays available for exploration only.
+- **Firebase Hosting**: `hosting:channel:deploy CHANNEL --expires 30d` (max 30 days) returns, with
+  `--json`, `{site, url, version, expireTime}` per site; `hosting:clone SITE:CHANNEL SITE:live`
+  promotes the same version with no rebuild, and `hosting:clone SITE:@VERSION SITE:live` puts back
+  an older version (the console's rollback has no CLI of its own). So staging is the `staging`
+  preview channel of the product's site and production is a clone of it.
+- **Google Cloud billing**: budgets are alerts and **do not cap** spending; spend is not readable
+  by a plain API (only Pub/Sub notifications or the billing export to BigQuery). The adapter
+  reports Firebase cost as *unknown* with that reason, and the budget alert at Google is a founder
+  step, confirmed by the founder (a code check needs the billing account and `gcloud`; when both
+  are there, `gcloud billing budgets list` checks it).
+- **Cloudflare Workers**: `wrangler versions upload --preview-alias staging --tag SHA` gives a
+  version id and a preview URL without serving it; `wrangler versions deploy ID@100% -y` serves
+  exactly that version; `wrangler rollback ID --message …` goes back; `wrangler deployments status
+  --json` reads what is live. `wrangler tail` only streams, so there are no periodic Worker logs:
+  the check reads status and probes the URL.
+- **Cloudflare Pages**: `wrangler pages deploy DIR --project-name P --branch B --commit-hash SHA`;
+  a branch other than the production branch is a preview. No promote and no rollback in Wrangler,
+  so production is the **same built folder** (kept from the staging deploy) uploaded to the
+  production branch. Rollback is the REST call `POST /accounts/{id}/pages/projects/{name}/
+  deployments/{deployment}/rollback` (Pages Write), to an earlier *production* deployment only.
+- **Cloudflare billing**: `GET /accounts/{id}/billable/usage` is *alpha, restricted* (FOCUS fields
+  `BilledCost`, `BillingCurrency`, `x_ProductFamilyName`). The adapter tries it and reports cost as
+  unknown when the token cannot read it; no budget endpoint exists, so the budget alert is a
+  founder step as well.

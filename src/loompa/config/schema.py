@@ -739,6 +739,42 @@ class DesignConfig(BaseModel):
     images: ImagesConfig = Field(default_factory=ImagesConfig)
 
 
+PublishTarget = Literal["local", "undecided", "firebase", "cloudflare"]
+
+
+class PublishConfig(BaseModel):
+    """Where the product is published (plan Phase 18, ADR-0044). `local` until the founder
+    decides otherwise in a meeting, the chat or the opening brainstorm; `undecided` means they
+    want it online and the platform is still to be chosen. Only names live here: credentials are
+    variables in the secrets files (`*_env`), never values."""
+
+    platform: PublishTarget = "local"
+    # Firebase: the project that holds the site (staging is its `staging` preview channel) and,
+    # optionally, a separate project for the staging Functions. Cloudflare: the Pages project or
+    # the Worker's name.
+    project: str = ""
+    site: str = ""  # Firebase Hosting site id; the project id when empty
+    staging_project: str = ""  # Firebase: Functions go here on staging when set
+    cloudflare_kind: Literal["pages", "workers"] = "pages"
+    production_branch: str = "main"  # Cloudflare Pages: the branch that is production
+    build_command: str = ""  # run before a deploy, in the repository (e.g. `npm run build`)
+    output_dir: str = "dist"  # the built folder a static deploy uploads
+    # the variable that holds the path of Firebase's service account file, and Cloudflare's
+    credentials_env: str = "FIREBASE_SERVICE_ACCOUNT"
+    token_env: str = "CLOUDFLARE_API_TOKEN"
+    account_env: str = "CLOUDFLARE_ACCOUNT_ID"
+    billing_account: str = ""  # Google billing account id, to check the budget alert in code
+    budget_usd_month: float = Field(0.0, ge=0)  # the hosting budget; 0 = none set yet
+    # the post-deploy check: the page that must answer, and smoke + screenshots against it
+    check_path: str = "/"
+
+
+class UpkeepConfig(BaseModel):
+    """Periodic upkeep of a published product (ADR-0044 §6): never real time."""
+
+    every_days: float = Field(7.0, ge=0)  # 0 = only after a deploy
+
+
 class DashboardConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = Field(8765, ge=1, le=65535)
@@ -799,6 +835,8 @@ class LoompaConfig(BaseModel):
     design: DesignConfig = Field(default_factory=DesignConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
     trace: TraceConfig = Field(default_factory=TraceConfig)
+    publish: PublishConfig = Field(default_factory=PublishConfig)
+    upkeep: UpkeepConfig = Field(default_factory=UpkeepConfig)
     stack: StackProfile = Field(default_factory=StackProfile)
 
     @model_validator(mode="after")
