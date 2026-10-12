@@ -147,7 +147,7 @@ export default function App() {
         </div>
       )}
       {error && <div className="bg-red-900/60 px-4 py-2 text-sm text-red-100">{error}</div>}
-      <main className="grid flex-1 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]">
+      <main className="grid flex-1 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-2">
         <section className="card flex min-h-[320px] flex-col overflow-hidden">
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold"><Icon name="building" className="h-4 w-4 text-slate-400" />Escritório</h2>

@@ -4,8 +4,8 @@ import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryRe
 import { Icon, type IconName } from "./Icon";
 import { loompaName } from "../names";
 
-const TONE: Record<string, string> = {
-  BACKLOG: "border-slate-600", SPEC: "border-violet-500", DEV: "border-emerald-500", TEST: "border-sky-500", AWAITING_FOUNDER: "border-amber-500", DONE: "border-slate-500",
+const TONE_BAR: Record<string, string> = {
+  BACKLOG: "bg-slate-600", SPEC: "bg-violet-500", DEV: "bg-emerald-500", TEST: "bg-sky-500", AWAITING_FOUNDER: "bg-amber-500", DONE: "bg-slate-500",
 };
 
 // a dependency releases the card for work once it is delivered, or once the Inspector passed its
@@ -173,20 +173,23 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
         style={{ gridTemplateColumns: columns.map((c) => (folded(c) ? "1.75rem" : "minmax(150px, 1fr)")).join(" ") }}>
         {columns.map((c) => folded(c) ? (
           c.key === "BACKLOG" ? (
-            <button key={c.key} type="button" className={`flex flex-col items-center rounded-md border-t-4 bg-ink/50 py-1 text-xs font-semibold text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 ${TONE[c.key] ?? ""}`}
+            <button key={c.key} type="button" className="flex flex-col items-center rounded-md bg-ink/50 pb-1 text-xs font-semibold text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
               title="Sprint em andamento: clique para ver o Backlog" onClick={() => setBacklogOpen(true)}>
-              <span>{c.stories.length}</span>
+              <span className={`sticky top-0 z-20 block h-1 w-full shrink-0 rounded-t-md ${TONE_BAR[c.key] ?? "bg-slate-600"}`} />
+              <span className="pt-1">{c.stories.length}</span>
               <span className="mt-2 [writing-mode:vertical-rl]">{c.label}</span>
             </button>
           ) : (
-          <div key={c.key} className={`flex flex-col items-center rounded-md border-t-4 bg-ink/50 py-1 text-xs font-semibold text-slate-500 ${TONE[c.key] ?? ""}`}
+          <div key={c.key} className="flex flex-col items-center rounded-md bg-ink/50 pb-1 text-xs font-semibold text-slate-500"
             title={`${c.label}: sem cards fora de um sprint`}>
-            <span>0</span>
+            <span className={`sticky top-0 z-20 block h-1 w-full shrink-0 rounded-t-md ${TONE_BAR[c.key] ?? "bg-slate-600"}`} />
+            <span className="pt-1">0</span>
             <span className="mt-2 [writing-mode:vertical-rl]">{c.label}</span>
           </div>
           )
         ) : (
-          <div key={c.key} className={`flex min-w-[150px] flex-col rounded-md border-t-4 bg-ink/50 ${TONE[c.key] ?? ""}`}>
+          <div key={c.key} className="flex min-w-[150px] flex-col rounded-md bg-ink/50">
+            <div className={`sticky top-0 z-20 h-1 w-full shrink-0 rounded-t-md ${TONE_BAR[c.key] ?? "bg-slate-600"}`} />
             <div className="flex items-center justify-between px-2 py-1 text-xs font-semibold text-slate-300">
               {c.key === "BACKLOG" && running
                 ? <button type="button" className="flex items-center gap-1 hover:text-slate-100" title="Encolher o Backlog enquanto o sprint roda" onClick={() => setBacklogOpen(false)}><span aria-hidden>‹</span>{c.label}</button>
