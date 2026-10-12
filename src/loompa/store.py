@@ -1025,6 +1025,7 @@ class Store:
     def next_sprint_id(self, factory: str) -> str:
         # Sprints are numbered with S- (plan 2026-10, ADR-0049). Check both S- and historical SP-
         # so existing factories (e.g. tamagotchi at SP-014) continue seamlessly to S-015 without resetting.
+        # TODO(cutover): remove the 'SP-%' check once existing factories have created their first S-xxx sprint.
         rows = self._q(
             "SELECT id FROM sprints WHERE factory = ? AND (id LIKE 'S-%' OR id LIKE 'SP-%')",
             (factory,),

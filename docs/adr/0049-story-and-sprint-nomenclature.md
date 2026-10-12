@@ -44,8 +44,10 @@ This created visual confusion:
 
 5. **Forward-Only Cutover (Option A)**:
    Existing factory state (`state.db`), git history, branches, and past report artifacts are preserved as immutable history. No historical git commits or completed sprint reports (`SP-001`..`SP-014`) are rewritten. `next_sprint_id` inspects both `S-` and `SP-` records so the sprint sequence continues monotonically.
+   *Nota de transição*: O fallback de checagem para `SP-%` em `store.next_sprint_id` é puramente transitório. Uma vez que as fábricas ativas tenham iniciado pelo menos um sprint sob o novo esquema (`S-xxx`), essa checagem legada de `SP-%` deve ser removida do código para simplificar o motor.
 
 ## Consequences
 
 - Clear, unambiguous identification across all tools, CLI commands, Kanban boards, and git branches.
 - Backward compatibility: existing factories retain valid historical records while adopting the new nomenclature on their next sprint and backlog entries.
+- Technical debt minimised: legacy `SP-%` query in `next_sprint_id` is scheduled for removal once existing factories have completed cutover.
