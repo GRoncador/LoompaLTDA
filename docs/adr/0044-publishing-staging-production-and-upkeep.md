@@ -1,6 +1,6 @@
 # ADR-0044: Publishing — platform adapters, staging by default, production by acceptance, periodic upkeep
 
-Date: 2026-10-11 · Status: proposed (Phase 18, not built)
+Date: 2026-10-11 · Status: accepted, built 2026-10-12 (Phase 18; live validation pending)
 
 ## Context
 
@@ -172,3 +172,54 @@ What each provider documents today, and what the adapters do with it:
   `BilledCost`, `BillingCurrency`, `x_ProductFamilyName`). The adapter tries it and reports cost as
   unknown when the token cannot read it; no budget endpoint exists, so the budget alert is a
   founder step as well.
+
+## As built (2026-10-12)
+
+Commits `aeb7d25` (adapters), `718ead3` (engine), `12de80d` (panel).
+
+- `loompa/platforms/`: `FirebasePlatform`, `CloudflarePlatform` (Pages or Workers by
+  `publish.cloudflare_kind`) and `FakePlatform` (the dry-run's; its "provider" is a JSON file under
+  `.loompa/publish/`). Config: `publish:` (platform, project, site, build command, output folder,
+  the variables that hold the credentials, hosting budget) and `upkeep.every_days`.
+- `loompa/publishing.py` (`Publisher`) holds the flow; its state is the `publish` kv entry, the
+  register is the new `upkeep` table.
+- The decision: the `publish` op in the meeting, chat and brainstorm drafts, applied on commit;
+  `loompa init --publish`; `loompa publish decide`. `undecided` asks the Architect
+  (`PLATFORM_SYSTEM`, task `architect.platform`) and the founder picks in the inbox. A decision the
+  config holds and no flow started (init, a hand edit) starts at the next line start.
+- The environment story goes through `Conversations.quick_story` (the Product Owner's triage). A
+  new product whose opening brainstorm is still owed gets it once that door opens.
+- Founder steps go out **one at a time** (a later step's links use what an earlier one gave, such
+  as the project id). The card carries `FounderMessage.guide`; the panel's field posts to
+  `/publish/steps/{key}/value` (a JSON key becomes a 0600 file under `~/.loompa/credentials/`, its
+  path in the factory's secrets file; a name such as the project id goes to the config) and the
+  button to `/publish/steps/{key}/verify`. Manual steps (budget alerts, Blaze) are confirmed by the
+  founder.
+- Staging: `DeployerAgent.merge` marks the base due; the scheduler's `_watch_publish` builds,
+  deploys and checks (`smoke.smoke_url` against the address, screenshots under
+  `.loompa/publish/shots/`) beside the dispatch loop, one task at a time, and waits for it before
+  the run ends. A failed deploy is not retried for the same commit.
+- Production: `Publisher.promote` refuses without `accepted` on the release (`PublishRefused`).
+  Data migrations found in the diff since the last production release each get their own card
+  (apply, or publish without it). A production check that fails where the previous one passed
+  proposes a rollback.
+- Upkeep: status of both environments, a probe of each address, the adapter's logs and the bill.
+  The Deployer groups the signals (`UPKEEP_SYSTEM`, task `deployer.upkeep`); without a model, code
+  groups them by source and message shape. New problems go through
+  `ProductOwnerAgent.triage_findings` into cards with origin `upkeep` (a factory origin for the
+  grooming of ADR-0038); a seen one only counts again; a `high` one is also an inbox note.
+- Finance: the month's bill, its projection and the budget, in `/finance` (`hosting`) and in the
+  Publicação panel; a projection over the budget is one note a month.
+
+**Not done as written, on purpose:**
+- Reads use the same least-scope deploy credential as the writes, not a separate read-only one:
+  the providers' least deploy scope already excludes billing and account changes, and a second key
+  is a second founder step. A read-only key is a later refinement if a provider allows it.
+- No MCP in the upkeep: the Firebase server has no Hosting logs and no billing tool, and the CLI
+  reads the Functions logs with no model in the loop. The model only groups what code collected.
+
+**Not verified yet (no real account here):** the exact output of `hosting:channel:list --json`,
+`functions:log --json`, `wrangler deployments status --json` and the text Wrangler prints after
+`pages deploy` and `versions upload` (the parsers follow the docs and are lenient, and a parse
+failure is a failed deploy, never a silent one). The first real publication on each platform is
+the test; the plan's reminder table holds it.
