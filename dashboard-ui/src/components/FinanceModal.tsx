@@ -18,7 +18,7 @@ type Finance = {
 const BAR = "#f59e0b"; // brand amber: one series, one hue
 const GRID = "#272d38"; // `line`, one step off the panel surface
 
-const usd = (v: number) => (v >= 1 ? `US$ ${v.toFixed(2)}` : `US$ ${v.toFixed(4)}`);
+const usd = (v: number) => (v === 0 ? "US$ 0.00" : v >= 1 ? `US$ ${v.toFixed(2)}` : `US$ ${v.toFixed(4)}`);
 
 /** Last 30 UTC days, oldest first, with the days nothing ran filled as zero. */
 function lastDays(rows: Day[], n = 30): Day[] {

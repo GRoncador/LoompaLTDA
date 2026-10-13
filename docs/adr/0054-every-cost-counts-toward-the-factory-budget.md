@@ -75,7 +75,7 @@ the story.
 
 - `store.py`: `usage` schema updated with `source TEXT NOT NULL DEFAULT ''` and migration in `ADDED_COLUMNS`; `classify_origin()` and `ORIGIN_LABELS` classify legacy/fallback rows; `sync_hosting_usage()` adds hosting bill lines idempotently using `now_iso()`.
 - `finance/tracker.py`: `UsageRecord` tracks `source`; `cost_source_scope` ContextVar stamps meetings/conversations contextually; external tools and unmetered costs recorded; `CostTracker.by_origin()` computes period totals, shares, period-over-period trend badges (`+15%`, `-8%`, `estável`, `novo`), unmetered status, and story breakdowns; `check_trends()` alerts on surges (>25% increase and >=$0.05 jump) debounced to once per trend per period in inbox.
-- `config/schema.py` & `mcp/client.py` & `aci/tools.py`: tool calls propagate provider reported costs or configured per-call estimates (Tavily defaulted to $0.005), or mark as `unmetered`.
+- `config/schema.py` & `mcp/client.py` & `aci/tools.py`: tool calls propagate provider reported costs or configured per-call estimates (Tavily defaulted to $0.00 on free tier), or mark as `unmetered`.
 - `publishing.py`: periodic hosting charges synced to `usage` table via `sync_hosting_usage()` during upkeep.
 - `cli/ops.py` & `finance/cost_report.py`: `loompa costs` reports origin breakdown table.
 - Dashboard (`FinanceModal.tsx` & `/api/factories/{slug}/finance`): origin indicator component displays amount, share progress bar, trend badge, unmetered flags ("sem medição" / "sem leitura"), and clickable story links.

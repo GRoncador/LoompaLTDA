@@ -309,6 +309,7 @@ tools:
     # Exact tool names, not globs: crawl/map/research cost more and stay out, and a glob such as
     # `*search*` both matched `tavily_research` and would admit whatever the vendor adds next.
     allow: ["tavily_search", "tavily_extract"]
+    cost_per_call_usd: 0.0                 # Tavily free tier (1,000 requests/mês)
     headers:
       DEFAULT_PARAMETERS: '{"include_images": false, "include_raw_content": false, "max_results": 5}'
   # mcp:                                   # any other MCP server takes the same fields

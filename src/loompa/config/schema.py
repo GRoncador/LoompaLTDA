@@ -629,7 +629,7 @@ def _tavily_default() -> McpServerConfig:
         roles=list(TAVILY_ROLES),
         role_allow={r: list(a) for r, a in TAVILY_ROLE_ALLOW.items()},
         headers={"DEFAULT_PARAMETERS": TAVILY_DEFAULT_PARAMETERS},
-        cost_per_call_usd=0.005,
+        cost_per_call_usd=0.0,
     )
 
 

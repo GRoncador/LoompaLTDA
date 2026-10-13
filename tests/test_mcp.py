@@ -101,6 +101,7 @@ def test_tavily_is_the_first_mcp_server_and_old_configs_still_load():
     assert tavily.roles == ["analyst", "architect", "worker"]
     assert tavily.role_allow == {"worker": ["tavily_extract"]}
     assert tavily.allow == ["tavily_search", "tavily_extract"]
+    assert tavily.cost_per_call_usd == 0.0
     assert cfg.tools.servers() == {"tavily": tavily}
     legacy = ToolsConfig.model_validate(  # what a config.yaml written before Fase 4 carries
         {
