@@ -1,3 +1,4 @@
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -79,6 +80,21 @@ async def test_run_command_bounded(tmp_path: Path):
     assert res.returncode == 3 and res.stdout.strip() == "hi" and not res.ok
     res = await run_command('python3 -c "import time; time.sleep(5)"', tmp_path, timeout=1)
     assert res.timed_out and not res.ok
+
+
+async def test_a_fix_of_the_same_length_in_the_same_second_runs_its_new_code(tmp_path: Path):
+    """The bytecode cache is shared between runs; the folder's own files must still run as
+    written, or the gate would grade the failing version of a fix (pytest keys its cache by size
+    and mtime in seconds)."""
+    test = tmp_path / "test_x.py"
+    cmd = f"{shlex.quote(sys.executable)} -m pytest -q -p no:cacheprovider"
+    test.write_text("def test_x():\n    assert 1 == 2\n")
+    stamp = test.stat().st_mtime
+    assert not (await run_command(cmd, tmp_path)).ok
+    test.write_text("def test_x():\n    assert 2 == 2\n")
+    os.utime(test, (stamp, stamp))
+    assert (await run_command(cmd, tmp_path)).ok
+    assert not any(tmp_path.rglob("*.pyc"))  # nothing lands in the repository
 
 
 @pytest.fixture

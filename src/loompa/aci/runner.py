@@ -37,6 +37,31 @@ class CommandResult:
 FORCES_COLOR = ("FORCE_COLOR", "CLICOLOR_FORCE", "PY_COLORS")
 
 
+# Bytecode goes to one cache outside the repository, so nothing lands in the worktree. Libraries
+# stay compiled across runs; the folder's own files are compiled afresh each time: pytest's
+# assertion-rewrite cache is keyed by (size, mtime in seconds), so a same-length fix written within
+# the same second would run stale bytecode. A new cache per run did that too, but recompiled pytest
+# and every library on each call (~0.6s of every run).
+PYC_CACHE = Path(tempfile.gettempdir()) / f"loompa-pyc-{os.getuid()}"
+# a factory's own environment inside the folder does not change between two runs
+_KEEP_COMPILED = {".venv", "venv", "node_modules"}
+
+
+def _forget_bytecode(cwd: Path) -> None:
+    """Drop the cached bytecode of the files under `cwd` (as given and resolved: macOS reaches
+    /tmp as /private/tmp, and the cache mirrors whichever path Python imported from)."""
+    for root in {cwd.absolute(), cwd.resolve()}:
+        mirror = PYC_CACHE / root.relative_to(root.anchor)
+        if not mirror.is_dir():
+            continue
+        for child in mirror.iterdir():
+            if child.name not in _KEEP_COMPILED:
+                if child.is_dir():
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    child.unlink(missing_ok=True)
+
+
 def _kill(proc: asyncio.subprocess.Process) -> None:
     """The command and everything it started."""
     try:
@@ -58,15 +83,13 @@ async def run_command(
 ) -> CommandResult:
     loop = asyncio.get_running_loop()
     start = loop.time()
-    # Fresh bytecode cache per run: pytest's assertion-rewrite cache is keyed by (size, mtime in
-    # seconds), so a same-length fix written within the same second would run stale bytecode.
-    pyc_dir = tempfile.mkdtemp(prefix="loompa-pyc-")
+    _forget_bytecode(cwd)
     merged_env = {
         **{k: v for k, v in os.environ.items() if k not in FORCES_COLOR},
         "CI": "1",
         "NO_COLOR": "1",
         "PYTHONUNBUFFERED": "1",
-        "PYTHONPYCACHEPREFIX": pyc_dir,
+        "PYTHONPYCACHEPREFIX": str(PYC_CACHE),
         **(env or {}),
     }
     if (
@@ -89,7 +112,6 @@ async def run_command(
             start_new_session=True,
         )
     except (FileNotFoundError, PermissionError, ValueError) as exc:
-        shutil.rmtree(pyc_dir, ignore_errors=True)
         return CommandResult(
             command=command,
             returncode=127,
@@ -106,10 +128,8 @@ async def run_command(
     except asyncio.CancelledError:
         # the story was cancelled mid-run (the stall watchdog, Ctrl-C): nothing may keep running
         _kill(proc)
-        shutil.rmtree(pyc_dir, ignore_errors=True)
         raise
     duration = int((loop.time() - start) * 1000)
-    shutil.rmtree(pyc_dir, ignore_errors=True)
     return CommandResult(
         command=command,
         returncode=proc.returncode if proc.returncode is not None else -1,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import getpass
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -213,9 +214,7 @@ def git(*args: str, cwd: Path) -> str:
     ).stdout.strip()
 
 
-@pytest.fixture
-def git_repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
+def _make_git_repo(repo: Path) -> None:
     repo.mkdir()
     git("init", "-q", "-b", "main", cwd=repo)
     git("config", "user.email", "test@loompa.local", cwd=repo)
@@ -225,31 +224,54 @@ def git_repo(tmp_path: Path) -> Path:
     (repo / "loompa.run.yaml").write_text("interface: none\n")
     git("add", ".", cwd=repo)
     git("commit", "-qm", "init", cwd=repo)
+
+
+def _make_brownfield(repo: Path) -> None:
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\nversion = "0.1.0"\ndependencies = ["fastapi>=0.111", "sqlalchemy", "psycopg[binary]"]\n\n'
+        '[dependency-groups]\ndev = ["pytest", "ruff", "mypy"]\n\n[tool.ruff]\nline-length = 100\n'
+    )
+    (repo / "uv.lock").write_text("")
+    (repo / "src" / "demo").mkdir(parents=True)
+    (repo / "src" / "demo" / "__init__.py").write_text("")
+    (repo / "src" / "demo" / "main.py").write_text(
+        "from fastapi import FastAPI\n\napp = FastAPI()\n"
+    )
+    (repo / "src" / "demo" / "models.py").write_text("class User: ...\n")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_main.py").write_text("def test_ok():\n    assert True\n")
+    (repo / "alembic").mkdir()
+    (repo / "alembic" / "env.py").write_text("")
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / ".github" / "workflows" / "ci.yml").write_text("name: ci\n")
+    (repo / "Dockerfile").write_text("FROM python:3.12\n")
+    git("add", ".", cwd=repo)
+    git("commit", "-qm", "feat: app", cwd=repo)
+
+
+@pytest.fixture(scope="session")
+def _repo_templates(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Each repository is built once per worker and copied into every test that asks for it:
+    the git calls that make it were a good part of the suite's time."""
+    root = tmp_path_factory.mktemp("repo-templates")
+    plain, brownfield = root / "plain", root / "brownfield"
+    _make_git_repo(plain)
+    shutil.copytree(plain, brownfield, symlinks=True)
+    _make_brownfield(brownfield)
+    return {"plain": plain, "brownfield": brownfield}
+
+
+@pytest.fixture
+def git_repo(tmp_path: Path, _repo_templates: dict[str, Path]) -> Path:
+    repo = tmp_path / "repo"
+    shutil.copytree(_repo_templates["plain"], repo, symlinks=True)
     return repo
 
 
 @pytest.fixture
-def brownfield_repo(git_repo: Path) -> Path:
-    (git_repo / "pyproject.toml").write_text(
-        '[project]\nname = "demo"\nversion = "0.1.0"\ndependencies = ["fastapi>=0.111", "sqlalchemy", "psycopg[binary]"]\n\n'
-        '[dependency-groups]\ndev = ["pytest", "ruff", "mypy"]\n\n[tool.ruff]\nline-length = 100\n'
-    )
-    (git_repo / "uv.lock").write_text("")
-    (git_repo / "src" / "demo").mkdir(parents=True)
-    (git_repo / "src" / "demo" / "__init__.py").write_text("")
-    (git_repo / "src" / "demo" / "main.py").write_text(
-        "from fastapi import FastAPI\n\napp = FastAPI()\n"
-    )
-    (git_repo / "src" / "demo" / "models.py").write_text("class User: ...\n")
-    (git_repo / "tests").mkdir()
-    (git_repo / "tests" / "test_main.py").write_text("def test_ok():\n    assert True\n")
-    (git_repo / "alembic").mkdir()
-    (git_repo / "alembic" / "env.py").write_text("")
-    (git_repo / ".github" / "workflows").mkdir(parents=True)
-    (git_repo / ".github" / "workflows" / "ci.yml").write_text("name: ci\n")
-    (git_repo / "Dockerfile").write_text("FROM python:3.12\n")
-    git("add", ".", cwd=git_repo)
-    git("commit", "-qm", "feat: app", cwd=git_repo)
+def brownfield_repo(git_repo: Path, _repo_templates: dict[str, Path]) -> Path:
+    shutil.rmtree(git_repo)
+    shutil.copytree(_repo_templates["brownfield"], git_repo, symlinks=True)
     return git_repo
 
 
