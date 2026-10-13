@@ -185,7 +185,9 @@ async def block(
     if isinstance(resume, Stage):  # legacy callers
         resume = {v: k for k, v in _STAGE_OF_PHASE.items()}.get(resume, state.phase)
     state.resume_phase = resume or state.phase
-    state.resume_stage = phase_stage(state.resume_phase) if state.resume_phase else state.stage
+    state.resume_stage = (
+        phase_stage(state.resume_phase, state.kind) if state.resume_phase else state.stage
+    )
     state.stage = Stage.AWAITING_FOUNDER
     ctx.emit("story.blocked", story_id=state.story_id, reason=reason.value, message_id=msg.id)
     return state

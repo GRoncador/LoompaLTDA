@@ -79,6 +79,23 @@ def test_routes_for_all_delivery_kinds():
     assert "plan" not in doc_route and "dev" not in doc_route and "test" not in doc_route
 
 
+def test_stage_mapping_per_delivery_kind():
+    """Design in pure design story projects to DEV and REVIEW; in feature stories to SPEC."""
+    from loompa.engine.phases import phase_stage
+
+    # Pure design story: deliverable generated at design (DEV) and verified at design_review (REVIEW)
+    assert phase_stage("design", StoryKind.DESIGN) == Stage.DEV
+    assert phase_stage("design_review", StoryKind.DESIGN) == Stage.REVIEW
+
+    # Feature story with screens: design is visual specification before plan/dev
+    assert phase_stage("design", StoryKind.FEATURE) == Stage.SPEC
+    assert phase_stage("design_review", StoryKind.FEATURE) == Stage.SPEC
+
+    # Docs story: write is DEV, docs_review is REVIEW
+    assert phase_stage("write", StoryKind.DOCS) == Stage.DEV
+    assert phase_stage("docs_review", StoryKind.DOCS) == Stage.REVIEW
+
+
 def test_has_route_validation():
     """ADR-0052 §4: has_route validates kinds and marker compatibility."""
     for kind in StoryKind:

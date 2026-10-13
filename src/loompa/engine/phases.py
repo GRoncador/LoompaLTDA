@@ -42,7 +42,18 @@ def register(phase: Phase) -> Phase:
     return phase
 
 
-def phase_stage(name: str) -> Stage:
+def phase_stage(name: str, kind: StoryKind | str | None = None) -> Stage:
+    k = None
+    if kind is not None:
+        try:
+            k = StoryKind(kind) if isinstance(kind, str) else kind
+        except ValueError:
+            pass
+    if k == StoryKind.DESIGN:
+        if name == "design":
+            return Stage.DEV
+        if name == "design_review":
+            return Stage.REVIEW
     return PHASES[name].stage if name in PHASES else Stage.BACKLOG
 
 
@@ -153,6 +164,8 @@ def ensure_route(state: StoryState) -> StoryState:
         fallback = state.route[0]
         if state.stage == Stage.DEV and "write" in state.route:
             fallback = "write"
+        if state.stage == Stage.DEV and "design" in state.route:
+            fallback = "design"
         state.phase = STAGE_TO_PHASE.get(state.stage, fallback)
         if state.phase not in state.route:
             state.phase = fallback
@@ -162,7 +175,7 @@ def ensure_route(state: StoryState) -> StoryState:
 def goto(state: StoryState, phase: str) -> StoryState:
     """Make `phase` the next thing to run (it may be earlier in the route: retries)."""
     state.phase = phase
-    state.stage = phase_stage(phase)
+    state.stage = phase_stage(phase, state.kind)
     return state
 
 
