@@ -24,6 +24,7 @@ from loompa.speckit.artifacts import (
     PLAN_ROOM,
     SPEC_FOR_BUILDING,
     SPEC_ROOM,
+    TaskItem,
     fit_sections,
     mark_task_done,
 )
@@ -85,10 +86,10 @@ class OpenCodeWorker(LoompaAgent):
             return AgentResult(ok=True, summary="todas as tarefas já concluídas")
         spec = paths.spec.read_text(encoding="utf-8") if paths.spec.is_file() else ""
         plan = paths.plan.read_text(encoding="utf-8") if paths.plan.is_file() else ""
-        model = self._model_for(state)
         self._write_agent_config(wt, state)
         summaries: list[str] = []
         for task in pending:
+            model = self._model_for(state, task)
             self.set_state(
                 "WORKING",
                 state,
@@ -101,6 +102,10 @@ class OpenCodeWorker(LoompaAgent):
             if result.blocked_reason:
                 self.set_state("BLOCKED", state, detail="aguardando decisão")
                 return result
+            if not result.ok:
+                task_attempts = state.extra.setdefault("task_attempts", {})
+                task_attempts[str(task.number)] = task_attempts.get(str(task.number), 1) + 1
+                break
             commit = self.ctx.worktrees.commit_all(
                 wt, f"feat({state.story_id.lower()}): {task.text[:60]}"
             )
@@ -124,15 +129,34 @@ class OpenCodeWorker(LoompaAgent):
             tasks_md = mark_task_done(tasks_md, task.number)
             paths.tasks.write_text(tasks_md, encoding="utf-8")
             summaries.append(f"T{task.number}: {result.summary}")
-            if not result.ok:
-                break
         self.set_state("IDLE")
         state.worker_summary = "\n".join(summaries)
         return AgentResult(ok=True, summary=state.worker_summary)
 
-    def _model_for(self, state: StoryState) -> str:
+    def _model_for(self, state: StoryState, task: TaskItem | None = None) -> str:
+        worker_default = self.ctx.config.models.tier_for("worker")
+        if self.tier_override:
+            base = self.tier_override
+        elif task and task.complexity == "COMPLEX":
+            from loompa.llm.router import TIER_ABOVE
+
+            base = TIER_ABOVE.get(worker_default, worker_default)
+        else:
+            base = worker_default
+        if task:
+            task_attempts = state.extra.get("task_attempts") or {}
+            attempt = int(task_attempts.get(str(task.number), 1))
+            if state.current_tier == "tier1":
+                story_attempt = 2 + max(1, state.attempts_tier1)
+                attempt = max(attempt, story_attempt)
+            from loompa.llm.router import TIER_ABOVE
+
+            if attempt > 2:
+                base = TIER_ABOVE.get(base, base)
+            if attempt > 3:
+                base = TIER_ABOVE.get(base, base)
         _, candidates = self.ctx.router.candidates(
-            self.role, self.tier_override, str(state.complexity)
+            self.role, base, str(state.complexity)
         )
         if not candidates:
             raise RuntimeError("nenhum modelo configurado para o Worker")

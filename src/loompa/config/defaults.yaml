@@ -1,7 +1,7 @@
 # Loompa LTDA default factory configuration.
 # Copied into <repo>/.loompa/config.yaml by `loompa init`; edit freely per factory.
 
-revision: 4                 # config/schema.py CONFIG_REVISION: which default changes this file has
+revision: 7                 # config/schema.py CONFIG_REVISION: which default changes this file has
 
 factory:
   name: ""
@@ -33,6 +33,7 @@ worker:
   opencode_bin: opencode      # binary looked up on PATH
   opencode_agent: loompa-worker  # subagent name written to .opencode/agents/<name>.md per story
   opencode_timeout_s: 900     # per-task subprocess timeout
+  simple_effort: false        # ADR-0053 §6: run first attempt of SIMPLE tasks at 'low' effort
 
 budget:
   period: weekly            # weekly (Monday to Sunday) | monthly

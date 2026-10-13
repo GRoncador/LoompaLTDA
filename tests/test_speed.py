@@ -145,6 +145,7 @@ def factory(git_repo: Path, hub) -> Factory:
     f.config.quality.lint_command = ""
     f.config.schedule.ops_retry_base_s = 0.01
     f.config.schedule.worker_repeat_limit = 2
+    f.config.worker.simple_effort = True
     f.save()
     return Factory.open(git_repo)
 

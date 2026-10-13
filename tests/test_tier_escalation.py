@@ -1,0 +1,324 @@
+"""Tests for ADR-0053:
+- Tiers are relative to the factory's configured default (§1)
+- Task complexity in plan and validation (§2, §3)
+- Escalation per task ladder (§5)
+- Worker simple effort flag and A/B (§6)
+- Config upgrade revision 7 (§7)
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from loompa.agents.worker import WorkerAgent
+from loompa.config.schema import (
+    CONFIG_REVISION,
+    LoompaConfig,
+    ModelsConfig,
+    RoleTask,
+)
+from loompa.config.store import _upgrade
+from loompa.engine.context import EngineContext
+from loompa.engine.state import StoryState
+from loompa.factory import bootstrap_factory
+from loompa.llm import MockProvider, ModelRouter, ToolCall
+from loompa.plan_check import check_plan, task_complexity_problems
+from loompa.speckit.artifacts import TaskItem, tasks_from_markdown
+
+
+def test_relative_tier_stepping_from_configured_default():
+    """ADR-0053 §1: LIFT_ON_COMPLEX steps one tier up from the configured default."""
+    cfg = LoompaConfig()
+    router = ModelRouter(cfg)
+
+    # By default, inspector default tier is tier2. On COMPLEX, it steps up to tier1.
+    cfg.models.roles["inspector"] = "tier2"
+    tier, _ = router.candidates("inspector", complexity="COMPLEX")
+    assert tier == "tier1"
+
+    # When configured default is tier3, COMPLEX steps to tier2 (one step up, not tier1).
+    cfg.models.roles["inspector"] = "tier3"
+    tier, _ = router.candidates("inspector", complexity="COMPLEX")
+    assert tier == "tier2"
+
+    # When configured default is tier1, COMPLEX stays tier1.
+    cfg.models.roles["inspector"] = "tier1"
+    tier, _ = router.candidates("inspector", complexity="COMPLEX")
+    assert tier == "tier1"
+
+
+def test_simple_story_never_exceeds_configured_default():
+    """ADR-0053 §1: SIMPLE stories never climb above the configured default."""
+    cfg = LoompaConfig()
+    router = ModelRouter(cfg)
+
+    # When configured default is tier3, SIMPLE stays tier3.
+    cfg.models.roles["architect"] = "tier3"
+    tier, _ = router.candidates("architect", complexity="SIMPLE")
+    assert tier == "tier3"
+
+    # When configured default is tier2, SIMPLE stays tier2.
+    cfg.models.roles["architect"] = "tier2"
+    tier, _ = router.candidates("architect", complexity="SIMPLE")
+    assert tier == "tier2"
+
+    # Explicit tier_override bypasses the SIMPLE cap.
+    tier, _ = router.candidates("architect", tier_override="tier1", complexity="SIMPLE")
+    assert tier == "tier1"
+
+
+def test_role_task_step_on_complex():
+    """ADR-0053 §1: RoleTask with step_on_complex steps one tier up on COMPLEX."""
+    cfg = ModelsConfig()
+    task = RoleTask(
+        key="architect.plan",
+        role="architect",
+        label="Test",
+        hint="test hint",
+        default_tier="tier2",
+        step_on_complex=True,
+    )
+    assert task.complex_tier == "tier1"
+
+    # architect.plan has step_on_complex=True and default_tier="tier2"
+    assert cfg.task_tier("architect", "architect.plan", "STANDARD") == "tier2"
+    assert cfg.task_tier("architect", "architect.plan", "COMPLEX") == "tier1"
+
+    # If the user explicitly sets architect.plan in role_tasks, the explicit value wins
+    cfg.role_tasks["architect.plan"] = "tier3"
+    assert cfg.task_tier("architect", "architect.plan", "COMPLEX") == "tier3"
+
+
+def test_plan_check_task_complexity_validation(tmp_path: Path):
+    """ADR-0053 §3: check_plan checks task complexity in code.
+    - Schema/migration/contract path must be marked COMPLEX.
+    - Task with no file cannot be marked SIMPLE.
+    """
+    # 1. Touching a migration or schema without COMPLEX is a problem
+    bad_tasks = [
+        "[SIMPLE] Criar migrations/001_create_users.sql para tabela de usuários",
+        "[STANDARD] Adicionar schema em src/db/schema.py",
+        "[COMPLEX] Criar migrations/002_add_index.sql",
+    ]
+    probs = task_complexity_problems(bad_tasks)
+    assert len(probs) == 2
+    assert "task 1 touches migrations/001_create_users.sql" in probs[0]
+    assert "must be marked COMPLEX" in probs[0]
+    assert "task 2 touches src/db/schema.py" in probs[1]
+    assert "must be marked COMPLEX" in probs[1]
+
+    # 2. Task with no file marked SIMPLE cannot be SIMPLE
+    no_file_tasks = [
+        "[SIMPLE] Executar testes e verificar cobertura",
+    ]
+    probs_no_file = task_complexity_problems(no_file_tasks)
+    assert len(probs_no_file) == 1
+    assert "task 1 names no file and cannot be marked SIMPLE" in probs_no_file[0]
+
+    # 3. Clean plan with properly marked tasks passes
+    clean_tasks = [
+        "[SIMPLE] Atualizar documentação em docs/README.md — verificação: test",
+        "[STANDARD] Implementar função em src/calc.py — verificação: test",
+        "[COMPLEX] Criar tabela em migrations/001_init.sql — verificação: test",
+    ]
+    assert task_complexity_problems(clean_tasks) == []
+
+    # Create dummy files so edits_of_missing_files doesn't complain
+    (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs" / "README.md").write_text("readme")
+    (tmp_path / "src").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "src" / "calc.py").write_text("calc")
+    (tmp_path / "migrations").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "migrations" / "001_init.sql").write_text("sql")
+
+    report = check_plan(
+        tmp_path,
+        acceptance=["Critério 1: doc", "Critério 2: calc", "Critério 3: migration"],
+        files=["docs/README.md", "src/calc.py", "migrations/001_init.sql"],
+        tasks=clean_tasks,
+        plan_md="- Critério 1 → tests/test_doc.py\n- Critério 2 → tests/test_calc.py\n- Critério 3 → tests/test_mig.py",
+    )
+    assert not report.problems
+    assert any("tasks 3 are COMPLEX" in s for s in report.signals)
+
+
+def test_markdown_parsing_preserves_task_complexity():
+    """ADR-0053 §3: tasks_from_markdown extracts task complexity."""
+    md = """
+- [ ] T1: [SIMPLE] Atualizar docs/README.md
+- [ ] T2: [STANDARD] Criar src/util.py
+- [ ] T3: [COMPLEX] Criar migrations/001.sql
+- [x] T4: Sem tag de complexidade explícita
+"""
+    items = tasks_from_markdown(md)
+    assert len(items) == 4
+    assert items[0].complexity == "SIMPLE"
+    assert items[0].text == "Atualizar docs/README.md"
+    assert items[1].complexity == "STANDARD"
+    assert items[2].complexity == "COMPLEX"
+    assert items[3].complexity == "STANDARD"
+    assert items[3].done is True
+
+
+def test_worker_task_tier_escalation_ladder():
+    """ADR-0053 §3, §5: WorkerAgent resolves task tier based on complexity and attempt ladder."""
+    cfg = LoompaConfig()
+    cfg.models.roles["worker"] = "tier2"
+    ctx = SimpleNamespace(config=cfg, language="en")
+    agent = WorkerAgent(ctx)
+
+    state = StoryState(story_id="S-001", title="Test")
+
+    simple_task = TaskItem(number=1, text="Simple task", complexity="SIMPLE")
+    standard_task = TaskItem(number=2, text="Standard task", complexity="STANDARD")
+    complex_task = TaskItem(number=3, text="Complex task", complexity="COMPLEX")
+
+    # Attempt 1: task base tier
+    # SIMPLE -> worker default (tier2)
+    # STANDARD -> worker default (tier2)
+    # COMPLEX -> one step up (tier1)
+    assert agent._task_tier(state, simple_task) == "tier2"
+    assert agent._task_tier(state, standard_task) == "tier2"
+    assert agent._task_tier(state, complex_task) == "tier1"
+
+    # Attempt 2: same tier
+    state.extra["task_attempts"] = {"1": 2, "2": 2, "3": 2}
+    assert agent._task_tier(state, simple_task) == "tier2"
+    assert agent._task_tier(state, standard_task) == "tier2"
+    assert agent._task_tier(state, complex_task) == "tier1"
+
+    # Attempt 3: one step up
+    state.extra["task_attempts"] = {"1": 3, "2": 3, "3": 3}
+    assert agent._task_tier(state, simple_task) == "tier1"
+    assert agent._task_tier(state, standard_task) == "tier1"
+    assert agent._task_tier(state, complex_task) == "tier1"
+
+    # Attempt 4: one step up (stays tier1)
+    state.extra["task_attempts"] = {"1": 4, "2": 4, "3": 4}
+    assert agent._task_tier(state, simple_task) == "tier1"
+
+
+def test_task_escalation_does_not_lift_siblings():
+    """ADR-0053 §5: One failing task does not lift the whole story's other tasks."""
+    cfg = LoompaConfig()
+    cfg.models.roles["worker"] = "tier2"
+    ctx = SimpleNamespace(config=cfg, language="en")
+    agent = WorkerAgent(ctx)
+
+    state = StoryState(story_id="S-001", title="Test")
+    # Task 1 failed twice, so it is on attempt 3 (stepped up to tier1)
+    state.extra["task_attempts"] = {"1": 3}
+
+    t1 = TaskItem(number=1, text="Failing task", complexity="STANDARD")
+    t2 = TaskItem(number=2, text="Fresh task", complexity="STANDARD")
+
+    assert agent._task_tier(state, t1) == "tier1"
+    assert agent._task_tier(state, t2) == "tier2"  # Siblings stay on their base tier
+
+
+async def test_worker_simple_effort_behavior(tmp_path: Path, hub):
+    """ADR-0053 §6: worker.simple_effort controls whether attempt 1 of SIMPLE tasks runs at 'low'."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "file.txt").write_text("hello")
+    f = bootstrap_factory(repo, name="EffortTest", store=hub).factory
+    f.config.worker.simple_effort = True
+    f.config.schedule.effort_ab_low_share = 0.0
+
+    events: list[dict[str, Any]] = []
+
+    def mock_script(*args):
+        return [ToolCall("d", "done", {"summary": "done"})]
+
+    provider = MockProvider("mock", script=mock_script)
+    router = ModelRouter(f.config, providers=dict.fromkeys(f.config.providers, provider))
+    ctx = EngineContext.build(f, router=router)
+    # intercept emit
+    orig_emit = ctx.emit
+
+    def capturing_emit(ev_type, **payload):
+        events.append({"type": ev_type, **payload})
+        return orig_emit(ev_type, **payload)
+
+    ctx.emit = capturing_emit
+
+    agent = WorkerAgent(ctx)
+    state = StoryState(story_id="S-001", title="Test Story", allowed_paths=["file.txt"])
+    aci = ctx.aci_for(repo)
+
+    # 1. SIMPLE task, attempt 1 -> effort="low", effort_ab="low"
+    simple_t1 = TaskItem(number=1, text="Simple task", complexity="SIMPLE")
+    await agent._run_task(
+        state, aci, 1, "Simple task", "spec", "plan", "- [ ] T1", task_item=simple_t1
+    )
+    task_ev = next(e for e in reversed(events) if e["type"] == "worker.task")
+    assert task_ev["effort"] == "low"
+    assert task_ev["effort_ab"] == "low"
+
+    # 2. SIMPLE task, attempt 2 -> effort="default", effort_ab="default"
+    state.extra["task_attempts"] = {"1": 2}
+    await agent._run_task(
+        state, aci, 1, "Simple task", "spec", "plan", "- [ ] T1", task_item=simple_t1
+    )
+    task_ev = next(e for e in reversed(events) if e["type"] == "worker.task")
+    assert task_ev["effort"] == "default"
+    assert task_ev["effort_ab"] == "default"
+
+    # 3. STANDARD task, attempt 1 -> effort="default", effort_ab=None
+    standard_t2 = TaskItem(number=2, text="Standard task", complexity="STANDARD")
+    await agent._run_task(
+        state, aci, 2, "Standard task", "spec", "plan", "- [ ] T2", task_item=standard_t2
+    )
+    task_ev = next(e for e in reversed(events) if e["type"] == "worker.task")
+    assert task_ev["effort"] == "default"
+    assert task_ev["effort_ab"] is None
+
+    # 4. Turn off simple_effort: SIMPLE task attempt 1 -> effort="default", effort_ab=None
+    f.config.worker.simple_effort = False
+    state.extra["task_attempts"] = {"3": 1}
+    simple_t3 = TaskItem(number=3, text="Simple task 3", complexity="SIMPLE")
+    await agent._run_task(
+        state, aci, 3, "Simple task 3", "spec", "plan", "- [ ] T3", task_item=simple_t3
+    )
+    task_ev = next(e for e in reversed(events) if e["type"] == "worker.task")
+    assert task_ev["effort"] == "default"
+    assert task_ev["effort_ab"] is None
+
+    await ctx.aclose()
+
+
+def test_config_upgrade_revision_7():
+    """ADR-0053 §7: Configuration upgrade adds simple_effort and default worker role tier."""
+    old_data = {
+        "revision": 6,
+        "models": {
+            "roles": {
+                "architect": "tier2",
+            }
+        },
+        "worker": {
+            "backend": "internal",
+        },
+    }
+    upgraded = _upgrade(old_data)
+    assert upgraded["revision"] == CONFIG_REVISION
+    assert upgraded["worker"]["simple_effort"] is False
+    assert upgraded["models"]["roles"]["worker"] == "tier2"
+
+    # Existing custom settings are not overwritten
+    custom_data = {
+        "revision": 6,
+        "models": {
+            "roles": {
+                "worker": "tier3",
+            }
+        },
+        "worker": {
+            "simple_effort": True,
+        },
+    }
+    upgraded_custom = _upgrade(custom_data)
+    assert upgraded_custom["worker"]["simple_effort"] is True
+    assert upgraded_custom["models"]["roles"]["worker"] == "tier3"

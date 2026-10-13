@@ -1211,11 +1211,11 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
                 return goto(state, "resolve")
     if (spent := over_cap(ctx, state)) is not None:
         return await cost_cap_block(ctx, state, spent)
-    tier = "tier1" if state.current_tier == "tier1" else None
+    tier = state.extra.get("tier_override")
     opencode = ctx.config.worker.backend == "opencode"
     worker_cls = OpenCodeWorker if opencode else WorkerAgent
     label = " ".join(
-        p for p in ("Worker Loompa", "Sr" if tier else "", "(OpenCode)" if opencode else "") if p
+        p for p in ("Worker Loompa", "Sr" if tier == "tier1" else "", "(OpenCode)" if opencode else "") if p
     )
     worker = worker_cls(ctx, name=label, tier_override=tier)
     res = await worker.run(state, wt)
@@ -1461,6 +1461,15 @@ async def climb(
     tamagotchi SP-013, 7 of 9 stories were re-planned from a clean branch after one task looped,
     discarding US$ 1.59 and ~9.4 h of good work (ADR-0037 §6)."""
     state.failure_history.append(failure)
+    if task_level and any(int(att) > 4 for att in (state.extra.get("task_attempts") or {}).values()):
+        return await block(
+            ctx,
+            state,
+            BlockedReason.PERSISTENT_FAILURE,
+            failure,
+            resume="dev",
+            executive=executive,
+        )
     sched = ctx.config.schedule
     if state.current_tier == "tier2":
         state.attempts_tier2 += 1

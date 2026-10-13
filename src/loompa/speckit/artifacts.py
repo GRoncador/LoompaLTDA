@@ -15,7 +15,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-_TASK_LINE = re.compile(r"^\s*[-*]\s*\[( |x|X)\]\s*(?:(T\d+)[:.)]?\s*)?(.+?)\s*$")
+_TASK_LINE = re.compile(
+    r"^\s*[-*]\s*\[( |x|X)\]\s*(?:(T\d+)[:.)]?\s*)?(?:[\[(](SIMPLE|STANDARD|COMPLEX)[\])][:\s]*)?(.+?)\s*$",
+    re.I,
+)
 
 # What a traceability line says for an acceptance criterion with no test planned for it.
 # `plan_check` reads it back to refuse the plan, so the two must agree (ADR-0026).
@@ -292,6 +295,7 @@ class TaskItem(BaseModel):
     number: int
     text: str
     done: bool = False
+    complexity: str = "STANDARD"
 
 
 def tasks_from_markdown(text: str) -> list[TaskItem]:
@@ -302,7 +306,8 @@ def tasks_from_markdown(text: str) -> list[TaskItem]:
             continue
         done = m.group(1).lower() == "x"
         number = int(m.group(2)[1:]) if m.group(2) else len(items) + 1
-        items.append(TaskItem(number=number, text=m.group(3), done=done))
+        complexity = (m.group(3) or "STANDARD").upper()
+        items.append(TaskItem(number=number, text=m.group(4).strip(), done=done, complexity=complexity))
     return items
 
 

@@ -117,6 +117,7 @@ class WorkerConfig(BaseModel):
     opencode_bin: str = "opencode"
     opencode_agent: str = "loompa-worker"
     opencode_timeout_s: int = Field(900, ge=1)
+    simple_effort: bool = False
 
 
 BudgetPeriod = Literal["weekly", "monthly"]
@@ -220,9 +221,12 @@ class RoleTask(BaseModel):
     label: str  # pt-BR, founder-facing
     hint: str  # why this task is not the role's default tier
     default_tier: str
-    # The tier on a COMPLEX story, when it differs: a plan is worth the decision tier only where
-    # the story needs architecture judgement. Empty = `default_tier` whatever the complexity.
-    complex_tier: str = ""
+    # ADR-0053 §1: complexity steps one tier up from default_tier when True.
+    step_on_complex: bool = False
+
+    @property
+    def complex_tier(self) -> str:
+        return "tier1" if self.step_on_complex else ""
 
 
 ROLE_TASKS: tuple[RoleTask, ...] = (
@@ -253,7 +257,7 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         label="Planejar a história",
         hint="histórias complexas no tier de decisão; as demais no tier 2, e a escalada replaneja no tier 1",
         default_tier="tier2",
-        complex_tier="tier1",
+        step_on_complex=True,
     ),
     RoleTask(
         key="architect.preflight",
@@ -282,7 +286,7 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         label="Revisar plano e tarefas",
         hint="confere se as tarefas entregam todos os critérios; só é chamado quando o plano pede",
         default_tier="tier2",
-        complex_tier="tier1",
+        step_on_complex=True,
     ),
     RoleTask(
         key="product_owner.spec_review",
@@ -504,9 +508,12 @@ class ModelsConfig(BaseModel):
             return None
         if key in self.role_tasks:
             return self.role_tasks[key]
-        if declared.complex_tier and str(complexity or "").upper() == "COMPLEX":
-            return declared.complex_tier
-        return declared.default_tier
+        tier = declared.default_tier
+        if declared.step_on_complex and str(complexity or "").upper() == "COMPLEX":
+            from loompa.llm.router import TIER_ABOVE
+
+            return TIER_ABOVE.get(tier, tier)
+        return tier
 
     def candidates_for_cluster_tier(self, cluster: str, tier: str) -> list[ModelCandidate]:
         if self.matrix and cluster in self.matrix:
@@ -836,7 +843,7 @@ RETIRED_PROVIDERS: tuple[str, ...] = ("groq",)
 
 # Bumped when a default changes in a way an existing config.yaml must pick up (every save writes
 # the whole config, so an old default would otherwise stay forever); see config/store.py.
-CONFIG_REVISION = 6
+CONFIG_REVISION = 7
 
 
 class LoompaConfig(BaseModel):

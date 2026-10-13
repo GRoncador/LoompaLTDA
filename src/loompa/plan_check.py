@@ -30,6 +30,7 @@ from pathlib import Path
 
 from loompa.agents.architect import FILE_REF, LEAVE_ALONE, PATH_REF
 from loompa.hygiene import is_test_path
+from loompa.risk import RISKY_KINDS, kind_of
 from loompa.speckit import NO_TEST_MARK, REVIEW_MARK
 
 _TRACE_LINE = re.compile(r"^\s*[-*]\s*Crit[ée]rio\s+(\d+)\s*→\s*(.*)$", re.M)
@@ -282,6 +283,31 @@ def records_in_criteria(criteria: list[str]) -> list[tuple[int, str]]:
     return out
 
 
+_COMPLEXITY_TAG = re.compile(r"^\s*\[(SIMPLE|STANDARD|COMPLEX)\]\s*", re.I)
+
+
+def task_complexity_problems(tasks: list[str]) -> list[str]:
+    """ADR-0053 §3: check_plan checks task complexity in code.
+    A task that touches a schema, a migration or a contract path is COMPLEX;
+    a task with no file is not SIMPLE.
+    """
+    out = []
+    for i, t in enumerate(tasks, 1):
+        m = _COMPLEXITY_TAG.match(t)
+        tag = m.group(1).upper() if m else "STANDARD"
+        paths = PATH_REF.findall(t)
+        has_file = bool(FILE_REF.search(t))
+        risky = [p for p in paths if kind_of(p) in RISKY_KINDS]
+
+        if risky and tag != "COMPLEX":
+            out.append(
+                f"task {i} touches {', '.join(risky)} (schema, migration or contract) and must be marked COMPLEX"
+            )
+        if not has_file and tag == "SIMPLE":
+            out.append(f"task {i} names no file and cannot be marked SIMPLE")
+    return out
+
+
 def size_signals(tasks: list[str], files: list[str]) -> list[str]:
     """Only product paths count: tamagotchi S-061 (12.1) changed three source files, and the six
     old tests founder had let it adjust (pixel-exact ones) made it "9 paths", COMPLEX, and a
@@ -294,6 +320,13 @@ def size_signals(tasks: list[str], files: list[str]) -> list[str]:
         out.append(f"{len(tasks)} tasks (over {MAX_TASKS})")
     if len(product) > MAX_FILES:
         out.append(f"{len(product)} paths in the fence (over {MAX_FILES})")
+    complex_tasks = [
+        i
+        for i, t in enumerate(tasks, 1)
+        if (m := _COMPLEXITY_TAG.match(t)) and m.group(1).upper() == "COMPLEX"
+    ]
+    if complex_tasks:
+        out.append(f"tasks {', '.join(str(i) for i in complex_tasks)} are COMPLEX")
     return out
 
 
@@ -307,6 +340,7 @@ def check_plan(
             *edits_of_missing_files(root, tasks),
             *tests_appended_to_long_files(root, tasks),
             *factory_records_in_tasks(tasks),
+            *task_complexity_problems(tasks),
         ],
         signals=size_signals(tasks, files),
     )

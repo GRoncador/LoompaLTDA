@@ -32,6 +32,7 @@ from loompa.speckit.artifacts import (
     PLAN_ROOM,
     SPEC_FOR_BUILDING,
     SPEC_ROOM,
+    TaskItem,
     fit_sections,
     mark_task_done,
 )
@@ -227,6 +228,45 @@ class WorkerAgent(LoompaAgent):
         super().__init__(ctx, name=name)
         self.tier_override = tier_override
 
+    def _task_tier(self, state: StoryState, task: TaskItem) -> str:
+        """Resolve tier for a task based on its complexity and attempt ladder (ADR-0053 §3, §5)."""
+        worker_default = self.ctx.config.models.tier_for("worker")
+        if self.tier_override:
+            base = self.tier_override
+        elif task.complexity == "COMPLEX":
+            base = TIER_ABOVE.get(worker_default, worker_default)
+        else:
+            base = worker_default
+
+        task_attempts = state.extra.get("task_attempts") or {}
+        attempt = int(task_attempts.get(str(task.number), 1))
+        if state.current_tier == "tier1":
+            story_attempt = 2 + max(1, state.attempts_tier1)
+            attempt = max(attempt, story_attempt)
+        if attempt <= 2:
+            return base
+        elif attempt == 3:
+            return TIER_ABOVE.get(base, base)
+        else:
+            above = TIER_ABOVE.get(base, base)
+            return TIER_ABOVE.get(above, above)
+
+    def _fix_tier(self, state: StoryState) -> str:
+        """Resolve tier for _fix_pass (task 0) based on attempt ladder (ADR-0053 §5)."""
+        base = self.tier_override or self.ctx.config.models.tier_for("worker")
+        task_attempts = state.extra.get("task_attempts") or {}
+        attempt = int(task_attempts.get("0", 1))
+        if state.current_tier == "tier1":
+            story_attempt = 2 + max(1, state.attempts_tier1)
+            attempt = max(attempt, story_attempt)
+        if attempt <= 2:
+            return base
+        elif attempt == 3:
+            return TIER_ABOVE.get(base, base)
+        else:
+            above = TIER_ABOVE.get(base, base)
+            return TIER_ABOVE.get(above, above)
+
     async def run(self, state: StoryState, wt: Worktree) -> AgentResult:
         paths = story_dir(self.ctx.root, state.story_id)
         tasks_md = paths.tasks.read_text(encoding="utf-8") if paths.tasks.is_file() else ""
@@ -246,14 +286,24 @@ class WorkerAgent(LoompaAgent):
         aci = self.ctx.aci_for(wt.path, allowed_paths=self._fence(state, wt), diff_base=wt.base)
         outline = repo_outline(wt.path)  # once per run: the same text keeps the prefix cached
         summaries: list[str] = []
-        tier_label = self.tier_override or "tier2"
         for task in pending:
+            task_tier = self._task_tier(state, task)
             self.set_state(
-                "WORKING", state, model=tier_label, detail=f"T{task.number}: {task.text[:60]}"
+                "WORKING", state, model=task_tier, detail=f"T{task.number}: {task.text[:60]}"
             )
-            with self._task_span(state, task.number, task.text, tier_label) as mark:
+            with self._task_span(state, task.number, task.text, task_tier) as mark:
                 result = await self._one_task(
-                    state, wt, aci, task.number, task.text, spec, plan, tasks_md, outline
+                    state,
+                    wt,
+                    aci,
+                    task.number,
+                    task.text,
+                    spec,
+                    plan,
+                    tasks_md,
+                    outline,
+                    tier=task_tier,
+                    task_item=task,
                 )
                 mark["outcome"] = _outcome(result)
             if result.blocked_reason:
@@ -265,6 +315,8 @@ class WorkerAgent(LoompaAgent):
                 # done. It stays pending for the next attempt, which reads the diagnosis, and a
                 # half-built story never reaches the Inspector (`contas` S-031 spent a tier-2
                 # attempt that way). The run stops here: later tasks usually build on this one.
+                task_attempts = state.extra.setdefault("task_attempts", {})
+                task_attempts[str(task.number)] = task_attempts.get(str(task.number), 1) + 1
                 self._flush_learnings(state, aci)
                 self.set_state("IDLE")
                 state.worker_summary = "\n".join([*summaries, f"T{task.number}: não concluída"])
@@ -356,6 +408,9 @@ class WorkerAgent(LoompaAgent):
         plan: str,
         tasks_md: str,
         outline: str,
+        *,
+        tier: str | None = None,
+        task_item: TaskItem | None = None,
     ) -> AgentResult:
         """One checklist task: its pass, the reproducer's proof, hygiene and self-check (with a
         follow-up pass when something is missing) and its commit."""
@@ -377,6 +432,8 @@ class WorkerAgent(LoompaAgent):
             outline=outline,
             changed=self.ctx.worktrees.diff_stat(wt),
             red_tests_ok=reproducer,
+            tier=tier,
+            task_item=task_item,
         )
         if unfinished(result) and not reproducer:
             result = await self._salvage(state, wt, task_aci, number, text, result)
@@ -447,6 +504,8 @@ class WorkerAgent(LoompaAgent):
                 outline=outline,
                 changed=self.ctx.worktrees.diff_stat(wt),
                 label="self_check",
+                tier=tier,
+                task_item=task_item,
             )
             if followup.blocked_reason or unfinished(followup):
                 return followup
@@ -475,6 +534,8 @@ class WorkerAgent(LoompaAgent):
                 outline=outline,
                 changed=self.ctx.worktrees.diff_stat(wt),
                 label="self_check",
+                tier=tier,
+                task_item=task_item,
             )
             if restore.blocked_reason or unfinished(restore):
                 return restore
@@ -577,7 +638,14 @@ class WorkerAgent(LoompaAgent):
                 outline=outline,
                 changed=self.ctx.worktrees.diff_stat(wt),
                 label="reproducer_retry",
-                tier=TIER_ABOVE[self.tier_override or "tier2"] if attempt >= 1 else None,
+                tier=(
+                    TIER_ABOVE.get(
+                        self.tier_override or self.ctx.config.models.tier_for("worker"),
+                        self.ctx.config.models.tier_for("worker"),
+                    )
+                    if attempt >= 1
+                    else None
+                ),
             )
             if result.blocked_reason:
                 return result
@@ -614,7 +682,7 @@ class WorkerAgent(LoompaAgent):
         plan = paths.plan.read_text(encoding="utf-8") if paths.plan.is_file() else ""
         tasks_md = paths.tasks.read_text(encoding="utf-8") if paths.tasks.is_file() else ""
         aci = self.ctx.aci_for(wt.path, allowed_paths=self._fence(state, wt), diff_base=wt.base)
-        tier_label = self.tier_override or "tier2"
+        tier_label = self._fix_tier(state)
         self.set_state(
             "WORKING", state, model=tier_label, detail="corrigindo falhas apontadas pelo Inspector"
         )
@@ -637,6 +705,7 @@ class WorkerAgent(LoompaAgent):
                 changed=self.ctx.worktrees.diff_stat(wt),
                 diagnosis=True,
                 label="fix",
+                tier=tier_label,
             )
             mark["outcome"] = _outcome(result)
         self._flush_learnings(state, aci)
@@ -644,6 +713,8 @@ class WorkerAgent(LoompaAgent):
             self.set_state("BLOCKED", state, detail="aguardando decisão")
             return result
         if unfinished(result):
+            task_attempts = state.extra.setdefault("task_attempts", {})
+            task_attempts["0"] = task_attempts.get("0", 1) + 1
             self.set_state("IDLE")
             return result
         commit = self.ctx.worktrees.commit_all(
@@ -820,16 +891,26 @@ class WorkerAgent(LoompaAgent):
         label: str = "main",
         red_tests_ok: bool = False,
         tier: str | None = None,
+        task_item: TaskItem | None = None,
     ) -> AgentResult:
         started = time.monotonic()
-        # ADR-0016: a first attempt's task thinks lightly and goes back to the default on the
-        # first trouble; a repair (fix, self-check, reproducer retry) or any later attempt of the
-        # story thinks at the default throughout.
-        light = label == "main" and not state.failure_history and state.current_tier != "tier1"
+        task_complexity = (task_item.complexity if task_item else "STANDARD").upper()
+        task_attempts = state.extra.get("task_attempts") or {}
+        task_attempt = int(task_attempts.get(str(number), 1))
+        # ADR-0053 §6: when worker.simple_effort is on, attempt 1 of a SIMPLE task runs at 'low'
+        is_simple_first = bool(
+            self.ctx.config.worker.simple_effort
+            and task_complexity == "SIMPLE"
+            and task_attempt == 1
+            and label == "main"
+        )
         arm = effort_arm(state, number, self.ctx.config.schedule.effort_ab_low_share)
-        if label == "main" and not light and arm:
+        if is_simple_first:
+            light = True
+        elif label == "main" and arm:
             light = arm == "low"
         else:
+            light = False
             arm = ""
         spent_before = story_spent(self.ctx, state.story_id)
         retry_ctx = ""
@@ -925,7 +1006,16 @@ class WorkerAgent(LoompaAgent):
             diagnosis=toolbox.diagnosis[:300],
             duration_s=round(time.monotonic() - started, 1),
             effort="low" if light else "default",
-            effort_ab=arm or None,  # the experiment's arm, when this task was in it
+            effort_ab=(
+                arm
+                or (
+                    "low"
+                    if is_simple_first
+                    else "default"
+                    if (self.ctx.config.worker.simple_effort and task_complexity == "SIMPLE")
+                    else None
+                )
+            ),
             prompt_ab=prompt_arm or None,  # the prompt experiment's arm (ADR-0035)
             cost_usd=round(story_spent(self.ctx, state.story_id) - spent_before, 6),
             raised=loop.raised or None,

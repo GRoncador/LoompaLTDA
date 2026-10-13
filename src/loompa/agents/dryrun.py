@@ -242,7 +242,11 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                     for n in range(1, _criteria_count(messages) + 1)
                 ],
                 "tasks": [
-                    f"Registrar a entrega '{title}' em loompa_dryrun/ (simulação)",
+                    {
+                        "task": f"Registrar a entrega '{title}' em loompa_dryrun/ (simulação)",
+                        "verify": "tests/test_dryrun.py::test_simulacao",
+                        "complexity": "SIMPLE",
+                    }
                 ],
                 "adr_proposal": "",
             }

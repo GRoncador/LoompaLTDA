@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 
-from loompa.config.schema import LoompaConfig, ModelCandidate
+from loompa.config.schema import ROLE_TASKS_BY_KEY, LoompaConfig, ModelCandidate
 from loompa.finance import CostTracker, UsageRecord
 from loompa.llm.modelsdev import byok_table
 from loompa.llm.providers import (
@@ -105,9 +105,9 @@ def slot_effort(cand: ModelCandidate, asked: str | None) -> str:
     return asked if asked is not None else cand.reasoning_effort
 
 
-# One tier up, for the retries of a failed step (ADR-0016 §5: one try on the tier it used, then two
-# on the tier above; tier 1 has nothing above it and stays).
 TIER_ABOVE = {"tier3": "tier2", "tier2": "tier1", "tier1": "tier1"}
+# Rank where tier 1 is highest, tier 3 is lowest (ADR-0053 §1: SIMPLE never above configured default)
+TIER_RANK = {"tier1": 1, "tier2": 2, "tier3": 3}
 
 PROGRESS_EVERY_S = 30.0  # how often a streaming call says it is still writing
 
@@ -357,13 +357,23 @@ class ModelRouter:
         With `lift` (a retry of a step that failed) the call goes one tier above what it would
         have used, on a SIMPLE story too: a failure is reason enough to climb."""
         cluster = self.config.models.cluster_for_role(role)
-        tier = tier_override or self.config.models.task_tier(role, task, complexity)
+        configured_default = self.config.models.tier_for(role)
+        task_tier = self.config.models.task_tier(role, task, complexity)
+        if task and task_tier is not None:
+            key = task if "." in task else f"{role}.{task}"
+            if key in self.config.models.role_tasks:
+                configured_default = self.config.models.role_tasks[key]
+            elif declared := ROLE_TASKS_BY_KEY.get(key):
+                configured_default = declared.default_tier
+
+        tier = tier_override or task_tier
         if tier is None:
-            tier = self.config.models.tier_for(role)
+            tier = configured_default
             if complexity and str(complexity).upper() == "COMPLEX" and role in self.LIFT_ON_COMPLEX:
-                tier = "tier1"
-        if tier_override is None and str(complexity or "").upper() == "SIMPLE" and tier == "tier1":
-            tier = "tier2"
+                tier = TIER_ABOVE.get(tier, tier)
+        if tier_override is None and str(complexity or "").upper() == "SIMPLE":
+            if TIER_RANK.get(tier, 2) < TIER_RANK.get(configured_default, 2):
+                tier = configured_default
 
         tier = tier or ("tier3" if cluster == "routine" else "tier2")
         if lift:

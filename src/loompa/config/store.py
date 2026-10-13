@@ -107,6 +107,13 @@ def _upgrade(data: dict) -> dict:
             for key in _REVISION_6_TIER3_TASKS:
                 if tasks.get(key) == "tier3":
                     del tasks[key]
+    if int(data.get("revision") or 0) < 7:  # 2026-10-12: relative tiers, worker.simple_effort (ADR-0053 §7)
+        worker = data.get("worker")
+        if isinstance(worker, dict) and "simple_effort" not in worker:
+            worker["simple_effort"] = False
+        roles = models.get("roles")
+        if isinstance(roles, dict) and "worker" not in roles:
+            roles["worker"] = "tier2"
     data["revision"] = max(int(data.get("revision") or 0), CONFIG_REVISION)
     return data
 

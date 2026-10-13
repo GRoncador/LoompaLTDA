@@ -97,7 +97,7 @@ async def test_spec_and_plan_carry_the_new_sections(factory: Factory):
     assert "Viola a constituição" in plan  # and it is carried into the risks
     assert "add() é usada pela calculadora" in plan and "_(sem dados persistidos" in plan
     tasks = (factory.paths.specs / sid / "tasks.md").read_text()
-    assert "T1: Ajustar app/calc.py — verificação: pytest tests/test_calc.py" in tasks
+    assert "Ajustar app/calc.py — verificação: pytest tests/test_calc.py" in tasks
     assert reviews and "## Declared dependencies\npython: typer, pydantic" in reviews[0]
     await ctx.aclose()
 
