@@ -120,6 +120,12 @@ def test_usage_agents_learnings_kv():
     tot = s.usage_totals("f")
     assert tot["calls"] == 2 and abs(tot["cost_usd"] - 0.03) < 1e-9 and tot["input_tokens"] == 110
     assert s.usage_by("role", "f")[0]["key"] == "architect"
+    by_day = s.usage_by_day("f")
+    assert len(by_day) == 1
+    assert "breakdown" in by_day[0]
+    assert len(by_day[0]["breakdown"]["role"]) == 2
+    assert any(r["key"] == "architect" for r in by_day[0]["breakdown"]["role"])
+    assert any(o["key"] == "stories" for o in by_day[0]["breakdown"]["origin"])
     s.set_agent("worker-1", "worker", "WORKING", story_id="S-1", model="m")
     s.set_agent("worker-1", "worker", "IDLE")
     assert s.list_agents()[0]["state"] == "IDLE"

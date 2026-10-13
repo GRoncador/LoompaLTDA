@@ -898,6 +898,7 @@ S-094 asked the founder eight times in 24 hours, each answer leading back to the
 - **Hospedagem sincronizada ao orçamento:** sincronização periódica de gastos de infraestrutura (Firebase, Cloudflare) durante rotinas de `upkeep` (`sync_hosting_usage`).
 - **Acompanhamento e alertas de tendência pelo Finance Loompa:** `CostTracker.by_origin()` compara o gasto com a média do período anterior calculando variação percentual (`+15%`, `-8%`, `estável`, `novo`); detecção de saltos acentuados (>25% e >= US$ 0,05) gera alerta na Caixa de Entrada com debounce de uma nota por tendência por período.
 - **Indicador por origem no painel e CLI:** `loompa costs` relata tabela por origem; painel Financeiro (`FinanceModal.tsx`) exibe barras proporcionais, badges de tendência, links expansíveis para histórias e indicação clara de itens sem medição. Testes em `tests/test_finance.py` e `tests/test_cost_report.py`.
+- **Gráfico dinâmico e interativo no painel de finanças:** endpoint `/api/factories/{slug}/finance` e método `usage_by_day` retornam breakdown diário por origem, papel, tier e modelo; no `FinanceModal.tsx`, seletor interativo de dimensão (`Origem | Papel | Tier | Modelo | Total`), barras diárias empilhadas com paleta semântica de cores, tooltip detalhado com valores e porcentagens, e legenda com destaque interativo ao clicar nas categorias. Testes em `tests/test_store.py` e `tests/test_dashboard.py`.
 
 ## Known gaps / next steps
 

@@ -581,3 +581,27 @@ export interface ProductView { kind: string; kind_label: string; discovery: bool
 // ---------------------------------------------------------------- growth (plan 17)
 export interface GrowthPiece { id: string; kind: "plan" | "copy" | "emails" | "posts"; title?: string; brief: string; round: number; status: string; files: string[]; images: string[]; networks: string[] }
 export interface GrowthView { pieces: GrowthPiece[]; networks: { key: string; label: string; size: string }[] }
+
+// ---------------------------------------------------------------- finance breakdown
+export interface DaySlice {
+  key: string;
+  label: string;
+  cost_usd: number;
+  calls: number;
+}
+
+export interface DayBreakdown {
+  origin?: DaySlice[];
+  role?: DaySlice[];
+  tier?: DaySlice[];
+  model?: DaySlice[];
+}
+
+export interface DayUsage {
+  day: string;
+  cost_usd: number;
+  calls: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  breakdown?: DayBreakdown;
+}

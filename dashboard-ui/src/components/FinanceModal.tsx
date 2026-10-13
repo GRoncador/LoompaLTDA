@@ -3,27 +3,75 @@ import { api } from "../api";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 import { loompaName, ROLE_NAME } from "../names";
-import type { HostingCosts, OriginRow } from "../types";
+import type { DaySlice, DayUsage, HostingCosts, OriginRow } from "../types";
 
 type Row = { key: string; cost_usd: number; calls: number; input_tokens?: number; output_tokens?: number };
-type Day = { day: string; cost_usd: number; calls: number };
 type Finance = {
   period: { name: string; totals: { cost_usd: number; calls: number }; by_origin?: OriginRow[]; by_model: Row[]; by_agent: Row[]; by_role: Row[] };
-  by_day: Day[];
+  by_day: DayUsage[];
   by_tool: { agent: string; tool: string; calls: number; tokens: number }[];
   suggestions: string[];
   hosting?: HostingCosts; // a published product's server bill (ADR-0044 §7)
 };
 
-const BAR = "#f59e0b"; // brand amber: one series, one hue
-const GRID = "#272d38"; // `line`, one step off the panel surface
+const BAR = "#f59e0b"; // brand amber
+const GRID = "#272d38"; // line
+
+const ORIGIN_COLORS: Record<string, string> = {
+  stories: "#3b82f6",       // blue
+  meetings: "#10b981",      // emerald
+  outside_story: "#ec4899", // pink
+  pictures: "#8b5cf6",      // violet
+  tools: "#f59e0b",         // amber
+  hosting: "#06b6d4",       // cyan
+};
+
+const TIER_COLORS: Record<string, string> = {
+  tier1: "#ef4444",         // red
+  tier2: "#f59e0b",         // amber
+  tier3: "#10b981",         // emerald
+  hosting: "#06b6d4",       // cyan
+  tool: "#3b82f6",          // blue
+};
+
+const ROLE_COLORS: Record<string, string> = {
+  worker: "#3b82f6",
+  inspector: "#10b981",
+  architect: "#8b5cf6",
+  product_owner: "#f59e0b",
+  product: "#14b8a6",
+  analyst: "#06b6d4",
+  master: "#ec4899",
+  designer: "#f97316",
+  ux: "#6366f1",
+  ops: "#a855f7",
+  finance: "#84cc16",
+  kaizen: "#eab308",
+};
+
+const PALETTE = [
+  "#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899",
+  "#06b6d4", "#f97316", "#14b8a6", "#84cc16", "#a855f7",
+  "#e11d48", "#6366f1", "#d97706", "#059669", "#7c3aed",
+];
+
+function getCategoryColor(dimension: string, key: string, index: number): string {
+  if (dimension === "origin" && ORIGIN_COLORS[key]) return ORIGIN_COLORS[key];
+  if (dimension === "tier") {
+    if (TIER_COLORS[key]) return TIER_COLORS[key];
+    if (key.startsWith("image")) return "#8b5cf6";
+    if (key.startsWith("tool")) return "#3b82f6";
+  }
+  if (dimension === "role" && ROLE_COLORS[key]) return ROLE_COLORS[key];
+  return PALETTE[index % PALETTE.length];
+}
 
 const usd = (v: number) => (v === 0 ? "US$ 0.00" : v >= 1 ? `US$ ${v.toFixed(2)}` : `US$ ${v.toFixed(4)}`);
 
 /** Last 30 UTC days, oldest first, with the days nothing ran filled as zero. */
-function lastDays(rows: Day[], n = 30): Day[] {
+function lastDays(rows: DayUsage[], n = 30): DayUsage[] {
   const byDay = new Map(rows.map((r) => [r.day, r]));
-  const out: Day[] = [];
+  const out: DayUsage[] = [];
   const today = new Date();
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
@@ -49,8 +97,12 @@ function columnPath(x: number, y: number, w: number, h: number): string {
   return `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`;
 }
 
-function DailyChart({ days }: { days: Day[] }) {
+type Dimension = "origin" | "role" | "tier" | "model" | "total";
+
+function DailyChart({ days }: { days: DayUsage[] }) {
+  const [dimension, setDimension] = useState<Dimension>("origin");
   const [hover, setHover] = useState<number | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const W = 900, H = 220, left = 48, bottom = 22, top = 8;
   const plotW = W - left - 8, plotH = H - top - bottom;
   const { top: yMax, step } = niceMax(Math.max(...days.map((d) => d.cost_usd)));
@@ -59,34 +111,227 @@ function DailyChart({ days }: { days: Day[] }) {
   const y = (v: number) => top + plotH - (v / yMax) * plotH;
   const ticks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, i) => i * step);
   const h = hover !== null ? days[hover] : null;
+
+  const legendItems = useMemo(() => {
+    if (dimension === "total") return [];
+    const map = new Map<string, DaySlice>();
+    for (const d of days) {
+      const slices = d.breakdown?.[dimension] ?? [];
+      for (const s of slices) {
+        const cur = map.get(s.key);
+        if (cur) {
+          cur.cost_usd += s.cost_usd;
+          cur.calls += s.calls;
+        } else {
+          map.set(s.key, { ...s });
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.cost_usd - a.cost_usd);
+  }, [days, dimension]);
+
+  const categoryColorMap = useMemo(() => {
+    const map = new Map<string, string>();
+    legendItems.forEach((item, idx) => {
+      map.set(item.key, getCategoryColor(dimension, item.key, idx));
+    });
+    return map;
+  }, [legendItems, dimension]);
+
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Custo por dia nos últimos 30 dias" onMouseLeave={() => setHover(null)}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-slate-200">Custo por dia · últimos 30 dias</h4>
+        <div className="flex items-center rounded-lg border border-line bg-surface/80 p-0.5 text-xs">
+          {(
+            [
+              { key: "origin", label: "Origem" },
+              { key: "role", label: "Papel" },
+              { key: "tier", label: "Tier" },
+              { key: "model", label: "Modelo" },
+              { key: "total", label: "Total" },
+            ] as const
+          ).map((dim) => (
+            <button
+              key={dim.key}
+              type="button"
+              onClick={() => {
+                setDimension(dim.key);
+                setSelectedCategory(null);
+              }}
+              className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                dimension === dim.key
+                  ? "bg-amber-500 text-ink shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              {dim.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full"
+        role="img"
+        aria-label="Custo por dia nos últimos 30 dias"
+        onMouseLeave={() => setHover(null)}
+      >
         {ticks.map((t) => (
           <g key={t}>
             <line x1={left} x2={W - 8} y1={y(t)} y2={y(t)} stroke={GRID} strokeWidth={1} />
-            <text x={left - 6} y={y(t) + 3} textAnchor="end" className="fill-slate-500 text-[10px]">{t < 0.01 && t > 0 ? t.toFixed(3) : t.toFixed(2)}</text>
+            <text x={left - 6} y={y(t) + 3} textAnchor="end" className="fill-slate-500 text-[10px]">
+              {t < 0.01 && t > 0 ? t.toFixed(3) : t.toFixed(2)}
+            </text>
           </g>
         ))}
         {days.map((d, i) => {
           const x = left + i * slot + (slot - bw) / 2;
+          const isHovered = hover === null || hover === i;
+          const isZero = d.cost_usd <= 0;
+
+          if (dimension === "total" || !d.breakdown?.[dimension] || d.breakdown[dimension].length === 0) {
+            const barH = isZero ? 0 : top + plotH - y(d.cost_usd);
+            return (
+              <g key={d.day} onMouseEnter={() => setHover(i)}>
+                <rect x={left + i * slot} y={top} width={slot} height={plotH} fill="transparent" />
+                {barH > 0 && (
+                  <path
+                    d={columnPath(x, y(d.cost_usd), bw, barH)}
+                    fill={BAR}
+                    opacity={isHovered ? 1 : 0.45}
+                  />
+                )}
+              </g>
+            );
+          }
+
+          const rawSlices = d.breakdown[dimension] || [];
+          const slices = rawSlices.filter((s) => s.cost_usd > 0);
+          const orderMap = new Map(legendItems.map((item, idx) => [item.key, idx]));
+          const sortedSlices = [...slices].sort(
+            (a, b) => (orderMap.get(a.key) ?? 999) - (orderMap.get(b.key) ?? 999)
+          );
+
+          let currentY = top + plotH;
           return (
             <g key={d.day} onMouseEnter={() => setHover(i)}>
-              {/* hit target: the whole slot, taller than the mark */}
               <rect x={left + i * slot} y={top} width={slot} height={plotH} fill="transparent" />
-              <path d={columnPath(x, y(d.cost_usd), bw, top + plotH - y(d.cost_usd))} fill={BAR} opacity={hover === null || hover === i ? 1 : 0.45} />
+              {sortedSlices.map((slice, sIdx) => {
+                const segH = (slice.cost_usd / yMax) * plotH;
+                const segY = currentY - segH;
+                currentY = segY;
+                const color = categoryColorMap.get(slice.key) || getCategoryColor(dimension, slice.key, sIdx);
+                const isCatMatch = selectedCategory === null || selectedCategory === slice.key;
+                const opacity = isHovered && isCatMatch ? 1 : isCatMatch ? 0.7 : 0.15;
+                const isTop = sIdx === sortedSlices.length - 1;
+
+                if (segH <= 0) return null;
+                if (isTop && sortedSlices.length === 1) {
+                  return (
+                    <path
+                      key={slice.key}
+                      d={columnPath(x, segY, bw, segH)}
+                      fill={color}
+                      opacity={opacity}
+                    />
+                  );
+                }
+                return (
+                  <rect
+                    key={slice.key}
+                    x={x}
+                    y={segY}
+                    width={bw}
+                    height={segH}
+                    rx={isTop ? 2 : 0}
+                    fill={color}
+                    opacity={opacity}
+                  />
+                );
+              })}
             </g>
           );
         })}
         {[0, Math.floor(days.length / 2), days.length - 1].map((i) => (
-          <text key={i} x={left + i * slot + slot / 2} y={H - 6} textAnchor="middle" className="fill-slate-500 text-[10px]">{days[i].day.slice(8, 10)}/{days[i].day.slice(5, 7)}</text>
+          <text key={i} x={left + i * slot + slot / 2} y={H - 6} textAnchor="middle" className="fill-slate-500 text-[10px]">
+            {days[i].day.slice(8, 10)}/{days[i].day.slice(5, 7)}
+          </text>
         ))}
       </svg>
       {h && hover !== null && (
-        <div className="pointer-events-none absolute top-0 rounded-md border border-line bg-ink px-2 py-1 text-xs shadow" style={{ left: `${Math.min(80, ((left + hover * slot) / W) * 100)}%` }}>
-          <div className="text-slate-400">{h.day.slice(8, 10)}/{h.day.slice(5, 7)}</div>
-          <div className="font-semibold text-slate-100">{usd(h.cost_usd)}</div>
-          <div className="text-slate-400">{h.calls} consultas</div>
+        <div
+          className="pointer-events-none absolute top-10 z-20 min-w-44 max-w-72 rounded-lg border border-line bg-ink/95 p-2.5 text-xs shadow-xl backdrop-blur transition-all"
+          style={{
+            left: `${Math.min(72, Math.max(5, ((left + hover * slot) / W) * 100))}%`,
+          }}
+        >
+          <div className="flex items-center justify-between border-b border-line pb-1 text-slate-400">
+            <span className="font-semibold text-slate-200">
+              {h.day.slice(8, 10)}/{h.day.slice(5, 7)}/{h.day.slice(0, 4)}
+            </span>
+            <span className="text-[10px] text-slate-500">{h.calls} consultas</span>
+          </div>
+          <div className="py-1">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">Total do dia</div>
+            <div className="text-sm font-semibold text-slate-100">{usd(h.cost_usd)}</div>
+          </div>
+          {dimension !== "total" && h.breakdown?.[dimension] && h.breakdown[dimension].length > 0 && (
+            <div className="mt-1 space-y-1 border-t border-line/60 pt-1.5">
+              {h.breakdown[dimension]
+                .filter((s) => s.cost_usd > 0 || selectedCategory === s.key)
+                .map((slice, sIdx) => {
+                  const color = categoryColorMap.get(slice.key) || getCategoryColor(dimension, slice.key, sIdx);
+                  const pct = h.cost_usd > 0 ? ((slice.cost_usd / h.cost_usd) * 100).toFixed(1) : "0.0";
+                  const displayLabel = dimension === "role" ? (ROLE_LABEL[slice.key] || slice.key) : slice.label;
+                  return (
+                    <div key={slice.key} className="flex items-center justify-between gap-2 text-[11px]">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                        <span className="truncate text-slate-300">{displayLabel}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 font-mono">
+                        <span className="text-slate-100">{usd(slice.cost_usd)}</span>
+                        <span className="text-[10px] text-slate-400">({pct}%)</span>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+      )}
+      {legendItems.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line/40 pt-2 text-[11px]">
+          {legendItems.map((item, idx) => {
+            const color = categoryColorMap.get(item.key) || getCategoryColor(dimension, item.key, idx);
+            const displayLabel = dimension === "role" ? (ROLE_LABEL[item.key] || item.key) : item.label;
+            const isSelected = selectedCategory === null || selectedCategory === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setSelectedCategory(selectedCategory === item.key ? null : item.key)}
+                className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-all ${
+                  isSelected ? "opacity-100" : "opacity-35 hover:opacity-75"
+                }`}
+                title={`${displayLabel}: ${usd(item.cost_usd)} em ${item.calls} chamadas (clique para destacar)`}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+                <span className="text-slate-300">{displayLabel}</span>
+                <span className="font-mono text-slate-400">{usd(item.cost_usd)}</span>
+              </button>
+            );
+          })}
+          {selectedCategory !== null && (
+            <button
+              type="button"
+              onClick={() => setSelectedCategory(null)}
+              className="text-[10px] text-amber-400 underline hover:text-amber-300"
+            >
+              mostrar todas
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -219,10 +464,14 @@ export default function FinanceModal({ slug, onClose }: { slug: string; onClose:
             <button className="btn-ghost ml-auto text-xs" onClick={() => setAsTable((v) => !v)}>{asTable ? "ver gráficos" : "ver como tabela"}</button>
           </div>
           <section>
-            <h4 className="mb-1 text-sm font-semibold text-slate-200">Custo por dia · últimos 30 dias</h4>
-            {asTable
-              ? <Table head="Dia" rows={days.filter((d) => d.calls > 0).map((d) => ({ k: d.day, cost: d.cost_usd, calls: d.calls }))} />
-              : <DailyChart days={days} />}
+            {asTable ? (
+              <>
+                <h4 className="mb-1 text-sm font-semibold text-slate-200">Custo por dia · últimos 30 dias</h4>
+                <Table head="Dia" rows={days.filter((d) => d.calls > 0).map((d) => ({ k: d.day, cost: d.cost_usd, calls: d.calls }))} />
+              </>
+            ) : (
+              <DailyChart days={days} />
+            )}
           </section>
           {data.period.by_origin && data.period.by_origin.length > 0 && (
             <OriginIndicator origins={data.period.by_origin} period={period} />

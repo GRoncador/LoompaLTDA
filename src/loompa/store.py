@@ -867,7 +867,7 @@ class Store:
     def usage_by_day(
         self, factory: str | None = None, since_iso: str | None = None
     ) -> list[dict[str, Any]]:
-        """Cost and calls per UTC day, oldest first, for the dashboard's cost chart."""
+        """Cost and calls per UTC day, oldest first, with category breakdowns for the dashboard's cost chart."""
         clauses, params = [], []
         if factory:
             clauses.append("factory = ?")
@@ -876,12 +876,81 @@ class Store:
             clauses.append("created_at >= ?")
             params.append(since_iso)
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-        return self._q(
+        day_rows = self._q(
             f"SELECT substr(created_at, 1, 10) AS day, SUM(cost_usd) AS cost_usd, COUNT(*) AS calls, "
             f"SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens "
             f"FROM usage{where} GROUP BY day ORDER BY day",
             tuple(params),
         )
+        slices = self._q(
+            f"SELECT substr(created_at, 1, 10) AS day, "
+            f"source, role, tier, model, story_id, "
+            f"SUM(cost_usd) AS cost_usd, COUNT(*) AS calls "
+            f"FROM usage{where} "
+            f"GROUP BY day, source, role, tier, model, story_id "
+            f"ORDER BY day",
+            tuple(params),
+        )
+
+        from collections import defaultdict
+
+        day_breakdowns: dict[str, dict[str, dict[str, dict[str, Any]]]] = defaultdict(
+            lambda: {
+                "origin": defaultdict(lambda: {"cost_usd": 0.0, "calls": 0}),
+                "role": defaultdict(lambda: {"cost_usd": 0.0, "calls": 0}),
+                "tier": defaultdict(lambda: {"cost_usd": 0.0, "calls": 0}),
+                "model": defaultdict(lambda: {"cost_usd": 0.0, "calls": 0}),
+            }
+        )
+
+        for s in slices:
+            day = s["day"]
+            cost = float(s["cost_usd"] or 0)
+            calls = int(s["calls"] or 0)
+            orig = classify_origin(s)
+
+            b_orig = day_breakdowns[day]["origin"][orig]
+            b_orig["cost_usd"] += cost
+            b_orig["calls"] += calls
+
+            role_key = s["role"] or "outro"
+            b_role = day_breakdowns[day]["role"][role_key]
+            b_role["cost_usd"] += cost
+            b_role["calls"] += calls
+
+            tier_key = s["tier"] or "outro"
+            b_tier = day_breakdowns[day]["tier"][tier_key]
+            b_tier["cost_usd"] += cost
+            b_tier["calls"] += calls
+
+            model_key = s["model"] or "outro"
+            b_model = day_breakdowns[day]["model"][model_key]
+            b_model["cost_usd"] += cost
+            b_model["calls"] += calls
+
+        out = []
+        for d in day_rows:
+            day = d["day"]
+            b = day_breakdowns.get(day)
+            breakdown_dict: dict[str, list[dict[str, Any]]] = {}
+            if b:
+                for dim in ("origin", "role", "tier", "model"):
+                    items = []
+                    for k, vals in b[dim].items():
+                        lbl = ORIGIN_LABELS.get(k, k) if dim == "origin" else k
+                        items.append(
+                            {
+                                "key": k,
+                                "label": lbl,
+                                "cost_usd": round(vals["cost_usd"], 6),
+                                "calls": vals["calls"],
+                            }
+                        )
+                    items.sort(key=lambda x: -x["cost_usd"])
+                    breakdown_dict[dim] = items
+            d["breakdown"] = breakdown_dict
+            out.append(d)
+        return out
 
     def usage_stats(
         self,
