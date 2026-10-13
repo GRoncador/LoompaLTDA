@@ -542,34 +542,34 @@ function since(iso: string | null | undefined, now: number): number | null {
   return iso ? Math.max(0, (now - Date.parse(iso)) / 1000) : null;
 }
 
-/** The phase or stage tag on the card: shows the granular phase of the route in Portuguese
- * (e.g. "triagem", "especificação", "desenvolvimento", "testes QA", "redação", "design"),
- * and next to it how long the card has been in it. */
+/** The phase or stage tag on the card: shows a compact phase abbreviation of the route
+ * (e.g. "spec", "dev", "QA", "plano", "design", "triagem"), with a hover tooltip showing the
+ * full name and description, and next to it how long the card has been in it. */
 const PHASE_TAG: Record<string, { text: string; cls: string; title: string }> = {
   intake: { text: "triagem", cls: "bg-slate-500/20 text-slate-300 ring-1 ring-slate-500/40", title: "Triagem: classificando e definindo a rota" },
-  spec: { text: "especificação", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Especificação: levantando requisitos e critérios" },
-  spec_review: { text: "rev. requisitos", cls: "bg-purple-500/20 text-purple-300 ring-1 ring-purple-500/40", title: "Revisão de Requisitos: validando critérios" },
+  spec: { text: "spec", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Especificação: levantando requisitos e critérios" },
+  spec_review: { text: "rev. req", cls: "bg-purple-500/20 text-purple-300 ring-1 ring-purple-500/40", title: "Revisão de Requisitos: validando critérios" },
   design: { text: "design", cls: "bg-pink-500/20 text-pink-300 ring-1 ring-pink-500/40", title: "Design: desenhando telas e arte visual" },
-  design_review: { text: "rev. design", cls: "bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40", title: "Revisão de Design: aprovação das telas" },
-  plan: { text: "planejamento", cls: "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40", title: "Planejamento: decompondo tarefas técnicas" },
-  plan_review: { text: "rev. plano", cls: "bg-blue-500/20 text-blue-300 ring-1 ring-blue-500/40", title: "Revisão do Plano: checando cobertura" },
+  design_review: { text: "rev. des", cls: "bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40", title: "Revisão de Design: aprovação das telas" },
+  plan: { text: "plano", cls: "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40", title: "Planejamento: decompondo tarefas técnicas" },
+  plan_review: { text: "rev. plan", cls: "bg-blue-500/20 text-blue-300 ring-1 ring-blue-500/40", title: "Revisão do Plano: checando cobertura" },
   preflight: { text: "pré-voo", cls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40", title: "Pré-voo: auditando riscos técnicos prévios" },
-  dev: { text: "desenvolvimento", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Desenvolvimento: escrevendo código e testes" },
-  test: { text: "testes QA", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Testes QA: executando testes e rubricas do Inspector" },
-  review: { text: "revisão final", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão Final: preparando merge e entrega" },
+  dev: { text: "dev", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Desenvolvimento: escrevendo código e testes" },
+  test: { text: "QA", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Testes QA: executando testes e rubricas do Inspector" },
+  review: { text: "revisão", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão Final: preparando merge e entrega" },
   write: { text: "redação", cls: "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40", title: "Redação: escrevendo documento" },
-  docs_review: { text: "rev. documento", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão de Documento: auditando texto" },
-  research: { text: "pesquisa", cls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40", title: "Pesquisa: investigando fontes e código" },
-  report: { text: "relatório", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Relatório: redação do relatório executivo" },
-  research_review: { text: "rev. pesquisa", cls: "bg-orange-500/20 text-orange-300 ring-1 ring-orange-500/40", title: "Revisão de Pesquisa: auditando fontes" },
-  resolve: { text: "resolução", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Resolução: fechando história já atendida" },
+  docs_review: { text: "rev. doc", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão de Documento: auditando texto" },
+  research: { text: "pesq.", cls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40", title: "Pesquisa: investigando fontes e código" },
+  report: { text: "relat.", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Relatório: redação do relatório executivo" },
+  research_review: { text: "rev. pesq", cls: "bg-orange-500/20 text-orange-300 ring-1 ring-orange-500/40", title: "Revisão de Pesquisa: auditando fontes" },
+  resolve: { text: "resol.", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Resolução: fechando história já atendida" },
 };
 
 const STAGE_TAG: Record<string, { text: string; cls: string; title: string }> = {
-  SPEC: { text: "planejamento", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Planejamento e especificação" },
-  PLAN: { text: "planejamento", cls: "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40", title: "Quebrando a história em tarefas" },
-  DEV: { text: "execução", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Execução do entregável" },
-  TEST: { text: "revisão", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Testes e revisões de qualidade" },
+  SPEC: { text: "spec", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Planejamento e especificação" },
+  PLAN: { text: "plano", cls: "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40", title: "Quebrando a história em tarefas" },
+  DEV: { text: "dev", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Execução do entregável" },
+  TEST: { text: "QA", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Testes e revisões de qualidade" },
   REVIEW: { text: "revisão", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão final e entrega" },
 };
 
@@ -586,7 +586,7 @@ function Stage({ stage, phase, since: at, now, parked = false, ready = false }: 
       : { text: tag.text, cls: "bg-slate-800 text-slate-400", title: "Parada nesta etapa: nenhum Loompa trabalha nela enquanto espera o que a segura" };
   return (
     <span className="flex shrink-0 items-center gap-1">
-      <span className={`chip px-1.5 py-0 text-[9px] ${shown.cls}`} title={shown.title}>{shown.text}</span>
+      <span className={`chip px-1.5 py-0 text-[9px] cursor-help ${shown.cls}`} title={shown.title}>{shown.text}</span>
       {inStage !== null && <span className="tabular-nums text-slate-400" title={`Nesta etapa há ${ago(inStage)}`}>{ago(inStage)}</span>}
     </span>
   );
