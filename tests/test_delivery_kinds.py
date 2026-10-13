@@ -16,11 +16,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-from loompa.agents import MasterAgent, ProductOwnerAgent, StorytellerAgent
 from loompa.agents.dryrun import dry_run_script, role_of
-from loompa.agents.inspector import InspectorAgent, grade
+from loompa.agents.inspector import grade
 from loompa.comms import FounderAnswer
 from loompa.engine import (
     Complexity,
@@ -34,7 +31,7 @@ from loompa.engine import (
     load_state,
 )
 from loompa.engine.phases import BASE_ROUTE, DESIGN_ROUTE, DOCS_ROUTE, RESEARCH_ROUTE
-from loompa.factory import Factory, bootstrap_factory
+from loompa.factory import Factory
 from loompa.llm import Message
 from loompa.store import Store
 from test_engine import PYTEST_CMD, factory, make_ctx, seed_story  # noqa: F401
@@ -190,9 +187,6 @@ def test_legacy_story_migration_in_state_and_store(tmp_path: Path):
     assert st_sec.has_marker("security")
 
 
-from loompa.agents.inspector import grade
-
-
 def test_inspector_blocks_sec_rubric_with_waived_when_security_marker_present():
     """ADR-0052 §2 & §4: SEC- findings block with WAIVED when story has security marker."""
     finding_sec = {
@@ -220,8 +214,9 @@ def test_inspector_blocks_sec_rubric_with_waived_when_security_marker_present():
     assert verdict_sec == "WAIVED"
 
 
-async def test_docs_story_pipeline_execution(factory: Factory):
+async def test_docs_story_pipeline_execution(factory: Factory):  # noqa: F811
     """ADR-0052 §3: docs story writes documents in .loompa/ and delivers without git worktree."""
+
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         role = role_of(messages)
         if role == "master" and "Classify the story" in messages[0].content:
@@ -256,8 +251,9 @@ async def test_docs_story_pipeline_execution(factory: Factory):
     assert st_done.stage == Stage.DONE
 
 
-async def test_design_story_pipeline_execution(factory: Factory):
+async def test_design_story_pipeline_execution(factory: Factory):  # noqa: F811
     """ADR-0052 §3: design story runs design route and delivers without git code."""
+
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         role = role_of(messages)
         if role == "master" and "Classify the story" in messages[0].content:
@@ -283,7 +279,7 @@ async def test_design_story_pipeline_execution(factory: Factory):
     assert st.blocked_reason in ("design", "design_base", "delivery")
 
 
-async def test_intake_self_heal_retry_success(factory: Factory):
+async def test_intake_self_heal_retry_success(factory: Factory):  # noqa: F811
     """ADR-0052 §4: when initial classification is incompatible, LLM retries with feedback and heals."""
     call_count = 0
 
@@ -330,7 +326,7 @@ async def test_intake_self_heal_retry_success(factory: Factory):
     assert "spec_review" in st.route
 
 
-async def test_intake_self_heal_retry_failure_escalates(factory: Factory):
+async def test_intake_self_heal_retry_failure_escalates(factory: Factory):  # noqa: F811
     """ADR-0052 §4: when retry also fails, escalate to founder inbox."""
     call_count = 0
 
@@ -363,4 +359,3 @@ async def test_intake_self_heal_retry_failure_escalates(factory: Factory):
     assert st.stage == Stage.AWAITING_FOUNDER
     assert st.blocked_reason == "question"
     assert st.blocked_message_id is not None
-
