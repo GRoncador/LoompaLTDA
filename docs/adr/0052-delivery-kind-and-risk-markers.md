@@ -87,6 +87,21 @@ not expected: the listing is checked first.
   that the Worker could only do badly.
 - Cards filed by the vault's chat (ADR-0050 §5) are `docs`, and that route exists.
 
+## As Built (Refinements of 13/10)
+
+1. **Renaming to `code` (`StoryKind.CODE`):** The canonical kind for code deliveries is `StoryKind.CODE = "code"`. `StoryKind.FEATURE = "code"` and `StoryKind._missing_` provide full backwards compatibility for historical data and legacy cards.
+2. **Two-phase Research Route:** Research stories follow `intake → research → report → research_review`.
+   - `research` (Stage `SPEC` - Planejamento): Active search and investigation using tools/MCPs, storing findings in `state.extra["research_raw"]`.
+   - `report` (Stage `DEV` - Execução): Executive synthesis and writing of `research.md`.
+   - `research_review` (Stage `REVIEW` - Revisão): Review and source verification before approval.
+3. **Dynamic Stage Projection for Pure Design & Docs:**
+   - In pure `design` stories, `design` maps to `Stage.DEV` (Execução) and `design_review` maps to `Stage.REVIEW` (Revisão), while remaining in `Stage.SPEC` for `code` stories.
+   - In `docs` stories, `write` maps to `Stage.DEV` and `docs_review` to `Stage.REVIEW`.
+4. **Intake LLM Self-Healing Retry:** When classification produces an incompatible kind × marker combination (e.g. `design` with `infra` or `schema`), the system sends an automatic feedback message to the LLM allowing one self-correction retry before escalating to the founder's inbox.
+5. **Kanban UI Presentation:**
+   - Columns: `Backlog` → `Planejamento` → `Execução` → `Revisão` → `Aprovação` → `Concluído`.
+   - Compact phase tags on cards (`dev`, `QA`, `spec`, `plano`, `pesq.`, `relat.`, `rev. req`, etc.) with `cursor-help` and complete descriptions shown in hover tooltips.
+
 ## Not done, on purpose
 
 - A Compliance reviewer on every personal-data story. It is a reviewer of the spec, called when the
