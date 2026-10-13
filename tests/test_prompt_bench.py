@@ -49,7 +49,7 @@ def test_checks_catch_what_reached_the_founder_in_sp009():
     good = json.dumps({"summary": "O sprint entregou as quatro histórias que tinha como meta."})
     assert checks.check(p, "one_shot", good, []).ok
     bad_enum = json.dumps(
-        {"kind": "epic", "complexity": "SIMPLE", "screen": False, "reason": "x"}
+        {"kind": "epic", "complexity": "SIMPLE", "markers": [], "screen": False, "reason": "x"}
     )
     assert checks.check(registry.get("CLASSIFY"), "one_shot", bad_enum, []).contract_errors == [
         "enum:kind=epic"

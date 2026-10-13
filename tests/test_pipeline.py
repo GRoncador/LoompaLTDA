@@ -61,8 +61,8 @@ def test_routes_by_kind_and_complexity():
         "test",
         "review",
     ]
-    assert "spec_review" not in build_route(StoryKind.FEATURE, Complexity.SIMPLE)
-    assert "spec_review" not in build_route(StoryKind.BUGFIX, Complexity.STANDARD)
+    assert "spec_review" in build_route(StoryKind.FEATURE, Complexity.SIMPLE)
+    assert "spec_review" in build_route(StoryKind.BUGFIX, Complexity.STANDARD)
     assert "spec_review" in build_route(StoryKind.BUGFIX, Complexity.COMPLEX)
     assert all(p in PHASES for p in build_route("research", "COMPLEX"))
     assert {p.owner for p in PHASES.values()} >= {"master", "product", "product_owner", "worker"}
@@ -115,7 +115,7 @@ async def test_intake_classifies_and_does_not_split(factory: Factory):
     assert sorted(done) == sorted([small, epic])
     s = load_state(ctx, small)
     assert s.kind == StoryKind.BUGFIX and s.complexity == Complexity.SIMPLE
-    assert "spec_review" not in s.route and s.stage == Stage.AWAITING_FOUNDER
+    assert "spec_review" in s.route and s.stage == Stage.AWAITING_FOUNDER
     await ctx.aclose()
 
 

@@ -49,7 +49,7 @@ def test_the_route_puts_the_screens_between_spec_and_plan():
         "design_review",
     ]
     simple = build_route("feature", "SIMPLE", design=True)
-    assert simple[simple.index("spec") + 1 : simple.index("plan")] == ["design", "design_review"]
+    assert simple[simple.index("spec_review") + 1 : simple.index("plan")] == ["design", "design_review"]
     assert "design" not in build_route("feature", "STANDARD")
 
 

@@ -1,0 +1,257 @@
+"""Tests for Delivery Kinds and Risk Markers (ADR-0052, Etapa 4).
+
+Validates:
+1. 5 Delivery kinds in StoryKind (feature, bugfix, design, docs, research) and 4 risk markers.
+2. Migration of legacy kinds (infra, security, upkeep, debt) to feature with markers.
+3. Routes for each kind and universal retention of spec_review for stories with spec (ADR-0053 §4).
+4. Preflight escalation when schema/security/infra markers are present or detected at plan.
+5. Inspector SEC- rubric blocking with WAIVED when story has security marker.
+6. Execution of docs and design stories through the pipeline to review delivery.
+7. Validation of kind and route at intake.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from loompa.agents import MasterAgent, ProductOwnerAgent, StorytellerAgent
+from loompa.agents.dryrun import dry_run_script, role_of
+from loompa.agents.inspector import InspectorAgent, grade
+from loompa.comms import FounderAnswer
+from loompa.engine import (
+    Complexity,
+    Scheduler,
+    Stage,
+    StoryKind,
+    StoryMarker,
+    StoryState,
+    build_route,
+    has_route,
+    load_state,
+)
+from loompa.engine.phases import BASE_ROUTE, DESIGN_ROUTE, DOCS_ROUTE, RESEARCH_ROUTE
+from loompa.factory import Factory, bootstrap_factory
+from loompa.llm import Message
+from loompa.store import Store
+from test_engine import PYTEST_CMD, factory, make_ctx, seed_story  # noqa: F401
+
+
+def test_story_kind_and_story_marker_enums():
+    """ADR-0052 §1 & §2: exactly 5 delivery kinds and 4 risk markers."""
+    assert {k.value for k in StoryKind} == {"feature", "bugfix", "design", "docs", "research"}
+    assert {m.value for m in StoryMarker} == {"schema", "security", "infra", "debt"}
+    # Legacy kinds are no longer members of StoryKind
+    for legacy in ("infra", "security", "upkeep", "debt"):
+        assert legacy not in {k.value for k in StoryKind}
+
+
+def test_routes_for_all_delivery_kinds():
+    """ADR-0052 §3 & ADR-0053 §4: every kind has a route, with spec_review retained for specs."""
+    # feature & bugfix
+    feat_route = build_route(StoryKind.FEATURE, Complexity.STANDARD)
+    assert feat_route == BASE_ROUTE
+    assert "spec_review" in feat_route
+    assert "plan" in feat_route and "dev" in feat_route and "test" in feat_route
+
+    # simple also retains spec_review (ADR-0053 §4)
+    simple_route = build_route(StoryKind.FEATURE, Complexity.SIMPLE)
+    assert "spec_review" in simple_route
+
+    # research: intake -> research -> research_review
+    res_route = build_route(StoryKind.RESEARCH, Complexity.STANDARD)
+    assert res_route == RESEARCH_ROUTE
+    assert "spec_review" not in res_route
+
+    # design: intake -> spec -> spec_review -> design -> design_review -> review
+    des_route = build_route(StoryKind.DESIGN, Complexity.STANDARD)
+    assert des_route == DESIGN_ROUTE
+    assert "spec_review" in des_route
+    assert "plan" not in des_route and "dev" not in des_route and "test" not in des_route
+
+    # docs: intake -> spec -> spec_review -> write -> docs_review -> review
+    doc_route = build_route(StoryKind.DOCS, Complexity.STANDARD)
+    assert doc_route == DOCS_ROUTE
+    assert "spec_review" in doc_route
+    assert "plan" not in doc_route and "dev" not in doc_route and "test" not in doc_route
+
+
+def test_has_route_validation():
+    """ADR-0052 §4: has_route validates kinds and marker compatibility."""
+    for kind in StoryKind:
+        assert has_route(kind, [])
+        assert has_route(kind.value, [])
+
+    # Code markers are valid for feature and bugfix
+    assert has_route(StoryKind.FEATURE, ["schema", "security"])
+    assert has_route(StoryKind.BUGFIX, ["infra"])
+
+    # Non-code kinds cannot have code markers like schema
+    assert not has_route(StoryKind.RESEARCH, ["schema"])
+    assert not has_route(StoryKind.DESIGN, ["schema"])
+    assert not has_route(StoryKind.DOCS, ["schema"])
+
+    # Invalid kinds have no route
+    assert not has_route("infra", [])
+    assert not has_route("security", [])
+    assert not has_route("unknown", [])
+
+
+def test_risk_markers_trigger_preflight():
+    """ADR-0052 §2 & §3: schema, security and infra markers trigger preflight."""
+    base = build_route(StoryKind.FEATURE, Complexity.STANDARD)
+    assert "preflight" not in base
+
+    for marker in ("schema", "security", "infra"):
+        route = build_route(StoryKind.FEATURE, Complexity.STANDARD, markers=[marker])
+        assert "preflight" in route
+        assert route.index("preflight") == route.index("dev") - 1
+
+    # debt alone does not trigger preflight
+    debt_route = build_route(StoryKind.FEATURE, Complexity.STANDARD, markers=["debt"])
+    assert "preflight" not in debt_route
+
+
+def test_legacy_story_migration_in_state_and_store(tmp_path: Path):
+    """ADR-0052 §5: legacy kinds are migrated on load in state.from_row and store."""
+    store = Store(tmp_path / "test.db")
+
+    legacy_rows = [
+        {"id": "SI-001", "kind": "infra", "state": {"kind": "infra", "markers": []}},
+        {"id": "SS-001", "kind": "security", "state": {"kind": "security", "markers": []}},
+        {"id": "SU-001", "kind": "upkeep", "state": {"kind": "upkeep", "markers": []}},
+        {"id": "ST-001", "kind": "debt", "state": {"kind": "debt", "markers": []}},
+    ]
+
+    for r in legacy_rows:
+        store.upsert_story(
+            {
+                "id": r["id"],
+                "factory": "demo",
+                "title": f"Test {r['id']}",
+                "stage": "BACKLOG",
+                "state": r["state"],
+                "kind": r["kind"],
+            }
+        )
+
+    # store._hydrate migrates state
+    infra_s = store.get_story("SI-001")
+    assert infra_s["state"]["kind"] == "feature"
+    assert "infra" in infra_s["state"]["markers"]
+
+    sec_s = store.get_story("SS-001")
+    assert sec_s["state"]["kind"] == "feature"
+    assert "security" in sec_s["state"]["markers"]
+
+    upk_s = store.get_story("SU-001")
+    assert upk_s["state"]["kind"] == "feature"
+
+    dbt_s = store.get_story("ST-001")
+    assert dbt_s["state"]["kind"] == "feature"
+    assert "debt" in dbt_s["state"]["markers"]
+
+    # StoryState.from_row migrates state
+    st_infra = StoryState.from_row(infra_s)
+    assert st_infra.kind == StoryKind.FEATURE
+    assert st_infra.has_marker("infra")
+
+    st_sec = StoryState.from_row(sec_s)
+    assert st_sec.kind == StoryKind.FEATURE
+    assert st_sec.has_marker("security")
+
+
+from loompa.agents.inspector import grade
+
+
+def test_inspector_blocks_sec_rubric_with_waived_when_security_marker_present():
+    """ADR-0052 §2 & §4: SEC- findings block with WAIVED when story has security marker."""
+    finding_sec = {
+        "id": "SEC-001",
+        "severity": "medium",
+        "text": "Possível falha de validação de token.",
+    }
+
+    # Without security marker: medium finding yields CONCERNS
+    verdict = grade(
+        criteria_ok=True,
+        findings=[finding_sec],
+        tooling_ok=True,
+        markers=[],
+    )
+    assert verdict == "CONCERNS"
+
+    # With security marker: SEC- finding yields WAIVED
+    verdict_sec = grade(
+        criteria_ok=True,
+        findings=[finding_sec],
+        tooling_ok=True,
+        markers=["security"],
+    )
+    assert verdict_sec == "WAIVED"
+
+
+async def test_docs_story_pipeline_execution(factory: Factory):
+    """ADR-0052 §3: docs story writes documents in .loompa/ and delivers without git worktree."""
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        role = role_of(messages)
+        if role == "master" and "Classify the story" in messages[0].content:
+            return json.dumps(
+                {
+                    "kind": "docs",
+                    "complexity": "STANDARD",
+                    "markers": [],
+                    "screen": False,
+                    "reason": "documento",
+                }
+            )
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Escrever manual de operação")
+    await Scheduler(ctx).run()
+
+    st = load_state(ctx, sid)
+    assert st.kind == StoryKind.DOCS
+    assert st.route == DOCS_ROUTE
+    assert st.stage == Stage.AWAITING_FOUNDER
+    assert st.blocked_reason == "delivery"
+    assert "doc" in st.extra
+    doc_path = ctx.root / ".loompa" / st.extra["doc"]["path"]
+    assert doc_path.is_file()
+    assert "Documento de Simulação" in doc_path.read_text(encoding="utf-8")
+
+    # Founder approves delivery
+    await Scheduler(ctx).aanswer(st.blocked_message_id, FounderAnswer(option_key="approve"))
+    st_done = load_state(ctx, sid)
+    assert st_done.stage == Stage.DONE
+
+
+async def test_design_story_pipeline_execution(factory: Factory):
+    """ADR-0052 §3: design story runs design route and delivers without git code."""
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        role = role_of(messages)
+        if role == "master" and "Classify the story" in messages[0].content:
+            return json.dumps(
+                {
+                    "kind": "design",
+                    "complexity": "STANDARD",
+                    "markers": [],
+                    "screen": True,
+                    "reason": "telas",
+                }
+            )
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Desenhar telas do checkout")
+    await Scheduler(ctx).run()
+
+    st = load_state(ctx, sid)
+    assert st.kind == StoryKind.DESIGN
+    assert st.route == DESIGN_ROUTE
+    # Design review blocks for founder to approve base or screens
+    assert st.blocked_reason in ("design", "design_base", "delivery")

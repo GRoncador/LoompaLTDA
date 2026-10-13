@@ -52,6 +52,25 @@ BASE_ROUTE = ["intake", "spec", "spec_review", "plan", "plan_review", "dev", "te
 # Research produces knowledge, not code: no worktree, no merge. The Product Owner reviews the
 # report, then the founder reads it (`research_review` ends by pausing for the founder).
 RESEARCH_ROUTE = ["intake", "research", "research_review"]
+# Design produces approved pictures and screens in .loompa/ (ADR-0052 §3)
+DESIGN_ROUTE = ["intake", "spec", "spec_review", "design", "design_review", "review"]
+# Docs produces text, company docs, copy and runbooks in .loompa/docs/ (ADR-0052 §3)
+DOCS_ROUTE = ["intake", "spec", "spec_review", "write", "docs_review", "review"]
+
+
+def has_route(kind: StoryKind | str, markers: list[str] | set[str] | None = None) -> bool:
+    """Validate whether `kind` is a recognised delivery kind and has a valid route for its markers."""
+    try:
+        k = StoryKind(kind) if isinstance(kind, str) else kind
+    except ValueError:
+        return False
+    m = set(markers or [])
+    # Non-code deliveries (research, design, docs) do not touch repository code,
+    # so they have no route for code risks (schema, infra).
+    if k in (StoryKind.RESEARCH, StoryKind.DESIGN, StoryKind.DOCS):
+        if any(marker in m for marker in ("schema", "infra")):
+            return False
+    return True
 
 
 def autonomy_for(complexity: Complexity | str, setting: str = "auto") -> Autonomy:
@@ -90,28 +109,29 @@ def with_design(route: list[str]) -> list[str]:
 
 def build_route(
     kind: StoryKind | str,
-    complexity: Complexity | str,
+    complexity: Complexity | str = Complexity.STANDARD,
     autonomy: Autonomy | str | None = None,
     *,
     design: bool = False,
+    markers: list[str] | set[str] | None = None,
 ) -> list[str]:
-    """Ordered phases for a story, from its kind, complexity and autonomy; `design` puts the
-    screens before the plan (a story that changes what a person sees, ADR-0039)."""
+    """Ordered phases for a story, from its kind, complexity, autonomy and markers (ADR-0052 §3)."""
     kind = StoryKind(kind)
     complexity = Complexity(complexity)
+    m = set(markers or [])
     if kind == StoryKind.RESEARCH:
         return list(RESEARCH_ROUTE)
+    if kind == StoryKind.DESIGN:
+        return list(DESIGN_ROUTE)
+    if kind == StoryKind.DOCS:
+        return list(DOCS_ROUTE)
+
     route = list(BASE_ROUTE)
-    if autonomy is not None and Autonomy(autonomy) == Autonomy.PREFLIGHT:
-        route = with_preflight(route)
-    if (
-        complexity == Complexity.SIMPLE
-        or (
-            kind in (StoryKind.BUGFIX, StoryKind.DEBT, StoryKind.DOCS, StoryKind.UPKEEP)
-            and complexity != Complexity.COMPLEX
-        )
+    # Every story with a spec keeps spec_review (ADR-0052 §3, ADR-0053 §4).
+    if (autonomy is not None and Autonomy(autonomy) == Autonomy.PREFLIGHT) or any(
+        k in m for k in ("schema", "security", "infra")
     ):
-        route.remove("spec_review")  # cheap stories: the Inspector gate is enough
+        route = with_preflight(route)
     return with_design(route) if design else route
 
 
@@ -128,9 +148,14 @@ STAGE_TO_PHASE: dict[Stage, str] = {
 
 def ensure_route(state: StoryState) -> StoryState:
     if not state.route:
-        state.route = build_route(state.kind, state.complexity)
-    if not state.phase or state.phase not in state.route and state.phase not in PHASES:
-        state.phase = STAGE_TO_PHASE.get(state.stage, state.route[0])
+        state.route = build_route(state.kind, state.complexity, markers=state.markers)
+    if not state.phase or (state.phase not in state.route and state.phase not in PHASES):
+        fallback = state.route[0]
+        if state.stage == Stage.DEV and "write" in state.route:
+            fallback = "write"
+        state.phase = STAGE_TO_PHASE.get(state.stage, fallback)
+        if state.phase not in state.route:
+            state.phase = fallback
     return state
 
 

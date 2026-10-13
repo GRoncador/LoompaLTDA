@@ -100,19 +100,43 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
         return json.dumps({"measure": "Simulação: contar no produto quem usou na semana."})
     if role == "master":
         if "Classify the story" in messages[0].content:
+            user_content = messages[-1].content
             researching = re.search(
-                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (pesquis|research)", messages[-1].content, re.I
+                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (pesquis|research)", user_content, re.I | re.M
+            )
+            designing = re.search(
+                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (?:design\b|layout\b)",
+                user_content,
+                re.I | re.M,
+            )
+            docsing = re.search(
+                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (?:docs\b|document[oa]\b)",
+                user_content,
+                re.I | re.M,
+            )
+            bugfixing = re.search(
+                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (?:bugfix\b|\[bugfix\])", user_content, re.I | re.M
             )
             screen = re.search(
                 r"^# Story [A-Z]{1,3}-\d+[A-Z]?: .*\b(tela|página|pagina|screen|page)\b",
-                messages[-1].content,
+                user_content,
                 re.I | re.M,
             )
+            kind = "feature"
+            if researching:
+                kind = "research"
+            elif designing:
+                kind = "design"
+            elif docsing:
+                kind = "docs"
+            elif bugfixing:
+                kind = "bugfix"
             return json.dumps(
                 {
-                    "kind": "research" if researching else "feature",
+                    "kind": kind,
                     "complexity": "STANDARD",
-                    "screen": bool(screen) and not researching,
+                    "markers": [],
+                    "screen": bool(screen) and kind == "feature",
                     "reason": "simulação",
                 }
             )
@@ -455,6 +479,15 @@ def _product_manager(messages: list[Message]) -> str:
 
 def _growth(messages: list[Message]) -> str:
     system = messages[0].content
+    if "company documents" in system or "runbooks" in system or "Write company documents" in system:
+        return json.dumps(
+            {
+                "title": "Documento (simulação)",
+                "target_path": "docs/documento.md",
+                "content": "# Documento de Simulação\n\nEste é um documento de simulação para testes.",
+                "notes": ["Simulação: documento gerado com sucesso."],
+            }
+        )
     if "marketing\nand acquisition plan" in system or "marketing and acquisition plan" in system:
         return json.dumps(
             {"title": "Plano (simulação)", "plan": "## Canais\n- Simulação: a definir."}

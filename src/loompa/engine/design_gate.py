@@ -504,7 +504,7 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
         state,
         BlockedReason.DESIGN,
         f"design round {n}: {len(screens)} screen states",
-        resume="plan",
+        resume=state.next_phase("design_review") or "plan",
         message=msg,
     )
 

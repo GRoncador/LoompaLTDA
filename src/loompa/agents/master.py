@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -194,8 +194,12 @@ Respond with JSON only: {{"title": str, "context": str, "impact": str,
 CLASSIFY_SYSTEM = """<!-- role:master -->
 You are the Master Loompa. Classify the story below for the factory pipeline: the classification
 decides which phases it goes through and how strong the models working on it are.
-- kind: `bugfix` repairs behaviour that already exists; `research` produces knowledge (a report, a
-  comparison, a recommendation) instead of code; everything else is `feature`.
+- kind: what the story delivers: `feature` (code), `bugfix` (repairs behaviour that already exists),
+  `design` (pictures and screens as approved files), `docs` (text: company documents, copy, README, runbooks),
+  `research` (knowledge, report, comparison) instead of code.
+- markers: list of risk/nature flags that apply: "security" (touches authentication, authorization, payment,
+  personal data, credentials), "infra" (touches deployment, CI/CD, build tools, server environment),
+  "debt" (technical cleanup, refactoring without behavioural change). An empty list [] if none apply.
 - complexity: SIMPLE = one obvious change, one or two files, no design decision; COMPLEX = touches
   several modules, needs architecture or product judgement, or has security or data-migration
   risk; otherwise STANDARD. When unsure between two levels, choose STANDARD.
@@ -204,8 +208,8 @@ decides which phases it goes through and how strong the models working on it are
   fixes with no visible change. Why: a story with a screen gets its screens drawn and approved
   before code.
 Respond with JSON only:
-{{"kind": "feature"|"bugfix"|"research", "complexity": "SIMPLE"|"STANDARD"|"COMPLEX",
-  "screen": bool, "reason": str}}
+{{"kind": "feature"|"bugfix"|"design"|"docs"|"research", "markers": ["security"|"infra"|"debt"],
+  "complexity": "SIMPLE"|"STANDARD"|"COMPLEX", "screen": bool, "reason": str}}
 Write reason in {language}; `reason` is one sentence.
 """
 
@@ -216,6 +220,7 @@ class Classification:
     complexity: Complexity = Complexity.STANDARD
     reason: str = ""
     screen: bool = False  # changes what a person sees: the design gate's question (ADR-0039)
+    markers: list[str] = field(default_factory=list)
 
 
 def analyst_note(asked: list[tuple[list[str], bool]]) -> str:
@@ -272,6 +277,10 @@ class MasterAgent(LoompaAgent):
             out.complexity = Complexity(str(data.get("complexity") or "STANDARD").upper())
         except ValueError:
             pass
+        valid_markers = {"security", "infra", "debt"}
+        raw_markers = data.get("markers") or []
+        if isinstance(raw_markers, list):
+            out.markers = [str(m).lower() for m in raw_markers if str(m).lower() in valid_markers]
         out.reason = str(data.get("reason") or "")[:300]
         out.screen = data.get("screen") is True
         self.set_state("IDLE")

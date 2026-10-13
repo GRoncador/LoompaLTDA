@@ -106,12 +106,23 @@ SEVERITIES = ("low", "medium", "high")
 PREFIXES = ("SEC", "PERF", "TEST", "ARCH")
 
 
-def grade(criteria_ok: bool, findings: list[dict[str, str]], tooling_ok: bool) -> str:
+def grade(
+    criteria_ok: bool,
+    findings: list[dict[str, str]],
+    tooling_ok: bool,
+    *,
+    markers: list[str] | set[str] | None = None,
+) -> str:
     """The verdict rule, kept deterministic and testable (see module docstring)."""
     if not tooling_ok or not criteria_ok:
         return "FAIL"
     if any(f.get("severity") == "high" for f in findings):
         return "WAIVED"
+    m = set(markers or [])
+    if "security" in m:
+        # ADR-0052 §2: and the Inspector's `SEC-` rubric blocks instead of passing with CONCERNS
+        if any(f.get("id", "").startswith("SEC-") for f in findings):
+            return "WAIVED"
     if findings:
         return "CONCERNS"
     return "PASS"
@@ -356,7 +367,7 @@ class InspectorAgent(LoompaAgent):
                 "[findings]\n"
                 + "\n".join(f"- {f['id']} ({f['severity']}): {f['text'][:200]}" for f in findings)
             )
-        verdict = grade(criteria_ok, findings, tooling_ok)
+        verdict = grade(criteria_ok, findings, tooling_ok, markers=state.markers)
         ok = verdict in ("PASS", "CONCERNS")
         report = "\n".join(parts)
         state.last_test_summary = report

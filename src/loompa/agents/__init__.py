@@ -10,6 +10,7 @@ from loompa.agents.opencode_worker import OpenCodeWorker
 from loompa.agents.ops import OpsAgent
 from loompa.agents.product import ProductAgent
 from loompa.agents.product_owner import ProductOwnerAgent
+from loompa.agents.storyteller import GrowthWriter, StorytellerAgent
 from loompa.agents.worker import WorkerAgent
 
 __all__ = [
@@ -18,6 +19,7 @@ __all__ = [
     "ArchitectAgent",
     "Conversations",
     "DeployerAgent",
+    "GrowthWriter",
     "InspectorAgent",
     "KaizenAgent",
     "LoompaAgent",
@@ -26,5 +28,6 @@ __all__ = [
     "OpsAgent",
     "ProductAgent",
     "ProductOwnerAgent",
+    "StorytellerAgent",
     "WorkerAgent",
 ]

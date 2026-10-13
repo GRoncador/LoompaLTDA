@@ -58,29 +58,37 @@ class StoryKind(StrEnum):
     FEATURE = "feature"
     BUGFIX = "bugfix"
     RESEARCH = "research"
-    DEBT = "debt"
-    INFRA = "infra"
     DESIGN = "design"
-    SECURITY = "security"
     DOCS = "docs"
-    UPKEEP = "upkeep"
+
+
+class StoryMarker(StrEnum):
+    SCHEMA = "schema"
+    SECURITY = "security"
+    INFRA = "infra"
+    DEBT = "debt"
 
 
 STORY_KIND_PREFIX: dict[StoryKind, str] = {
     StoryKind.FEATURE: "SF",
     StoryKind.BUGFIX: "SB",
     StoryKind.RESEARCH: "SR",
-    StoryKind.DEBT: "ST",
-    StoryKind.INFRA: "SI",
     StoryKind.DESIGN: "SX",
-    StoryKind.SECURITY: "SS",
     StoryKind.DOCS: "SD",
-    StoryKind.UPKEEP: "SU",
 }
 
 PREFIX_STORY_KIND: dict[str, StoryKind] = {
     prefix: kind for kind, prefix in STORY_KIND_PREFIX.items()
 }
+# Historical prefixes map to FEATURE (ADR-0049, ADR-0052)
+PREFIX_STORY_KIND.update({
+    "ST": StoryKind.FEATURE,
+    "SI": StoryKind.FEATURE,
+    "SS": StoryKind.FEATURE,
+    "SU": StoryKind.FEATURE,
+})
+
+_LEGACY_KINDS: set[str] = {"infra", "security", "upkeep", "debt"}
 
 
 def story_prefix(kind: StoryKind | str) -> str:
@@ -126,6 +134,7 @@ class StoryState(BaseModel):
     kind: StoryKind = StoryKind.FEATURE
     complexity: Complexity = Complexity.STANDARD
     autonomy: Autonomy = Autonomy.STANDARD
+    markers: list[str] = Field(default_factory=list)
     route: list[str] = Field(default_factory=list)
     phase: str = ""
     handoff: dict[str, str] = Field(default_factory=dict)  # phase -> notes for the next phase
@@ -156,6 +165,7 @@ class StoryState(BaseModel):
     spec_review_rounds: int = 0
     plan_review_rounds: int = 0
     research_review_rounds: int = 0
+    docs_review_rounds: int = 0
     qa_verdict: QAVerdict | None = None
     qa_findings: list[dict[str, str]] = Field(default_factory=list)  # {id, severity, text}
     pr_url: str | None = None
@@ -170,6 +180,13 @@ class StoryState(BaseModel):
     def from_row(cls, row: dict[str, Any]) -> StoryState:
         """Rebuild the state from a `stories` row; the row's columns win over the JSON blob."""
         data = dict(row.get("state") or {})
+        raw_kind = str(data.get("kind") or "").lower()
+        if raw_kind in _LEGACY_KINDS:
+            data["kind"] = StoryKind.FEATURE.value
+            markers = list(data.get("markers") or [])
+            if raw_kind in ("infra", "security", "debt") and raw_kind not in markers:
+                markers.append(raw_kind)
+            data["markers"] = markers
         data.update(
             {
                 "story_id": row["id"],
@@ -180,6 +197,15 @@ class StoryState(BaseModel):
             }
         )
         return cls.model_validate(data)
+
+    def has_marker(self, marker: str | StoryMarker) -> bool:
+        val = marker.value if isinstance(marker, StoryMarker) else str(marker)
+        return val in self.markers
+
+    def add_marker(self, marker: str | StoryMarker) -> None:
+        val = marker.value if isinstance(marker, StoryMarker) else str(marker)
+        if val not in self.markers:
+            self.markers.append(val)
 
     @property
     def is_terminal(self) -> bool:

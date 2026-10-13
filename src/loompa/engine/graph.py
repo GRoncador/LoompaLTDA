@@ -29,6 +29,7 @@ from loompa.agents import (
     OpenCodeWorker,
     ProductAgent,
     ProductOwnerAgent,
+    StorytellerAgent,
     WorkerAgent,
 )
 from loompa.agents.architect import (
@@ -49,6 +50,7 @@ from loompa.comms import (
     MessageKind,
     Option,
     compose_blocked_message,
+    compose_delivery_message,
     compose_research_message,
     sanitize_for_founder,
     with_subject,
@@ -79,6 +81,7 @@ from loompa.engine.phases import (
     autonomy_for,
     build_route,
     goto,
+    has_route,
     phase_stage,
     register,
     with_preflight,
@@ -97,7 +100,7 @@ from loompa.hygiene import is_test_path, unsaved_changes
 from loompa.llm import LLMError
 from loompa.llm.router import TIER_ABOVE
 from loompa.plan_check import PlanReport, check_plan, record_tasks, records_in_criteria
-from loompa.risk import needs_preflight
+from loompa.risk import needs_preflight, touches_infra, touches_security
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import TaskItem
 from loompa.sprints import SprintBoard
@@ -496,26 +499,69 @@ async def _integrate_dependencies(
 
 
 async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
-    """Classify the request (kind, complexity) and build its route. Requests too big for one
-    story are judged by the Product Owner before intake (ADR-0051)."""
+    """Classify the request (kind, complexity, markers) and build its route. Requests too big for one
+    story are judged by the Product Owner before intake (ADR-0051). Kinds are validated in code (ADR-0052 §4)."""
     master = MasterAgent(ctx)
     verdict = await master.classify(state)
     # the kind the Product Owner gave the card when it entered the backlog is the card's (the
     # founder already sees it on the board); intake still decides complexity
     triaged = (state.extra.get(TRIAGE_KEY) or {}).get("kind")
-    state.kind = StoryKind(triaged) if triaged in {k.value for k in StoryKind} else verdict.kind
+    if triaged and triaged in {k.value for k in StoryKind}:
+        state.kind = StoryKind(triaged)
+    else:
+        state.kind = verdict.kind
+
+    # Inherit markers from verdict if any
+    for m in getattr(verdict, "markers", []):
+        state.add_marker(m)
+
+    # Validate that the kind is valid and has a route for its markers (ADR-0052 §4)
+    if not has_route(state.kind, state.markers):
+        options = [
+            Option(key="feature", label="Código / Funcionalidade (feature)", recommended=True),
+            Option(key="bugfix", label="Correção de comportamento (bugfix)"),
+            Option(key="design", label="Design / Telas e arte (design)"),
+            Option(key="docs", label="Documentação / Textos (docs)"),
+            Option(key="research", label="Pesquisa / Estudo (research)"),
+        ]
+        msg = FounderMessage(
+            factory=ctx.slug,
+            story_id=state.story_id,
+            kind=MessageKind.DECISION,
+            sender="Product Owner Loompa",
+            title=f"Definir o tipo de entrega: {state.title}",
+            context=with_subject(
+                state.title,
+                f"O tipo '{state.kind}' não possui uma rota compatível com os marcadores "
+                f"desta história ({', '.join(state.markers) or 'sem marcadores'}). Escolha o tipo de entrega:",
+            ),
+            impact="A história aguarda sua escolha na Caixa de Entrada antes de seguir na esteira.",
+            options=options,
+        )
+        return await block(
+            ctx,
+            state,
+            BlockedReason.QUESTION,
+            f"tipo de entrega '{state.kind}' sem rota para marcadores {state.markers}",
+            resume="intake",
+            message=msg,
+        )
+
     state.complexity = verdict.complexity
     state.autonomy = autonomy_for(state.complexity, ctx.config.schedule.autonomy)
-    mode = gated(ctx, verdict.screen) if state.kind != StoryKind.RESEARCH else ""
+    mode = gated(ctx, verdict.screen) if state.kind == StoryKind.FEATURE else ""
     if mode:
         state.extra[DESIGN_KEY] = {"mode": mode, "alternatives": opens_area(ctx, state, mode)}
-    state.route = build_route(state.kind, state.complexity, state.autonomy, design=bool(mode))
+    state.route = build_route(
+        state.kind, state.complexity, state.autonomy, design=bool(mode), markers=state.markers
+    )
     ctx.emit(
         "story.classified",
         story_id=state.story_id,
         kind=state.kind.value,
         complexity=state.complexity.value,
         autonomy=state.autonomy.value,
+        markers=list(state.markers),
         route=state.route,
         design=mode or None,
     )
@@ -606,8 +652,19 @@ async def node_plan(ctx: EngineContext, state: StoryState) -> StoryState:
     if not res.ok and state.handoff.get("plan"):
         state.spec_review_rounds = 0  # the rewritten spec gets its own review
         return goto(state, "spec")
+    if needs_preflight(state.allowed_paths):
+        state.add_marker("schema")
+    if touches_security(state.allowed_paths):
+        state.add_marker("security")
+    if touches_infra(state.allowed_paths):
+        state.add_marker("infra")
+
+    escalate_preflight = (
+        needs_preflight(state.allowed_paths)
+        or any(m in state.markers for m in ("schema", "security", "infra"))
+    )
     lean = state.extra.pop(LEAN_KEY, False)
-    if lean and (state.extra.get(FULL_PLAN_KEY) or needs_preflight(state.allowed_paths)):
+    if lean and (state.extra.get(FULL_PLAN_KEY) or escalate_preflight):
         # the short form left out exactly what this plan needs: the impact on what uses the code
         # it changes, the rollback of a schema or a contract, the constitution it has to argue
         # with. The story is planned again, in full, over the same spec (ADR-0028).
@@ -618,7 +675,7 @@ async def node_plan(ctx: EngineContext, state: StoryState) -> StoryState:
     if (
         state.autonomy != Autonomy.PREFLIGHT
         and ctx.config.schedule.autonomy == "auto"
-        and needs_preflight(state.allowed_paths)
+        and escalate_preflight
     ):
         # a schema, a migration or a public contract: planned twice, whatever the complexity
         state.autonomy = Autonomy.PREFLIGHT
@@ -1621,6 +1678,42 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
         if first:
             ctx.emit("story.waiting", story_id=state.story_id, pending=waits, stage="review")
         return state
+    if state.kind in (StoryKind.DESIGN, StoryKind.DOCS):
+        await KaizenAgent(ctx).capture(state)
+        story = ctx.store.get_story(state.story_id) or {}
+        doc_info = state.extra.get("doc") or {}
+        summary = (
+            state.delivery_summary
+            or (
+                f"Documento gravado em .loompa/{doc_info.get('path')}"
+                if state.kind == StoryKind.DOCS
+                else "Peças e telas de design aprovadas"
+            )
+        )
+        agent_name = "UX Loompa" if state.kind == StoryKind.DESIGN else "Growth Writer"
+        msg = compose_delivery_message(
+            factory=ctx.slug,
+            story_id=state.story_id,
+            story_title=state.title,
+            summary=summary,
+            pr_url=None,
+            cost_usd=float(story.get("cost_usd") or 0.0),
+            cards=KaizenAgent(ctx).suggested_cards(state),
+        )
+        ctx.inbox(msg)
+        state.blocked_message_id = msg.id
+        state.blocked_reason = BlockedReason.DELIVERY
+        state.resume_stage = Stage.REVIEW
+        state.resume_phase = "review"
+        state.stage = Stage.AWAITING_FOUNDER
+        ctx.emit(
+            "story.delivered",
+            story_id=state.story_id,
+            agent=agent_name,
+            pr_url=None,
+            commits=0,
+        )
+        return state
     wt = _ensure_worktree(ctx, state)
     # read, not popped: the runner checkpoints when the node ends, and a restart in the middle of
     # the integration must come back to it, not deliver the approved story again
@@ -1714,6 +1807,40 @@ async def node_research_review(ctx: EngineContext, state: StoryState) -> StorySt
     state.resume_phase = "research_review"
     state.stage = Stage.AWAITING_FOUNDER
     return state
+
+
+async def node_write(ctx: EngineContext, state: StoryState) -> StoryState:
+    """The Storyteller writes the document (company docs, copy, README, runbooks; ADR-0052)."""
+    res = await StorytellerAgent(ctx).write(state)
+    if res.blocked_reason:
+        return await block(
+            ctx,
+            state,
+            BlockedReason.QUESTION,
+            res.blocked_reason,
+            options=res.blocked_options,
+            resume="write",
+        )
+    return advance(state)
+
+
+async def node_docs_review(ctx: EngineContext, state: StoryState) -> StoryState:
+    """The Product Owner reviews the document against criteria; one rewrite round at most,
+    then concerns travel with the story (ADR-0052)."""
+    review = await ProductOwnerAgent(ctx).review_doc(state)
+    state.docs_review_rounds += 1
+    if not review.ok and state.docs_review_rounds < 2:
+        state.hand_off(review.summary, phase="docs_review")
+        ctx.emit("docs.rejected", story_id=state.story_id, issues=review.summary[:500])
+        return goto(state, "write")
+    doc = state.extra.setdefault("doc", {})
+    if not review.ok:
+        doc["review_concerns"] = review.summary
+        state.review_notes = (state.review_notes + "\n" + review.summary).strip()
+    else:
+        doc.pop("review_concerns", None)
+    ctx.emit("docs.approved", story_id=state.story_id, rounds=state.docs_review_rounds)
+    return advance(state)
 
 
 def close_resolved(
@@ -1893,6 +2020,26 @@ register(
         description="sources and honesty gate, then the report goes to the founder",
     )
 )
+register(
+    Phase(
+        "write",
+        node_write,
+        Stage.DEV,
+        owner="storyteller",
+        reviewer="product_owner",
+        description="company documents, copy, README or runbooks written in .loompa/",
+    )
+)
+register(
+    Phase(
+        "docs_review",
+        node_docs_review,
+        Stage.REVIEW,
+        owner="product_owner",
+        reviewer="founder",
+        description="document reviewed against criteria before founder delivery",
+    )
+)
 
 NODES: dict[Stage, Node] = {  # legacy view kept for callers that index by stage
     Stage.BACKLOG: node_intake,
@@ -2063,6 +2210,13 @@ def apply_founder_answer(
             state.note(guidance or "Founder pediu mais aprofundamento na pesquisa.")
             state.research_review_rounds = 0  # the new report gets its own review rounds
             goto(state, "research")
+        elif state.kind == StoryKind.DESIGN:
+            state.note(guidance or "Founder pediu ajustes no design.")
+            goto(state, "design")
+        elif state.kind == StoryKind.DOCS:
+            state.note(guidance or "Founder pediu ajustes no documento.")
+            state.docs_review_rounds = 0
+            goto(state, "write")
         else:
             state.note(guidance or "Founder pediu ajustes na entrega.")
             goto(state, "dev")
@@ -2134,6 +2288,9 @@ def apply_founder_answer(
     else:  # QUESTION
         if guidance:
             state.note(guidance)
+        if resume == "intake" and key in {k.value for k in StoryKind}:
+            state.kind = StoryKind(key)
+            state.extra.setdefault(TRIAGE_KEY, {})["kind"] = key
         goto(state, resume or "spec")
         if guidance and state.phase == "dev" and "plan" in state.route:
             # the Worker asked because its fence or its tasks did not cover something

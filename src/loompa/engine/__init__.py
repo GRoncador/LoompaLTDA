@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from loompa.engine.context import EngineContext
-from loompa.engine.phases import PHASES, Phase, build_route
+from loompa.engine.phases import PHASES, Phase, build_route, has_route
 from loompa.engine.state import (
     KANBAN_COLUMNS,
     BlockedReason,
@@ -14,6 +14,7 @@ from loompa.engine.state import (
     QAVerdict,
     Stage,
     StoryKind,
+    StoryMarker,
     StoryState,
     kanban_column,
 )
@@ -35,10 +36,12 @@ __all__ = [
     "PHASES",
     "Phase",
     "build_route",
+    "has_route",
     "BlockedReason",
     "Complexity",
     "QAVerdict",
     "StoryKind",
+    "StoryMarker",
     "EngineContext",
     "GraphRuntime",
     "build_graph",

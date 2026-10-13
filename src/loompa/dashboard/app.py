@@ -1758,6 +1758,7 @@ def _story_card(s: dict[str, Any]) -> dict[str, Any]:
         "current_tier": st.get("current_tier", "tier2"),
         "kind": st.get("kind", "feature"),
         "complexity": st.get("complexity", "STANDARD"),
+        "markers": list(st.get("markers") or []),
         "phase": st.get("phase", ""),
         "route": st.get("route") or [],
         "qa_verdict": st.get("qa_verdict"),

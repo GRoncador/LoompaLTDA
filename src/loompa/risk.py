@@ -73,6 +73,26 @@ def needs_preflight(paths: list[str]) -> bool:
     return any(kind_of(p) in RISKY_KINDS for p in paths)
 
 
+_SECURITY_PATTERN = re.compile(
+    r"(^|/)(auth|oauth|login|payment|stripe|billing|password|token|secret|credential|session|crypto|lgpd|privacy)[^/]*\.(py|ts|tsx|js|go|rs|rb)$|(^|/)(auth|payment|credentials?)/",
+    re.I,
+)
+_INFRA_PATTERN = re.compile(
+    r"(^|/)(docker|k8s|kubernetes|terraform|cloudformation|helm|deploy|ci|cd)[^/]*|\.github/workflows/|(wrangler|firebase)\.json$",
+    re.I,
+)
+
+
+def touches_security(paths: list[str]) -> bool:
+    """True when paths touch auth, payment, personal data or credentials (ADR-0052 §2)."""
+    return any(bool(_SECURITY_PATTERN.search(p)) for p in paths)
+
+
+def touches_infra(paths: list[str]) -> bool:
+    """True when paths touch deploy, environment, CI or container definitions (ADR-0052 §2)."""
+    return any(bool(_INFRA_PATTERN.search(p)) for p in paths)
+
+
 def _expand(root: Path, paths: list[str], limit: int) -> list[str]:
     out: list[str] = []
     for rel in paths:

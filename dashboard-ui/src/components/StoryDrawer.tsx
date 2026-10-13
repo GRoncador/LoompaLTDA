@@ -67,6 +67,17 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
               </span>
             } />
             <Row k="Classificação" v={`${KIND_LABEL[st.kind] ?? st.kind} · ${COMPLEXITY_LABEL[st.complexity] ?? st.complexity ?? "padrão"}${s.epic ? ` · ${s.epic}` : ""}`} />
+            {st.markers && st.markers.length > 0 && (
+              <Row k="Marcadores de risco" v={
+                <span className="flex flex-wrap gap-1">
+                  {st.markers.map((m: string) => (
+                    <span key={m} className="chip bg-slate-800 text-slate-200">
+                      {m}
+                    </span>
+                  ))}
+                </span>
+              } />
+            )}
             {st.extra?.design && <Row k="Telas" v={
               <button className="chip bg-fuchsia-900/50 text-fuchsia-200 hover:bg-fuchsia-800/60" onClick={() => onOpenDesign(id)}>
                 <Icon name="palette" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" /> {st.extra.design.approved ? `aprovadas (rodada ${st.extra.design.approved})` : `em desenho · modo ${st.extra.design.mode === "full" ? "completo" : "leve"}`}

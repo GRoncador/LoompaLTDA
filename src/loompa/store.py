@@ -300,6 +300,27 @@ class Store:
                 self._conn.execute("DELETE FROM agents WHERE name = ?", (old,))
             if "usage" in tables:
                 self._conn.execute("UPDATE usage SET agent = ? WHERE agent = ?", (new, old))
+        # Migrate legacy story kinds (ADR-0052 §5): infra, security, upkeep, debt
+        if "stories" in tables:
+            rows = self._conn.execute(
+                "SELECT id, state_json FROM stories WHERE state_json LIKE '%\"kind\"%'"
+            ).fetchall()
+            for sid, sj in rows:
+                try:
+                    st = json.loads(sj or "{}")
+                except Exception:
+                    continue
+                old_kind = str(st.get("kind") or "").lower()
+                if old_kind in ("infra", "security", "upkeep", "debt"):
+                    st["kind"] = "feature"
+                    markers = list(st.get("markers") or [])
+                    if old_kind in ("infra", "security", "debt") and old_kind not in markers:
+                        markers.append(old_kind)
+                    st["markers"] = markers
+                    self._conn.execute(
+                        "UPDATE stories SET state_json = ? WHERE id = ?",
+                        (json.dumps(st, ensure_ascii=False), sid),
+                    )
 
     def close(self) -> None:
         self._conn.close()
@@ -564,7 +585,15 @@ class Store:
     @staticmethod
     def _hydrate(row: dict[str, Any]) -> dict[str, Any]:
         row = dict(row)
-        row["state"] = json.loads(row.pop("state_json") or "{}")
+        st = json.loads(row.pop("state_json") or "{}")
+        old_kind = str(st.get("kind") or "").lower()
+        if old_kind in ("infra", "security", "upkeep", "debt"):
+            st["kind"] = "feature"
+            markers = list(st.get("markers") or [])
+            if old_kind in ("infra", "security", "debt") and old_kind not in markers:
+                markers.append(old_kind)
+            st["markers"] = markers
+        row["state"] = st
         if "depends_on" in row:
             row["depends_on"] = json.loads(row["depends_on"] or "[]")
         return row

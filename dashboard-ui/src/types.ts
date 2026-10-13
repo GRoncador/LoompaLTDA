@@ -29,6 +29,7 @@ export interface StoryCard {
   current_tier: string;
   kind: string;
   complexity: string;
+  markers?: string[];
   phase: string;
   route: string[];
   qa_verdict: string | null;
