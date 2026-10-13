@@ -268,7 +268,8 @@ class AnalystAgent(LoompaAgent):
             text,
         )
 
-    async def run(self, state: StoryState) -> AgentResult:
+    async def investigate(self, state: StoryState) -> AgentResult:
+        """Phase 1 (research): gather facts, search the web, explore repository and memory."""
         self.set_state("WORKING", state, detail="pesquisando")
         paths = story_dir(self.ctx.root, state.story_id)
         paths.root.mkdir(parents=True, exist_ok=True)
@@ -309,6 +310,38 @@ class AnalystAgent(LoompaAgent):
                 blocked_options=self._list(data, "options")[:3] or None,
             )
 
+        state.extra["research_raw"] = {
+            "data": data,
+            "seen": list(seen),
+            "web_available": web_available,
+            "used_web": used_web,
+            "unavailable": unavailable,
+            "source_text": source_text,
+            "web_calls": box.mcp.calls_ok if box.mcp else 0,
+        }
+        self.set_state("IDLE")
+        return AgentResult(ok=True, summary="pesquisa e levantamento de fontes concluídos")
+
+    async def report(self, state: StoryState) -> AgentResult:
+        """Phase 2 (report): synthesize findings, verify claims, write markdown report."""
+        raw = state.extra.get("research_raw")
+        if not raw:
+            inv = await self.investigate(state)
+            if not inv.ok:
+                return inv
+            raw = state.extra.get("research_raw") or {}
+
+        self.set_state("WORKING", state, detail="escrevendo relatório")
+        paths = story_dir(self.ctx.root, state.story_id)
+        paths.root.mkdir(parents=True, exist_ok=True)
+        data = raw.get("data") or {}
+        seen = set(raw.get("seen") or [])
+        web_available = bool(raw.get("web_available"))
+        used_web = bool(raw.get("used_web"))
+        unavailable = dict(raw.get("unavailable") or {})
+        source_text = dict(raw.get("source_text") or {})
+        web_calls = int(raw.get("web_calls") or 0)
+
         report = self.assemble(
             state,
             data,
@@ -337,6 +370,7 @@ class AnalystAgent(LoompaAgent):
         state.extra["research"] = {k: v for k, v in report.items() if k != "findings"} | {
             "findings_total": len(report["findings"]),
         }
+        state.hand_off(report["summary"], phase="report")
         state.hand_off(report["summary"], phase="research")
         known = {learning.get("title") for learning in state.learnings}
         for item in report["follow_ups"]:
@@ -349,7 +383,7 @@ class AnalystAgent(LoompaAgent):
             findings=len(report["findings"]),
             sourced=report["sourced"],
             web_used=used_web,
-            web_calls=box.mcp.calls_ok if box.mcp else 0,
+            web_calls=web_calls,
         )
         self.set_state("IDLE")
         return AgentResult(
@@ -357,6 +391,12 @@ class AnalystAgent(LoompaAgent):
             summary=f"pesquisa com {len(report['findings'])} achados, {report['sourced']} com fonte verificada",
             data=state.extra["research"],
         )
+
+    async def run(self, state: StoryState) -> AgentResult:
+        res = await self.investigate(state)
+        if not res.ok:
+            return res
+        return await self.report(state)
 
     # ------------------------------------------------------------------ prompt
     def _brief(self, state: StoryState, web_line: str, previous: str, precedents: str) -> str:

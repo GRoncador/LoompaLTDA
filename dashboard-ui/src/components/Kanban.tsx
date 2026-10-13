@@ -18,7 +18,8 @@ export function released(d: StoryCard | undefined): boolean {
 }
 
 const KIND_LABEL: Record<string, string> = {
-  feature: "funcionalidade",
+  code: "código",
+  feature: "código",
   bugfix: "correção",
   research: "pesquisa",
   debt: "débito técnico",
@@ -559,6 +560,7 @@ const PHASE_TAG: Record<string, { text: string; cls: string; title: string }> = 
   write: { text: "redação", cls: "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40", title: "Redação: escrevendo documento" },
   docs_review: { text: "rev. documento", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão de Documento: auditando texto" },
   research: { text: "pesquisa", cls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40", title: "Pesquisa: investigando fontes e código" },
+  report: { text: "relatório", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Relatório: redação do relatório executivo" },
   research_review: { text: "rev. pesquisa", cls: "bg-orange-500/20 text-orange-300 ring-1 ring-orange-500/40", title: "Revisão de Pesquisa: auditando fontes" },
   resolve: { text: "resolução", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Resolução: fechando história já atendida" },
 };

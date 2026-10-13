@@ -28,6 +28,7 @@ OWNER = {
     "node_test": "inspector",
     "node_review": "deployer",
     "node_research": "analyst",
+    "node_report": "analyst",
     "node_research_review": "product_owner",
     "coderabbit_review": "inspector",
     "review_feedback": "inspector",
@@ -249,7 +250,9 @@ def summarize(
             return "Entrega pronta para a sua revisão."
         return "Entrega preparada."
     if node == "node_research":
-        return "Pesquisa escrita." + (" Uma dúvida para você." if asked else "")
+        return "Pesquisa realizada." + (" Uma dúvida para você." if asked else "")
+    if node == "node_report":
+        return "Relatório de pesquisa redigido."
     if node == "node_research_review":
         return "Pesquisa revisada pelo Product Owner."
     if node in ("coderabbit_review", "review_feedback"):

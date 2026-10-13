@@ -42,7 +42,9 @@ from test_engine import PYTEST_CMD, factory, make_ctx, seed_story  # noqa: F401
 
 def test_story_kind_and_story_marker_enums():
     """ADR-0052 §1 & §2: exactly 5 delivery kinds and 4 risk markers."""
-    assert {k.value for k in StoryKind} == {"feature", "bugfix", "design", "docs", "research"}
+    assert {k.value for k in StoryKind} == {"code", "bugfix", "design", "docs", "research"}
+    assert StoryKind.CODE == "code"
+    assert StoryKind.FEATURE == "code"
     assert {m.value for m in StoryMarker} == {"schema", "security", "infra", "debt"}
     # Legacy kinds are no longer members of StoryKind
     for legacy in ("infra", "security", "upkeep", "debt"):
@@ -51,20 +53,22 @@ def test_story_kind_and_story_marker_enums():
 
 def test_routes_for_all_delivery_kinds():
     """ADR-0052 §3 & ADR-0053 §4: every kind has a route, with spec_review retained for specs."""
-    # feature & bugfix
-    feat_route = build_route(StoryKind.FEATURE, Complexity.STANDARD)
-    assert feat_route == BASE_ROUTE
-    assert "spec_review" in feat_route
-    assert "plan" in feat_route and "dev" in feat_route and "test" in feat_route
+    # code & bugfix
+    code_route = build_route(StoryKind.CODE, Complexity.STANDARD)
+    assert code_route == BASE_ROUTE
+    assert "spec_review" in code_route
+    assert "plan" in code_route and "dev" in code_route and "test" in code_route
 
     # simple also retains spec_review (ADR-0053 §4)
-    simple_route = build_route(StoryKind.FEATURE, Complexity.SIMPLE)
+    simple_route = build_route(StoryKind.CODE, Complexity.SIMPLE)
     assert "spec_review" in simple_route
 
-    # research: intake -> research -> research_review
+    # research: intake -> research -> report -> research_review
     res_route = build_route(StoryKind.RESEARCH, Complexity.STANDARD)
     assert res_route == RESEARCH_ROUTE
+    assert res_route == ["intake", "research", "report", "research_review"]
     assert "spec_review" not in res_route
+    assert "report" in res_route
 
     # design: intake -> spec -> spec_review -> design -> design_review -> review
     des_route = build_route(StoryKind.DESIGN, Complexity.STANDARD)
@@ -87,9 +91,14 @@ def test_stage_mapping_per_delivery_kind():
     assert phase_stage("design", StoryKind.DESIGN) == Stage.DEV
     assert phase_stage("design_review", StoryKind.DESIGN) == Stage.REVIEW
 
-    # Feature story with screens: design is visual specification before plan/dev
-    assert phase_stage("design", StoryKind.FEATURE) == Stage.SPEC
-    assert phase_stage("design_review", StoryKind.FEATURE) == Stage.SPEC
+    # Code story with screens: design is visual specification before plan/dev
+    assert phase_stage("design", StoryKind.CODE) == Stage.SPEC
+    assert phase_stage("design_review", StoryKind.CODE) == Stage.SPEC
+
+    # Research story: research is SPEC, report is DEV, research_review is REVIEW
+    assert phase_stage("research", StoryKind.RESEARCH) == Stage.SPEC
+    assert phase_stage("report", StoryKind.RESEARCH) == Stage.DEV
+    assert phase_stage("research_review", StoryKind.RESEARCH) == Stage.REVIEW
 
     # Docs story: write is DEV, docs_review is REVIEW
     assert phase_stage("write", StoryKind.DOCS) == Stage.DEV

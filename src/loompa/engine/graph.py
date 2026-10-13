@@ -523,7 +523,7 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
         # Self-heal retry: ask MasterAgent to reclassify with feedback before escalating to founder
         feedback = (
             f"A combinação de tipo '{state.kind}' com marcadores {state.markers} não possui rota "
-            f"de entrega compatível. Reclassifique escolhendo um tipo válido (feature, bugfix, "
+            f"de entrega compatível. Reclassifique escolhendo um tipo válido (code, bugfix, "
             f"design, docs, research) e marcadores compatíveis com o entregável."
         )
         ctx.emit(
@@ -543,7 +543,7 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
 
         if not has_route(state.kind, state.markers):
             options = [
-                Option(key="feature", label="Código / Funcionalidade (feature)", recommended=True),
+                Option(key="code", label="Código / Aplicação (code)", recommended=True),
                 Option(key="bugfix", label="Correção de comportamento (bugfix)"),
                 Option(key="design", label="Design / Telas e arte (design)"),
                 Option(key="docs", label="Documentação / Textos (docs)"),
@@ -574,7 +574,7 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
 
     state.complexity = verdict.complexity
     state.autonomy = autonomy_for(state.complexity, ctx.config.schedule.autonomy)
-    mode = gated(ctx, verdict.screen) if state.kind == StoryKind.FEATURE else ""
+    mode = gated(ctx, verdict.screen) if state.kind == StoryKind.CODE else ""
     if mode:
         state.extra[DESIGN_KEY] = {"mode": mode, "alternatives": opens_area(ctx, state, mode)}
     state.route = build_route(
@@ -1777,7 +1777,7 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
 
 async def node_research(ctx: EngineContext, state: StoryState) -> StoryState:
     """The Analyst researches the request (repository, memory and, when configured, the web)."""
-    res = await AnalystAgent(ctx).run(state)
+    res = await AnalystAgent(ctx).investigate(state)
     if res.blocked_reason:
         return await block(
             ctx,
@@ -1786,6 +1786,21 @@ async def node_research(ctx: EngineContext, state: StoryState) -> StoryState:
             res.blocked_reason,
             options=res.blocked_options,
             resume="research",
+        )
+    return advance(state)
+
+
+async def node_report(ctx: EngineContext, state: StoryState) -> StoryState:
+    """The Analyst writes the executive research report from the gathered findings."""
+    res = await AnalystAgent(ctx).report(state)
+    if res.blocked_reason:
+        return await block(
+            ctx,
+            state,
+            BlockedReason.QUESTION,
+            res.blocked_reason,
+            options=res.blocked_options,
+            resume="report",
         )
     return advance(state)
 
@@ -2033,6 +2048,16 @@ register(
         owner="analyst",
         reviewer="product_owner",
         description="repository, memory and web research; sources checked in code",
+    )
+)
+register(
+    Phase(
+        "report",
+        node_report,
+        Stage.DEV,
+        owner="analyst",
+        reviewer="product_owner",
+        description="synthesize findings and write executive research report",
     )
 )
 register(

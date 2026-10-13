@@ -744,7 +744,7 @@ async def test_the_product_owner_splits_into_new_cards_additions_and_held_ideas(
         "Acrescentado (brainstorm C-001): Reenviar o convite"
         in ctx.store.get_story("SF-001")["description"]
     )
-    assert ctx.store.get_story("SF-003")["state"]["kind"] == "feature"
+    assert ctx.store.get_story("SF-003")["state"]["kind"] in ("code", "feature")
     assert ctx.store.get_story("SF-004")["depends_on"] == ["SF-003"]  # C3 needs C1 first
     conv = chats.board.require(conv.id)  # D3 (held) and D4 (its card was dropped) stay
     assert conv.open and [i.key for i in conv.draft.items] == ["D3", "D4"]

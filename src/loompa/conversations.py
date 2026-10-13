@@ -1009,7 +1009,7 @@ def render_backlog(
         if c.pinned:
             tags.append("pinned by the founder")
         tags.append(c.origin)
-        if c.kind not in ("", "feature"):
+        if c.kind not in ("", "feature", "code"):
             tags.append(c.kind)
         if c.epic:
             tags.append(f"epic: {c.epic}")
@@ -1035,7 +1035,7 @@ def render_delivered(cards: Sequence[DeliveredCard]) -> str:
         "it again, and use the names it uses):"
     ]
     for c in cards:
-        tag = f" · {c.kind}" if c.kind not in ("", "feature") else ""
+        tag = f" · {c.kind}" if c.kind not in ("", "feature", "code") else ""
         lines.append(f'- {c.id}{tag} · "{c.title}"' + (f" — {c.summary}" if c.summary else ""))
     return "\n".join(lines)
 

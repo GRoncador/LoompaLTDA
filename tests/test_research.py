@@ -81,9 +81,19 @@ async def story_of(ctx: EngineContext, title: str = "Pesquisar gateways de pagam
 
 
 def test_research_route_has_no_code_phases():
-    assert build_route(StoryKind.RESEARCH, "SIMPLE") == ["intake", "research", "research_review"]
-    assert build_route("research", "COMPLEX") == ["intake", "research", "research_review"]
-    assert "dev" in build_route("feature", "STANDARD")
+    assert build_route(StoryKind.RESEARCH, "SIMPLE") == [
+        "intake",
+        "research",
+        "report",
+        "research_review",
+    ]
+    assert build_route("research", "COMPLEX") == [
+        "intake",
+        "research",
+        "report",
+        "research_review",
+    ]
+    assert "dev" in build_route("code", "STANDARD")
 
 
 async def test_research_story_ends_in_a_report_for_the_founder(factory: Factory):
@@ -95,7 +105,7 @@ async def test_research_story_ends_in_a_report_for_the_founder(factory: Factory)
     sid = await story_of(ctx)
     state = load_state(ctx, sid)
     assert state.kind == StoryKind.RESEARCH
-    assert state.route == ["intake", "research", "research_review"]
+    assert state.route == ["intake", "research", "report", "research_review"]
     assert state.stage == Stage.AWAITING_FOUNDER and state.blocked_reason == BlockedReason.DELIVERY
     assert not state.worktree and ctx.worktrees.list() == [] and not state.commits  # no code
     assert "web tools available: tavily_extract, tavily_search" in prompts[0]  # told what it has

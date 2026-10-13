@@ -55,11 +55,18 @@ class BlockedReason(StrEnum):
 
 
 class StoryKind(StrEnum):
-    FEATURE = "feature"
+    CODE = "code"
+    FEATURE = "code"  # backwards-compatible alias
     BUGFIX = "bugfix"
     RESEARCH = "research"
     DESIGN = "design"
     DOCS = "docs"
+
+    @classmethod
+    def _missing_(cls, value: object) -> StoryKind | None:
+        if isinstance(value, str) and value.lower() == "feature":
+            return cls.CODE
+        return None
 
 
 class StoryMarker(StrEnum):
@@ -70,7 +77,7 @@ class StoryMarker(StrEnum):
 
 
 STORY_KIND_PREFIX: dict[StoryKind, str] = {
-    StoryKind.FEATURE: "SF",
+    StoryKind.CODE: "SF",
     StoryKind.BUGFIX: "SB",
     StoryKind.RESEARCH: "SR",
     StoryKind.DESIGN: "SX",
@@ -80,15 +87,16 @@ STORY_KIND_PREFIX: dict[StoryKind, str] = {
 PREFIX_STORY_KIND: dict[str, StoryKind] = {
     prefix: kind for kind, prefix in STORY_KIND_PREFIX.items()
 }
-# Historical prefixes map to FEATURE (ADR-0049, ADR-0052)
+# Historical and alias prefixes map to CODE
 PREFIX_STORY_KIND.update({
-    "ST": StoryKind.FEATURE,
-    "SI": StoryKind.FEATURE,
-    "SS": StoryKind.FEATURE,
-    "SU": StoryKind.FEATURE,
+    "SC": StoryKind.CODE,
+    "ST": StoryKind.CODE,
+    "SI": StoryKind.CODE,
+    "SS": StoryKind.CODE,
+    "SU": StoryKind.CODE,
 })
 
-_LEGACY_KINDS: set[str] = {"infra", "security", "upkeep", "debt"}
+_LEGACY_KINDS: set[str] = {"feature", "infra", "security", "upkeep", "debt"}
 
 
 def story_prefix(kind: StoryKind | str) -> str:
@@ -131,7 +139,7 @@ class StoryState(BaseModel):
     stage: Stage = Stage.BACKLOG
     # Pipeline as data (ADR-0006): the route is an ordered list of phase names decided at
     # intake; `phase` is the phase to run next. `stage` stays the kanban projection.
-    kind: StoryKind = StoryKind.FEATURE
+    kind: StoryKind = StoryKind.CODE
     complexity: Complexity = Complexity.STANDARD
     autonomy: Autonomy = Autonomy.STANDARD
     markers: list[str] = Field(default_factory=list)
@@ -182,7 +190,7 @@ class StoryState(BaseModel):
         data = dict(row.get("state") or {})
         raw_kind = str(data.get("kind") or "").lower()
         if raw_kind in _LEGACY_KINDS:
-            data["kind"] = StoryKind.FEATURE.value
+            data["kind"] = StoryKind.CODE.value
             markers = list(data.get("markers") or [])
             if raw_kind in ("infra", "security", "debt") and raw_kind not in markers:
                 markers.append(raw_kind)

@@ -194,7 +194,7 @@ Respond with JSON only: {{"title": str, "context": str, "impact": str,
 CLASSIFY_SYSTEM = """<!-- role:master -->
 You are the Master Loompa. Classify the story below for the factory pipeline: the classification
 decides which phases it goes through and how strong the models working on it are.
-- kind: what the story delivers: `feature` (code), `bugfix` (repairs behaviour that already exists),
+- kind: what the story delivers: `code` (application code), `bugfix` (repairs behaviour that already exists),
   `design` (pictures and screens as approved files), `docs` (text: company documents, copy, README, runbooks),
   `research` (knowledge, report, comparison) instead of code.
 - markers: list of risk/nature flags that apply: "schema" (touches database schema, tables, migrations),
@@ -209,7 +209,7 @@ decides which phases it goes through and how strong the models working on it are
   fixes with no visible change. Why: a story with a screen gets its screens drawn and approved
   before code.
 Respond with JSON only:
-{{"kind": "feature"|"bugfix"|"design"|"docs"|"research", "markers": ["schema"|"security"|"infra"|"debt"],
+{{"kind": "code"|"bugfix"|"design"|"docs"|"research", "markers": ["schema"|"security"|"infra"|"debt"],
   "complexity": "SIMPLE"|"STANDARD"|"COMPLEX", "screen": bool, "reason": str}}
 Write reason in {language}; `reason` is one sentence.
 """
@@ -217,7 +217,7 @@ Write reason in {language}; `reason` is one sentence.
 
 @dataclass
 class Classification:
-    kind: StoryKind = StoryKind.FEATURE
+    kind: StoryKind = StoryKind.CODE
     complexity: Complexity = Complexity.STANDARD
     reason: str = ""
     screen: bool = False  # changes what a person sees: the design gate's question (ADR-0039)
@@ -272,7 +272,7 @@ class MasterAgent(LoompaAgent):
             self.set_state("IDLE")
             return out
         try:
-            out.kind = StoryKind(str(data.get("kind") or "feature").lower())
+            out.kind = StoryKind(str(data.get("kind") or "code").lower())
         except ValueError:
             pass
         try:

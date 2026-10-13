@@ -1706,7 +1706,7 @@ class ProductOwnerAgent(LoompaAgent):
 
 def _kind(value: object) -> str:
     text = str(value or "").strip().lower()
-    return text if text in {k.value for k in StoryKind} else ""
+    return text if text in {k.value for k in StoryKind} or text == "feature" else ""
 
 
 def bring_dependencies(draft, cards: dict) -> list[str]:

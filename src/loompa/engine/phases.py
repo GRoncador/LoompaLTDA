@@ -60,9 +60,10 @@ def phase_stage(name: str, kind: StoryKind | str | None = None) -> Stage:
 # ---------------------------------------------------------------------------- routes
 
 BASE_ROUTE = ["intake", "spec", "spec_review", "plan", "plan_review", "dev", "test", "review"]
-# Research produces knowledge, not code: no worktree, no merge. The Product Owner reviews the
-# report, then the founder reads it (`research_review` ends by pausing for the founder).
-RESEARCH_ROUTE = ["intake", "research", "research_review"]
+# Research produces knowledge, not code: no worktree, no merge. The Analyst investigates
+# under research (SPEC), writes the report under report (DEV), then the Product Owner reviews it
+# under research_review (REVIEW) and the founder reads it upon delivery.
+RESEARCH_ROUTE = ["intake", "research", "report", "research_review"]
 # Design produces approved pictures and screens in .loompa/ (ADR-0052 §3)
 DESIGN_ROUTE = ["intake", "spec", "spec_review", "design", "design_review", "review"]
 # Docs produces text, company docs, copy and runbooks in .loompa/docs/ (ADR-0052 §3)
@@ -166,6 +167,8 @@ def ensure_route(state: StoryState) -> StoryState:
             fallback = "write"
         if state.stage == Stage.DEV and "design" in state.route:
             fallback = "design"
+        if state.stage == Stage.DEV and "report" in state.route:
+            fallback = "report"
         state.phase = STAGE_TO_PHASE.get(state.stage, fallback)
         if state.phase not in state.route:
             state.phase = fallback
