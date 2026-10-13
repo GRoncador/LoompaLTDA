@@ -113,7 +113,6 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                     "kind": "research" if researching else "feature",
                     "complexity": "STANDARD",
                     "screen": bool(screen) and not researching,
-                    "children": [],
                     "reason": "simulação",
                 }
             )

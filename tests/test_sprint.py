@@ -146,20 +146,13 @@ async def test_draft_sprint_is_built_then_started(factory: Factory):
     await ctx.aclose()
 
 
-async def test_epic_children_join_the_parents_sprint_and_run(factory: Factory):
+async def test_sprint_story_runs_without_splitting(factory: Factory):
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         if role_of(messages) == "master" and "Classify the story" in messages[0].content:
-            big = "Plataforma" in messages[-1].content
             return json.dumps(
                 {
                     "kind": "feature",
                     "complexity": "STANDARD",
-                    "children": [
-                        {"title": "Cadastro", "description": "parte 1"},
-                        {"title": "Cobrança", "description": "parte 2"},
-                    ]
-                    if big
-                    else [],
                 }
             )
         return dry_run_script(model, messages, tools)
@@ -170,12 +163,9 @@ async def test_epic_children_join_the_parents_sprint_and_run(factory: Factory):
     assert sprint.story_ids == ["SF-001"]
     await Scheduler(ctx).run()
     board = SprintBoard(ctx.store, factory.slug)
-    assert board.get(sprint.id).story_ids == ["SF-001", "SF-002", "SF-003"]
-    assert load_state(ctx, "SF-001").stage == Stage.DONE
-    assert {load_state(ctx, s).stage for s in ("SF-002", "SF-003")} == {Stage.AWAITING_FOUNDER}
-    assert (
-        board.get(sprint.id).status == SprintStatus.RUNNING
-    )  # children still wait for the founder
+    assert board.get(sprint.id).story_ids == ["SF-001"]
+    assert load_state(ctx, "SF-001").stage == Stage.AWAITING_FOUNDER
+    assert board.get(sprint.id).status == SprintStatus.RUNNING
     await ctx.aclose()
 
 

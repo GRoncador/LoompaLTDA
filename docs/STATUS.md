@@ -907,6 +907,12 @@ S-094 asked the founder eight times in 24 hours, each answer leading back to the
 - **Busca Determinística (sem chamadas a modelos):** Busca por nome (substring insensível a maiúsculas e acentos) e busca por trecho exato via FTS5 SQLite com snippets destacados (`<mark>...</mark>`), com filtro opcional por pasta.
 - **CLI `loompa docs` e REST API:** Subcomandos `folders`, `list`, `read`, `search` no CLI e endpoints `/api/factories/{slug}/vault/*` no backend do painel. Testes em `tests/test_vault.py`.
 
+**2026-10-12, ADR-0051 (Remoção da quebra no intake):**
+
+- **Master não divide mais:** o Product Owner é o único responsável pelo julgamento do tamanho e eventuais divisões (na triagem com `too_big`, no groom da reunião de sprint e no brainstorm sob confirmação do fundador).
+- **Contrato limpo de classificação:** `children` removido do prompt `CLASSIFY_SYSTEM`, da dataclass `Classification`, e da simulação de dry-run. Método `split_epic` e rotina interna de dependências removidos do `MasterAgent`.
+- **Intake sem bifurcação:** `node_intake` executa classificação direta de `kind`, `complexity`, autonomia e design sem desmembrar epics em filhos ou marcar o pai como DONE. Histórias já existentes com `origin="epic"` são preservadas como histórico. Testes atualizados em `tests/test_dependencies.py`, `tests/test_pipeline.py`, `tests/test_prompt_bench.py` e `tests/test_sprint.py`.
+
 ## Known gaps / next steps
 
 **Since 2026-10-05 the plan is `docs/PLANO-2026-10.md`.** Its "Herdado do plano de setembro" section

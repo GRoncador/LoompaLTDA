@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -29,7 +29,7 @@ from loompa.comms import (
     sanitize_for_founder,
 )
 from loompa.comms.answers import DROP, GUIDE, RESOLVED, RESPEC, SKIP, executable_options
-from loompa.comms.executive import MAX_FOUNDER_CHARS, clip, with_subject
+from loompa.comms.executive import MAX_FOUNDER_CHARS, clip
 from loompa.conversations import (
     CommitResult,
     Conversation,
@@ -199,20 +199,14 @@ decides which phases it goes through and how strong the models working on it are
 - complexity: SIMPLE = one obvious change, one or two files, no design decision; COMPLEX = touches
   several modules, needs architecture or product judgement, or has security or data-migration
   risk; otherwise STANDARD. When unsure between two levels, choose STANDARD.
-- children: ONLY when the request clearly bundles several independent deliverables that should be
-  built and reviewed separately; then 2-6 child stories, each buildable alone. Otherwise [].
-  A child is something the founder can use once it is delivered, never a layer of one change: a
-  change that runs through the model, the commands and the tests (a migration, a new unit or
-  type) is ONE story, however large, because no layer works or passes its tests without the
-  others. Guidance to work "in small steps" is about the plan's tasks, not a reason to split.
 - screen: true when the story changes what a person sees or does on a screen of the product (a
   page, a form, a layout, a visual element, the words shown); false for logic, data, setup and
   fixes with no visible change. Why: a story with a screen gets its screens drawn and approved
   before code.
 Respond with JSON only:
 {{"kind": "feature"|"bugfix"|"research", "complexity": "SIMPLE"|"STANDARD"|"COMPLEX",
-  "screen": bool, "children": [{{"title": str, "description": str}}], "reason": str}}
-Write titles and descriptions in {language}; `reason` is one sentence.
+  "screen": bool, "reason": str}}
+Write reason in {language}; `reason` is one sentence.
 """
 
 
@@ -220,7 +214,6 @@ Write titles and descriptions in {language}; `reason` is one sentence.
 class Classification:
     kind: StoryKind = StoryKind.FEATURE
     complexity: Complexity = Complexity.STANDARD
-    children: list[dict[str, str]] = field(default_factory=list)
     reason: str = ""
     screen: bool = False  # changes what a person sees: the design gate's question (ADR-0039)
 
@@ -247,8 +240,8 @@ class MasterAgent(LoompaAgent):
 
     # ------------------------------------------------------------------- intake
     async def classify(self, state: StoryState) -> Classification:
-        """Kind, complexity and (rarely) an epic split. Deterministic fallback keeps the line
-        moving when the model is unavailable: STANDARD feature, no split."""
+        """Kind, complexity and screen flag (ADR-0051: the Master does not split). Deterministic
+        fallback keeps the line moving when the model is unavailable: STANDARD feature."""
         self.set_state("WORKING", state, detail="classificando a história")
         user = (
             f"# Story {state.story_id}: {state.title}\n\n{state.description or '(no description)'}\n\n"
@@ -279,87 +272,10 @@ class MasterAgent(LoompaAgent):
             out.complexity = Complexity(str(data.get("complexity") or "STANDARD").upper())
         except ValueError:
             pass
-        out.children = [
-            {
-                "title": clip(str(c.get("title", "")), 120),
-                "description": str(c.get("description", "")).strip(),
-            }
-            for c in (data.get("children") or [])
-            if isinstance(c, dict) and str(c.get("title", "")).strip()
-        ][:6]
         out.reason = str(data.get("reason") or "")[:300]
         out.screen = data.get("screen") is True
         self.set_state("IDLE")
         return out
-
-    def split_epic(self, parent: StoryState, children: list[dict[str, str]]) -> list[str]:
-        """Create child stories under the parent (now an epic). Children run independently."""
-        ids: list[str] = []
-        epic = parent.epic or parent.title[:60]
-        row = self.ctx.store.get_story(parent.story_id) or {}
-        po = ProductOwnerAgent(self.ctx)
-        board = SprintBoard(self.ctx.store, self.ctx.slug)
-        parent_sprint = board.sprint_of(parent.story_id)
-        for child in children:
-            added = po.add_item(
-                child["title"],
-                child.get("description") or "",
-                epic=epic,
-                priority=row.get("priority", 300),
-                origin="epic",
-                founder_notes=list(parent.founder_notes),
-            )
-            if added.created:  # the parent was already cleared to run; so are its parts
-                if parent_sprint is not None:
-                    board.add(added.story_id, parent_sprint.id)
-                po.admit(added.story_id)
-            ids.append(added.story_id)
-        self._carry_dependencies(parent.story_id, row, ids, po)
-        self.ctx.inbox(
-            FounderMessage(
-                factory=self.ctx.slug,
-                story_id=parent.story_id,
-                kind=MessageKind.INFO,
-                sender=self.name,
-                title=f"Pedido dividido em {len(ids)} histórias",
-                context=with_subject(
-                    parent.title,
-                    "O pedido era grande demais para uma entrega só. Dividi em partes independentes "
-                    "que a equipe constrói e revisa separadamente.",
-                    label="Pedido",
-                ),
-                impact="Cada parte chega para sua aprovação assim que ficar pronta.",
-                allow_free_text=False,
-            )
-        )
-        return ids
-
-    def _carry_dependencies(
-        self, parent_id: str, row: dict[str, Any], ids: list[str], po: ProductOwnerAgent
-    ) -> None:
-        """A split must not release what waited on the parent (ADR-0021). contas Sprint 2: the
-        parent of a split is DONE at once, so the stories that depended on it passed the gate and
-        were planned on the code before the change they waited for. The children inherit the
-        parent's own dependencies, and every unfinished story that depended on the parent now
-        depends on all of its children."""
-        from loompa.backlog import BacklogError
-
-        own = [d for d in (row.get("depends_on") or []) if d not in ids]
-        for cid in ids:
-            if own:
-                try:
-                    po.set_dependencies(cid, own)
-                except BacklogError as exc:
-                    log.warning("could not carry %s's dependencies to %s: %s", parent_id, cid, exc)
-        for other in self.ctx.store.list_stories(self.ctx.slug):
-            deps = other.get("depends_on") or []
-            if parent_id not in deps or other["id"] in ids or other["stage"] in TERMINAL:
-                continue
-            wanted = [d for d in deps if d != parent_id] + ids
-            try:
-                po.set_dependencies(other["id"], wanted)
-            except BacklogError as exc:
-                log.warning("could not move %s's dependency to %s: %s", other["id"], ids, exc)
 
     # ------------------------------------------------------------------- sprint
     def start_sprint(

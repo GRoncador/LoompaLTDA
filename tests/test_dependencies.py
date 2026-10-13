@@ -34,7 +34,7 @@ from loompa.dependencies import (
     rows_by_id,
     still_waiting,
 )
-from loompa.engine import Scheduler, Stage, load_state
+from loompa.engine import Complexity, Scheduler, Stage, load_state
 from loompa.factory import Factory
 from loompa.llm import Message
 from loompa.sprints import SprintError
@@ -382,23 +382,18 @@ async def test_a_dependent_spec_reads_what_its_dependency_decided(factory: Facto
     await ctx.aclose()
 
 
-async def test_an_epic_split_hands_its_dependents_to_the_children_and_never_splits_again(
+async def test_intake_does_not_split_and_preserves_dependencies(
     factory: Factory,
 ):
-    """contas Sprint 2: restarting the cents story turned it into an epic, the parent was DONE at
-    once and the import story that waited on it was planned on the old code; one child was then
-    split again into three that duplicated its siblings."""
+    """ADR-0051: The Master does not split at intake; only the Product Owner splits. Dependencies
+    are preserved as the Product Owner set them."""
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
-        if "Classify the story" in messages[0].content:  # always wants to split, children too
+        if "Classify the story" in messages[0].content:
             return json.dumps(
                 {
                     "kind": "feature",
                     "complexity": "COMPLEX",
-                    "children": [
-                        {"title": "Modelo em centavos", "description": "parte 1"},
-                        {"title": "Comandos em centavos", "description": "parte 2"},
-                    ],
                     "reason": "grande",
                 }
             )
@@ -414,15 +409,16 @@ async def test_an_epic_split_hands_its_dependents_to_the_children_and_never_spli
     MasterAgent(ctx).start_sprint([base, cents, imports])
     from loompa.engine.graph import node_intake
 
-    await node_intake(ctx, load_state(ctx, cents))
-    kids = [s for s in ctx.store.list_stories(factory.slug) if s["origin"] == "epic"]
-    ids = [k["id"] for k in kids]
-    assert len(ids) == 2
-    assert ctx.store.get_story(imports)["depends_on"] == ids  # waits for every part now
-    assert all(k["depends_on"] == [base] for k in kids)  # the parts still wait for the base
-    child = await node_intake(ctx, load_state(ctx, ids[0]))
-    assert child.stage != Stage.DONE and "children" not in child.extra  # not split again
-    assert len([s for s in ctx.store.list_stories(factory.slug) if s["origin"] == "epic"]) == 2
+    state = await node_intake(ctx, load_state(ctx, cents))
+    assert state.stage != Stage.DONE
+    assert "children" not in state.extra
+    assert state.complexity == Complexity.COMPLEX
+    # No epic parts created
+    epic_stories = [s for s in ctx.store.list_stories(factory.slug) if s.get("origin") == "epic"]
+    assert len(epic_stories) == 0
+    # Dependencies untouched
+    assert ctx.store.get_story(imports)["depends_on"] == [cents]
+    assert ctx.store.get_story(cents)["depends_on"] == [base]
     await ctx.aclose()
 
 

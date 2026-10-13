@@ -89,7 +89,7 @@ def test_complexity_steers_the_tier():
 # ------------------------------------------------------------------- intake / epic
 
 
-async def test_intake_classifies_and_splits_epics(factory: Factory):
+async def test_intake_classifies_and_does_not_split(factory: Factory):
     def master(model: str, messages: list[Message]) -> Any:
         if "Classify the story" in messages[0].content:
             big = "Plataforma completa" in messages[-1].content
@@ -97,12 +97,6 @@ async def test_intake_classifies_and_splits_epics(factory: Factory):
                 {
                     "kind": "bugfix" if "corrigir" in messages[-1].content.lower() else "feature",
                     "complexity": "COMPLEX" if big else "SIMPLE",
-                    "children": [
-                        {"title": "Cadastro de usuários", "description": "parte 1"},
-                        {"title": "Cobrança recorrente", "description": "parte 2"},
-                    ]
-                    if big
-                    else [],
                     "reason": "teste",
                 }
             )
@@ -113,20 +107,15 @@ async def test_intake_classifies_and_splits_epics(factory: Factory):
     small = seed_story(ctx, "Corrigir acento no título")
     done = await Scheduler(ctx).run()
     parent = load_state(ctx, epic)
-    assert parent.stage == Stage.DONE and parent.extra["children"] == ["SF-003", "SF-004"]
+    assert parent.stage == Stage.AWAITING_FOUNDER
+    assert "children" not in parent.extra
     assert parent.kind == StoryKind.FEATURE and parent.complexity == Complexity.COMPLEX
-    kids = [s for s in ctx.store.list_stories(factory.slug) if s["origin"] == "epic"]
-    assert [k["title"] for k in kids] == ["Cadastro de usuários", "Cobrança recorrente"]
-    assert all(k["epic"] == "Plataforma completa" for k in kids)
-    # children ran on their own and the small bugfix skipped the spec review
-    assert sorted(done) == sorted([small, epic, "SF-003", "SF-004"])
-    for sid in ("SF-003", "SF-004"):
-        assert load_state(ctx, sid).stage == Stage.AWAITING_FOUNDER
+    kids = [s for s in ctx.store.list_stories(factory.slug) if s.get("origin") == "epic"]
+    assert len(kids) == 0
+    assert sorted(done) == sorted([small, epic])
     s = load_state(ctx, small)
     assert s.kind == StoryKind.BUGFIX and s.complexity == Complexity.SIMPLE
     assert "spec_review" not in s.route and s.stage == Stage.AWAITING_FOUNDER
-    info = [m for m in ctx.store.list_messages(factory.slug) if m.story_id == epic]
-    assert info and info[0].kind == "info" and info[0].executive_audit() == []
     await ctx.aclose()
 
 
