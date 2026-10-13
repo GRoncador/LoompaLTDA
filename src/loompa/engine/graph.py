@@ -102,6 +102,7 @@ from loompa.hygiene import is_test_path, unsaved_changes
 from loompa.llm import LLMError
 from loompa.llm.router import TIER_ABOVE
 from loompa.plan_check import PlanReport, check_plan, record_tasks, records_in_criteria
+from loompa.reuse import REUSE_KEY
 from loompa.risk import needs_preflight, touches_infra, touches_security
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import TaskItem
@@ -804,6 +805,7 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
         files=state.allowed_paths,
         tasks=tasks,
         plan_md=paths.plan.read_text(encoding="utf-8") if paths.plan.is_file() else "",
+        reuse=state.extra.get(REUSE_KEY) or [],  # the names the plan says exist (20.2)
     )
     state.plan_review_rounds += 1
     ctx.emit(

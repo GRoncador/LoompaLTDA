@@ -32,6 +32,7 @@ from loompa.engine.context import EngineContext
 from loompa.engine.state import Stage, StoryState
 from loompa.llm import LLMError, LLMResponse, Message
 from loompa.llm.providers import ToolCall, extract_json, llm_session
+from loompa.reuse import signature_map
 from loompa.worktrees import WorktreeManager
 
 if TYPE_CHECKING:
@@ -736,7 +737,9 @@ def founder_guidance(state: StoryState, heading: str = "##") -> str:
 
 def repo_outline(root: Path, max_entries: int = 80) -> str:
     """Directories and source files up to three levels deep: enough to name paths without a
-    round of `list_dir` calls (the Worker in `contas` spent hundreds of them)."""
+    round of `list_dir` calls (the Worker in `contas` spent hundreds of them). After them, the
+    signatures of the code that exists and the test helpers defined more than once (plan 20.2),
+    so a role names what it can reuse instead of writing a second copy."""
     lines = []
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root)
@@ -751,7 +754,9 @@ def repo_outline(root: Path, max_entries: int = 80) -> str:
         if len(lines) >= max_entries:
             lines.append("…")
             break
-    return "\n".join(lines)
+    tree = "\n".join(lines)
+    mapped = signature_map(root)
+    return f"{tree}\n\n{mapped}" if mapped else tree
 
 
 # The argument that says what a lookup looked for: the dashboard shows it and the factory's

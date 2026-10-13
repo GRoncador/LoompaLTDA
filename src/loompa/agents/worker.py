@@ -19,6 +19,7 @@ from loompa.agents.base import AgentResult, LoompaAgent, founder_guidance, lifte
 from loompa.agents.loopguard import LoopGuard
 from loompa.agents.toolbox import PROFILES, Toolbox, prune_tool_history  # noqa: F401 (re-exported)
 from loompa.design import approved_html
+from loompa.duplication import duplication_issues
 from loompa.engine.state import Autonomy, StoryKind, StoryState
 from loompa.finance.story_cap import over_cap, story_spent
 from loompa.hygiene import cited_criteria, covered, new_files, scan_diff, tests_to_trim
@@ -60,6 +61,8 @@ How to work:
 2. Implement exactly the task, with its tests, inside the allowed paths (anything else is refused).
    If the task cannot be done without a file outside them, call `blocked` saying which file and
    why: the Architect reviews the plan once before the founder is asked.
+   The plan's `Reuso` section names code that already exists: use it, and search with `find_symbol`
+   before you write any function, helper or fixture.
    When you fix a failure, the `reason` of your first edit states the root cause you found, not the
    symptom.
    Test behaviour, by risk, in the test file the task names (a new one when it says so): what the
@@ -451,9 +454,12 @@ class WorkerAgent(LoompaAgent):
         if result.blocked_reason or unfinished(result):
             return result
         # deterministic hygiene first ($0, also in dry-run), then the model's self-check
-        dirty = scan_diff(
-            self.ctx.worktrees.diff_working(wt, max_chars=200_000), state.allowed_paths or None
-        )
+        task_diff = self.ctx.worktrees.diff_working(wt, max_chars=200_000)
+        # copies and helpers defined again (plan 20.3): the same list the Inspector judges with
+        dirty = [
+            *scan_diff(task_diff, state.allowed_paths or None),
+            *duplication_issues(wt.path, task_diff),
+        ]
         residue = sorted(
             p for p in task_aci.test_residue | aci.test_residue if (wt.path / p).exists()
         )

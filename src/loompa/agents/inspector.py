@@ -23,6 +23,7 @@ from loompa.callers import callers_of_diff
 from loompa.config.secrets import hub_home
 from loompa.design import approved_manifest, load_tokens
 from loompa.design.check import DesignCheck, check_design
+from loompa.duplication import duplication_issues
 from loompa.engine.state import StoryState
 from loompa.hygiene import (
     HygieneIssue,
@@ -85,7 +86,9 @@ cannot tell.
      passes. That list is a text search: skip a line that only
      shares the name.
    - medium: a real defect risk to fix soon: an error path of a criterion left unhandled, a stated
-     edge case untested, logic duplicated from an existing function.
+     edge case untested, logic duplicated from an existing function. The automated checks list
+     the copied blocks and the helpers defined again: a listed copy the diff keeps is a medium
+     finding, unless it is data a test needs for its own case.
    Style, naming, formatting, message wording, tests that "could be more explicit" and anything
    outside the diff (other than a stale use as above) are not findings: each finding becomes work for someone. At most 3, most severe
    first; an empty list is the normal case for a clean change. Changes inside the paths the plan
@@ -319,6 +322,7 @@ class InspectorAgent(LoompaAgent):
             ok = others_ok = False
         state.extra[SHOTS_KEY] = [*(state.extra.get(SHOTS_KEY) or []), *design.shots]
         issues = scan_diff(full_diff, state.allowed_paths or None)
+        issues += duplication_issues(wt.path, full_diff)  # the list the Worker was given (20.3)
         for rel in residue:
             # the suite wrote into the repository: a test that will leave files behind on every
             # run (`contas` S-007). Blocking, and this run's copy is removed so nothing ships it.

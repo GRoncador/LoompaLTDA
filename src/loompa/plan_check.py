@@ -30,6 +30,7 @@ from pathlib import Path
 
 from loompa.agents.architect import FILE_REF, LEAVE_ALONE, PATH_REF
 from loompa.hygiene import is_test_path
+from loompa.reuse import reuse_problems
 from loompa.risk import RISKY_KINDS, kind_of
 from loompa.speckit import NO_TEST_MARK, REVIEW_MARK
 
@@ -331,7 +332,13 @@ def size_signals(tasks: list[str], files: list[str]) -> list[str]:
 
 
 def check_plan(
-    root: Path, *, acceptance: list[str], files: list[str], tasks: list[str], plan_md: str
+    root: Path,
+    *,
+    acceptance: list[str],
+    files: list[str],
+    tasks: list[str],
+    plan_md: str,
+    reuse: list[dict[str, str]] | None = None,
 ) -> PlanReport:
     return PlanReport(
         problems=[
@@ -341,6 +348,7 @@ def check_plan(
             *tests_appended_to_long_files(root, tasks),
             *factory_records_in_tasks(tasks),
             *task_complexity_problems(tasks),
+            *reuse_problems(root, reuse or []),
         ],
         signals=size_signals(tasks, files),
     )

@@ -15,6 +15,7 @@ from loompa.design import approved_html
 from loompa.engine.state import Complexity, StoryKind, StoryState
 from loompa.hygiene import TEST_DIRS, is_test_path
 from loompa.prompt_ab import prompt_for
+from loompa.reuse import REUSE_KEY, reuse_bullets, reuse_entries
 from loompa.risk import assess, render_matrix
 from loompa.speckit import (
     NO_TEST_MARK,
@@ -48,6 +49,12 @@ Plan in this order:
    it has no screens); the factory opens the product with it before every delivery and refuses
    one without it. When the story creates the product or changes how it installs or starts, list
    that file and give it to the task that makes the change.
+   Reuse. `reuse` lists the functions, classes, helpers and test helpers that already exist in the
+   repository and that the tasks must use instead of writing a copy: each is {{"symbol": str,
+   "path": str, "use": str}}, found with `find_symbol` or in the repository map, and `use` says in
+   a few words what the task does with it. Empty when nothing existing fits. Why: a copy written
+   beside the original is what the reviewer rejects, and the automatic check refuses a name the
+   file does not define.
 3. Tasks. 2-8 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str, "complexity": str}}: the task names the
    exact files it touches, `verify` the check that proves it done (a test, a command), and
@@ -99,6 +106,7 @@ Respond with JSON only:
 "rejected_because": str}}], "files": [str], "contracts": str, "impact": str, "rollback": str,
 "risks": [str], "traceability": [{{"criterion": int, "test": str}}],
 "constitution_check": [{{"rule": str, "ok": bool, "note": str}}],
+"reuse": [{{"symbol": str, "path": str, "use": str}}],
 "tasks": [{{"task": str, "verify": str, "complexity": str}}], "adr_proposal": str, "blocker": str}}
 Write the text values in {language}; keep keys, paths, test names and code as they are.
 """
@@ -579,6 +587,8 @@ class ArchitectAgent(LoompaAgent):
         elif state.kind == StoryKind.BUGFIX:
             tasks, files = ensure_reproducer(tasks, files)
             state.extra[REPRO_KEY] = {"task": 1, "status": "pending"}
+        reuse = reuse_entries(data.get("reuse"))
+        state.extra[REUSE_KEY] = reuse  # the plan gate checks each name in the repository
         precedent_titles = [
             line[4:].split(" (relevance")[0]
             for line in precedents.splitlines()
@@ -590,6 +600,7 @@ class ArchitectAgent(LoompaAgent):
                 title=state.title,
                 approach=str(data.get("approach") or ""),
                 files=files,
+                reuse=reuse_bullets(reuse),
                 contracts=str(data.get("contracts") or ""),
                 risks=self._list(data, "risks")
                 + [

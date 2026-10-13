@@ -14,6 +14,9 @@
 ## Arquivos e módulos afetados
 {files}
 
+## Reuso (código que já existe)
+{reuse}
+
 ## Contratos (API / schema)
 {contracts}
 
