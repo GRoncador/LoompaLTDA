@@ -435,10 +435,10 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
             {doing(activity).thinking && <div className="text-slate-500">{doing(activity).thinking}</div>}
           </div>
         )}
-        {/* the stage tag in the bottom-left corner, the Loompa in the bottom-right one */}
+        {/* the stage/phase tag in the bottom-left corner, the Loompa in the bottom-right one */}
         {(AT_WORK.has(s.stage) || agent || stalled) && (
           <div className="mt-1.5 flex items-end gap-1 text-[10px]">
-            <Stage stage={s.stage} since={activity?.stage_since} now={now} parked={parked} ready={!!s.waiting?.ready} />
+            <Stage stage={s.stage} phase={s.phase} since={activity?.stage_since} now={now} parked={parked} ready={!!s.waiting?.ready} />
             <span className="flex-1" />
             {stalled ? (
               <span className="shrink-0 rounded bg-red-900/60 px-1 text-red-200" title="Nenhum sinal da fábrica há muito tempo: o Ops foi avisado"><Icon name="pause" className="h-3 w-3" /></span>
@@ -541,19 +541,38 @@ function since(iso: string | null | undefined, now: number): number | null {
   return iso ? Math.max(0, (now - Date.parse(iso)) / 1000) : null;
 }
 
-/** The stage, as the card's loudest small thing: in the Kanban a column can hold two stages
- * (SPEC/PLAN, TEST/REVIEW), so the tag says which one, and next to it how long the card has
- * been in it — the phase's clock, not the current call's. */
-const STAGE_TAG: Record<string, { text: string; cls: string; title: string }> = {
-  SPEC: { text: "spec", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Escrevendo a especificação" },
-  PLAN: { text: "plano", cls: "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40", title: "Quebrando a história em tarefas" },
-  DEV: { text: "dev", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Escrevendo o código" },
-  TEST: { text: "teste", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "O Revisor está conferindo" },
-  REVIEW: { text: "entrega", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "O Deployer está entregando" },
+/** The phase or stage tag on the card: shows the granular phase of the route in Portuguese
+ * (e.g. "triagem", "especificação", "desenvolvimento", "testes QA", "redação", "design"),
+ * and next to it how long the card has been in it. */
+const PHASE_TAG: Record<string, { text: string; cls: string; title: string }> = {
+  intake: { text: "triagem", cls: "bg-slate-500/20 text-slate-300 ring-1 ring-slate-500/40", title: "Triagem: classificando e definindo a rota" },
+  spec: { text: "especificação", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Especificação: levantando requisitos e critérios" },
+  spec_review: { text: "rev. requisitos", cls: "bg-purple-500/20 text-purple-300 ring-1 ring-purple-500/40", title: "Revisão de Requisitos: validando critérios" },
+  design: { text: "design", cls: "bg-pink-500/20 text-pink-300 ring-1 ring-pink-500/40", title: "Design: desenhando telas e arte visual" },
+  design_review: { text: "rev. design", cls: "bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40", title: "Revisão de Design: aprovação das telas" },
+  plan: { text: "planejamento", cls: "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40", title: "Planejamento: decompondo tarefas técnicas" },
+  plan_review: { text: "rev. plano", cls: "bg-blue-500/20 text-blue-300 ring-1 ring-blue-500/40", title: "Revisão do Plano: checando cobertura" },
+  preflight: { text: "pré-voo", cls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40", title: "Pré-voo: auditando riscos técnicos prévios" },
+  dev: { text: "desenvolvimento", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Desenvolvimento: escrevendo código e testes" },
+  test: { text: "testes QA", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Testes QA: executando testes e rubricas do Inspector" },
+  review: { text: "revisão final", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão Final: preparando merge e entrega" },
+  write: { text: "redação", cls: "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40", title: "Redação: escrevendo documento" },
+  docs_review: { text: "rev. documento", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão de Documento: auditando texto" },
+  research: { text: "pesquisa", cls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40", title: "Pesquisa: investigando fontes e código" },
+  research_review: { text: "rev. pesquisa", cls: "bg-orange-500/20 text-orange-300 ring-1 ring-orange-500/40", title: "Revisão de Pesquisa: auditando fontes" },
+  resolve: { text: "resolução", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Resolução: fechando história já atendida" },
 };
 
-function Stage({ stage, since: at, now, parked = false, ready = false }: { stage: string; since?: string | null; now?: number; parked?: boolean; ready?: boolean }) {
-  const tag = STAGE_TAG[stage];
+const STAGE_TAG: Record<string, { text: string; cls: string; title: string }> = {
+  SPEC: { text: "planejamento", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Planejamento e especificação" },
+  PLAN: { text: "planejamento", cls: "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40", title: "Quebrando a história em tarefas" },
+  DEV: { text: "execução", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Execução do entregável" },
+  TEST: { text: "revisão", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Testes e revisões de qualidade" },
+  REVIEW: { text: "revisão", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão final e entrega" },
+};
+
+function Stage({ stage, phase, since: at, now, parked = false, ready = false }: { stage: string; phase?: string | null; since?: string | null; now?: number; parked?: boolean; ready?: boolean }) {
+  const tag = (phase && PHASE_TAG[phase]) || STAGE_TAG[stage];
   if (!tag) return null;
   const inStage = now !== undefined ? since(at, now) : null;
   // while the card waits, the tag says that and nothing else: the colour of the etapa would

@@ -24,10 +24,10 @@ TERMINAL = {Stage.DONE, Stage.CANCELLED}
 PAUSED = {Stage.AWAITING_FOUNDER}
 KANBAN_COLUMNS = [
     ("BACKLOG", "Backlog"),
-    ("SPEC", "Especificação"),
-    ("DEV", "Desenvolvimento"),
-    ("TEST", "Teste"),
-    ("AWAITING_FOUNDER", "Decisão"),
+    ("SPEC", "Planejamento"),
+    ("DEV", "Execução"),
+    ("TEST", "Revisão"),
+    ("AWAITING_FOUNDER", "Aprovação"),
     ("DONE", "Concluído"),
 ]
 
