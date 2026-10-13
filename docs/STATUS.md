@@ -46,6 +46,7 @@ Status as of 2026-10-12 on branch `dev`. ✅ built & tested · 🟡 partial · �
 | Plano out/2026 · Fase 15 (UX, portão de design, designer) | ✅ UX Loompa e Designer Loompa; fases `design`/`design_review` com base visual, perguntas em lote, telas HTML conferidas em código (axe-core) e por visão, aprovação no painel (🎨 Design); conferência do produto contra a tela aprovada no Inspector; referências e Figma (leitura); cluster Imagem pela OpenRouter (card próprio em Modelos e papéis ao lado do geral ou dos três clusters, e na aba Benchmark), logo vetorizada com vtracer, peças e pixel art. ADR-0039, ADR-0040 | `agents/ux.py`, `agents/designer.py`, `engine/design_gate.py`, `design/`, `llm/images.py`, `llm/image_catalog.py`, `dashboard/design_api.py` |
 | Plano out/2026 · Fase 16 (gestão de produto) | ✅ fases por tipo com critério de saída e revisão do PM a cada sprint fechado (mudança só pelo Founder), épicos como entidade (PM propõe, Founder cria em lote, card ligado pelo nome), descoberta no brainstorm comercial (Lean Canvas, concorrentes citados, hipóteses, gravados com OK), proposta de sprint a partir da fase, consultores completos, painel Produto, filtro por épico e atalhos de brainstorm para épico ativo (no modal de Produto, no Kanban e chips no chat); brainstorm destacável em background ao fechar com notificação executiva e retomada direta via Inbox/banner, permitindo múltiplos brainstorms simultâneos. ADR-0041 | `lifecycle.py`, `agents/product_manager.py`, `discovery.py`, `dashboard/product_api.py`, `ProductModal.tsx`, `ChatModal.tsx`, `Kanban.tsx` |
 | Plano out/2026 · Fase 17 (growth, degrau 1) | ✅ produto comercial: landing como história pela triagem do PO e pelo portão de design; plano de marketing (vira `company/marketing.md` aprovado), textos, e-mails, posts e anúncios com arte do Designer por rede; uma decisão por peça; nada enviado, publicado ou pago. ADR-0042 | `growth.py`, `agents/storyteller.py`, `dashboard/growth_api.py` |
+| Plano out/2026 · Etapa 1 (Custos por origem) | ✅ origem em cada linha de uso (6 categorias canônicas), ferramentas externas medidas ou estimadas (`cost_source`), hospedagem sincronizada ao orçamento na manutenção, alertas de tendência por categoria no inbox pelo Finance Loompa, indicador de custo por origem no painel e no CLI. ADR-0054 | `store.py`, `finance/tracker.py`, `finance/cost_report.py`, `mcp/client.py`, `publishing.py`, `dashboard-ui/` |
 
 ## Deliberate divergences from the brief
 
@@ -889,6 +890,14 @@ S-094 asked the founder eight times in 24 hours, each answer leading back to the
   closes on the OK as before, now without the wait.
 - Commits `b470286`, `c7c86e7`, `0a03617`, `af3d0b2`, `2917ea4`, `2ecb720`; tests in
   `tests/test_backlog_doors.py` and `tests/test_sprint_meeting.py`.
+
+**2026-10-12, ADR-0054 (Custos por origem, ferramentas medidas e indicador no painel):**
+
+- **Origem em cada linha de uso:** coluna `source` na tabela `usage` com migração em `ADDED_COLUMNS`; inferência e categorização nas 6 origens canônicas (`stories`, `meetings`, `outside_story`, `pictures`, `tools`, `hosting`); contexto implícito via `cost_source_scope` em conversas e reuniões.
+- **Ferramentas externas medidas:** suporte a ferramentas MCP e busca na web gravando custos informados pela API ou estimativas configuradas (`cost_source="estimate"`, Tavily padrão em US$ 0,005); ferramentas sem medição sinalizadas como `cost_source="unmetered"` (nunca exibidas como custo zero).
+- **Hospedagem sincronizada ao orçamento:** sincronização periódica de gastos de infraestrutura (Firebase, Cloudflare) durante rotinas de `upkeep` (`sync_hosting_usage`).
+- **Acompanhamento e alertas de tendência pelo Finance Loompa:** `CostTracker.by_origin()` compara o gasto com a média do período anterior calculando variação percentual (`+15%`, `-8%`, `estável`, `novo`); detecção de saltos acentuados (>25% e >= US$ 0,05) gera alerta na Caixa de Entrada com debounce de uma nota por tendência por período.
+- **Indicador por origem no painel e CLI:** `loompa costs` relata tabela por origem; painel Financeiro (`FinanceModal.tsx`) exibe barras proporcionais, badges de tendência, links expansíveis para histórias e indicação clara de itens sem medição. Testes em `tests/test_finance.py` e `tests/test_cost_report.py`.
 
 ## Known gaps / next steps
 

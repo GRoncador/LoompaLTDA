@@ -92,7 +92,8 @@ CREATE TABLE IF NOT EXISTS usage (
     served_by TEXT NOT NULL DEFAULT '',
     finish_reason TEXT NOT NULL DEFAULT '',
     cost_source TEXT NOT NULL DEFAULT '',
-    span_id TEXT NOT NULL DEFAULT ''
+    span_id TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_usage_created ON usage(created_at);
 CREATE TABLE IF NOT EXISTS agents (
@@ -216,6 +217,33 @@ def _row(cur: sqlite3.Cursor, row: tuple) -> dict[str, Any]:
     return {d[0]: row[i] for i, d in enumerate(cur.description)}
 
 
+ORIGIN_LABELS = {
+    "stories": "Histórias",
+    "meetings": "Reuniões e conversas",
+    "outside_story": "Fora de história",
+    "pictures": "Imagens",
+    "tools": "Ferramentas",
+    "hosting": "Hospedagem",
+}
+
+
+def classify_origin(row: dict[str, Any]) -> str:
+    """Classify a usage row into one of the 6 canonical origin categories (ADR-0054 §6)."""
+    source = str(row.get("source") or "").strip()
+    if source in ORIGIN_LABELS:
+        return source
+    tier = str(row.get("tier") or "")
+    if tier == "hosting" or row.get("role") == "hosting":
+        return "hosting"
+    if tier.startswith("tool") or row.get("role") == "tool":
+        return "tools"
+    if tier.startswith("image:"):
+        return "pictures"
+    if row.get("story_id"):
+        return "stories"
+    return "outside_story"
+
+
 class Store:
     def __init__(self, path: Path | str):
         self.path = Path(path)
@@ -247,6 +275,7 @@ class Store:
             ("finish_reason", "TEXT NOT NULL DEFAULT ''"),
             ("cost_source", "TEXT NOT NULL DEFAULT ''"),
             ("span_id", "TEXT NOT NULL DEFAULT ''"),
+            ("source", "TEXT NOT NULL DEFAULT ''"),
         ),
     }
 
@@ -646,7 +675,7 @@ class Store:
         """Every model call of a factory in [start, end]: a sprint's window (8.2)."""
         return self._q(
             "SELECT story_id, role, model, input_tokens, output_tokens, cost_usd, duration_ms, "
-            "finish_reason, cost_source, span_id, created_at FROM usage "
+            "finish_reason, cost_source, span_id, created_at, source FROM usage "
             "WHERE factory = ? AND created_at >= ? AND created_at <= ? ORDER BY id",
             (factory, start, end),
         )
@@ -761,7 +790,7 @@ class Store:
     def usage_by(
         self, column: str, factory: str | None = None, since_iso: str | None = None
     ) -> list[dict[str, Any]]:
-        assert column in ("agent", "role", "model", "story_id", "tier", "provider")
+        assert column in ("agent", "role", "model", "story_id", "tier", "provider", "source")
         clauses, params = [], []
         if factory:
             clauses.append("factory = ?")
@@ -775,6 +804,43 @@ class Store:
             f"SUM(output_tokens) AS output_tokens, COUNT(*) AS calls FROM usage{where} GROUP BY {column} ORDER BY cost_usd DESC",
             tuple(params),
         )
+
+    def sync_hosting_usage(
+        self,
+        factory: str,
+        month: str,
+        platform: str,
+        cost_usd: float,
+        known: bool,
+    ) -> None:
+        """Sync the hosting bill of a published product into the usage table (ADR-0054 §3).
+        Idempotent: updates the existing monthly row for the platform or creates it."""
+        rows = self._q(
+            "SELECT id FROM usage WHERE factory = ? AND source = 'hosting' "
+            "AND substr(created_at, 1, 7) = ?",
+            (factory, month),
+        )
+        cost = round(cost_usd, 6) if known else 0.0
+        cost_source = "reported" if known else "unmetered"
+        if rows:
+            self._x(
+                "UPDATE usage SET cost_usd = ?, cost_source = ?, provider = ?, model = ?, created_at = ? "
+                "WHERE id = ?",
+                (cost, cost_source, platform, platform, now_iso(), rows[0]["id"]),
+            )
+        else:
+            self.record_usage(
+                factory=factory,
+                agent="Hosting",
+                role="hosting",
+                provider=platform,
+                model=platform,
+                tier="hosting",
+                source="hosting",
+                cost_usd=cost,
+                cost_source=cost_source,
+                created_at=now_iso(),
+            )
 
     def escalated_cost(self, factory: str, since_iso: str | None = None) -> list[dict[str, Any]]:
         """Tier 1 cost of each story after it was escalated, newest escalation first. Tier 1 by

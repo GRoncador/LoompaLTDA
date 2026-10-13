@@ -1,6 +1,6 @@
 # ADR-0054: Every cost counts toward the factory's budget, with no new cap; the cost panel shows where it comes from
 
-Date: 2026-10-12 · Status: accepted, to build (order in `docs/PLANO-2026-10.md`, "Decisões de 12/10")
+Date: 2026-10-12 · Status: built (order in `docs/PLANO-2026-10.md`, "Decisões de 12/10")
 
 ## Context
 
@@ -70,3 +70,13 @@ the story.
 - A cap per origin. The founder asked for the period cap and the indicator, not per-origin limits;
   a limit can be added after a period of measurements.
 - Charging the founder per meeting or per chat turn.
+
+## As built
+
+- `store.py`: `usage` schema updated with `source TEXT NOT NULL DEFAULT ''` and migration in `ADDED_COLUMNS`; `classify_origin()` and `ORIGIN_LABELS` classify legacy/fallback rows; `sync_hosting_usage()` adds hosting bill lines idempotently using `now_iso()`.
+- `finance/tracker.py`: `UsageRecord` tracks `source`; `cost_source_scope` ContextVar stamps meetings/conversations contextually; external tools and unmetered costs recorded; `CostTracker.by_origin()` computes period totals, shares, period-over-period trend badges (`+15%`, `-8%`, `estável`, `novo`), unmetered status, and story breakdowns; `check_trends()` alerts on surges (>25% increase and >=$0.05 jump) debounced to once per trend per period in inbox.
+- `config/schema.py` & `mcp/client.py` & `aci/tools.py`: tool calls propagate provider reported costs or configured per-call estimates (Tavily defaulted to $0.005), or mark as `unmetered`.
+- `publishing.py`: periodic hosting charges synced to `usage` table via `sync_hosting_usage()` during upkeep.
+- `cli/ops.py` & `finance/cost_report.py`: `loompa costs` reports origin breakdown table.
+- Dashboard (`FinanceModal.tsx` & `/api/factories/{slug}/finance`): origin indicator component displays amount, share progress bar, trend badge, unmetered flags ("sem medição" / "sem leitura"), and clickable story links.
+

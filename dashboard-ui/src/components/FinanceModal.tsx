@@ -3,12 +3,12 @@ import { api } from "../api";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 import { loompaName, ROLE_NAME } from "../names";
-import type { HostingCosts } from "../types";
+import type { HostingCosts, OriginRow } from "../types";
 
 type Row = { key: string; cost_usd: number; calls: number; input_tokens?: number; output_tokens?: number };
 type Day = { day: string; cost_usd: number; calls: number };
 type Finance = {
-  period: { name: string; totals: { cost_usd: number; calls: number }; by_model: Row[]; by_agent: Row[]; by_role: Row[] };
+  period: { name: string; totals: { cost_usd: number; calls: number }; by_origin?: OriginRow[]; by_model: Row[]; by_agent: Row[]; by_role: Row[] };
   by_day: Day[];
   by_tool: { agent: string; tool: string; calls: number; tokens: number }[];
   suggestions: string[];
@@ -123,8 +123,82 @@ function Table({ rows, head, valueHead = "Custo", fmt = usd }: { rows: { k: stri
   );
 }
 
-// spec and research are one Analista de Negócio with two roles; costs keep them apart (ADR-0045)
+// spec and research are one Analista de Negócio com two roles; costs keep them apart (ADR-0045)
 const ROLE_LABEL: Record<string, string> = { ...ROLE_NAME, product: "Analista de Negócio (spec)", analyst: "Analista de Negócio (pesquisa)" };
+
+function OriginIndicator({ origins, period }: { origins: OriginRow[]; period: string }) {
+  const [expandedStories, setExpandedStories] = useState(false);
+  const max = Math.max(...origins.map((o) => o.cost_usd), 0);
+
+  return (
+    <section>
+      <div className="mb-2 flex items-baseline justify-between">
+        <h4 className="text-sm font-semibold text-slate-200">Por origem · {period}</h4>
+        <span className="text-[11px] text-slate-500">De onde vem o consumo de IA, ferramentas e servidor</span>
+      </div>
+      <div className="space-y-2">
+        {origins.map((orig) => {
+          const isUnmetered = (orig.unmetered_calls ?? 0) > 0 && orig.cost_usd === 0;
+          const displayCost = isUnmetered
+            ? "sem medição"
+            : orig.key === "hosting" && orig.cost_usd === 0
+            ? "sem leitura"
+            : usd(orig.cost_usd);
+
+          const trendColor = orig.trend.startsWith("+")
+            ? "text-amber-400 bg-amber-950/40 border-amber-800/50"
+            : orig.trend.startsWith("-")
+            ? "text-emerald-400 bg-emerald-950/40 border-emerald-800/50"
+            : "text-slate-400 bg-slate-800/40 border-slate-700/50";
+
+          return (
+            <div key={orig.key} className="rounded border border-line bg-surface/50 p-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-slate-200">{orig.label}</span>
+                  {orig.key === "stories" && orig.stories && orig.stories.length > 0 && (
+                    <button
+                      type="button"
+                      className="text-[11px] text-amber-400 underline hover:text-amber-300"
+                      onClick={() => setExpandedStories(!expandedStories)}
+                    >
+                      {expandedStories ? "ocultar histórias" : `${orig.stories.length} história(s)`}
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className={`rounded border px-1.5 py-0.5 text-[10px] font-mono ${trendColor}`}>
+                    {orig.trend}
+                  </span>
+                  <span className="font-semibold text-slate-200">{displayCost}</span>
+                  <span className="w-12 text-right text-slate-400">{(orig.share * 100).toFixed(1)}%</span>
+                </div>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full rounded-full bg-amber-500 transition-all"
+                  style={{ width: `${Math.max(orig.cost_usd > 0 ? 3 : 0, max > 0 ? (orig.cost_usd / max) * 100 : 0)}%` }}
+                />
+              </div>
+              {orig.key === "stories" && expandedStories && orig.stories && (
+                <div className="mt-2 space-y-1 border-t border-line/60 pt-2 pl-2">
+                  {orig.stories.map((st) => (
+                    <div key={st.story_id} className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span className="truncate pr-2 font-mono text-slate-300">
+                        {st.story_id} <span className="font-sans text-slate-400">{st.title}</span>
+                      </span>
+                      <span className="font-mono text-slate-200">{usd(st.cost_usd)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 export default function FinanceModal({ slug, onClose }: { slug: string; onClose: () => void }) {
   const [data, setData] = useState<Finance | null>(null);
@@ -150,6 +224,9 @@ export default function FinanceModal({ slug, onClose }: { slug: string; onClose:
               ? <Table head="Dia" rows={days.filter((d) => d.calls > 0).map((d) => ({ k: d.day, cost: d.cost_usd, calls: d.calls }))} />
               : <DailyChart days={days} />}
           </section>
+          {data.period.by_origin && data.period.by_origin.length > 0 && (
+            <OriginIndicator origins={data.period.by_origin} period={period} />
+          )}
           <div className="grid gap-5 md:grid-cols-2">
             <section>
               <h4 className="mb-2 text-sm font-semibold text-slate-200">Por papel · {period}</h4>

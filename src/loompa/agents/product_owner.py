@@ -881,11 +881,14 @@ class ProductOwnerAgent(LoompaAgent):
                     else ""
                 )
                 try:
-                    data = await self.ask_json(
-                        PROPOSE_SYSTEM.format(language=self.language),
-                        user + retry,
-                        max_tokens=2500,
-                    )
+                    from loompa.finance.tracker import cost_source_scope
+
+                    with cost_source_scope("meetings"):
+                        data = await self.ask_json(
+                            PROPOSE_SYSTEM.format(language=self.language),
+                            user + retry,
+                            max_tokens=2500,
+                        )
                 except Exception:  # noqa: BLE001
                     break
                 picks = [p for p in data.get("picks") or [] if isinstance(p, dict) and p.get("ref")]

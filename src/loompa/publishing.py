@@ -1210,6 +1210,14 @@ class Publisher:
             "at": _iso(),
             "provider_alert": budget.has_alert if budget.known else None,
         }
+        if hasattr(self.ctx, "store"):
+            self.ctx.store.sync_hosting_usage(
+                self.ctx.slug,
+                now.strftime("%Y-%m"),
+                self.cfg.platform,
+                costs.usd if costs.known else 0.0,
+                costs.known,
+            )
         over = bool(
             projected is not None
             and self.cfg.budget_usd_month

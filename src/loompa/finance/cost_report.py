@@ -152,11 +152,14 @@ def cost_report(store: Store, factory: str, days: int = 7) -> dict[str, Any]:
         row = store.get_story(s["key"]) or {}
         s["title"] = row.get("title", "")
         s["stage"] = str(row.get("stage") or "")
+    from loompa.store import ORIGIN_LABELS, classify_origin
+
     return {
         "days": days,
         "calls": len(rows),
         "real_cost_calls": len(real),
         "cost_usd": round(sum(float(r["cost_usd"] or 0) for r in rows), 6),
+        "by_origin": _group(rows, lambda r: ORIGIN_LABELS.get(classify_origin(r), classify_origin(r))),
         "by_role": _group(rows, lambda r: r["role"]),
         "by_tier": _group(rows, lambda r: r["tier"]),
         "by_role_tier": _group(rows, lambda r: f"{r['role']} · {r['tier']}"),

@@ -1520,6 +1520,7 @@ def create_app(
             "period": {
                 "name": ctx.config.budget.period,
                 "totals": ctx.store.usage_totals(slug, since_iso=_period_start(ctx)),
+                "by_origin": ctx.tracker.by_origin(since_iso=_period_start(ctx)),
                 "by_model": ctx.store.usage_by("model", slug, _period_start(ctx)),
                 "by_agent": ctx.store.usage_by("agent", slug, _period_start(ctx)),
                 "by_role": ctx.store.usage_by("role", slug, _period_start(ctx)),

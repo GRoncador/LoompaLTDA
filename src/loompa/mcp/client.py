@@ -49,6 +49,7 @@ class McpTool:
     remote_name: str  # what the server calls it
     description: str
     parameters: dict[str, Any]
+    cost_per_call_usd: float | None = None
 
 
 class McpSession:
@@ -103,7 +104,36 @@ class McpSession:
             self.calls_ok += 1
         else:
             self.calls_failed += 1
-        return ToolResult(ok, wrap_external(f"{tool.server}/{tool.remote_name}", text))
+
+        meta = getattr(res, "meta", None) or {}
+        reported_cost: float | None = None
+        if isinstance(meta, dict):
+            for k in ("cost", "cost_usd", "reported_cost"):
+                if meta.get(k) is not None:
+                    try:
+                        reported_cost = float(meta[k])
+                        break
+                    except (ValueError, TypeError):
+                        pass
+
+        if reported_cost is not None:
+            cost_usd = round(reported_cost, 6)
+            cost_source = "reported"
+        elif tool.cost_per_call_usd is not None:
+            cost_usd = round(tool.cost_per_call_usd, 6)
+            cost_source = "estimate"
+        else:
+            cost_usd = 0.0
+            cost_source = "unmetered"
+
+        return ToolResult(
+            ok,
+            wrap_external(f"{tool.server}/{tool.remote_name}", text),
+            cost_usd=cost_usd,
+            cost_source=cost_source,
+            reported_cost=reported_cost,
+            server=tool.server,
+        )
 
 
 _TAG = re.compile(r"<(/?)\s*external_data", re.I)
@@ -211,6 +241,7 @@ class McpHub:
                         remote_name=tool.name,
                         description=(tool.description or tool.title or "")[:600],
                         parameters=clean_schema(tool.input_schema),
+                        cost_per_call_usd=spec.cost_per_call_usd,
                     )
                 if not any(t.server == name for t in sess.tools.values()):
                     sess.unavailable[name] = "o servidor não oferece nenhuma ferramenta permitida"

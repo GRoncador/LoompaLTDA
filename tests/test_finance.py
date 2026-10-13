@@ -165,3 +165,192 @@ def test_the_budget_alert_claims_no_action_it_did_not_take():
     usage(t, "tier2", 900_000, "S-1")
     msg = t.maybe_alert()
     assert msg is not None and "prompts mais curtos" not in msg.impact
+
+
+def test_origin_inference_and_by_origin_breakdown():
+    from loompa.finance.tracker import cost_source_scope
+
+    store, t = make()
+    store.upsert_story({"id": "S-10", "factory": "f", "title": "Build feature X", "stage": "DEV"})
+
+    # 1. Story call
+    t.record(
+        UsageRecord(
+            agent="Worker Loompa",
+            role="worker",
+            provider="openrouter",
+            model="claude-3-haiku",
+            tier="tier2",
+            input_tokens=1000,
+            output_tokens=1000,
+            story_id="S-10",
+            reported_cost=0.05,
+        )
+    )
+
+    # 2. Meeting call
+    with cost_source_scope("meetings"):
+        t.record(
+            UsageRecord(
+                agent="Master Loompa",
+                role="master",
+                provider="openrouter",
+                model="gpt-4o",
+                tier="tier1",
+                input_tokens=500,
+                output_tokens=500,
+                reported_cost=0.03,
+            )
+        )
+
+    # 3. Outside a story call (triage / kaizen)
+    t.record(
+        UsageRecord(
+            agent="Product Owner",
+            role="product_owner",
+            provider="openrouter",
+            model="gemini-flash",
+            tier="tier2",
+            input_tokens=200,
+            output_tokens=200,
+            reported_cost=0.01,
+        )
+    )
+
+    # 4. Picture
+    t.record(
+        UsageRecord(
+            agent="Designer Loompa",
+            role="designer",
+            provider="openrouter",
+            model="imagen-3",
+            tier="image:final",
+            input_tokens=0,
+            output_tokens=0,
+            reported_cost=0.08,
+        )
+    )
+
+    # 5. External Tool (estimate)
+    t.record(
+        UsageRecord(
+            agent="Analyst Loompa",
+            role="analyst",
+            provider="tavily",
+            model="tavily_search",
+            tier="tool",
+            input_tokens=0,
+            output_tokens=0,
+            cost_source="estimate",
+            cost_usd=0.005,
+        )
+    )
+
+    origins = t.by_origin()
+    by_key = {o["key"]: o for o in origins}
+
+    assert by_key["stories"]["cost_usd"] == 0.05
+    assert by_key["stories"]["calls"] == 1
+    assert len(by_key["stories"]["stories"]) == 1
+    assert by_key["stories"]["stories"][0]["story_id"] == "S-10"
+
+    assert by_key["meetings"]["cost_usd"] == 0.03
+    assert by_key["meetings"]["calls"] == 1
+
+    assert by_key["outside_story"]["cost_usd"] == 0.01
+    assert by_key["outside_story"]["calls"] == 1
+
+    assert by_key["pictures"]["cost_usd"] == 0.08
+    assert by_key["pictures"]["calls"] == 1
+
+    assert by_key["tools"]["cost_usd"] == 0.005
+    assert by_key["tools"]["calls"] == 1
+
+    total = sum(o["cost_usd"] for o in origins)
+    assert round(total, 4) == round(0.05 + 0.03 + 0.01 + 0.08 + 0.005, 4)
+    assert round(sum(o["share"] for o in origins), 2) == 1.0
+
+
+def test_sync_hosting_usage_and_budget_inclusion():
+    store, t = make()
+    store.sync_hosting_usage("f", "2026-10", "firebase", 12.50, True)
+
+    status = t.status()
+    assert status.period_cost_usd == 12.50
+
+    origins = t.by_origin()
+    hosting_orig = next(o for o in origins if o["key"] == "hosting")
+    assert hosting_orig["cost_usd"] == 12.50
+    assert hosting_orig["calls"] == 1
+
+    # Idempotent: updating the month replaces rather than adds
+    store.sync_hosting_usage("f", "2026-10", "firebase", 15.00, True)
+    assert t.status().period_cost_usd == 15.00
+    hosting_orig = next(o for o in t.by_origin() if o["key"] == "hosting")
+    assert hosting_orig["cost_usd"] == 15.00
+
+
+def test_unmetered_tools_listed_as_unmetered_never_zero_in_panel():
+    store, t = make()
+    t.record(
+        UsageRecord(
+            agent="Analyst Loompa",
+            role="analyst",
+            provider="custom_mcp",
+            model="custom_tool",
+            tier="tool",
+            input_tokens=0,
+            output_tokens=0,
+            cost_source="unmetered",
+        )
+    )
+    origins = t.by_origin()
+    tools_orig = next(o for o in origins if o["key"] == "tools")
+    assert tools_orig["cost_usd"] == 0.0
+    assert tools_orig["unmetered_calls"] == 1
+    assert tools_orig["calls"] == 1
+
+
+def test_check_trends_warns_when_category_surges():
+    from datetime import UTC, datetime, timedelta
+
+    store, t = make()
+    # Baseline in previous period (within the 7 days before period start)
+    now = datetime.now(UTC)
+    monday = now - timedelta(days=now.weekday())
+    prev_date = (monday - timedelta(days=2)).isoformat()
+    store.record_usage(
+        factory="f",
+        agent="w",
+        role="worker",
+        provider="p",
+        model="m",
+        tier="tier2",
+        source="stories",
+        cost_usd=0.20,
+        cost_source="reported",
+        created_at=prev_date,
+    )
+
+    # Spike in current period (> 50% increase and >= 0.50)
+    store.record_usage(
+        factory="f",
+        agent="w",
+        role="worker",
+        provider="p",
+        model="m",
+        tier="tier2",
+        source="stories",
+        cost_usd=1.50,
+        cost_source="reported",
+    )
+
+    msgs = t.check_trends()
+    assert len(msgs) == 1
+    assert "Histórias" in msgs[0].title
+    assert "crescendo acima da média" in msgs[0].title
+
+    # Second check in same period emits nothing (only one note per trend)
+    msgs2 = t.check_trends()
+    assert len(msgs2) == 0
+

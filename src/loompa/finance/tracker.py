@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -9,6 +11,21 @@ from typing import Any
 from loompa.comms import FounderMessage, MessageKind, Option
 from loompa.config.schema import BudgetConfig, LoompaConfig
 from loompa.store import Store
+
+_COST_SOURCE: ContextVar[str] = ContextVar("loompa_cost_source", default="")
+
+
+def get_cost_source() -> str:
+    return _COST_SOURCE.get()
+
+
+@contextmanager
+def cost_source_scope(source: str):
+    token = _COST_SOURCE.set(source)
+    try:
+        yield
+    finally:
+        _COST_SOURCE.reset(token)
 
 
 def today_start_iso() -> str:
@@ -55,7 +72,8 @@ class UsageRecord:
     served_by: str = ""  # the provider behind a router that ran the call
     finish_reason: str = ""
     span_id: str = ""  # the call's span in the story's trace
-    cost_source: str = ""  # reported | table
+    cost_source: str = ""  # reported | table | estimate | unmetered
+    source: str = ""  # stories | meetings | outside_story | pictures | tools | hosting
 
 
 @dataclass
@@ -131,8 +149,26 @@ class CostTracker:
         """Meter one call. The provider's own bill wins over the price table: OpenRouter's
         catalogue shows one of the providers that serve a model, and the one that served the
         call may charge 20x less or more. The table stays for providers that do not say."""
+        if not rec.source:
+            if rec.tier == "hosting" or rec.role == "hosting":
+                rec.source = "hosting"
+            elif rec.tier.startswith("tool") or rec.role == "tool":
+                rec.source = "tools"
+            elif rec.tier.startswith("image:"):
+                rec.source = "pictures"
+            elif scoped := get_cost_source():
+                rec.source = scoped
+            elif rec.story_id:
+                rec.source = "stories"
+            else:
+                rec.source = "outside_story"
+
         if rec.reported_cost is not None:
             rec.cost_usd, rec.cost_source = round(rec.reported_cost, 6), "reported"
+        elif rec.cost_source == "estimate":
+            rec.cost_usd = round(rec.cost_usd, 6)
+        elif rec.cost_source == "unmetered":
+            rec.cost_usd = 0.0
         else:
             rec.cost_usd = self.cost_of(
                 rec.model, rec.input_tokens, rec.output_tokens, rec.cached_tokens, rec.provider
@@ -155,6 +191,7 @@ class CostTracker:
             finish_reason=rec.finish_reason,
             cost_source=rec.cost_source,
             span_id=rec.span_id,
+            source=rec.source,
         )
         if rec.story_id:
             story = self.store.get_story(rec.story_id)
@@ -230,7 +267,129 @@ class CostTracker:
             ],
         )
         self.store.put_message(msg)
+        self.check_trends()
         return msg
+
+    def check_trends(self) -> list[FounderMessage]:
+        """Warn when an origin category grows past its recent average, at most once per period (ADR-0054 §5)."""
+        origins = self.by_origin()
+        messages = []
+        now = datetime.now(UTC)
+        period_key = f"{now:%Y-%m}" if self.config.budget.period == "monthly" else f"{now:%Y-W%V}"
+
+        for row in origins:
+            key = row["key"]
+            spent = row["cost_usd"]
+            trend_str = str(row["trend"])
+            if trend_str.startswith("+") and spent >= 0.50:
+                try:
+                    pct = int(trend_str.strip("+%"))
+                except ValueError:
+                    pct = 0
+                if pct >= 50:
+                    warn_key = f"finance:trend_warned:{key}:{period_key}"
+                    if not self.store.get(warn_key):
+                        self.store.set(warn_key, "1")
+                        label = row["label"]
+                        msg = FounderMessage(
+                            factory=self.factory,
+                            kind=MessageKind.FINANCE,
+                            sender="Finance Loompa",
+                            title=f"Gastos com {label} crescendo acima da média",
+                            context=(
+                                f"A categoria '{label}' consumiu US$ {spent:.2f} neste período ({trend_str} em relação ao período anterior).\n\n"
+                                "O Finance Loompa acompanha essa tendência para evitar surpresas no orçamento."
+                            ),
+                            impact="Sem ação, esta categoria pode consumir uma fatia maior do orçamento do que o previsto.",
+                            options=[
+                                Option(key="ok", label="Entendido, continuar acompanhando", recommended=True),
+                            ],
+                        )
+                        self.store.put_message(msg)
+                        messages.append(msg)
+        return messages
+
+    def by_origin(self, since_iso: str | None = None) -> list[dict[str, Any]]:
+        """Spend grouped by origin for the period, with shares, trends and story breakdown (ADR-0054 §6)."""
+        from loompa.store import ORIGIN_LABELS, classify_origin
+
+        since = since_iso or period_start_iso(self.config.budget.period)
+        now = datetime.now(UTC)
+        try:
+            since_dt = datetime.fromisoformat(since)
+        except Exception:
+            since_dt = now - timedelta(days=7)
+        period_days = 30 if self.config.budget.period == "monthly" else 7
+        prev_since = (since_dt - timedelta(days=period_days)).isoformat()
+        prev_until = since_dt.isoformat()
+
+        current_rows = self.store.usage_window(self.factory, since, now.isoformat())
+        prev_rows = self.store.usage_window(self.factory, prev_since, prev_until)
+
+        total_spent = sum(float(r["cost_usd"] or 0) for r in current_rows) or 0.0
+
+        current_groups: dict[str, list[dict[str, Any]]] = {k: [] for k in ORIGIN_LABELS}
+        prev_spent: dict[str, float] = {k: 0.0 for k in ORIGIN_LABELS}
+
+        for r in current_rows:
+            orig = classify_origin(r)
+            current_groups.setdefault(orig, []).append(r)
+
+        for r in prev_rows:
+            orig = classify_origin(r)
+            prev_spent[orig] = prev_spent.get(orig, 0.0) + float(r["cost_usd"] or 0)
+
+        out = []
+        for key, label in ORIGIN_LABELS.items():
+            items = current_groups.get(key, [])
+            spent = round(sum(float(r["cost_usd"] or 0) for r in items), 6)
+            calls = len(items)
+            unmetered = sum(1 for r in items if r.get("cost_source") == "unmetered")
+            prev = prev_spent.get(key, 0.0)
+
+            if prev <= 0 and spent > 0:
+                trend = "+100%" if prev_rows else "novo"
+            elif prev > 0:
+                diff_pct = round(((spent - prev) / prev) * 100)
+                trend = f"+{diff_pct}%" if diff_pct > 0 else f"{diff_pct}%" if diff_pct < 0 else "0%"
+            else:
+                trend = "estável"
+
+            row_data: dict[str, Any] = {
+                "key": key,
+                "label": label,
+                "cost_usd": spent,
+                "share": round(spent / total_spent, 4) if total_spent > 0 else 0.0,
+                "calls": calls,
+                "trend": trend,
+                "unmetered_calls": unmetered,
+            }
+
+            if key == "stories":
+                stories_map: dict[str, dict[str, Any]] = {}
+                for r in items:
+                    sid = r.get("story_id") or ""
+                    if not sid:
+                        continue
+                    if sid not in stories_map:
+                        st_row = self.store.get_story(sid) or {}
+                        stories_map[sid] = {
+                            "story_id": sid,
+                            "title": st_row.get("title", ""),
+                            "cost_usd": 0.0,
+                            "calls": 0,
+                        }
+                    stories_map[sid]["cost_usd"] = round(
+                        stories_map[sid]["cost_usd"] + float(r.get("cost_usd") or 0), 6
+                    )
+                    stories_map[sid]["calls"] += 1
+                row_data["stories"] = sorted(
+                    stories_map.values(), key=lambda s: -s["cost_usd"]
+                )
+
+            out.append(row_data)
+
+        return out
 
     # ----------------------------------------------------------------- reports
     def daily_report(self) -> dict[str, Any]:
@@ -242,6 +401,7 @@ class CostTracker:
             "by_role": self.store.usage_by("role", self.factory, since),
             "by_model": self.store.usage_by("model", self.factory, since),
             "by_story": self.store.usage_by("story_id", self.factory, since),
+            "by_origin": self.by_origin(since),
             "budget": self.status().__dict__,
         }
 

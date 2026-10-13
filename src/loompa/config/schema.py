@@ -601,6 +601,7 @@ class McpServerConfig(ToolProviderConfig):
     # Narrows `allow` for one role (intersection): the Worker reads a URL but does not search.
     role_allow: dict[str, list[str]] = Field(default_factory=dict)
     timeout_s: float = Field(60.0, gt=0)
+    cost_per_call_usd: float | None = None  # estimated cost per call when provider doesn't report (ADR-0054 §2)
 
 
 # Roles that read the web: the Analyst researches, the Architect weighs technologies, the Worker
@@ -628,6 +629,7 @@ def _tavily_default() -> McpServerConfig:
         roles=list(TAVILY_ROLES),
         role_allow={r: list(a) for r, a in TAVILY_ROLE_ALLOW.items()},
         headers={"DEFAULT_PARAMETERS": TAVILY_DEFAULT_PARAMETERS},
+        cost_per_call_usd=0.005,
     )
 
 

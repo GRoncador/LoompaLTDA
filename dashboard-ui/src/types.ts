@@ -149,6 +149,24 @@ export interface HostingCosts {
   lines?: [string, number][]; month?: string; at?: string; provider_alert?: boolean | null; platform?: string;
 }
 
+export interface OriginStory {
+  story_id: string;
+  title: string;
+  cost_usd: number;
+  calls: number;
+}
+
+export interface OriginRow {
+  key: string;
+  label: string;
+  cost_usd: number;
+  share: number;
+  calls: number;
+  trend: string;
+  unmetered_calls?: number;
+  stories?: OriginStory[];
+}
+
 export interface Question { id: string; text: string; why: string; options: Option[] }
 
 /** One state of one screen: its static page and its pictures, as paths under `.loompa/design/`. */

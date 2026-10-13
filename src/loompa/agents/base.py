@@ -514,6 +514,26 @@ class LoompaAgent:
                         span_id=tool_span.id,
                         **_call_facts(args),
                     )
+                    if getattr(result, "cost_source", "") and self.ctx.tracker:
+                        from loompa.finance.tracker import UsageRecord
+
+                        self.ctx.tracker.record(
+                            UsageRecord(
+                                agent=self.name,
+                                role=self.role,
+                                provider=getattr(result, "server", "") or "mcp",
+                                model=call.name,
+                                tier="tool",
+                                input_tokens=0,
+                                output_tokens=0,
+                                story_id=story_id,
+                                cost_usd=getattr(result, "cost_usd", 0.0),
+                                reported_cost=getattr(result, "reported_cost", None),
+                                cost_source=result.cost_source,
+                                span_id=tool_span.id,
+                                source="tools",
+                            )
+                        )
                     messages.append(msg)
                     errors += 0 if result.ok else 1
                     why = (

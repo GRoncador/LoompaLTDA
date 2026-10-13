@@ -75,6 +75,10 @@ def is_protected(rel: str | Path) -> bool:
 class ToolResult:
     ok: bool
     output: str
+    cost_usd: float = 0.0
+    cost_source: str = ""  # reported | estimate | unmetered
+    reported_cost: float | None = None
+    server: str = ""
 
     def __str__(self) -> str:
         return self.output

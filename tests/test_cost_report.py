@@ -44,6 +44,7 @@ def test_the_report_counts_roles_switches_escalations_and_the_effort_arms():
 
     r = cost_report(store, "f", days=1)
     assert r["calls"] == 4 and r["by_tier"][0]["key"] == "tier1"
+    assert any(o["key"] == "Histórias" and o["calls"] == 4 for o in r["by_origin"])
     assert r["provider_switches"]["switched"] == {"calls": 1, "cache_hit": 0.1}
     assert r["provider_switches"]["stayed"]["calls"] == 1
     esc = r["escalations"]

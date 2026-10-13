@@ -667,6 +667,7 @@ def costs(
             )
         console.print(table)
 
+    groups("Por origem", r["by_origin"], "origem")
     groups("Por papel", r["by_role"], "papel")
     groups("Por papel e tier", r["by_role_tier"], "papel · tier")
     groups("Por modelo", r["by_model"], "modelo")

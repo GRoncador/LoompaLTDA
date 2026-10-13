@@ -174,14 +174,17 @@ async def run_turn(
         rounds = min(agent.ctx.config.schedule.agent_tool_iterations, CHAT_TOOL_ROUNDS)
     ops: list[Any] = []
     try:
-        data = await agent.ask_json_with_tools(
-            system.format(language=agent.language) + contract.format(language=agent.language),
-            user,
-            toolbox,
-            max_iterations=rounds,
-            max_tokens=max_tokens,
-            reasoning_effort=CHAT_REASONING_EFFORT,
-        )
+        from loompa.finance.tracker import cost_source_scope
+
+        with cost_source_scope("meetings"):
+            data = await agent.ask_json_with_tools(
+                system.format(language=agent.language) + contract.format(language=agent.language),
+                user,
+                toolbox,
+                max_iterations=rounds,
+                max_tokens=max_tokens,
+                reasoning_effort=CHAT_REASONING_EFFORT,
+            )
     except Exception as exc:  # noqa: BLE001 - the founder gets a plain note, Ops gets the detail
         # The traceback goes to the log, never to the event: `/api/factories/{slug}/events` is
         # read by the dashboard, and a bare message ("'list' object has no attribute 'get'")
