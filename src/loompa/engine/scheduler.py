@@ -65,6 +65,7 @@ from loompa.memory.sources import answer_document
 from loompa.models_sync import ModelSync
 from loompa.previews import Previews, on_story_saved
 from loompa.publishing import Publisher
+from loompa.quality import ensure_quality_section
 from loompa.store import now_iso
 
 log = logging.getLogger("loompa.scheduler")
@@ -522,6 +523,9 @@ class Scheduler:
         lock.acquire()
         ensure_gitignore(self.ctx.root)  # older factories get the newer lines (plan 8.6.6)
         ensure_templates(self.ctx.factory.paths.loompa)  # and the company templates (13.2)
+        ensure_quality_section(
+            self.ctx.factory.paths.constitution
+        )  # older constitutions get the rules (20.1)
         Publisher(self.ctx).scan_recipes()  # a recipe committed by hand still needs approval
         if not self.ctx.dry_run:
             DeployerAgent(self.ctx).record_company()  # the founder's edits go into git

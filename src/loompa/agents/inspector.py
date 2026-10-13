@@ -36,6 +36,7 @@ from loompa.hygiene import (
 )
 from loompa.onboarding.greenfield import test_command_for
 from loompa.prompt_ab import finding_prefixes
+from loompa.quality import CODE_QUALITY_PROMPT
 from loompa.run_contract import MISSING, ContractError, RunContract, resolve
 from loompa.run_contract import install as install_deps
 from loompa.smoke import smoke
@@ -43,7 +44,8 @@ from loompa.speckit import story_dir
 from loompa.speckit.artifacts import SPEC_FOR_JUDGING, SPEC_JUDGE_ROOM, fit_sections
 from loompa.worktrees import Worktree, WorktreeManager
 
-JUDGE_SYSTEM = """<!-- role:inspector -->
+JUDGE_SYSTEM = (
+    """<!-- role:inspector -->
 You are the Inspector Loompa, the factory's quality gate. The automated checks below already ran:
 their result is a fact. Never claim that tests fail or pass against it; judge only what a test suite
 cannot tell.
@@ -89,6 +91,12 @@ cannot tell.
    first; an empty list is the normal case for a clean change. Changes inside the paths the plan
    allows are in scope.
 
+The Code quality rules below are the bar the Worker was given. A diff that breaks one of them
+gets a medium finding, anchored on the changed line that breaks it, as for any other finding.
+
+"""
+    + CODE_QUALITY_PROMPT
+    + """
 When the founder's guidance contradicts a criterion or the spec, the guidance wins: a criterion
 the founder withdrew or changed passes when the diff follows the guidance; mark it
 `"overridden": true` and say so in `reason`, never `pass: false` with a reason that says the
@@ -100,6 +108,7 @@ Respond with JSON only: {{"criteria": [{{"text": str, "pass": bool, "overridden"
 Write `reason`, `text` and `summary` in {language}, one sentence each, no stack traces; keep paths
 and quotes as they are.
 """
+)
 
 MAX_FINDINGS = 3
 SEVERITIES = ("low", "medium", "high")

@@ -26,6 +26,7 @@ from loompa.onboarding import (
     draft_constitution_from_audit,
     executive_onboarding_summary,
 )
+from loompa.quality import ensure_quality_section
 from loompa.worktrees import WorktreeManager
 from loompa.worktrees.manager import default_worktrees_dir
 
@@ -265,6 +266,7 @@ def bootstrap_factory(
 
     if overwrite_constitution or not paths.constitution.is_file():
         paths.constitution.write_text(constitution, encoding="utf-8")
+    ensure_quality_section(paths.constitution)  # the same code-quality rules every role reads
     ensure_templates(paths.loompa)
     if not paths.learnings.is_file():
         paths.learnings.write_text(LEARNINGS_HEADER, encoding="utf-8")
