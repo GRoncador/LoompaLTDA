@@ -900,6 +900,13 @@ S-094 asked the founder eight times in 24 hours, each answer leading back to the
 - **Indicador por origem no painel e CLI:** `loompa costs` relata tabela por origem; painel Financeiro (`FinanceModal.tsx`) exibe barras proporcionais, badges de tendência, links expansíveis para histórias e indicação clara de itens sem medição. Testes em `tests/test_finance.py` e `tests/test_cost_report.py`.
 - **Gráfico dinâmico e interativo no painel de finanças:** endpoint `/api/factories/{slug}/finance` e método `usage_by_day` retornam breakdown diário por origem, papel, tier e modelo; no `FinanceModal.tsx`, seletor interativo de dimensão (`Origem | Papel | Tier | Modelo | Total`), barras diárias empilhadas com paleta semântica de cores, tooltip detalhado com valores e porcentagens, e legenda com destaque interativo ao clicar nas categorias. Testes em `tests/test_store.py` e `tests/test_dashboard.py`.
 
+**2026-10-12, ADR-0050 §1 a §3 (Vault de leitura e busca determinística):**
+
+- **8 Pastas do Vault:** Vistas sobre o que a fábrica armazena (`Empresa`, `Decisões`, `Constituição`, `Especificações`, `Lições`, `Design`, `Crescimento`, `Relatórios`).
+- **Leitor de Documentos:** Modal `VaultModal.tsx` com navegação segura por pasta, renderização em Markdown com interceptação e navegação em links internos entre documentos (`resolve_link`), proteção contra path traversal.
+- **Busca Determinística (sem chamadas a modelos):** Busca por nome (substring insensível a maiúsculas e acentos) e busca por trecho exato via FTS5 SQLite com snippets destacados (`<mark>...</mark>`), com filtro opcional por pasta.
+- **CLI `loompa docs` e REST API:** Subcomandos `folders`, `list`, `read`, `search` no CLI e endpoints `/api/factories/{slug}/vault/*` no backend do painel. Testes em `tests/test_vault.py`.
+
 ## Known gaps / next steps
 
 **Since 2026-10-05 the plan is `docs/PLANO-2026-10.md`.** Its "Herdado do plano de setembro" section

@@ -321,18 +321,23 @@ def main() -> None:  # pragma: no cover - console entry
     app()
 
 
-try:  # extended commands (meeting/run/inbox/dashboard) registered when the engine is present
-    from loompa.cli import adopt as _adopt  # noqa: F401
-    from loompa.cli import chat as _chat  # noqa: F401
-    from loompa.cli import health as _health  # noqa: F401
-    from loompa.cli import models as _models  # noqa: F401
-    from loompa.cli import ops as _ops  # noqa: F401
-    from loompa.cli import prompts as _prompts  # noqa: F401
-    from loompa.cli import providers as _providers  # noqa: F401
-    from loompa.cli import publish as _publish  # noqa: F401
-    from loompa.cli import schedule as _schedule  # noqa: F401
-    from loompa.cli import setup as _setup  # noqa: F401
-    from loompa.cli import trace as _trace  # noqa: F401
-    from loompa.cli import worker as _worker  # noqa: F401
-except ImportError:  # pragma: no cover
-    pass
+# extended commands (meeting/run/inbox/dashboard) registered when the engine is present
+for _mod_name in (
+    "adopt",
+    "chat",
+    "docs",
+    "health",
+    "models",
+    "ops",
+    "prompts",
+    "providers",
+    "publish",
+    "schedule",
+    "setup",
+    "trace",
+    "worker",
+):
+    try:
+        __import__(f"loompa.cli.{_mod_name}")
+    except ImportError:  # pragma: no cover
+        pass

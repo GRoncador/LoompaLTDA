@@ -347,6 +347,34 @@ class EngineContext:
             self.store.list_messages(self.slug, limit=5000)
         ):
             n += self.memory.upsert_document(doc_id, text, kind=kind, title=title)
+        # growth pieces (plan 17, ADR-0042)
+        growth_folder = p.loompa / "design" / "growth"
+        if growth_folder.is_dir():
+            for g_dir in sorted(growth_folder.glob("G-*")):
+                if g_dir.is_dir():
+                    for gf in sorted(g_dir.glob("*.md")):
+                        n += self.memory.index_file(
+                            gf, kind="growth", doc_id=f"growth/{g_dir.name}/{gf.name}"
+                        )
+        # design visual base and approved screens (plan 15, ADR-0039)
+        design_folder = p.loompa / "design"
+        if design_folder.is_dir():
+            tokens = design_folder / "tokens.json"
+            if tokens.is_file():
+                n += self.memory.index_file(tokens, kind="design", doc_id="design/tokens.json")
+            for story_dir in sorted(design_folder.glob("S-*")):
+                approved_dir = story_dir / "approved"
+                if approved_dir.is_dir():
+                    from loompa.design import approved_html
+
+                    html = approved_html(self.root, story_dir.name)
+                    if html:
+                        n += self.memory.upsert_document(
+                            f"design/{story_dir.name}/approved.md",
+                            html,
+                            kind="design",
+                            title=f"Design {story_dir.name} (telas aprovadas)",
+                        )
         for name in ("docs", "doc", "adr", "adrs"):
             n += self.memory.index_directory(self.root / name, kind="doc", relative_to=self.root)
         for name in ("README.md", "CONTRIBUTING.md", "ARCHITECTURE.md"):

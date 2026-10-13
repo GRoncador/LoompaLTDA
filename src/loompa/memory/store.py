@@ -369,6 +369,92 @@ class MemoryStore:
                 )
             return hits
 
+    def search_excerpt(
+        self,
+        phrase: str,
+        *,
+        kinds: tuple[str, ...] | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Exact phrase match on FTS5 index (ADR-0050 §3): joins phrase words into
+        a quoted phrase, returning hits with highlighted snippets and document metadata."""
+        words = _WORD.findall(phrase.strip())
+        if not words:
+            return []
+        match = '"' + " ".join(words) + '"'
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT c.doc_id, c.kind, c.title, "
+                    "snippet(memory_fts, 0, '<mark>', '</mark>', '...', 16), c.chunk_index "
+                    "FROM memory_fts "
+                    "JOIN memory_chunks c ON c.id = memory_fts.rowid "
+                    "WHERE memory_fts MATCH ? "
+                    "ORDER BY c.doc_id, c.chunk_index",
+                    (match,),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                return []
+            seen: dict[str, dict[str, Any]] = {}
+            for doc_id, kind, title, snippet, chunk_idx in rows:
+                if kinds and kind not in kinds:
+                    continue
+                if doc_id not in seen:
+                    seen[doc_id] = {
+                        "doc_id": doc_id,
+                        "kind": kind,
+                        "title": title,
+                        "snippet": snippet,
+                        "chunk_index": chunk_idx,
+                    }
+                    if len(seen) >= limit:
+                        break
+            return list(seen.values())
+
+    def search_by_name(
+        self,
+        query: str,
+        *,
+        kinds: tuple[str, ...] | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Substring match over title and path (doc_id), case- and accent-insensitive (ADR-0050 §3)."""
+        import unicodedata
+
+        def _norm(s: str) -> str:
+            return "".join(
+                c for c in unicodedata.normalize("NFKD", s.lower()) if not unicodedata.combining(c)
+            )
+
+        q_norm = _norm(query.strip())
+        if not q_norm:
+            return []
+
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT doc_id, kind, title FROM memory_docs ORDER BY updated_at DESC"
+            ).fetchall()
+            results = []
+            for doc_id, kind, title in rows:
+                if kinds and kind not in kinds:
+                    continue
+                if q_norm in _norm(title) or q_norm in _norm(doc_id):
+                    chunk_row = self._conn.execute(
+                        "SELECT text FROM memory_chunks WHERE doc_id = ? AND chunk_index = 0",
+                        (doc_id,),
+                    ).fetchone()
+                    text = (chunk_row[0] if chunk_row else "").strip()
+                    snip = text[:200] + ("..." if len(text) > 200 else "")
+                    results.append({
+                        "doc_id": doc_id,
+                        "kind": kind,
+                        "title": title,
+                        "snippet": snip,
+                    })
+                    if len(results) >= limit:
+                        break
+            return results
+
     def _lexical(self, query: str) -> list[int]:
         match = fts_query(query)
         if not match:

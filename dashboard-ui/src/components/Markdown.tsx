@@ -5,14 +5,14 @@
 import type { ReactNode } from "react";
 import { Icon } from "./Icon";
 
-export default function Markdown({ text }: { text: string }) {
+export default function Markdown({ text, onLinkClick }: { text: string; onLinkClick?: (href: string) => void }) {
   if (!text.trim()) return <p className="text-sm text-slate-400">(ainda não gerado)</p>;
-  return <div className="max-w-3xl space-y-2 text-sm leading-relaxed text-slate-300">{blocks(text)}</div>;
+  return <div className="max-w-3xl space-y-2 text-sm leading-relaxed text-slate-300">{blocks(text, onLinkClick)}</div>;
 }
 
 const H = ["text-xl font-semibold text-slate-100", "text-lg font-semibold text-slate-100", "text-base font-semibold text-slate-200", "text-sm font-semibold text-slate-200"];
 
-function blocks(text: string): ReactNode[] {
+function blocks(text: string, onLinkClick?: (href: string) => void): ReactNode[] {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const out: ReactNode[] = [];
   let i = 0;
@@ -40,7 +40,7 @@ function blocks(text: string): ReactNode[] {
     const head = /^(#{1,6})\s+(.*)$/.exec(line);
     if (head) {
       const level = Math.min(head[1].length, 4);
-      out.push(<div key={key()} className={`${H[level - 1]} ${level <= 2 ? "mt-4 border-b border-line pb-1" : "mt-3"}`}>{inline(head[2])}</div>);
+      out.push(<div key={key()} className={`${H[level - 1]} ${level <= 2 ? "mt-4 border-b border-line pb-1" : "mt-3"}`}>{inline(head[2], onLinkClick)}</div>);
       i++;
       continue;
     }
@@ -50,7 +50,7 @@ function blocks(text: string): ReactNode[] {
     if (line.startsWith(">")) {
       const body: string[] = [];
       while (i < lines.length && lines[i].startsWith(">")) body.push(lines[i++].replace(/^>\s?/, ""));
-      out.push(<blockquote key={key()} className="border-l-2 border-slate-600 pl-3 text-slate-400">{inline(body.join(" "))}</blockquote>);
+      out.push(<blockquote key={key()} className="border-l-2 border-slate-600 pl-3 text-slate-400">{inline(body.join(" "), onLinkClick)}</blockquote>);
       continue;
     }
 
@@ -64,8 +64,8 @@ function blocks(text: string): ReactNode[] {
       out.push(
         <div key={key()} className="scroll-thin overflow-x-auto">
           <table className="w-full border-collapse text-xs">
-            <thead><tr>{header.map((c, n) => <th key={n} className="border-b border-line px-2 py-1 text-left font-semibold text-slate-200">{inline(c)}</th>)}</tr></thead>
-            <tbody>{rows.map((r, n) => <tr key={n}>{r.map((c, m) => <td key={m} className="border-b border-line/60 px-2 py-1 align-top">{inline(c)}</td>)}</tr>)}</tbody>
+            <thead><tr>{header.map((c, n) => <th key={n} className="border-b border-line px-2 py-1 text-left font-semibold text-slate-200">{inline(c, onLinkClick)}</th>)}</tr></thead>
+            <tbody>{rows.map((r, n) => <tr key={n}>{r.map((c, m) => <td key={m} className="border-b border-line/60 px-2 py-1 align-top">{inline(c, onLinkClick)}</td>)}</tr>)}</tbody>
           </table>
         </div>,
       );
@@ -84,10 +84,10 @@ function blocks(text: string): ReactNode[] {
           box ? (
             <li key={items.length} className={`flex gap-2 ${box[1] === " " ? "" : "text-slate-500"}`}>
               <span className={box[1] === " " ? "text-slate-500" : "text-emerald-400"}>{box[1] === " " ? <Icon name="square" className="h-4 w-4" /> : <Icon name="checkSquare" className="h-4 w-4" />}</span>
-              <span className={box[1] === " " ? "" : "line-through decoration-slate-600"}>{inline(body.slice(box[0].length))}</span>
+              <span className={box[1] === " " ? "" : "line-through decoration-slate-600"}>{inline(body.slice(box[0].length), onLinkClick)}</span>
             </li>
           ) : (
-            <li key={items.length} className="ml-4 list-item list-disc">{inline(body)}</li>
+            <li key={items.length} className="ml-4 list-item list-disc">{inline(body, onLinkClick)}</li>
           ),
         );
         i++;
@@ -100,13 +100,13 @@ function blocks(text: string): ReactNode[] {
 
     const body: string[] = [];
     while (i < lines.length && lines[i].trim() && !bullet.test(lines[i]) && !lines[i].startsWith("#") && !lines[i].startsWith("```") && !lines[i].startsWith(">")) body.push(lines[i++]);
-    out.push(<p key={key()}>{inline(body.join(" "))}</p>);
+    out.push(<p key={key()}>{inline(body.join(" "), onLinkClick)}</p>);
   }
   return out;
 }
 
 /** Inline marks, innermost last so a `code` span is never re-parsed: code, bold, italic, link. */
-function inline(text: string): ReactNode[] {
+function inline(text: string, onLinkClick?: (href: string) => void): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*|_[^_]+_)|(\[[^\]]+\]\([^)]+\))/g;
   let last = 0;
@@ -118,7 +118,24 @@ function inline(text: string): ReactNode[] {
     else if (tok.startsWith("**")) out.push(<b key={out.length} className="font-semibold text-slate-100">{tok.slice(2, -2)}</b>);
     else if (tok.startsWith("[")) {
       const [, label, href] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok)!;
-      out.push(<a key={out.length} href={href} target="_blank" rel="noreferrer" className="text-brand hover:underline">{label}</a>);
+      const isExternal = href.startsWith("http://") || href.startsWith("https://") || href.startsWith("mailto:");
+      if (onLinkClick && !isExternal) {
+        out.push(
+          <a
+            key={out.length}
+            href={href}
+            onClick={(e) => {
+              e.preventDefault();
+              onLinkClick(href);
+            }}
+            className="cursor-pointer text-brand hover:underline"
+          >
+            {label}
+          </a>,
+        );
+      } else {
+        out.push(<a key={out.length} href={href} target="_blank" rel="noreferrer" className="text-brand hover:underline">{label}</a>);
+      }
     } else out.push(<i key={out.length} className="text-slate-200">{tok.slice(1, -1)}</i>);
     last = m.index + tok.length;
   }

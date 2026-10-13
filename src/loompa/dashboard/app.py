@@ -1598,6 +1598,50 @@ def create_app(
     def events(slug: str, after: int = 0, limit: int = 200) -> list[dict[str, Any]]:
         return hub.get(slug).ctx.store.events_since(after, limit=limit, factory=slug)
 
+    # ----------------------------------------------------------------- vault (ADR-0050)
+    @app.get("/api/factories/{slug}/vault/folders")
+    def vault_folders(slug: str) -> list[dict[str, Any]]:
+        from loompa.vault import Vault
+
+        ctx = hub.get(slug).ctx
+        return Vault(ctx).list_folders()
+
+    @app.get("/api/factories/{slug}/vault/documents")
+    def vault_documents(slug: str, folder: str | None = None) -> list[dict[str, Any]]:
+        from loompa.vault import Vault
+
+        ctx = hub.get(slug).ctx
+        return Vault(ctx).list_documents(folder=folder if folder != "all" else None)
+
+    @app.get("/api/factories/{slug}/vault/document")
+    def vault_document(slug: str, id: str) -> dict[str, Any]:
+        from loompa.vault import Vault
+
+        ctx = hub.get(slug).ctx
+        try:
+            return Vault(ctx).read_document(id)
+        except FileNotFoundError:
+            raise HTTPException(404, f"documento {id} não encontrado") from None
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/factories/{slug}/vault/search")
+    def vault_search(
+        slug: str, q: str = "", mode: str = "name", folder: str | None = None
+    ) -> list[dict[str, Any]]:
+        from loompa.vault import Vault
+
+        ctx = hub.get(slug).ctx
+        return Vault(ctx).search(q, mode=mode, folder=folder)
+
+    @app.get("/api/factories/{slug}/vault/resolve-link")
+    def vault_resolve_link(slug: str, current_id: str, href: str) -> dict[str, Any]:
+        from loompa.vault import Vault
+
+        ctx = hub.get(slug).ctx
+        resolved = Vault(ctx).resolve_link(current_id, href)
+        return {"target": resolved}
+
     # ------------------------------------------------------------- websocket
     @app.websocket("/ws")
     async def ws(websocket: WebSocket, factory: str | None = None) -> None:

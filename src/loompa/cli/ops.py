@@ -13,7 +13,6 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from loompa.cli.main import app, resolve_factory
 from loompa.comms import FounderAnswer, MessageKind
 from loompa.engine import KANBAN_COLUMNS, EngineContext, Scheduler, Stage, kanban_column
 from loompa.engine.lock import EngineLock, EngineRefused
@@ -21,14 +20,6 @@ from loompa.factory import Factory
 from loompa.llm import ModelRouter
 from loompa.sprints import SprintBoard, SprintError, SprintStatus
 from loompa.store import Store
-
-console = Console()
-inbox_app = typer.Typer(help="Caixa de Entrada do Founder (decisões em lote).")
-app.add_typer(inbox_app, name="inbox")
-memory_app = typer.Typer(help="Memória organizacional (RAG local).")
-app.add_typer(memory_app, name="memory")
-sprint_app = typer.Typer(help="Sprints: lotes de histórias que a fábrica executa juntos.")
-app.add_typer(sprint_app, name="sprint")
 
 
 def build_context(f: Factory, *, dry_run: bool = False) -> EngineContext:
@@ -41,6 +32,17 @@ def build_context(f: Factory, *, dry_run: bool = False) -> EngineContext:
             f.config, providers=dict.fromkeys(f.config.providers, provider) | {"dry-run": provider}
         )
     return EngineContext.build(f, router=router, dry_run=dry_run)
+
+
+from loompa.cli.main import app, resolve_factory  # noqa: E402
+
+console = Console()
+inbox_app = typer.Typer(help="Caixa de Entrada do Founder (decisões em lote).")
+app.add_typer(inbox_app, name="inbox")
+memory_app = typer.Typer(help="Memória organizacional (RAG local).")
+app.add_typer(memory_app, name="memory")
+sprint_app = typer.Typer(help="Sprints: lotes de histórias que a fábrica executa juntos.")
+app.add_typer(sprint_app, name="sprint")
 
 
 def print_runtime_status(f: Factory, out: Console) -> None:

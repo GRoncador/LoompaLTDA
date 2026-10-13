@@ -53,9 +53,10 @@ const PATHS: Record<IconName, React.ReactNode> = {
   maximize: <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />,
   minimize: <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />,
   shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
+  bookOpen: <><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></>,
 };
 
-export type IconName = "lightbulb" | "calendar" | "clipboard" | "wrench" | "search" | "pin" | "inbox" | "pause" | "stop" | "play" | "mic" | "check" | "x" | "palette" | "puzzle" | "lock" | "unlock" | "flag" | "wallet" | "compass" | "megaphone" | "image" | "building" | "message" | "bug" | "user" | "smile" | "settings" | "flask" | "brain" | "refresh" | "rocket" | "ban" | "sparkles" | "barChart" | "globe" | "key" | "edit" | "star" | "arrowUp" | "square" | "checkSquare" | "landmark" | "radio" | "filterEye" | "chevronLeft" | "chevronRight" | "chevronsLeft" | "chevronsRight" | "maximize" | "minimize" | "shield";
+export type IconName = "lightbulb" | "calendar" | "clipboard" | "wrench" | "search" | "pin" | "inbox" | "pause" | "stop" | "play" | "mic" | "check" | "x" | "palette" | "puzzle" | "lock" | "unlock" | "flag" | "wallet" | "compass" | "megaphone" | "image" | "building" | "message" | "bug" | "user" | "smile" | "settings" | "flask" | "brain" | "refresh" | "rocket" | "ban" | "sparkles" | "barChart" | "globe" | "key" | "edit" | "star" | "arrowUp" | "square" | "checkSquare" | "landmark" | "radio" | "filterEye" | "chevronLeft" | "chevronRight" | "chevronsLeft" | "chevronsRight" | "maximize" | "minimize" | "shield" | "bookOpen";
 
 export function Icon({ name, className = "h-4 w-4" }: { name: IconName; className?: string }) {
   return (
