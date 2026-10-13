@@ -22,11 +22,18 @@ from loompa.design import approved_html
 from loompa.duplication import duplication_issues
 from loompa.engine.state import Autonomy, StoryKind, StoryState
 from loompa.finance.story_cap import over_cap, story_spent
-from loompa.hygiene import cited_criteria, covered, new_files, scan_diff, tests_to_trim
+from loompa.hygiene import (
+    cited_criteria,
+    covered,
+    new_files,
+    scan_diff,
+    tests_to_trim,
+    weakened_tests,
+)
 from loompa.llm import EnginePaused, Message
 from loompa.llm.router import TIER_ABOVE
 from loompa.prompt_ab import prompt_for
-from loompa.quality import CODE_QUALITY_PROMPT
+from loompa.quality import CODE_QUALITY_PROMPT, VISUAL_RULE
 from loompa.run_contract import CONTRACT
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import (
@@ -461,6 +468,8 @@ class WorkerAgent(LoompaAgent):
         dirty = [
             *scan_diff(task_diff, state.allowed_paths or None),
             *duplication_issues(wt.path, task_diff),
+            # the whole story: an earlier task's test weakened by a later one is found here (20.6)
+            *weakened_tests(self._story_diff(wt)),
         ]
         residue = sorted(
             p for p in task_aci.test_residue | aci.test_residue if (wt.path / p).exists()
@@ -949,12 +958,14 @@ class WorkerAgent(LoompaAgent):
         # Only the task-specific part changes per call.
         # a live prompt experiment (ADR-0035) gives a share of the stories a variant of the rules
         system, prompt_arm = prompt_for(self.ctx, state, "worker.SYSTEM", SYSTEM)
+        screens = approved_html(self.ctx.root, state.story_id)
         stable = (
             system.format(language=self.language)
             + f"\n## Story {state.story_id} — {state.title}\n\n## Allowed paths\n{json.dumps(state.allowed_paths, ensure_ascii=False)}\n\n"
             f"## Spec\n{fit_sections(spec, SPEC_ROOM, SPEC_FOR_BUILDING)}\n\n"
             f"## Plan\n{fit_sections(plan, PLAN_ROOM, PLAN_FOR_BUILDING)}\n\n"
-            + approved_html(self.ctx.root, state.story_id)
+            + (f"\n{VISUAL_RULE}\n" if screens else "")
+            + screens
             + f"{self.grounding(3000)}\n"
             + (
                 f"\n## Repository outline (at the start of this run)\n{outline}\n"

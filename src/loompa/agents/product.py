@@ -12,6 +12,7 @@ from __future__ import annotations
 from loompa.agents.base import EXPLORE_HINT, AgentResult, LoompaAgent
 from loompa.dependencies import delivered_brief
 from loompa.engine.state import StoryState
+from loompa.spec_rules import NFR_RULE, REGRESSION_RULE, SIZE_RULE
 from loompa.speckit import SpecArtifacts, story_dir
 from loompa.speckit.artifacts import DEPENDENCY_ROOM, SPEC_FOR_DEPENDENTS, fit_sections
 
@@ -27,9 +28,11 @@ Rules:
   behaviour has values (this input gives that result, a limit as a number). Why: the tests are
   written from the criteria, and a criterion without its example becomes a test of whatever the
   code happens to do.
-- `nfrs`: only the non-functional requirements this story really has (latency ceiling, query
-  limits / no N+1, security and authorization, data volume). A small change usually has none:
-  leave it empty rather than invent one.
+- `nfrs`: the non-functional requirements the story has (latency ceiling, query limits / no N+1,
+  security and authorization, data volume), under the rule below.
+""" + NFR_RULE + """
+""" + REGRESSION_RULE + """
+""" + SIZE_RULE + """
 - `edge_cases`: invalid input, empty and limit values, failure or concurrency paths; every edge
   case you list is also covered by an acceptance criterion.
 - `entities`: only when the story involves data: each entity, what it represents and its key

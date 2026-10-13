@@ -72,7 +72,11 @@ Plan in this order:
    named after what it tests and so the test runner finds it,
    never appended to an existing test file; an existing one changes only where its own tests
    change. Why: parallel stories appending to the same file conflicted at every merge, and the
-   Worker re-reads a long file on every task. Test behaviour, by risk: each acceptance criterion,
+   Worker re-reads a long file on every task. Setup that more than one test file needs (a fake, a
+   fixture, a builder) lives once, in the project's shared test helpers (`conftest.py` or a helpers
+   module, named in `files` when the plan creates it); a new test file imports it and never copies
+   it. Why: the same fake copied into nineteen files is the cost the reviewer measures. Test
+   behaviour, by risk: each acceptance criterion,
    plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
    one past it, invalid input) — that is where bugs live (an external code read with the wrong
    meaning, a number written in another locale's format). Leave out what costs and protects nothing: the same path repeated with other values, an

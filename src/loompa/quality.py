@@ -45,6 +45,17 @@ CODE_QUALITY_PROMPT = (
     + "\n"
 )
 
+# The visual half of the same bar (plan 20.10): an approved screen is checked by comparison, and the
+# comparison cannot tell a fixed layout from a moved one. The rule goes to the Worker of a story that
+# has approved screens, in the words the comparison's reviewer uses.
+VISUAL_RULE = (
+    "## Approved screens (the comparison checks the page against them)\n"
+    "- When the page differs from its approved screen, change the code until it matches. Never move, "
+    "resize, hide or cut a layout element, nor change the data a screen shows, only to pass a check "
+    "(a size test, a browser look, a layout check): fix the cause, or say it cannot be done. Why: a "
+    "screen moved to pass the look is the approved one only on paper.\n"
+)
+
 # Matches the section from its heading to the next level-two heading (or the end of the file).
 _SECTION = re.compile(rf"^{re.escape(CODE_QUALITY_HEADING)}\s*$.*?(?=^## |\Z)", re.M | re.S)
 _LESSONS = "## 7. Lições incorporadas"

@@ -178,6 +178,8 @@ async def test_waived_verdict_asks_the_founder(factory: Factory, answer: str):
     calls = {"inspector": 0}
 
     def inspector(model: str, messages: list[Message]) -> Any:
+        if "## Finding\n" in messages[-1].content:  # the second reading (plan 20.7): it confirms
+            return json.dumps({"confirmed": True, "reason": "confirmado"})
         calls["inspector"] += 1
         findings = (  # it survives the Worker's self-healing round, so the founder decides
             [

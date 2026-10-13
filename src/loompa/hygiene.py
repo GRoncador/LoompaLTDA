@@ -335,6 +335,42 @@ def render(issues: list[HygieneIssue], *, limit: int = 8) -> str:
 
 # ------------------------------------------------------------------------ test evidence
 
+_ASSERT_LINE = re.compile(r"\bassert\b|\bexpect\(|\.should\b|pytest\.raises|self\.assert")
+
+
+def weakened_tests(diff: str) -> list[HygieneIssue]:
+    """Tests the diff makes weaker (plan 20.6): a test file deleted whole, or one that loses more
+    assertions than it gains. An earlier task's test silently weakened is the Worker's to restore,
+    or to explain. Warnings: a renamed or rewritten check can be right, and the reader decides."""
+    issues: list[HygieneIssue] = []
+    for f in _files(diff):
+        if not is_test_path(f.path):
+            continue
+        if f.deleted:
+            issues.append(
+                HygieneIssue(
+                    f.path,
+                    "test_deleted",
+                    False,
+                    "the test file was deleted with its checks: keep what it checked somewhere, or "
+                    "say why it no longer applies",
+                )
+            )
+            continue
+        removed = sum(1 for line in f.removed or [] if _ASSERT_LINE.search(line))
+        added = sum(1 for line in f.added or [] if _ASSERT_LINE.search(line))
+        if removed > added:
+            issues.append(
+                HygieneIssue(
+                    f.path,
+                    "assertions_removed",
+                    False,
+                    f"{removed - added} assertion(s) removed and not replaced: a test that asserts "
+                    "less checks less; restore them, or say why the behaviour no longer needs them",
+                )
+            )
+    return issues
+
 _TEST_DEF = re.compile(r"^\s*(async\s+)?def\s+test_\w*\(|^\s*(it|test)\(\s*['\"`]")
 _ASSERTS = re.compile(r"\bassert\b|\bassert\w*\(|pytest\.raises|\bexpect\(|\.should\b|self\.fail\(")
 _TAUTOLOGY = re.compile(

@@ -104,6 +104,7 @@ from loompa.llm.router import TIER_ABOVE
 from loompa.plan_check import PlanReport, check_plan, record_tasks, records_in_criteria
 from loompa.reuse import REUSE_KEY
 from loompa.risk import needs_preflight, touches_infra, touches_security
+from loompa.spec_rules import spec_problems
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import TaskItem
 from loompa.sprints import SprintBoard
@@ -650,6 +651,19 @@ async def node_spec(ctx: EngineContext, state: StoryState) -> StoryState:
 async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
     """Product Owner reviews the spec ("No Invention" gate). One rewrite round at most; after
     that the concerns travel with the story instead of holding the line."""
+    # what code can see goes back first, at no model cost (plan 20.8): cut-off text, an edge case
+    # with no criterion, a cited library nobody declares
+    spec_file = story_dir(ctx.root, state.story_id).spec
+    problems = spec_problems(ctx.root, spec_file.read_text(encoding="utf-8")) if spec_file.is_file() else []
+    if problems and state.spec_review_rounds < 1:
+        state.spec_review_rounds += 1
+        state.hand_off(
+            "The spec was refused by the automatic checks. Fix exactly these, keeping the rest: "
+            + "; ".join(problems[:6]),
+            phase="spec_review",
+        )
+        ctx.emit("spec.checked", story_id=state.story_id, problems=problems[:6])
+        return goto(state, "spec")
     review = await ProductOwnerAgent(ctx).review_spec(state)
     state.spec_review_rounds += 1
     if not review.ok and state.spec_review_rounds < 2:
@@ -1328,11 +1342,30 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
         serious = [f for f in findings if f.get("severity") == "high"] or findings
         detail = "; ".join(str(f.get("text", ""))[:160] for f in serious[:3])
         if not state.extra.get(SELFHEAL_KEY) and "dev" in state.route:
-            # one focused Worker round on the serious findings before the founder is asked
+            # a second reading before anyone is sent back for it (plan 20.7): a finding the code
+            # does not bear out goes to the register, and the story ships as CONCERNS
+            confirmed = await InspectorAgent(ctx).confirm_findings(state, wt, serious)
+            if not confirmed:
+                state.learnings.append(
+                    {
+                        "kind": "opportunity",
+                        "title": "Achado alto do Inspector não confirmado na segunda leitura",
+                        "process": True,  # the reviewer's reading, not the product (ADR-0037 §8)
+                        "detail": detail[:500],
+                    }
+                )
+                ctx.emit("story.finding_unconfirmed", story_id=state.story_id, findings=len(serious))
+                return advance(state)
             state.extra[SELFHEAL_KEY] = True
-            state.failure_history.append("Inspector found (high severity): " + detail)
-            ctx.emit("story.self_healing", story_id=state.story_id, findings=len(serious))
-            return goto(state, "dev")
+            state.failure_history.append(
+                "Inspector found (high severity): "
+                + "; ".join(str(f.get("text", ""))[:160] for f in confirmed[:3])
+                + " (confirmed on a second reading)"
+            )
+            ctx.emit("story.self_healing", story_id=state.story_id, findings=len(confirmed))
+            # two confirmed high findings mean the plan is wrong, not one edit (plan 20.7)
+            back = "plan" if len(confirmed) >= 2 and "plan" in state.route else "dev"
+            return goto(state, back)
         msg = FounderMessage(
             factory=ctx.slug,
             story_id=state.story_id,
