@@ -103,3 +103,13 @@ option is `sprint` for bugs and `backlog` for the rest.
 * `stories` rows of existing factories keep working; the new `sprints` table is created on open.
 * Unverified: the OpenCode permission patterns have not been run against a real `opencode`
   install (see ADR-0007); the Loompa-side guard does not depend on them.
+
+## Emenda (Fase 20, ADR-0056 §3)
+
+Kaizen findings no longer all become cards at capture. The urgent lane (a bug, or a high finding, that
+the Architect confirms in the code as one a user would meet, or that a running-sprint card needs first)
+becomes a card at once through the Product Owner's triage. Every other finding is registered and judged
+once at the sprint's close, where the Architect reads the batch with the code as it stands; the Product
+Owner only drafts the cards that pass. Nothing is lost: a refused finding keeps its verdict in the
+register. Authority is unchanged: only `ProductOwnerAgent` writes a card, and the sprint close is a
+backlog write only through it.

@@ -86,3 +86,11 @@ prompt.
 - Sprint windows can overlap (SP-001 and SP-002 in `contas` did), so the same event can count in both.
 - Not verified yet: the provisional trace thresholds (Sprint 2), and whether the fixes of Fase 8.5 move
   the signals as expected.
+
+## Emenda (Fase 20, ADR-0056 §3, plan 20.14)
+
+Process findings that the agents notice (how a story went, the factory's own records) no longer stop at
+the register. They are recorded as `flow.observed` events and become the health book's
+`flow.observed_by_agent` findings: provisional, with the observing agent, the count and the stories, in
+the factory tab and in the improvements export. They are marked as hypotheses next to the signals
+measured in code, and they are not cards.

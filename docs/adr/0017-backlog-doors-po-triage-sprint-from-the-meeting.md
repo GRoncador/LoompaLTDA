@@ -121,3 +121,9 @@ founder has the last word.
 - Unverified against a real model: the four new prompts (triage of a request, triage of findings,
   proposal, ranking) and the briefing. `contas` Sprint 2 opens with this meeting and exercises all
   of them; the decisions here are meant to be judged there.
+
+## Emenda (Fase 20, ADR-0056 §3)
+
+§1, the Kaizen bullet, is amended: "Still automatic and immediate" now applies to the urgent lane only.
+The triage of the batch lane runs at the sprint's close, once for the whole batch, and it is still a
+Product Owner's reading before any card exists. A finding is never filed unread.

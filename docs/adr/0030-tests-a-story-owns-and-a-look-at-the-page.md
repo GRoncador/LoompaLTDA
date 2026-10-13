@@ -114,3 +114,11 @@ message, while still forbidding claims about appearance.
   answer is a narrower selector, not removing the rule.
 - Not done: a vision model reading the screenshot against the criteria. Geometry covers the defects
   seen so far, and those models misjudge fine positions. The founder sees the images either way.
+
+## Emenda (Fase 20, ADR-0056 §1, plan 20.4)
+
+The rule "one test file per story" stays. Setup that more than one test file needs (a fake, a fixture, a
+builder) now lives once, in the project's shared test helpers (`conftest.py` or a helpers module), which
+the plan names in its files when it creates them. A new test file imports that module and never copies
+it. The copies are measured (ADR-0056 §4): a helper the diff defines that two or more other test files
+already define is a finding. The look at the page is unchanged.
