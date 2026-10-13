@@ -42,7 +42,10 @@ def test_story_kind_and_story_marker_enums():
     assert {k.value for k in StoryKind} == {"code", "bugfix", "design", "docs", "research"}
     assert StoryKind.CODE == "code"
     assert StoryKind.FEATURE == "code"
-    assert {m.value for m in StoryMarker} == {"schema", "security", "infra", "debt"}
+    # ADR-0052 §2 set four; ADR-0055 adds the owners' markers: personal, study, analytics
+    assert {m.value for m in StoryMarker} == {
+        "schema", "security", "infra", "debt", "personal", "study", "analytics",
+    }
     # Legacy kinds are no longer members of StoryKind
     for legacy in ("infra", "security", "upkeep", "debt"):
         assert legacy not in {k.value for k in StoryKind}

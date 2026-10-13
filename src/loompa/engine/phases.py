@@ -54,6 +54,8 @@ def phase_stage(name: str, kind: StoryKind | str | None = None) -> Stage:
             return Stage.DEV
         if name == "design_review":
             return Stage.REVIEW
+    if k in (StoryKind.CODE, StoryKind.BUGFIX) and name in ("research", "report"):
+        return Stage.SPEC  # a study before the spec is planning, not execution (ADR-0055 §2)
     return PHASES[name].stage if name in PHASES else Stage.BACKLOG
 
 
@@ -82,7 +84,8 @@ def has_route(kind: StoryKind | str, markers: list[str] | set[str] | None = None
     if k in (StoryKind.RESEARCH, StoryKind.DESIGN, StoryKind.DOCS):
         if any(marker in m for marker in ("schema", "infra")):
             return False
-    return True
+    # analytics is research: it measures and reports, and Metrics owns it (ADR-0055 §3)
+    return not ("analytics" in m and k != StoryKind.RESEARCH)
 
 
 def autonomy_for(complexity: Complexity | str, setting: str = "auto") -> Autonomy:
@@ -119,6 +122,28 @@ def with_design(route: list[str]) -> list[str]:
     return [*route[:i], *DESIGN_PHASES, *route[i:]]
 
 
+STUDY_PHASES = ["research", "report"]
+COMPLIANCE_PHASE = "compliance_review"
+
+
+def with_study(route: list[str]) -> list[str]:
+    """A study before the spec (ADR-0055 §2): the Analyst researches and writes research.md, and
+    the spec is written with it in front of the author. Only routes that have a spec get one."""
+    if "spec" not in route or "research" in route:
+        return route
+    i = route.index("intake") + 1 if "intake" in route else 0
+    return [*route[:i], *STUDY_PHASES, *route[i:]]
+
+
+def with_compliance(route: list[str]) -> list[str]:
+    """Compliance reviews the spec of a story that touches personal data, right after the spec's
+    own review and before the plan (ADR-0055 §1). The consumer is the plan, so it reads first."""
+    if COMPLIANCE_PHASE in route or "spec_review" not in route:
+        return route
+    i = route.index("spec_review") + 1
+    return [*route[:i], COMPLIANCE_PHASE, *route[i:]]
+
+
 def build_route(
     kind: StoryKind | str,
     complexity: Complexity | str = Complexity.STANDARD,
@@ -134,17 +159,24 @@ def build_route(
     if kind == StoryKind.RESEARCH:
         return list(RESEARCH_ROUTE)
     if kind == StoryKind.DESIGN:
-        return list(DESIGN_ROUTE)
-    if kind == StoryKind.DOCS:
-        return list(DOCS_ROUTE)
-
-    route = list(BASE_ROUTE)
-    # Every story with a spec keeps spec_review (ADR-0052 §3, ADR-0053 §4).
-    if (autonomy is not None and Autonomy(autonomy) == Autonomy.PREFLIGHT) or any(
-        k in m for k in ("schema", "security", "infra")
-    ):
-        route = with_preflight(route)
-    return with_design(route) if design else route
+        route = list(DESIGN_ROUTE)
+    elif kind == StoryKind.DOCS:
+        route = list(DOCS_ROUTE)
+    else:
+        route = list(BASE_ROUTE)
+        # Every story with a spec keeps spec_review (ADR-0052 §3, ADR-0053 §4).
+        if (autonomy is not None and Autonomy(autonomy) == Autonomy.PREFLIGHT) or any(
+            k in m for k in ("schema", "security", "infra")
+        ):
+            route = with_preflight(route)
+        if design:
+            route = with_design(route)
+    # the owners of the markers (ADR-0055) apply to every route that has a spec
+    if "personal" in m:
+        route = with_compliance(route)
+    if "study" in m:
+        route = with_study(route)
+    return route
 
 
 # Legacy stories (persisted before routes existed) resume from their kanban stage.

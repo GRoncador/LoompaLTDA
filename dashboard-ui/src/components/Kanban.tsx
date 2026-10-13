@@ -307,6 +307,9 @@ const MARKER_STYLE: Record<string, string> = {
   security: "bg-red-950/80 text-red-300 border border-red-800/60",
   infra: "bg-cyan-950/80 text-cyan-300 border border-cyan-800/60",
   debt: "bg-amber-950/80 text-amber-300 border border-amber-800/60",
+  personal: "bg-teal-950/80 text-teal-300 border border-teal-800/60",
+  study: "bg-violet-950/80 text-violet-300 border border-violet-800/60",
+  analytics: "bg-sky-950/80 text-sky-300 border border-sky-800/60",
 };
 
 function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, deps }: { deps?: Map<string, StoryCard>; epicName?: string; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {

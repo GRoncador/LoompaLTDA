@@ -102,9 +102,7 @@ not expected: the listing is checked first.
    - Columns: `Backlog` → `Planejamento` → `Execução` → `Revisão` → `Aprovação` → `Concluído`.
    - Compact phase tags on cards (`dev`, `QA`, `spec`, `plano`, `pesq.`, `relat.`, `rev. req`, etc.) with `cursor-help` and complete descriptions shown in hover tooltips.
 
-## Not done, on purpose
+## Not done, on purpose (superseded in part by ADR-0055)
 
-- A Compliance reviewer on every personal-data story. It is a reviewer of the spec, called when the
-  spec or the plan touches personal data (its tool profile is memory only; it gets the data flow
-  from the plan).
-- Metrics as owner of analytics stories. It waits for the first analytics story.
+- ~~A Compliance reviewer on every personal-data story.~~ Built in ADR-0055 §1 (marker `personal`).
+- ~~Metrics as owner of analytics stories.~~ Built in ADR-0055 §3 (marker `analytics`, research route).

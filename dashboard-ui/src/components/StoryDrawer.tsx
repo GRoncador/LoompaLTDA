@@ -72,7 +72,7 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
                 <span className="flex flex-wrap gap-1">
                   {st.markers.map((m: string) => (
                     <span key={m} className="chip bg-slate-800 text-slate-200">
-                      {m}
+                      {MARKER_LABEL[m] ?? m}
                     </span>
                   ))}
                 </span>
@@ -165,6 +165,15 @@ const KIND_LABEL: Record<string, string> = {
   security: "segurança",
   docs: "documentação",
   upkeep: "manutenção",
+};
+const MARKER_LABEL: Record<string, string> = {
+  schema: "schema",
+  security: "segurança",
+  infra: "infraestrutura",
+  debt: "débito técnico",
+  personal: "dado pessoal",
+  study: "estudo prévio",
+  analytics: "analytics",
 };
 const COMPLEXITY_LABEL: Record<string, string> = { SIMPLE: "simples", STANDARD: "padrão", COMPLEX: "complexa" };
 /** Opens this delivery on localhost, from its own folder, before the founder decides. */

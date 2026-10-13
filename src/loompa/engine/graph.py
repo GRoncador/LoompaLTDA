@@ -22,10 +22,12 @@ from typing import Any
 from loompa.agents import (
     AnalystAgent,
     ArchitectAgent,
+    ComplianceAgent,
     DeployerAgent,
     InspectorAgent,
     KaizenAgent,
     MasterAgent,
+    MetricsAgent,
     OpenCodeWorker,
     ProductAgent,
     ProductOwnerAgent,
@@ -664,6 +666,29 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             }
         )
     ctx.emit("spec.approved", story_id=state.story_id, rounds=state.spec_review_rounds)
+    return advance(state)
+
+
+async def node_compliance_review(ctx: EngineContext, state: StoryState) -> StoryState:
+    """Compliance reviews the spec of a story that touches personal data (ADR-0055 §1). Like the
+    Product Owner's spec review: one rewrite round at most, then the concerns travel with the story."""
+    review = await ComplianceAgent(ctx).review_spec(state)
+    state.compliance_review_rounds += 1
+    if not review.ok and state.compliance_review_rounds < 2:
+        state.hand_off(review.summary, phase="compliance_review")
+        ctx.emit("compliance.rejected", story_id=state.story_id, issues=review.summary[:500])
+        return goto(state, "spec")
+    if not review.ok:
+        state.review_notes = (state.review_notes + "\n" + review.summary).strip()
+        state.learnings.append(
+            {
+                "kind": "opportunity",
+                "title": "Spec seguiu com ressalvas de dado pessoal",
+                "process": True,  # about how the story went, not the product (ADR-0037 §8)
+                "detail": review.summary[:500],
+            }
+        )
+    ctx.emit("compliance.approved", story_id=state.story_id, rounds=state.compliance_review_rounds)
     return advance(state)
 
 
@@ -1785,8 +1810,10 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
 
 
 async def node_research(ctx: EngineContext, state: StoryState) -> StoryState:
-    """The Analyst researches the request (repository, memory and, when configured, the web)."""
-    res = await AnalystAgent(ctx).investigate(state)
+    """The Analyst researches the request (repository, memory and, when configured, the web). An
+    analytics story is Metrics' (ADR-0055 §3): the product's own data, no web."""
+    agent = MetricsAgent if "analytics" in state.markers else AnalystAgent
+    res = await agent(ctx).investigate(state)
     if res.blocked_reason:
         return await block(
             ctx,
@@ -1801,7 +1828,8 @@ async def node_research(ctx: EngineContext, state: StoryState) -> StoryState:
 
 async def node_report(ctx: EngineContext, state: StoryState) -> StoryState:
     """The Analyst writes the executive research report from the gathered findings."""
-    res = await AnalystAgent(ctx).report(state)
+    agent = MetricsAgent if "analytics" in state.markers else AnalystAgent
+    res = await agent(ctx).report(state)
     if res.blocked_reason:
         return await block(
             ctx,
@@ -2015,6 +2043,15 @@ register(
         Stage.SPEC,
         owner="product_owner",
         description="No Invention gate",
+    )
+)
+register(
+    Phase(
+        "compliance_review",
+        node_compliance_review,
+        Stage.SPEC,
+        owner="compliance",
+        description="personal data in the spec: LGPD basis, retention, access, transfers (ADR-0055)",
     )
 )
 register(Phase("plan", node_plan, Stage.PLAN, owner="architect", reviewer="product_owner"))

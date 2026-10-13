@@ -74,6 +74,9 @@ class StoryMarker(StrEnum):
     SECURITY = "security"
     INFRA = "infra"
     DEBT = "debt"
+    PERSONAL = "personal"  # touches personal data: Compliance reviews the spec (ADR-0055 §1)
+    STUDY = "study"  # needs outside facts before the spec: the Analyst researches first (§2)
+    ANALYTICS = "analytics"  # measures product usage: a research story owned by Metrics (§3)
 
 
 STORY_KIND_PREFIX: dict[StoryKind, str] = {
@@ -174,6 +177,7 @@ class StoryState(BaseModel):
     plan_review_rounds: int = 0
     research_review_rounds: int = 0
     docs_review_rounds: int = 0
+    compliance_review_rounds: int = 0
     qa_verdict: QAVerdict | None = None
     qa_findings: list[dict[str, str]] = Field(default_factory=list)  # {id, severity, text}
     pr_url: str | None = None

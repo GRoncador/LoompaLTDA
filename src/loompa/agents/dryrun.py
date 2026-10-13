@@ -295,6 +295,27 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                 )
             ]
         return [ToolCall("c2", "done", {"summary": f"'{title}' registrada (simulação)"})]
+    if role == "compliance" and "Compliance Loompa of an autonomous" in messages[0].content:
+        return json.dumps(
+            {
+                "personal_data": [],
+                "required": [],
+                "concerns": [],
+                "summary": "Simulação: revisão de dado pessoal sem achados reais.",
+            }
+        )
+    if role == "metrics" and "Metrics Loompa of an autonomous" in messages[0].content:
+        return json.dumps(
+            {
+                "question": title,
+                "summary": f"Análise simulada do Metrics para: {title}.",
+                "findings": [{"text": "Achado simulado, sem dados reais.", "sources": []}],
+                "recommendation": "Repetir com o modelo real sobre o modelo de dados do produto.",
+                "limitations": ["Simulação: nenhum dado foi consultado."],
+                "follow_ups": [],
+                "needs_decision": False,
+            }
+        )
     if role == "analyst":
         return json.dumps(
             {

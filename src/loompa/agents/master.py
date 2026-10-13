@@ -235,7 +235,12 @@ decides which phases it goes through and how strong the models working on it are
 - markers: list of risk/nature flags that apply: "schema" (touches database schema, tables, migrations),
   "security" (touches authentication, authorization, payment, personal data, credentials),
   "infra" (touches deployment, CI/CD, build tools, server environment),
-  "debt" (technical cleanup, refactoring without behavioural change). An empty list [] if none apply.
+  "debt" (technical cleanup, refactoring without behavioural change),
+  "personal" (stores or shows personal data of people: name, contact, documents, location, behaviour;
+  a compliance review of the spec follows), "study" (needs facts from outside the repository before
+  the spec can be written: a law, a provider's terms, a market or a competitor),
+  "analytics" (measures how the product's users behave: a research story, not code).
+  An empty list [] if none apply.
 - complexity: SIMPLE = one obvious change, one or two files, no design decision; COMPLEX = touches
   several modules, needs architecture or product judgement, or has security or data-migration
   risk; otherwise STANDARD. When unsure between two levels, choose STANDARD.
@@ -244,7 +249,7 @@ decides which phases it goes through and how strong the models working on it are
   fixes with no visible change. Why: a story with a screen gets its screens drawn and approved
   before code.
 Respond with JSON only:
-{{"kind": "code"|"bugfix"|"design"|"docs"|"research", "markers": ["schema"|"security"|"infra"|"debt"],
+{{"kind": "code"|"bugfix"|"design"|"docs"|"research", "markers": ["schema"|"security"|"infra"|"debt"|"personal"|"study"|"analytics"],
   "complexity": "SIMPLE"|"STANDARD"|"COMPLEX", "screen": bool, "reason": str}}
 Write reason in {language}; `reason` is one sentence.
 """
@@ -314,7 +319,7 @@ class MasterAgent(LoompaAgent):
             out.complexity = Complexity(str(data.get("complexity") or "STANDARD").upper())
         except ValueError:
             pass
-        valid_markers = {"schema", "security", "infra", "debt"}
+        valid_markers = {"schema", "security", "infra", "debt", "personal", "study", "analytics"}
         raw_markers = data.get("markers") or []
         if isinstance(raw_markers, list):
             out.markers = [str(m).lower() for m in raw_markers if str(m).lower() in valid_markers]

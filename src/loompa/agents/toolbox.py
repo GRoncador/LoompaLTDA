@@ -9,6 +9,7 @@ role that hallucinates a call to a tool it was never offered is refused in code.
 | worker                                         | repo  | the story's `allowed_paths`         | yes        |
 | inspector                                      | repo  | nothing                             | yes        |
 | architect, product, product_owner, analyst,    | repo  | `.loompa/specs/`, plus `docs/` when | no         |
+| metrics (analytics stories, no web)            | repo  | `.loompa/specs/`                    | no         |
 | master                                         |       | running inside a story worktree     |            |
 | ux                                             | repo  | `.loompa/design/`                   | no         |
 | designer (and `generate_image`)                | repo  | `.loompa/design/`                   | no         |
@@ -123,6 +124,10 @@ PROFILES: dict[str, ToolProfile] = {
         )
         for role, kinds in _MEMORY_KINDS.items()
     },
+    # the product's own data, read-only: no web, no writes outside the spec folder (ADR-0055 §3)
+    "metrics": ToolProfile(
+        "metrics", READ_TOOLS | {MEMORY_TOOL}, SPEC_DIRS, WORKTREE_DOCS, memory_kinds=BUSINESS_KINDS
+    ),
     # no repository tools: they answer from what they are given and what memory holds
     "ux": ToolProfile(
         "ux", _DOC_ROLE_TOOLS | {MEMORY_TOOL, ASK_TOOL}, DESIGN_DIRS, memory_kinds=DESIGN_KINDS
