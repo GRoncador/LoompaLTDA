@@ -265,7 +265,7 @@ function working(s: StoryCard, live: Record<string, StoryActivity>, now: number,
 export const KIND_ICON: Record<string, { icon: IconName; label: string; color: string }> = {
   feature: { icon: "sparkles", label: "funcionalidade", color: "text-emerald-400" },
   bugfix: { icon: "bug", label: "correção", color: "text-rose-400" },
-  research: { icon: "flask", label: "pesquisa", color: "text-violet-400" },
+  research: { icon: "search", label: "pesquisa", color: "text-violet-400" },
   debt: { icon: "wrench", label: "débito técnico", color: "text-amber-400" },
   infra: { icon: "settings", label: "infraestrutura", color: "text-cyan-400" },
   design: { icon: "palette", label: "design / UX", color: "text-pink-400" },
