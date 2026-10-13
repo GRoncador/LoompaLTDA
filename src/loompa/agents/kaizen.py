@@ -32,6 +32,7 @@ from loompa.decider import (
 )
 from loompa.engine.state import TERMINAL, Stage, StoryState
 from loompa.hygiene import is_test_path
+from loompa.lessons import Notebook
 from loompa.sprints import SprintBoard, SprintStatus
 
 KIND_LABEL = {
@@ -181,26 +182,49 @@ class KaizenAgent(LoompaAgent):
             await self._file(state, urgent, own, created)
         return created
 
-    async def close_batch(self) -> dict[str, int]:
-        """The batch lane's judgment at a sprint's close (plan 20.13, 20.16): one Architect call
-        reads every queued finding with the code as it is now, and the cards that pass are filed
-        through the Product Owner's triage. Every other verdict stays in the register. A finding
-        the judge leaves out, or a judge that is down, waits for the next close."""
+    async def close_batch(self, sprint_id: str = "") -> dict[str, int]:
+        """The sprint close (plan 20.13, 20.16): one Architect call reads every queued finding with
+        the code as it stands and curates the lessons notebook. The cards that pass are filed
+        through the Product Owner's triage; every other verdict stays in the register. A finding
+        the judge leaves out, or a judge that is down, waits for the next close. The notebook's
+        sweep runs at every close, judged or not (ADR-0057 §3)."""
+        notebook = Notebook(self.ctx)
         rows = self.ctx.store.pending_learnings(BATCH_LIMIT)
-        if not rows:
-            return {}
-        verdicts = await ArchitectAgent(self.ctx).judge_batch(rows)
-        if verdicts is None:
-            self.ctx.emit("kaizen.batch_unjudged", agent=self.name, waiting=len(rows))
-            return {}
+        counts: Counter[str] = Counter()
+        if rows:
+            judged = await ArchitectAgent(self.ctx).judge_batch(rows, notebook.facts())
+            if judged is None:
+                self.ctx.emit("kaizen.batch_unjudged", agent=self.name, waiting=len(rows))
+            else:
+                counts = await self._apply_judgment(rows, judged, notebook, sprint_id)
+        gone = notebook.sweep()
+        if gone:
+            self.ctx.emit("lessons.swept", agent=self.name, retired=gone)
+        notebook.export()
+        return dict(counts)
+
+    async def _apply_judgment(
+        self,
+        rows: list[dict[str, Any]],
+        judged: dict[str, Any],
+        notebook: Notebook,
+        sprint_id: str,
+    ) -> Counter[str]:
+        """Write one close's verdicts and lesson operations. Everything is checked here, not by
+        the model: a verdict outside the list is ignored, and so is an operation naming a lesson
+        the notebook does not hold."""
+        verdicts = judged.get("verdicts") or {}
         counts: Counter[str] = Counter()
         cards: list[dict[str, Any]] = []
         notes: list[str] = []
         for row in rows:
-            decision = str((verdicts.get(f"B{row['id']}") or {}).get("decision") or "")
+            verdict = verdicts.get(f"B{row['id']}") or {}
+            decision = str(verdict.get("decision") or "")
             if decision not in BATCH_DECISIONS:
-                continue
+                continue  # the judge left it out: it waits for the next close
             counts[decision] += 1
+            if decision == "repeat" and verdict.get("lesson") and sprint_id:
+                notebook.repeat(str(verdict["lesson"]).strip(), sprint_id)
             origin = self.ctx.store.get_story(row["story_id"] or "") or {}
             if decision == "card":
                 cards.append(
@@ -215,12 +239,13 @@ class KaizenAgent(LoompaAgent):
                 )
                 continue
             self.ctx.store.set_learning_verdict(row["id"], decision)
-            reason = str((verdicts.get(f"B{row['id']}") or {}).get("reason") or "")[:200]
+            reason = str(verdict.get("reason") or "")[:200]
             notes.append(
                 f"- **{datetime.now(UTC).date().isoformat()} · {row['story_id'] or '—'} · "
                 f"{KIND_LABEL.get(row['kind'], row['kind'])}** — {row['title']} "
                 f"_(fechamento: {decision}{'; ' + reason if reason else ''})_"
             )
+        self._apply_lessons(judged.get("lessons") or [], rows, notebook)
         self.ctx.emit("kaizen.batch_judged", agent=self.name, judged=len(rows), **dict(counts))
         if notes:
             self._write_lines(notes)
@@ -228,7 +253,28 @@ class KaizenAgent(LoompaAgent):
             first = cards[0]
             origin_state = StoryState(story_id=first["_story_id"], title=first["_story_title"])
             await self._file(origin_state, cards, {}, [])
-        return dict(counts)
+        return counts
+
+    def _apply_lessons(
+        self, ops: list[dict[str, Any]], rows: list[dict[str, Any]], notebook: Notebook
+    ) -> None:
+        """The notebook operations of one close (plan 20.16). An `add` needs evidence from this
+        batch; an `edit`, `merge` or `retire` needs a lesson the notebook holds."""
+        batch_ids = {str(r["story_id"] or "") for r in rows}  # the stories the findings came from
+        for op in ops:
+            kind = str(op.get("op") or "")
+            if kind == "add":
+                evidence = [e for e in (str(x).strip() for x in op.get("evidence") or []) if e]
+                if not any(e in batch_ids for e in evidence):
+                    continue  # no proof from this batch: not a lesson yet
+                scope = [str(p) for p in op.get("scope") or []]
+                notebook.add(text=str(op.get("text") or ""), evidence=evidence, scope=scope)
+            elif kind == "edit":
+                notebook.edit(str(op.get("id") or ""), str(op.get("text") or ""))
+            elif kind == "merge":
+                notebook.merge([str(i) for i in op.get("ids") or []], str(op.get("text") or ""))
+            elif kind == "retire":
+                notebook.retire(str(op.get("id") or ""), str(op.get("reason") or "o Architect")[:200])
 
     async def _file(
         self,
@@ -362,11 +408,10 @@ class KaizenAgent(LoompaAgent):
             )
 
     def _write_lines(self, lines: list[str]) -> None:
+        # the register is written, not indexed: it stopped coming back as precedent (plan 20.15),
+        # the lessons notebook is what the memory holds from it
         with self.ctx.factory.paths.learnings.open("a", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
-        self.ctx.memory.index_file(
-            self.ctx.factory.paths.learnings, kind="learning", doc_id="learnings.md"
-        )
 
     def _about_own_tests(self, state: StoryState, item: dict[str, str]) -> bool:
         """The finding names a test file this story owns, or a Kaizen story talks about tests."""

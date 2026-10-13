@@ -59,6 +59,7 @@ from loompa.finance import BudgetStatus
 from loompa.finance.story_cap import story_spent
 from loompa.growth import on_answer as growth_answer
 from loompa.growth import redo_pending as growth_redo
+from loompa.lessons import Notebook
 from loompa.lifecycle import Lifecycle
 from loompa.llm import EnginePaused
 from loompa.memory.sources import answer_document
@@ -638,6 +639,7 @@ class Scheduler:
             self.ctx.factory.save()
         ModelSync(self.ctx).on_answer(msg, answer)
         Lifecycle(self.ctx).on_answer(msg, answer)  # phases, epics, discovery (plan 16)
+        Notebook(self.ctx).on_answer(msg, answer)  # a lesson proposed for the constitution (20.17)
         if (piece := growth_answer(self.ctx, msg, answer)) and piece["status"] == "adjusting":
             # a new round calls models: it runs beside the reply, which returns at once
             task = asyncio.create_task(growth_redo(self.ctx))

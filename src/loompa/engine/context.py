@@ -326,7 +326,7 @@ class EngineContext:
         p = self.factory.paths
         n = 0
         n += self.memory.index_file(p.constitution, kind="constitution", doc_id="constitution.md")
-        n += self.memory.index_file(p.learnings, kind="learning", doc_id="learnings.md")
+        # the register is not precedent (plan 20.15): the lessons notebook is indexed per lesson
         n += self.memory.index_directory(p.decisions, kind="adr", relative_to=p.loompa)
         n += self.memory.index_directory(p.specs, kind="spec", relative_to=p.loompa)
         for doc in COMPANY_DOCS:  # the founder's documents, by their own kind (13.2)

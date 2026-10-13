@@ -955,7 +955,8 @@ async def test_worker_question_pauses_and_resumes_with_guidance(factory: Factory
     await Scheduler(ctx).run()
     assert load_state(ctx, cards[0]["id"]).stage == Stage.AWAITING_FOUNDER
     assert ctx.store.list_learnings()[0]["created_story_id"] == cards[0]["id"]
-    assert ctx.memory.search("envio duplicado", kinds=("learning",))
+    # the register is not precedent any more (plan 20.15): it is not in memory, the notebook is
+    assert not any(h.chunk.doc_id == "learnings.md" for h in ctx.memory.search("envio duplicado"))
     await ctx.aclose()
 
 

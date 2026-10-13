@@ -30,6 +30,7 @@ from loompa.decider import (
 )
 from loompa.engine.context import EngineContext
 from loompa.engine.state import Stage, StoryState
+from loompa.lessons import touch_precedents
 from loompa.llm import LLMError, LLMResponse, Message
 from loompa.llm.providers import ToolCall, extract_json, llm_session
 from loompa.reuse import signature_map
@@ -224,6 +225,7 @@ class LoompaAgent:
                 skip_docs=self._cancelled_records(),
             )
             self._shadow_filter(query, hits)
+            touch_precedents(self.ctx, hits)  # the lessons a prompt got are counted (ADR-0057)
             return self.ctx.memory.render(hits)
         except Exception:  # noqa: BLE001 - memory is best-effort
             return ""

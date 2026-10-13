@@ -138,6 +138,25 @@ CREATE TABLE IF NOT EXISTS conversations (
     updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- The lessons notebook (plan 20.15, ADR-0057): short, evidenced, scoped rules with counters. Its
+-- rows are the factory's memory of what it learned; `learnings` is the register of what it noted.
+CREATE TABLE IF NOT EXISTS lessons (
+    id TEXT PRIMARY KEY,
+    factory TEXT NOT NULL,
+    text TEXT NOT NULL,
+    evidence TEXT NOT NULL DEFAULT '[]',
+    scope TEXT NOT NULL DEFAULT '[]',
+    scope_hash TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    retired_reason TEXT NOT NULL DEFAULT '',
+    used INTEGER NOT NULL DEFAULT 0,
+    used_at_close INTEGER NOT NULL DEFAULT 0,
+    unused_closes INTEGER NOT NULL DEFAULT 0,
+    repeat_sprints TEXT NOT NULL DEFAULT '[]',
+    promoted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS phases (
     factory TEXT NOT NULL,
     key TEXT NOT NULL,
@@ -1204,6 +1223,50 @@ class Store:
             "WHERE id = ?",
             (verdict, created_story_id, row_id),
         )
+
+    # ------------------------------------------------------------------ lessons
+    def lesson_rows(self, factory: str, status: str | None = None) -> list[dict[str, Any]]:
+        if status:
+            rows = self._q(
+                "SELECT * FROM lessons WHERE factory = ? AND status = ? ORDER BY id",
+                (factory, status),
+            )
+        else:
+            rows = self._q("SELECT * FROM lessons WHERE factory = ? ORDER BY id", (factory,))
+        for r in rows:
+            for key in ("evidence", "scope", "repeat_sprints"):
+                r[key] = json.loads(r[key] or "[]")
+        return rows
+
+    def get_lesson(self, lesson_id: str) -> dict[str, Any] | None:
+        rows = self._q("SELECT * FROM lessons WHERE id = ?", (lesson_id,))
+        if not rows:
+            return None
+        row = rows[0]
+        for key in ("evidence", "scope", "repeat_sprints"):
+            row[key] = json.loads(row[key] or "[]")
+        return row
+
+    def put_lesson(self, row: dict[str, Any]) -> None:
+        cols = (
+            "id", "factory", "text", "evidence", "scope", "scope_hash", "status", "retired_reason",
+            "used", "used_at_close", "unused_closes", "repeat_sprints", "promoted", "created_at",
+            "updated_at",
+        )  # fmt: skip
+        values = [
+            json.dumps(row[c], ensure_ascii=False) if c in ("evidence", "scope", "repeat_sprints")
+            else row[c]
+            for c in cols
+        ]  # fmt: skip
+        self._x(
+            f"INSERT OR REPLACE INTO lessons ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+            tuple(values),
+        )
+
+    def next_lesson_id(self, factory: str) -> str:
+        rows = self._q("SELECT id FROM lessons WHERE factory = ?", (factory,))
+        numbers = [int(r["id"].split("-")[-1]) for r in rows if r["id"].split("-")[-1].isdigit()]
+        return f"L-{(max(numbers) if numbers else 0) + 1:03d}"
 
     def list_learnings(self, since_iso: str | None = None) -> list[dict[str, Any]]:
         if since_iso:
