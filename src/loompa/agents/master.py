@@ -197,8 +197,9 @@ decides which phases it goes through and how strong the models working on it are
 - kind: what the story delivers: `feature` (code), `bugfix` (repairs behaviour that already exists),
   `design` (pictures and screens as approved files), `docs` (text: company documents, copy, README, runbooks),
   `research` (knowledge, report, comparison) instead of code.
-- markers: list of risk/nature flags that apply: "security" (touches authentication, authorization, payment,
-  personal data, credentials), "infra" (touches deployment, CI/CD, build tools, server environment),
+- markers: list of risk/nature flags that apply: "schema" (touches database schema, tables, migrations),
+  "security" (touches authentication, authorization, payment, personal data, credentials),
+  "infra" (touches deployment, CI/CD, build tools, server environment),
   "debt" (technical cleanup, refactoring without behavioural change). An empty list [] if none apply.
 - complexity: SIMPLE = one obvious change, one or two files, no design decision; COMPLEX = touches
   several modules, needs architecture or product judgement, or has security or data-migration
@@ -208,7 +209,7 @@ decides which phases it goes through and how strong the models working on it are
   fixes with no visible change. Why: a story with a screen gets its screens drawn and approved
   before code.
 Respond with JSON only:
-{{"kind": "feature"|"bugfix"|"design"|"docs"|"research", "markers": ["security"|"infra"|"debt"],
+{{"kind": "feature"|"bugfix"|"design"|"docs"|"research", "markers": ["schema"|"security"|"infra"|"debt"],
   "complexity": "SIMPLE"|"STANDARD"|"COMPLEX", "screen": bool, "reason": str}}
 Write reason in {language}; `reason` is one sentence.
 """
@@ -244,12 +245,13 @@ class MasterAgent(LoompaAgent):
     display = "Master Loompa"
 
     # ------------------------------------------------------------------- intake
-    async def classify(self, state: StoryState) -> Classification:
+    async def classify(self, state: StoryState, *, feedback: str = "") -> Classification:
         """Kind, complexity and screen flag (ADR-0051: the Master does not split). Deterministic
         fallback keeps the line moving when the model is unavailable: STANDARD feature."""
         self.set_state("WORKING", state, detail="classificando a história")
         user = (
-            f"# Story {state.story_id}: {state.title}\n\n{state.description or '(no description)'}\n\n"
+            (f"## Previous classification error (fix this):\n{feedback}\n\n" if feedback else "")
+            + f"# Story {state.story_id}: {state.title}\n\n{state.description or '(no description)'}\n\n"
             + (
                 "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
                 if state.founder_notes
@@ -277,7 +279,7 @@ class MasterAgent(LoompaAgent):
             out.complexity = Complexity(str(data.get("complexity") or "STANDARD").upper())
         except ValueError:
             pass
-        valid_markers = {"security", "infra", "debt"}
+        valid_markers = {"schema", "security", "infra", "debt"}
         raw_markers = data.get("markers") or []
         if isinstance(raw_markers, list):
             out.markers = [str(m).lower() for m in raw_markers if str(m).lower() in valid_markers]

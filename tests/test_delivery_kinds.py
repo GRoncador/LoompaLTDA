@@ -255,3 +255,86 @@ async def test_design_story_pipeline_execution(factory: Factory):
     assert st.route == DESIGN_ROUTE
     # Design review blocks for founder to approve base or screens
     assert st.blocked_reason in ("design", "design_base", "delivery")
+
+
+async def test_intake_self_heal_retry_success(factory: Factory):
+    """ADR-0052 §4: when initial classification is incompatible, LLM retries with feedback and heals."""
+    call_count = 0
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        nonlocal call_count
+        role = role_of(messages)
+        if role == "master" and "Classify the story" in messages[0].content:
+            call_count += 1
+            # First call: invalid combination (research + schema)
+            if call_count == 1:
+                return json.dumps(
+                    {
+                        "kind": "research",
+                        "complexity": "STANDARD",
+                        "markers": ["schema"],
+                        "screen": False,
+                        "reason": "estudo do banco",
+                    }
+                )
+            # Second call (retry): feedback received, model self-heals to feature + schema
+            assert "Previous classification error" in messages[1].content
+            return json.dumps(
+                {
+                    "kind": "feature",
+                    "complexity": "STANDARD",
+                    "markers": ["schema"],
+                    "screen": False,
+                    "reason": "ajuste de schema",
+                }
+            )
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Migração de tabela de usuários")
+    st = load_state(ctx, sid)
+    from loompa.engine.graph import node_intake
+
+    st = await node_intake(ctx, st)
+
+    assert call_count == 2
+    assert st.kind == StoryKind.FEATURE
+    assert st.has_marker("schema")
+    assert st.blocked_reason is None
+    assert "spec_review" in st.route
+
+
+async def test_intake_self_heal_retry_failure_escalates(factory: Factory):
+    """ADR-0052 §4: when retry also fails, escalate to founder inbox."""
+    call_count = 0
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        nonlocal call_count
+        role = role_of(messages)
+        if role == "master" and "Classify the story" in messages[0].content:
+            call_count += 1
+            # Always return incompatible combination
+            return json.dumps(
+                {
+                    "kind": "research",
+                    "complexity": "STANDARD",
+                    "markers": ["schema"],
+                    "screen": False,
+                    "reason": "estudo do banco",
+                }
+            )
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Migração estranha")
+    st = load_state(ctx, sid)
+    from loompa.engine.graph import node_intake
+
+    st = await node_intake(ctx, st)
+
+    assert call_count == 2
+    # Escalated to founder
+    assert st.stage == Stage.AWAITING_FOUNDER
+    assert st.blocked_reason == "question"
+    assert st.blocked_message_id is not None
+

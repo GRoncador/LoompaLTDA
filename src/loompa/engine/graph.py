@@ -512,40 +512,63 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
         state.kind = verdict.kind
 
     # Inherit markers from verdict if any
+    initial_markers = list(state.markers)
     for m in getattr(verdict, "markers", []):
         state.add_marker(m)
 
     # Validate that the kind is valid and has a route for its markers (ADR-0052 §4)
     if not has_route(state.kind, state.markers):
-        options = [
-            Option(key="feature", label="Código / Funcionalidade (feature)", recommended=True),
-            Option(key="bugfix", label="Correção de comportamento (bugfix)"),
-            Option(key="design", label="Design / Telas e arte (design)"),
-            Option(key="docs", label="Documentação / Textos (docs)"),
-            Option(key="research", label="Pesquisa / Estudo (research)"),
-        ]
-        msg = FounderMessage(
-            factory=ctx.slug,
+        # Self-heal retry: ask MasterAgent to reclassify with feedback before escalating to founder
+        feedback = (
+            f"A combinação de tipo '{state.kind}' com marcadores {state.markers} não possui rota "
+            f"de entrega compatível. Reclassifique escolhendo um tipo válido (feature, bugfix, "
+            f"design, docs, research) e marcadores compatíveis com o entregável."
+        )
+        ctx.emit(
+            "intake.reclassifying",
             story_id=state.story_id,
-            kind=MessageKind.DECISION,
-            sender="Product Owner Loompa",
-            title=f"Definir o tipo de entrega: {state.title}",
-            context=with_subject(
-                state.title,
-                f"O tipo '{state.kind}' não possui uma rota compatível com os marcadores "
-                f"desta história ({', '.join(state.markers) or 'sem marcadores'}). Escolha o tipo de entrega:",
-            ),
-            impact="A história aguarda sua escolha na Caixa de Entrada antes de seguir na esteira.",
-            options=options,
+            kind=str(state.kind),
+            markers=list(state.markers),
+            feedback=feedback,
         )
-        return await block(
-            ctx,
-            state,
-            BlockedReason.QUESTION,
-            f"tipo de entrega '{state.kind}' sem rota para marcadores {state.markers}",
-            resume="intake",
-            message=msg,
-        )
+        retry_verdict = await master.classify(state, feedback=feedback)
+        if not (triaged and triaged in {k.value for k in StoryKind}):
+            state.kind = retry_verdict.kind
+        state.markers = list(initial_markers)
+        for m in getattr(retry_verdict, "markers", []):
+            state.add_marker(m)
+        verdict = retry_verdict
+
+        if not has_route(state.kind, state.markers):
+            options = [
+                Option(key="feature", label="Código / Funcionalidade (feature)", recommended=True),
+                Option(key="bugfix", label="Correção de comportamento (bugfix)"),
+                Option(key="design", label="Design / Telas e arte (design)"),
+                Option(key="docs", label="Documentação / Textos (docs)"),
+                Option(key="research", label="Pesquisa / Estudo (research)"),
+            ]
+            msg = FounderMessage(
+                factory=ctx.slug,
+                story_id=state.story_id,
+                kind=MessageKind.DECISION,
+                sender="Product Owner Loompa",
+                title=f"Definir o tipo de entrega: {state.title}",
+                context=with_subject(
+                    state.title,
+                    f"O tipo '{state.kind}' não possui uma rota compatível com os marcadores "
+                    f"desta história ({', '.join(state.markers) or 'sem marcadores'}). Escolha o tipo de entrega:",
+                ),
+                impact="A história aguarda sua escolha na Caixa de Entrada antes de seguir na esteira.",
+                options=options,
+            )
+            return await block(
+                ctx,
+                state,
+                BlockedReason.QUESTION,
+                f"tipo de entrega '{state.kind}' sem rota para marcadores {state.markers}",
+                resume="intake",
+                message=msg,
+            )
 
     state.complexity = verdict.complexity
     state.autonomy = autonomy_for(state.complexity, ctx.config.schedule.autonomy)
