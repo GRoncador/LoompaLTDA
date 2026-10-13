@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import git
 from loompa.worktrees import GitAuthorityError, GitError, WorktreeManager
 from loompa.worktrees.manager import default_worktrees_dir
 from test_engine import factory  # noqa: F401
@@ -45,6 +46,24 @@ def test_conflict_detection(git_repo: Path):
     assert wm.has_conflicts_with_base(wt)
     assert wm.as_role("deployer").rebase_on_base(wt) is False
     assert "docs: story" in wm.log(wt)[0]  # rebase aborted cleanly
+
+
+def test_the_default_branch_follows_a_rename_and_origins_head(git_repo: Path, tmp_path: Path):
+    """It is remembered between calls, and a change of the refs it depends on is seen."""
+    wm = WorktreeManager(git_repo)
+    assert wm.default_branch() == "main"
+    git("branch", "-m", "main", "trunk", cwd=git_repo)
+    assert wm.default_branch() == "trunk"  # no main/master/develop: the checked-out branch
+    git("branch", "master", cwd=git_repo)
+    assert wm.default_branch() == "master"
+    remote = tmp_path / "remote.git"
+    git("init", "-q", "--bare", str(remote), cwd=tmp_path)
+    git("remote", "add", "origin", str(remote), cwd=git_repo)
+    git("push", "-q", "origin", "trunk", cwd=git_repo)
+    git("remote", "set-head", "origin", "trunk", cwd=git_repo)
+    assert wm.default_branch() == "trunk"
+    wt = wm.create("S-001")
+    assert wm.get("S-001").branch == wt.branch == "loompa/s-001"
 
 
 def test_create_requires_commits(tmp_path: Path):

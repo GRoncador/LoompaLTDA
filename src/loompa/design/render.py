@@ -12,9 +12,9 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from loompa import smoke
 from loompa.smoke import (
     LAYOUT_PROBE,
-    LAYOUT_SETTLE_S,
     VIEWPORTS,
     SmokeResult,
     _screenshot,
@@ -62,7 +62,7 @@ async def look_at(
     *,
     chrome: str | None = None,
     accessibility: bool = True,
-    settle_s: float = PAGE_SETTLE_S,
+    settle_s: float | None = None,
 ) -> list[PageLook] | None:
     """Open each `(url, picture prefix)` and photograph it at both widths, as
     `<prefix>.desktop.png` and `<prefix>.mobile.png`. None when there is no browser to look with."""
@@ -79,10 +79,10 @@ async def look_at(
             page.errors.clear()
             await page.viewport(*VIEWPORTS[0][1:])
             await page.call("Page.navigate", url=url)
-            await page.settle(settle_s)
+            await page.settle(PAGE_SETTLE_S if settle_s is None else settle_s)
             for viewport, width, height, mobile in VIEWPORTS:
                 await page.viewport(width, height, mobile)
-                await page.settle(LAYOUT_SETTLE_S)
+                await page.settle(smoke.LAYOUT_SETTLE_S)
                 seen = await page.evaluate(LAYOUT_PROBE)
                 look.layout.update(layout_problems(viewport, json.loads(seen or "{}")))
                 shot = SmokeResult()

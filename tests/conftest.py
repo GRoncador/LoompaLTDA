@@ -139,10 +139,18 @@ def hashed_memory(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture(autouse=True)
 def lean_inner_pytest(monkeypatch: pytest.MonkeyPatch):
-    """The quality gate runs a real `python -m pytest` in each story's worktree, with a fresh
-    bytecode cache every time (`run_command`), so every plugin installed here (langsmith, cov,
-    xdist…) was recompiled on each call: ~2s instead of ~0.6s. The test repos need none."""
+    """The quality gate runs a real `python -m pytest` in each story's worktree; every plugin
+    installed here (langsmith, cov, xdist…) loaded on each call. The test repos need none."""
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+
+
+@pytest.fixture(autouse=True)
+def short_browser_waits(monkeypatch: pytest.MonkeyPatch):
+    """The browser waits for a real game's timers (3s) and for each resize to lay out (0.6s).
+    The test pages draw as they load, and those waits were most of a design or smoke test."""
+    monkeypatch.setattr("loompa.smoke.SETTLE_S", 1.0)
+    monkeypatch.setattr("loompa.smoke.LAYOUT_SETTLE_S", 0.3)
+    monkeypatch.setattr("loompa.design.render.PAGE_SETTLE_S", 0.5)
 
 
 @pytest.fixture(autouse=True)

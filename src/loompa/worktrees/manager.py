@@ -50,6 +50,10 @@ _BOT = ("-c", "user.name=Loompa", "-c", "user.email=loompa@localhost")
 _BOOTSTRAP_LOCK = threading.Lock()
 _BRANCH_DELETE_FLAGS = frozenset({"-d", "-D", "--delete", "-m", "-M", "--move", "-f", "--force"})
 _GLOBAL_OPTS_WITH_VALUE = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--namespace"})
+# The default branch, asked many times per story step and two git calls each time. It changes only
+# when HEAD, a branch or origin's HEAD changes, which the mtimes below follow.
+_DEFAULT_BRANCH: dict[Path, tuple[tuple[int | None, ...], str]] = {}
+_DEFAULT_BRANCH_DEPENDS_ON = ("HEAD", "packed-refs", "refs/heads", "refs/remotes/origin")
 
 
 def git_subcommand(args: tuple[str, ...]) -> str:
@@ -134,6 +138,21 @@ def default_worktrees_dir(repo_root: Path) -> Path:
     return hub_home() / "worktrees" / f"{root.name}-{tag}"
 
 
+def _checked_out_branch(path: Path) -> str | None:
+    """The branch a linked worktree has checked out, read from its HEAD file (what `git rev-parse
+    --abbrev-ref HEAD` answers, without a process). None when the files say something else."""
+    try:
+        pointer = (path / ".git").read_text().strip()
+        if not pointer.startswith("gitdir: "):
+            return None
+        git_dir = Path(pointer.removeprefix("gitdir: "))
+        head = (git_dir if git_dir.is_absolute() else path / git_dir) / "HEAD"
+        ref = head.read_text().strip()
+    except OSError:
+        return None
+    return ref.removeprefix("ref: refs/heads/") if ref.startswith("ref: refs/heads/") else None
+
+
 class WorktreeManager:
     def __init__(
         self,
@@ -185,7 +204,29 @@ class WorktreeManager:
             )
         return proc.stdout.strip()
 
+    def _refs_stamp(self) -> tuple[int | None, ...] | None:
+        git_dir = self.repo_root / ".git"
+        if not git_dir.is_dir():  # a linked worktree or a submodule: refs live elsewhere
+            return None
+        stamp: list[int | None] = []
+        for name in _DEFAULT_BRANCH_DEPENDS_ON:
+            try:
+                stamp.append((git_dir / name).stat().st_mtime_ns)
+            except OSError:
+                stamp.append(None)
+        return tuple(stamp)
+
     def default_branch(self) -> str:
+        stamp = self._refs_stamp()
+        cached = _DEFAULT_BRANCH.get(self.repo_root)
+        if stamp is not None and cached and cached[0] == stamp:
+            return cached[1]
+        branch = self._find_default_branch()
+        if stamp is not None:
+            _DEFAULT_BRANCH[self.repo_root] = (stamp, branch)
+        return branch
+
+    def _find_default_branch(self) -> str:
         try:
             ref = self.git("symbolic-ref", "--short", "refs/remotes/origin/HEAD", check=False)
             if ref:
@@ -310,7 +351,9 @@ class WorktreeManager:
         path = self.path_for(story_id)
         if not (path / ".git").exists() and not self._move_legacy(story_id):
             return None
-        branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=path, check=False) or ""
+        branch = _checked_out_branch(path)
+        if branch is None:
+            branch = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=path, check=False) or ""
         return Worktree(story_id=story_id, path=path, branch=branch, base=self.default_branch())
 
     def _move_legacy(self, story_id: str) -> bool:
