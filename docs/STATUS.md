@@ -51,6 +51,7 @@ Status as of 2026-10-13 on branch `dev`. ✅ built & tested · 🟡 partial · �
 | Plano out/2026 · Etapa 3 (Remoção da quebra no intake) | ✅ Master deixa de dividir no intake; sem ramificação `split_epic`. ADR-0051 | `agents/master.py`, `engine/graph.py` |
 | Plano out/2026 · Etapa 4 (Tipo × risco e rotas de design e docs) | ✅ 5 tipos de entrega (`code`/`feature`, `bugfix`, `design`, `docs`, `research`), marcadores ortogonais (`schema`, `security`, `infra`, `debt`), migração de legados, rotas dedicadas para design e docs (com projeção de design puro em DEV e REVIEW), nova fase `report` em DEV para research, one-shot self-healing retry no intake para combinações proibidas, `spec_review` para todas as specs (ADR-0053 §4), Storyteller escreve docs, PO revisa, Inspector bloqueia SEC- com WAIVED em marcador security, colunas em português no Kanban e tags compactas com tooltips. ADR-0052 | `engine/state.py`, `store.py`, `engine/phases.py`, `engine/graph.py`, `agents/storyteller.py`, `agents/product_owner.py`, `agents/inspector.py`, `dashboard-ui/` |
 | Plano out/2026 · Etapa 5 (Tiers relativos, complexidade de tarefas e escalada) | ✅ tiers relativos ao padrão da fábrica (`TIER_ABOVE`), SIMPLE limitado ao padrão configurado, complexidade por tarefa no plano (`[SIMPLE]`, `[STANDARD]`, `[COMPLEX]`), validação em código pelo `check_plan`, escalada por tarefa (1-4) sem levantar irmãs, `worker.simple_effort` (esforço `low` no 1º envio de SIMPLE com registro A/B no `effort_ab`), migração da config para revisão 7. ADR-0053 | `llm/router.py`, `config/schema.py`, `config/store.py`, `plan_check.py`, `speckit/artifacts.py`, `agents/architect.py`, `agents/worker.py`, `agents/opencode_worker.py`, `engine/graph.py` |
+| Plano out/2026 · Fase 20 (qualidade na origem) | ⚪ aprovada em 13/10, não construída: o Worker recebe o que o Inspector cobra (padrão de qualidade único, mapa de reaproveitamento, duplicação acusada em código, helpers de teste compartilhados), o mesmo alinhamento em spec/documento/tela, Kaizen em duas faixas (fura-fila individual e lote no fechamento da sprint, julgados pelo Architect com leitura de código), achados de fluxo ao `HealthBook`, lições curadas separadas do registro. Evidência e ordem em `docs/PLANO-2026-10.md` | `agents/worker.py`, `agents/inspector.py`, `agents/architect.py`, `agents/kaizen.py`, `hygiene.py`, `factory_health.py` |
 
 ## Deliberate divergences from the brief
 
@@ -947,6 +948,12 @@ dentro das histórias 360 s, git ~450 s, Chrome 84 s); o código do motor em si 
 **Since 2026-10-05 the plan is `docs/PLANO-2026-10.md`.** Its "Herdado do plano de setembro" section
 carries every open item below that still matters (H4 lists the technical ones); the list here is kept
 as the log it was.
+
+- **Fase 20 approved 2026-10-13, not built** (see the plan): measured on tamagotchi, Kaizen cost about a
+  third of the factory (US$ 5.27 of ~16) with ~12 of 26 delivered cards about its own tests; tests are
+  ~5× the product with test helpers copied up to 19 times; the Worker is never told what the
+  Inspector's rubric checks; `learnings.md` (70 KB) is recalled whole as precedent; flow problems the
+  agents notice never reach the hub. Start with 20.0 (baseline) after the 12/10 steps.
 
 - First real research run: `loompa providers set-key tavily`, `loompa providers test tavily`, then
   describe a story as a research request ("Pesquisar alternativas de gateway de pagamento para o
