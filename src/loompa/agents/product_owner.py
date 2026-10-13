@@ -1319,6 +1319,51 @@ class ProductOwnerAgent(LoompaAgent):
         )
         return result
 
+    async def apply_docs_draft(self, conv: Conversation) -> CommitResult:
+        """ADR-0050 §5: Cards for the Product Owner, only on confirmation.
+        Admit proposed document cards into the backlog with kind=docs.
+        Follows the docs route of ADR-0052."""
+        draft = conv.draft
+        if not draft.items:
+            raise ConversationError("não há propostas de documentação para enviar")
+        result = CommitResult()
+        self.set_state("WORKING", detail="admitindo cards de documentação no backlog")
+        try:
+            for item in list(draft.items):
+                if item.story_id:
+                    result.existing.append(item.story_id)
+                    continue
+                added = self.add_item(
+                    item.title,
+                    item.description,
+                    epic=item.epic,
+                    priority=from_scale(item.priority),
+                    origin="docs_chat",
+                    kind=StoryKind.DOCS.value,
+                    extra={
+                        "docs_chat": {
+                            "conversation": conv.id,
+                        }
+                    },
+                )
+                item.story_id = added.story_id
+                (result.created if added.created else result.existing).append(added.story_id)
+            draft.items = []
+        finally:
+            self.set_state("IDLE")
+        if result.created:
+            await self.rerank(
+                f"Cards de documentação criados a partir do chat: {', '.join(result.created)}"
+            )
+        self.ctx.emit(
+            "docs_chat.filed",
+            agent=self.name,
+            conversation_id=conv.id,
+            story_ids=result.created,
+            created=len(result.created),
+        )
+        return result
+
     # ------------------------------------------------------------------- spec
     async def review_spec(self, state: StoryState) -> AgentResult:
         self.set_state("WORKING", state, detail="revisando a spec (No Invention)")

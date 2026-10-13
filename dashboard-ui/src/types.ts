@@ -199,7 +199,7 @@ export interface StoryDesign {
   references: DesignReference[];
 }
 
-export type ConversationKind = "meeting" | "brainstorm" | "review";
+export type ConversationKind = "meeting" | "brainstorm" | "review" | "docs";
 
 export interface DraftItem {
   key: string; title: string; description: string; epic: string; priority: number;

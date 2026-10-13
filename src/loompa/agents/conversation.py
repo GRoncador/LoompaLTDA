@@ -153,6 +153,8 @@ async def run_turn(
     rounds: int | None = None,
     max_tokens: int = 1800,
     contract: str = TURN_CONTRACT,
+    task: str | None = None,
+    cost_source: str = "meetings",
 ) -> TurnResult:
     text = text.strip()
     if not text:
@@ -164,6 +166,7 @@ async def run_turn(
     board.save(conv)  # the message is safe even if the model call fails
 
     brainstorm = conv.kind == ConversationKind.BRAINSTORM
+    docs_chat = conv.kind == ConversationKind.DOCS
     draft = render_brainstorm(conv.draft) if brainstorm else render_draft(conv.draft)
     user = (
         f"{context}\n\n## Backlog\n{render_backlog(board.cards(), delivered=board.delivered())}\n\n"
@@ -176,7 +179,7 @@ async def run_turn(
     try:
         from loompa.finance.tracker import cost_source_scope
 
-        with cost_source_scope("meetings"):
+        with cost_source_scope(cost_source):
             data = await agent.ask_json_with_tools(
                 system.format(language=agent.language) + contract.format(language=agent.language),
                 user,
@@ -184,6 +187,7 @@ async def run_turn(
                 max_iterations=rounds,
                 max_tokens=max_tokens,
                 reasoning_effort=CHAT_REASONING_EFFORT,
+                task=task,
             )
     except Exception as exc:  # noqa: BLE001 - the founder gets a plain note, Ops gets the detail
         # The traceback goes to the log, never to the event: `/api/factories/{slug}/events` is
@@ -216,6 +220,7 @@ async def run_turn(
         origin=origin,
         current=conv.mode == MeetingMode.CURRENT,
         brainstorm=brainstorm,
+        docs_chat=docs_chat,
     )
     reply = founder_text(polish(reply) if polish else reply) or (
         "Atualizei o rascunho." if report.changes else "Certo. O que mais você quer ajustar?"
@@ -310,6 +315,16 @@ class Conversations:
             and SprintBoard(self.ctx.store, self.ctx.slug).running() is None
         ):
             self._plan_next(conv)
+            self.board.save(conv)
+        if kind == ConversationKind.DOCS:
+            intro = (
+                "Olá! Estou à disposição para tirar dúvidas, explicar decisões e navegar pelos "
+                "documentos da empresa no Vault. Se quiser propor alterações em algum documento, "
+                "posso incluir a sugestão no rascunho para você enviar ao Product Owner."
+            )
+            conv.turns.append(
+                Turn(who="agent", name=self.agent_for(kind).name, text=intro)
+            )
             self.board.save(conv)
         self.ctx.emit("conversation.opened", conversation_id=conv.id, kind=conv.kind.value)
         return conv
@@ -612,7 +627,11 @@ class Conversations:
                 "escolha primeiro: ajustar o sprint em andamento ou pré-montar o próximo"
             )
         report = apply_ops(
-            conv.draft, ops, self.board.cards(), current=conv.mode == MeetingMode.CURRENT
+            conv.draft,
+            ops,
+            self.board.cards(),
+            current=conv.mode == MeetingMode.CURRENT,
+            docs_chat=conv.kind == ConversationKind.DOCS,
         )
         self.board.save(conv)
         self.ctx.emit("conversation.edited", conversation_id=conv.id, changes=len(report.changes))
@@ -695,6 +714,10 @@ class Conversations:
             raise ConversationError(
                 "escolha primeiro: ajustar o sprint em andamento ou pré-montar o próximo"
             )
+        if conv.kind == ConversationKind.DOCS and not conv.draft.items:
+            raise ConversationError(
+                "não há sugestões de alteração no rascunho para enviar ao Product Owner"
+            )
         try:
             if conv.kind == ConversationKind.MEETING and conv.mode == MeetingMode.CURRENT:
                 master = self.agent_for(conv.kind)
@@ -714,6 +737,10 @@ class Conversations:
                 po = ProductOwnerAgent(self.ctx)
                 result = po.commit_review(conv, force=force)
                 closing = po.name, _review_summary(result, conv)
+            elif conv.kind == ConversationKind.DOCS:
+                po = ProductOwnerAgent(self.ctx)
+                result = await po.apply_docs_draft(conv)
+                closing = po.name, _docs_summary(result, conv)
             else:  # a brainstorm: the second OK files the Product Owner's split
                 po = ProductOwnerAgent(self.ctx)
                 result = await po.apply_split(conv)
@@ -928,3 +955,12 @@ def _split_summary(result: CommitResult, conv: Conversation) -> str:
             f"{'continua' if len(conv.draft.items) == 1 else 'continuam'} aqui para outra rodada."
         )
     return " ".join(parts) or "Nada novo para gravar."
+
+
+def _docs_summary(result: CommitResult, conv: Conversation) -> str:
+    n = len(result.created)
+    if n == 0:
+        return "Nenhum card de documentação novo para gravar."
+    if n == 1:
+        return f"Gravei o card de documentação {result.created[0]} no backlog para o Product Owner."
+    return f"Gravei {_plural(n, 'card de documentação', 'cards de documentação')} no backlog ({', '.join(result.created)})."

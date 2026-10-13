@@ -252,6 +252,13 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         default_tier="tier2",
     ),
     RoleTask(
+        key="master.docs_chat",
+        role="master",
+        label="Conversar sobre documentos",
+        hint="explica documentos e sugere ajustes no chat de documentos; não precisa do tier de decisão",
+        default_tier="tier2",
+    ),
+    RoleTask(
         key="architect.plan",
         role="architect",
         label="Planejar a história",

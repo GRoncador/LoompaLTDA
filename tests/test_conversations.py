@@ -42,7 +42,11 @@ def turn_script(*answers: dict[str, Any], seen: list[list[Message]] | None = Non
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         role = role_of(messages)
         system = messages[0].content
-        if role == "master" and "Sprint Meeting" in system or "Brainstorming session" in system:
+        if role == "master" and (
+            "Sprint Meeting" in system
+            or "Brainstorming session" in system
+            or "documents consultation session" in system
+        ):
             if seen is not None:
                 seen.append(messages)
             return json.dumps(queue.pop(0))
@@ -1016,6 +1020,94 @@ def test_brainstorm_consult_requests_aliases():
     assert len(res) == 2
     assert res[0][0] == "product_manager"
     assert res[1][0] == "product_owner"
+
+
+@pytest.mark.asyncio
+async def test_docs_conversation_flow(factory):
+    """ADR-0050 §4 and §5: Master Loompa chat in documents mode, vault tools, and commit to PO."""
+    from loompa.agents.toolbox import VAULT_TOOLS, Toolbox
+
+    ctx = make_ctx(
+        factory,
+        turn_script(
+            {
+                "reply": "Consultando o documento de negócio no Vault: o público-alvo são empresas SaaS B2B.",
+                "ops": [
+                    {
+                        "op": "add",
+                        "title": "Atualizar seção de público-alvo em company/business.md",
+                        "description": "Especificar clientes B2B no documento de negócio.",
+                    }
+                ],
+            }
+        ),
+    )
+
+    # 1. Test Toolbox vault tools
+    (factory.paths.company / "business.md").write_text(
+        "# Modelo de Negócio\n\n## Público-alvo\nEmpresas SaaS B2B com foco em automação.",
+        encoding="utf-8",
+    )
+    ctx.index_memory()
+
+    tb = Toolbox.for_role(ctx, "master", offered=VAULT_TOOLS)
+    res_list = await tb.call("list_vault_documents", {"folder": "empresa"})
+    assert res_list.ok
+    assert "company/business.md" in res_list.output
+
+    res_read = await tb.call("read_vault_document", {"doc_id": "company/business.md"})
+    assert res_read.ok
+    assert "Empresas SaaS B2B" in res_read.output
+
+    res_search_name = await tb.call("search_vault", {"query": "negocio", "mode": "name"})
+    assert res_search_name.ok
+    assert "business.md" in res_search_name.output
+
+    res_search_excerpt = await tb.call("search_vault", {"query": "SaaS B2B", "mode": "excerpt"})
+    assert res_search_excerpt.ok
+    assert "business.md" in res_search_excerpt.output
+
+    # 2. Open DOCS conversation
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.DOCS)
+    assert conv.kind == ConversationKind.DOCS
+    assert len(conv.turns) == 1
+    assert conv.turns[0].who == "agent"
+    assert "Master Loompa" in conv.turns[0].name
+    assert "Vault" in conv.turns[0].text
+
+    # 3. Say something to the Master
+    turn = await chats.say(conv.id, "Qual o público-alvo definido nos documentos?")
+    assert "Consultando o documento" in turn.reply
+
+    conv = chats.board.require(conv.id)
+    assert len(conv.draft.items) == 1
+    item = conv.draft.items[0]
+    assert item.kind == "docs"
+    assert item.origin == "docs_chat"
+    assert not item.in_sprint
+
+    # 4. Commit to the Product Owner: cards filed to backlog with kind="docs"
+    res = await chats.commit(conv.id)
+    assert len(res.created) == 1
+    created_id = res.created[0]
+
+    story = ctx.store.get_story(created_id)
+    assert story is not None
+    assert story["state"]["kind"] == "docs"
+    assert story["state"]["stage"] == Stage.BACKLOG.value
+
+    # Verify event emission
+    filed_events = events(ctx, "docs_chat.filed")
+    assert len(filed_events) == 1
+    assert filed_events[0]["payload"]["story_ids"] == [created_id]
+
+    # Verify conversation status
+    conv = chats.board.require(conv.id, open_only=False)
+    assert conv.status == ConversationStatus.COMMITTED
+
+    await ctx.aclose()
+
 
 
 

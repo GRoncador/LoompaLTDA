@@ -162,7 +162,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
                 {conversations.map((c) => (
                   <li key={c.id}>
                     <button className="w-full rounded px-2 py-1 text-left hover:bg-line" onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement).open = false; onChat(c.kind, c.id); }}>
-                      <span className="text-slate-500">{c.id} · {c.kind === "meeting" ? "reunião" : c.kind === "review" ? "revisão do PO" : "brainstorm"}</span>
+                      <span className="text-slate-500">{c.id} · {c.kind === "meeting" ? "reunião" : c.kind === "review" ? "revisão do PO" : c.kind === "docs" ? "documentos" : "brainstorm"}</span>
                       <div className="truncate text-slate-100">{c.title || "(sem título)"}</div>
                       <div className="text-[10px] text-slate-500">{c.kind === "review" ? "pedido aguardando decisão" : `${c.cards} cards`} · {c.turns} mensagens</div>
                     </button>

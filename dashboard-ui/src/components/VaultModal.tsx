@@ -48,10 +48,12 @@ export default function VaultModal({
   slug,
   onClose,
   initialDocId,
+  onOpenChat,
 }: {
   slug: string;
   onClose: () => void;
   initialDocId?: string;
+  onOpenChat?: (initialText?: string) => void;
 }) {
   const [folders, setFolders] = useState<FolderInfo[]>([]);
   const [activeFolder, setActiveFolder] = useState<string>("empresa");
@@ -240,6 +242,17 @@ export default function VaultModal({
             ))}
           </select>
         </div>
+
+        {onOpenChat && (
+          <button
+            className="btn-primary ml-auto flex items-center gap-1.5 px-3 py-1 text-xs whitespace-nowrap"
+            title="Abrir chat com o Master sobre os documentos da empresa"
+            onClick={() => onOpenChat()}
+          >
+            <Icon name="message" className="h-3.5 w-3.5" />
+            Chat de Documentos
+          </button>
+        )}
       </div>
 
       {/* Main Body */}
@@ -349,11 +362,23 @@ export default function VaultModal({
                   </div>
                   <h2 className="mt-1 truncate text-base font-semibold text-slate-100">{currentDoc.title}</h2>
                 </div>
-                {currentDoc.updated_at && (
-                  <span className="text-[11px] text-slate-500 whitespace-nowrap ml-2">
-                    Atualizado em {new Date(currentDoc.updated_at).toLocaleDateString("pt-BR")}
-                  </span>
-                )}
+                <div className="flex items-center gap-2 ml-2 shrink-0">
+                  {onOpenChat && (
+                    <button
+                      className="btn-ghost px-2.5 py-1 text-xs"
+                      title="Abrir chat com o Master sobre este documento"
+                      onClick={() => onOpenChat(`Gostaria de tirar dúvidas sobre o documento ${currentDoc.title} (${currentDoc.id}): `)}
+                    >
+                      <Icon name="message" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
+                      Conversar com o Diretor
+                    </button>
+                  )}
+                  {currentDoc.updated_at && (
+                    <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                      Atualizado em {new Date(currentDoc.updated_at).toLocaleDateString("pt-BR")}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Reader Content */}

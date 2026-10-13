@@ -24,6 +24,12 @@ const COPY: Record<ConversationKind, { title: React.ReactNode; hint: string; pla
     placeholder: "Explique melhor o pedido…",
     agent: "Product Owner Loompa",
   },
+  docs: {
+    title: <><Icon name="bookOpen" /> Documentos com o Diretor</>,
+    hint: "Tire dúvidas e peça explicações sobre os documentos da empresa no Vault. Sugestões de alteração entram no rascunho e podem ser enviadas ao Product Owner como cards.",
+    placeholder: "Ex.: O que o documento de negócio diz sobre o público-alvo? Proponha atualizar a seção de personas.",
+    agent: "Master Loompa",
+  },
 };
 
 const KIND_LABEL: Record<string, string> = {
@@ -74,6 +80,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
   const copy = COPY[current];
   const isMeeting = current === "meeting";
   const isReview = current === "review";
+  const isDocs = current === "docs";
   const open = !conv || conv.status === "open";
   const items = conv?.draft.items ?? [];
   const inSprint = items.filter((i) => i.in_sprint);
@@ -122,6 +129,16 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
         // a new factory's opening (plan 10.10): the fixed first question is waiting in the session
         opening.current = true;
         api.openConversation(slug, "brainstorm", "").then((r) => { setConv(r.conversation); if (r.consultants) setConsultants(r.consultants); }).catch((e) => setErr(detail(e)));
+      }
+    } else if (kind === "docs" && !opening.current) {
+      opening.current = true;
+      if (initialText && initialText.trim()) {
+        setPending(initialText.trim());
+        run(() => api.openConversation(slug, "docs", initialText.trim()), "O Diretor está pesquisando no Vault").then(() => {
+          setPending(null);
+        });
+      } else {
+        run(() => api.openConversation(slug, "docs", ""), "O Diretor está abrindo os documentos").then(() => {});
       }
     }
   }, [slug, resumeId, kind, kickoff, initialText]);
@@ -325,6 +342,8 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
         ) : isReview ? (
           <ReviewPanel conv={conv} review={review} busy={busy} open={open} founderTurns={founderTurns}
             onForce={() => commit(false, true)} onBrainstorm={onBrainstorm ? toBrainstorm : undefined} onDiscard={discard} />
+        ) : isDocs ? (
+          <DocsPanel conv={conv} busy={busy} open={open} onEdit={(ops) => edit(ops)} onCommit={async () => { if (await commit(false)) onClose(); }} onDiscard={discard} />
         ) : choosing && running ? (
           <section className="flex h-[52vh] flex-col justify-center gap-3 rounded-md border border-line bg-ink/40 p-4">
             <h4 className="text-sm font-semibold">Do que trata esta reunião?</h4>
@@ -667,6 +686,75 @@ function ReviewPanel({ conv, review, busy, open, founderTurns, onForce, onBrains
           </button>
           <button className="w-full text-[11px] text-slate-500 hover:text-red-300" disabled={busy} onClick={onDiscard}>Desistir do pedido</button>
         </div>
+      )}
+    </section>
+  );
+}
+
+function DocsPanel({
+  conv,
+  busy,
+  open,
+  onEdit,
+  onCommit,
+  onDiscard,
+}: {
+  conv: Conversation | null;
+  busy: boolean;
+  open: boolean;
+  onEdit: (ops: Record<string, unknown>[]) => void;
+  onCommit: () => void;
+  onDiscard: () => void;
+}) {
+  const items = conv?.draft.items ?? [];
+  const done = conv && conv.status !== "open";
+  return (
+    <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
+      <div className="flex items-center justify-between border-b border-line px-3 py-2">
+        <h4 className="text-sm font-semibold">Propostas de documentação</h4>
+        <span className="text-[11px] text-slate-500">
+          {items.length} {items.length === 1 ? "proposta" : "propostas"}
+        </span>
+      </div>
+      <ul className="scroll-thin flex-1 space-y-1.5 overflow-y-auto p-3">
+        {items.length === 0 && (
+          <li className="text-xs text-slate-500">
+            Nenhuma proposta de documentação no rascunho ainda. Tire dúvidas ou sugira alterações na conversa para o Diretor propor.
+          </li>
+        )}
+        {items.map((i) => (
+          <Item key={i.key} item={i} sprint={false} editable={open && !busy} onEdit={onEdit} />
+        ))}
+      </ul>
+      {open && conv && (
+        <div className="space-y-1 border-t border-line p-2">
+          <button
+            className="btn-primary w-full"
+            disabled={busy || items.length === 0}
+            title="Envia as propostas de documentação ao Product Owner; elas viram cards de documentação no backlog"
+            onClick={onCommit}
+          >
+            <Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
+            Enviar ao PO
+          </button>
+          <button
+            className="w-full text-[11px] text-slate-500 hover:text-red-300"
+            disabled={busy}
+            title="Nada do rascunho é salvo"
+            onClick={onDiscard}
+          >
+            Descartar conversa
+          </button>
+        </div>
+      )}
+      {done && conv?.result.created && (
+        <p className="border-t border-line p-3 text-xs text-emerald-300">
+          <Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
+          {conv.result.created.length === 1
+            ? "1 proposta enviada e gravada no backlog"
+            : `${conv.result.created.length} propostas enviadas e gravadas no backlog`}
+          .
+        </p>
       )}
     </section>
   );

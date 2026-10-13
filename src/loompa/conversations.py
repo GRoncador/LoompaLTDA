@@ -47,6 +47,7 @@ class ConversationKind(StrEnum):
     MEETING = "meeting"  # Sprint Meeting, led by the Master
     BRAINSTORM = "brainstorm"  # led by the Master, who consults roles; the PO splits it (ADR-0020)
     REVIEW = "review"  # the Product Owner refused a quick story; the founder can clarify (ADR-0017)
+    DOCS = "docs"  # Master's chat in documents mode (ADR-0050 §4 e §5)
 
 
 class MeetingMode(StrEnum):
@@ -374,6 +375,7 @@ def apply_ops(
     origin: str = "founder",
     current: bool = False,
     brainstorm: bool = False,
+    docs_chat: bool = False,
 ) -> OpsReport:
     """Validate and apply edits to `draft`. Nothing here raises for bad input from a model: a
     malformed or unknown operation is reported in `ignored` and skipped. `current` is a meeting
@@ -381,15 +383,16 @@ def apply_ops(
     In a `brainstorm` nothing goes into a sprint, the goal is the direction of the idea, and an
     opinion can be set aside (ADR-0020)."""
     report = OpsReport()
+    is_docs = docs_chat or origin == "docs_chat"
     by_title = {normalize_title(c.title): c for c in cards.values()}
     for raw in ops:
         if not isinstance(raw, dict):
             continue
         op = str(raw.get("op") or raw.get("action") or "").strip().lower()
-        if brainstorm and "in_sprint" in raw:
+        if (brainstorm or is_docs) and "in_sprint" in raw:
             raw = {
                 k: v for k, v in raw.items() if k != "in_sprint"
-            }  # a brainstorm ends in the backlog
+            }  # brainstorm and docs chat end in the backlog
         if brainstorm and op in ("direction", "goal"):
             text = (_text(raw, "text", 1200) or _text(raw, op, 1200) or "").strip()
             if text != draft.direction:
@@ -415,7 +418,7 @@ def apply_ops(
                 by_title,
                 origin,
                 report,
-                noun="ideia" if brainstorm else "história",
+                noun="proposta de documentação" if is_docs else ("ideia" if brainstorm else "história"),
                 cards=cards,
             )
         elif op in ("update", "set"):
@@ -756,10 +759,17 @@ def _add(
         priority=_prio(raw.get("priority")) or 3,
         in_sprint=in_sprint,
         origin=origin,
+        kind=str(
+            raw.get("kind")
+            or ("docs" if origin == "docs_chat" or noun == "proposta de documentação" else "")
+        ).strip(),
     )
     draft.next_key += 1
     draft.items.append(item)
-    report.changes.append(f"nova {noun} “{title}”" + (" no sprint" if in_sprint else ""))
+    report.changes.append(
+        (f"novo {noun} “{title}”" if noun == "ajuste de documentação" or noun.startswith("proposta") else f"nova {noun} “{title}”")
+        + (" no sprint" if in_sprint else "")
+    )
     _set_deps(draft, item, raw.get("depends_on"), cards, report)
 
 

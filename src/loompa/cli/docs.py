@@ -91,3 +91,16 @@ def search(
         console.print(f"• [cyan]{r['title']}[/cyan] ({r['folder']} · [dim]{r['id']}[/dim])")
         clean_snip = r["snippet"].replace("<mark>", "[bold underline]").replace("</mark>", "[/bold underline]")
         console.print(f"  {clean_snip}\n")
+
+
+@docs_app.command("chat")
+def docs_chat(
+    text: list[str] = typer.Argument(None, help="Primeira pergunta ou mensagem (opcional)."),
+    factory: str | None = typer.Option(None, "--factory", "-f"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Sem chamadas de IA (simulação)."),
+) -> None:
+    """Conversa com o Master sobre os documentos da empresa no Vault."""
+    from loompa.cli.chat import chat_docs
+
+    chat_docs(text, factory, dry_run)
+

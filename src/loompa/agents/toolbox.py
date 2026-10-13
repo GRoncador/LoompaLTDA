@@ -60,6 +60,7 @@ SIGNAL_TOOLS = frozenset({"done", "blocked", "note_learning"})
 ASK_TOOL = "ask_analyst"  # a short web-backed answer from the Analyst, for roles without the web
 ASKERS = ("product_owner", "master", "ux")
 MEMORY_TOOL = "search_memory"  # organizational memory (plan 13.4), not an ACI tool
+VAULT_TOOLS = frozenset({"list_vault_documents", "read_vault_document", "search_vault"})  # ADR-0050 §4
 
 # What each role may find in organizational memory. The founder's company documents and answers
 # are the business's; client contracts carry personal data and clauses, so only Compliance and
@@ -112,7 +113,10 @@ PROFILES: dict[str, ToolProfile] = {
     **{
         role: ToolProfile(
             role,
-            _DOC_ROLE_TOOLS | {MEMORY_TOOL} | ({ASK_TOOL} if role in ASKERS else set()),
+            _DOC_ROLE_TOOLS
+            | {MEMORY_TOOL}
+            | ({ASK_TOOL} if role in ASKERS else set())
+            | (VAULT_TOOLS if role == "master" else frozenset()),
             SPEC_DIRS,
             WORKTREE_DOCS,
             memory_kinds=kinds,
@@ -232,6 +236,9 @@ class Toolbox:
             specs.append(memory_spec(self.profile.memory_kinds))
         if ASK_TOOL in self.allowed:
             specs.append(ASK_SPEC)
+        for vs in VAULT_SPECS:
+            if vs["name"] in self.allowed:
+                specs.append(vs)
         if self.diagnosis_required:
             specs = [_with_reason(t) if t["name"] in WRITE_TOOLS else t for t in specs]
         if self.mcp is not None:
@@ -265,6 +272,12 @@ class Toolbox:
             return self.search_memory(args)
         if name == ASK_TOOL:
             return await self.ask_analyst(args)
+        if name == "list_vault_documents":
+            return self.list_vault_documents(args)
+        if name == "read_vault_document":
+            return self.read_vault_document(args)
+        if name == "search_vault":
+            return self.search_vault(args)
         if name in WRITE_TOOLS:
             args = dict(args)
             reason = str(args.pop("reason", "") or "").strip()
@@ -331,6 +344,57 @@ class Toolbox:
                 f"### [{h.chunk.kind}] {h.chunk.doc_id}\n{h.chunk.text.strip()[:MEMORY_CHARS]}"
             )
         return ToolResult(True, "\n\n".join(parts))
+
+    def list_vault_documents(self, args: dict[str, Any]) -> ToolResult:
+        from loompa.vault import Vault
+
+        folder = str(args.get("folder") or "").strip() or None
+        v = Vault(self.ctx or self.aci.root)
+        try:
+            items = v.list_documents(folder=folder)
+        except Exception as exc:
+            return ToolResult(False, f"error listing vault documents: {exc}")
+        if not items:
+            return ToolResult(
+                True,
+                f"No documents found in folder '{folder}'." if folder else "No documents found in vault.",
+            )
+        lines = [f"- {d['id']} (folder: {d['folder']}): {d['title']}" for d in items]
+        return ToolResult(True, f"Vault documents ({len(items)}):\n" + "\n".join(lines))
+
+    def read_vault_document(self, args: dict[str, Any]) -> ToolResult:
+        from loompa.vault import Vault
+
+        doc_id = str(args.get("doc_id") or "").strip()
+        if not doc_id:
+            return ToolResult(False, "error: `doc_id` is required")
+        v = Vault(self.ctx or self.aci.root)
+        try:
+            doc = v.read_document(doc_id)
+        except Exception as exc:
+            return ToolResult(False, f"error reading vault document: {exc}")
+        header = f"### [{doc['folder']}] {doc['id']} — {doc['title']}\n\n"
+        return ToolResult(True, header + doc["text"])
+
+    def search_vault(self, args: dict[str, Any]) -> ToolResult:
+        from loompa.vault import Vault
+
+        query = str(args.get("query") or "").strip()
+        if not query:
+            return ToolResult(False, "error: `query` is required")
+        mode = str(args.get("mode") or "name").strip().lower()
+        if mode not in ("name", "excerpt"):
+            mode = "name"
+        folder = str(args.get("folder") or "").strip() or None
+        v = Vault(self.ctx or self.aci.root)
+        try:
+            hits = v.search(query, mode=mode, folder=folder, limit=20)
+        except Exception as exc:
+            return ToolResult(False, f"error searching vault: {exc}")
+        if not hits:
+            return ToolResult(True, f"No documents matched '{query}' in vault.")
+        lines = [f"- [{h['folder']}] {h['id']} ({h['title']}): {h['snippet']}" for h in hits]
+        return ToolResult(True, f"Vault search results for '{query}' ({len(hits)} hits):\n" + "\n".join(lines))
 
     @property
     def used_web(self) -> bool:
@@ -407,6 +471,76 @@ def memory_spec(kinds: tuple[str, ...]) -> dict[str, Any]:
             "required": ["query"],
         },
     }
+
+
+VAULT_LIST_SPEC: dict[str, Any] = {
+    "name": "list_vault_documents",
+    "description": (
+        "List documents stored in the documents vault, optionally filtered by folder. "
+        "Folders: empresa, decisoes, constituicao, especificacoes, licoes, design, crescimento, relatorios."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "folder": {
+                "type": "string",
+                "description": "Folder name to filter (optional, e.g. 'empresa', 'decisoes').",
+            }
+        },
+    },
+}
+
+VAULT_READ_SPEC: dict[str, Any] = {
+    "name": "read_vault_document",
+    "description": (
+        "Read the full text and metadata of a document in the documents vault by its id/path "
+        "(e.g. 'company/business.md', 'constitution.md', 'decisions/0050-the-documents-vault.md')."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "doc_id": {
+                "type": "string",
+                "description": "Document id or relative path within the vault.",
+            }
+        },
+        "required": ["doc_id"],
+    },
+}
+
+VAULT_SEARCH_SPEC: dict[str, Any] = {
+    "name": "search_vault",
+    "description": (
+        "Deterministic search across the documents vault. Mode 'name': case/accent-insensitive "
+        "substring on titles and paths. Mode 'excerpt': exact phrase match in the FTS5 index. "
+        "No model is called to search."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "query": {
+                "type": "string",
+                "description": "Search query or exact phrase.",
+            },
+            "mode": {
+                "type": "string",
+                "enum": ["name", "excerpt"],
+                "description": "Search mode: 'name' (substring in title/path) or 'excerpt' (exact phrase in FTS5). Defaults to 'name'.",
+            },
+            "folder": {
+                "type": "string",
+                "description": "Optional folder name to limit search.",
+            },
+        },
+        "required": ["query"],
+    },
+}
+
+VAULT_SPECS: tuple[dict[str, Any], ...] = (
+    VAULT_LIST_SPEC,
+    VAULT_READ_SPEC,
+    VAULT_SEARCH_SPEC,
+)
 
 
 def _with_reason(spec: dict[str, Any]) -> dict[str, Any]:

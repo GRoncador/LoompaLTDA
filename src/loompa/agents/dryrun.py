@@ -88,6 +88,35 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
         return json.dumps(
             {"decisions": [{"ref": r, "confirm": True, "reason": "simulação"} for r in refs]}
         )
+    if role == "master" and (
+        "documents consultation session" in messages[0].content
+        or "documents chat session" in messages[0].content
+    ):
+        said = _founder_message(messages)
+        if any(
+            w in said.lower()
+            for w in ("atualizar", "mudar", "criar", "adicionar", "ajustar", "card", "alterar", "propor")
+        ):
+            return json.dumps(
+                {
+                    "reply": f"Simulação: com base nos documentos do Vault, propus o ajuste para '{said[:60]}'. O card de documentação está no rascunho e pode ser enviado ao Product Owner com 'Enviar ao PO'.",
+                    "ops": [
+                        {
+                            "op": "add",
+                            "title": f"Ajuste em documentação: {said[:60]}",
+                            "description": f"Ajustar documento conforme solicitado: {said}",
+                        }
+                    ],
+                    "questions": [],
+                }
+            )
+        return json.dumps(
+            {
+                "reply": f"Simulação: segundo o documento [company/business.md § Visão], o modelo estabelece as diretrizes solicitadas para '{said[:60]}'.",
+                "ops": [],
+                "questions": [],
+            }
+        )
     if role == "ux":
         return _ux(messages, title)
     if role == "designer":

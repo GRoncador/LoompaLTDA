@@ -50,6 +50,11 @@ INTRO = {
         "Revisão do pedido com o Product Owner Loompa",
         "O Product Owner não gravou o card. Esclareça ou corrija o pedido; ele revê a cada mensagem.",
     ),
+    ConversationKind.DOCS: (
+        "Documentos com o Master Loompa",
+        "Tire dúvidas e peça explicações sobre os documentos da empresa no Vault. "
+        "Sugestões de alteração entram no rascunho e podem ser enviadas ao Product Owner como cards.",
+    ),
 }
 HELP_COMMON = (
     "/rascunho          mostra o rascunho\n"
@@ -100,6 +105,13 @@ HELP = {
     ConversationKind.REVIEW: (
         "/gravar            grava o card mesmo com a objeção do Product Owner\n"
         "/descartar         desiste do pedido\n"
+        "/sair              guarda a conversa para retomar depois"
+    ),
+    ConversationKind.DOCS: (
+        "/enviar            envia as propostas ao Product Owner (viram cards no backlog)\n"
+        "/rascunho          mostra as propostas de alteração\n"
+        "/tirar D1 D2       tira propostas do rascunho\n"
+        "/descartar         encerra a conversa sem salvar nada\n"
         "/sair              guarda a conversa para retomar depois"
     ),
 }
@@ -161,6 +173,17 @@ def print_draft(conv: Conversation) -> None:
     draft = conv.draft
     if conv.kind == ConversationKind.BRAINSTORM:
         print_brainstorm(conv)
+        return
+    if conv.kind == ConversationKind.DOCS:
+        if not draft.items:
+            console.print("[dim]Nenhuma proposta de documentação no rascunho.[/dim]")
+            return
+        table = Table(title="Propostas de documentação", show_header=True)
+        for col in ("", "proposta", "prio", "obs"):
+            table.add_column(col)
+        for i in draft.items:
+            table.add_row(i.key, i.title, f"P{i.priority}", i.note or "")
+        console.print(table)
         return
     if conv.kind == ConversationKind.MEETING and conv.mode is None:
         console.print(MODE_HELP)
@@ -347,6 +370,12 @@ async def handle(
         say_aloud(convs, convs.board.require(conv.id, open_only=False))
         console.print(f"[green]✔[/green] {', '.join(result.created or result.existing)}")
         return True
+    elif command in ("/enviar", "/gravar") and conv.kind == ConversationKind.DOCS:
+        result = await convs.commit(conv.id)
+        say_aloud(convs, convs.board.require(conv.id, open_only=False))
+        made = ", ".join(result.created) or "nenhuma nova"
+        console.print(f"[green]✔[/green] propostas enviadas ao Product Owner ({made})")
+        return True
     elif command == "/sprint" and meeting and not current:
         result = await convs.commit(conv.id, start_sprint=True, goal=rest)
         sprint = (
@@ -443,6 +472,16 @@ def chat_brainstorm(
     _start(ConversationKind.BRAINSTORM, text, factory, dry_run, False)
 
 
+@chat_app.command("docs")
+def chat_docs(
+    text: list[str] = typer.Argument(None, help="Primeira pergunta ou mensagem (opcional)."),
+    factory: str | None = typer.Option(None, "--factory", "-f"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Sem chamadas de IA (simulação)."),
+) -> None:
+    """Conversa com o Master sobre os documentos da empresa no Vault."""
+    _start(ConversationKind.DOCS, text, factory, dry_run, False)
+
+
 @chat_app.command("resume")
 def chat_resume(
     conversation_id: str,
@@ -482,13 +521,18 @@ def chat_list(
         table = Table(show_header=True)
         for col in ("id", "tipo", "estado", "título", "cards", "mensagens"):
             table.add_column(col)
-        label = {"meeting": "reunião", "brainstorm": "brainstorm", "review": "revisão do PO"}
+        label = {
+            "meeting": "reunião",
+            "brainstorm": "brainstorm",
+            "review": "revisão do PO",
+            "docs": "documentos",
+        }
         state = {"open": "aberta", "committed": "salva", "discarded": "descartada"}
         for c in convs:
             table.add_row(
                 c.id,
-                label[c.kind.value],
-                state[c.status.value],
+                label.get(c.kind.value, c.kind.value),
+                state.get(c.status.value, c.status.value),
                 c.title[:50],
                 str(len(c.draft.items)),
                 str(len(c.turns)),

@@ -186,7 +186,16 @@ export default function App() {
       {factoryOpen && slug && <FactoryModal slug={slug} onClose={() => setFactoryOpen(false)} onOpenSprint={(id) => { setFactoryOpen(false); setSprintsAt(id); }} onOpenStory={setStoryId} />}
       {growthOpen && slug && <GrowthModal slug={slug} onClose={() => { setGrowthOpen(false); refresh(); }} />}
       {publishOpen && slug && <PublishModal slug={slug} onClose={() => { setPublishOpen(false); refresh(); }} />}
-      {vaultOpen && slug && <VaultModal slug={slug} onClose={() => setVaultOpen(false)} />}
+      {vaultOpen && slug && (
+        <VaultModal
+          slug={slug}
+          onClose={() => setVaultOpen(false)}
+          onOpenChat={(text) => {
+            setVaultOpen(false);
+            setChat({ kind: "docs", text });
+          }}
+        />
+      )}
       {productOpen2 && slug && <ProductModal slug={slug} onBrainstorm={(text) => { setProductOpen2(false); setChat({ kind: "brainstorm", text }); }} onClose={() => { setProductOpen2(false); refresh(); }} />}
       {design && slug && <DesignModal slug={slug} story={design.story} onReply={reply} onOpenStory={setStoryId} onClose={() => { setDesign(null); refresh(); }} />}
       {sprintsAt !== null && slug && <SprintsModal slug={slug} initial={sprintsAt || null} onClose={() => setSprintsAt(null)} onOpenStory={setStoryId} />}

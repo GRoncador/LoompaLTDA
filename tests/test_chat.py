@@ -242,3 +242,68 @@ def test_discarding_saves_nothing(git_repo: Path, hub, monkeypatch):
     assert r.exit_code == 0 and "nada foi salvo" in r.stdout
     assert "Nenhuma conversa" in runner.invoke(app, ["chat", "list"]).stdout
     assert "Nenhum sprint" in runner.invoke(app, ["sprint", "status"]).stdout
+
+
+def test_a_docs_chat_over_the_api(client: TestClient):
+    r = client.post(
+        f"{BASE}/conversations", json={"kind": "docs", "text": "Como funciona o modelo de negócio?"}
+    )
+    assert r.status_code == 200
+    body = r.json()
+    conv = body["conversation"]
+    assert conv["kind"] == "docs"
+    assert len(conv["turns"]) >= 1
+    assert any("Master Loompa" in t.get("name", "") for t in conv["turns"])
+
+    # Commit with empty draft fails
+    cid = conv["id"]
+    r = client.post(f"{BASE}/conversations/{cid}/commit", json={})
+    assert r.status_code == 409 and "não há sugestões" in r.json()["detail"]
+
+    # Add a draft item to documentation
+    r = client.post(
+        f"{BASE}/conversations/{cid}/draft",
+        json={
+            "ops": [
+                {
+                    "op": "add",
+                    "title": "Atualizar seção de público-alvo",
+                    "description": "Especificar clientes B2B.",
+                }
+            ]
+        },
+    )
+    assert r.status_code == 200
+    draft = r.json()["conversation"]["draft"]
+    assert len(draft["items"]) == 1
+    assert draft["items"][0]["kind"] == "docs"
+
+    # Commit sends to PO and files card
+    r = client.post(f"{BASE}/conversations/{cid}/commit", json={})
+    assert r.status_code == 200
+    result = r.json()["result"]
+    assert len(result["created"]) == 1
+    assert r.json()["conversation"]["status"] == "committed"
+
+
+def test_chat_docs_cli(git_repo: Path, hub, monkeypatch):
+    init_factory(git_repo, monkeypatch)
+    # Test loompa chat docs
+    r = runner.invoke(
+        app,
+        ["chat", "docs", "O que diz a constituição?", "--dry-run"],
+        input="/rascunho\n/descartar\n",
+    )
+    assert r.exit_code == 0, r.stdout
+    assert "Documentos com o Master Loompa" in r.stdout or "Master Loompa" in r.stdout
+    assert "Conversa descartada" in r.stdout
+
+    # Test loompa docs chat
+    r = runner.invoke(
+        app,
+        ["docs", "chat", "--dry-run"],
+        input="/sair\n",
+    )
+    assert r.exit_code == 0, r.stdout
+    assert "Conversa guardada" in r.stdout
+
