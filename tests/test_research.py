@@ -124,7 +124,10 @@ async def test_research_story_ends_in_a_report_for_the_founder(factory: Factory)
     assert msg.kind == "delivery" and msg.executive_audit() == []
     assert msg.title.startswith("Pesquisa pronta") and "Começar pela A" in msg.context
     assert [o.key for o in msg.options] == ["approve", "changes"]
-    assert [d.title for d in msg.decisions] == ["Achado: [Oportunidade] Integrar o gateway A"]
+    # an ordinary finding waits for the sprint's close: it is no decision of this delivery (20.12)
+    assert msg.decisions == []
+    queued = [r["title"] for r in ctx.store.list_learnings() if r["lane"] == "batch"]
+    assert "Integrar o gateway A" in queued
     assert VERIFIED not in msg.context and KEY not in msg.model_dump_json()
 
     types = [e["type"] for e in ctx.store.events_since(0, limit=10_000)]

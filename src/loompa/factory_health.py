@@ -679,6 +679,43 @@ def spec_and_kaizen(w: Window) -> list[Finding]:
     return out
 
 
+def flow_observed(w: Window) -> list[Finding]:
+    """What the agents noticed about the factory's flow (process findings, plan 20.14): the
+    records, the specs cut short, the commands a story asked for. Not measured in code, so each
+    one is a hypothesis to check, and it says who noticed it."""
+    seen: dict[str, list[dict[str, Any]]] = {}
+    for e in w.of("flow.observed"):
+        key = _slug(str(e["payload"].get("title") or ""))
+        if key:
+            seen.setdefault(key, []).append(e)
+    out = []
+    for key, events in sorted(seen.items(), key=lambda kv: -len(kv[1])):
+        title = str(events[0]["payload"].get("title") or "")
+        agents = sorted({str(e["payload"].get("agent") or e["agent"] or "agente") for e in events})
+        out.append(
+            Finding(
+                signal="flow.observed_by_agent",
+                key=key,
+                title=f"Agente observou no fluxo (hipótese): {title}",
+                detail=f"{len(events)} vez(es); observado por {', '.join(agents)}. "
+                "Ainda não medido no código: confira antes de virar mudança.",
+                area="factory",
+                severity="low",
+                evidence=[
+                    {"story": e["story_id"], "agent": e["agent"], "event": e["id"]}
+                    for e in events[:6]
+                ],
+                stories=sorted({e["story_id"] for e in events if e["story_id"]}),
+                provisional=True,
+            )
+        )
+    return out
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:80]
+
+
 def hygiene(w: Window) -> list[Finding]:
     evs = w.of(
         "deployer.debris_dropped", "worker.residue_dropped", "worker.hygiene", "inspector.hygiene"
@@ -992,6 +1029,7 @@ SIGNALS: tuple[Callable[[Window], list[Finding]], ...] = (
     fallthroughs,
     plans,
     spec_and_kaizen,
+    flow_observed,
     hygiene,
     cost_concentration,
     jargon,

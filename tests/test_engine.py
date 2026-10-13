@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from typing import Any
 import pytest
 
 from conftest import git
-from loompa.agents import MasterAgent, ProductOwnerAgent
+from loompa.agents import KaizenAgent, MasterAgent, ProductOwnerAgent
 from loompa.agents.dryrun import dry_run_script, role_of
 from loompa.comms import FounderAnswer, MessageStatus
 from loompa.engine import EngineContext, Scheduler, Stage, StoryState, load_state
@@ -61,6 +62,21 @@ def with_worker(worker_fn: Callable[[str, list[Message]], Any]) -> Callable[...,
         if role == "worker":
             return worker_fn(model, messages)
         return dry_run_script(model, messages, tools)
+
+    return script
+
+
+def judging_batch(then: Callable[..., Any]) -> Callable[..., Any]:
+    """The Architect's close judgment confirms every queued finding as a card (plan 20.13); every
+    other call goes to `then`."""
+
+    def script(model: str, messages: list[Message], tools: list[dict[str, Any]] | None) -> Any:
+        if role_of(messages) == "architect" and "## Batch of findings to judge" in messages[-1].content:
+            keys = re.findall(r"^- (B\d+) ", messages[-1].content, re.M)
+            return json.dumps(
+                {"verdicts": [{"key": k, "decision": "card", "reason": "vale"} for k in keys]}
+            )
+        return then(model, messages, tools)
 
     return script
 
@@ -903,7 +919,7 @@ async def test_worker_question_pauses_and_resumes_with_guidance(factory: Factory
             )
         ]
 
-    ctx = make_ctx(factory, with_worker(worker))
+    ctx = make_ctx(factory, judging_batch(with_worker(worker)))
     sid = seed_story(ctx, "Recuperar senha")
     await Scheduler(ctx).run()
     state = load_state(ctx, sid)
@@ -926,13 +942,13 @@ async def test_worker_question_pauses_and_resumes_with_guidance(factory: Factory
     # Kaizen captured the discovery: learnings.md, a backlog card, a store row and the memory index
     learnings = factory.paths.learnings.read_text()
     assert "Função de envio duplicada" in learnings and "Débito técnico" in learnings
+    # a debt waits in the batch for the sprint's close (plan 20.13): no card before it
     cards = [s for s in ctx.store.list_stories(factory.slug) if s["origin"] == "kaizen"]
-    assert (
-        len(cards) == 1
-        and cards[0]["stage"] == "BACKLOG"
-        and cards[0]["priority"] == 500
-        and cards[0]["title"].startswith("[Débito técnico]")
-    )
+    assert cards == []
+    queued = [r for r in ctx.store.list_learnings() if r["lane"] == "batch"]
+    assert len(queued) == 1 and "Função de envio duplicada" in queued[0]["title"]
+    await KaizenAgent(ctx).close_batch()  # the sprint's close files what the judge passes
+    cards = [s for s in ctx.store.list_stories(factory.slug) if s["origin"] == "kaizen"]
     # kaizen cards wait for a sprint; inside one they run like any story
     assert Scheduler(ctx).runnable() == []
     MasterAgent(ctx).start_sprint([cards[0]["id"]])

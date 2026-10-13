@@ -51,6 +51,19 @@ def po_answers(**by_marker: Any):
     return script
 
 
+def urgent_architect(then: Any):
+    """The Architect reads each finding in the code and confirms it jumps the queue (plan 20.12);
+    every other call goes to `then`, as it was scripted."""
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "architect" and "## Finding to judge" in messages[-1].content:
+            return json.dumps({"urgent": True, "reason": "usuário encontra", "needed_by": ""})
+        return then(model, messages, tools)
+
+    script.seen = then.seen  # type: ignore[attr-defined]
+    return script
+
+
 # ------------------------------------------------------------------------------ order
 
 
@@ -154,7 +167,7 @@ async def test_kaizen_findings_are_read_by_the_product_owner_before_they_become_
             ]
         }
 
-    script = po_answers(**{"Triage the findings": triage})
+    script = urgent_architect(po_answers(**{"Triage the findings": triage}))
     ctx = make_ctx(factory, script)
     po = ProductOwnerAgent(ctx)
     po.add_item("Limpar arquivos temporários do relatório", priority=300)  # SF-001
@@ -164,8 +177,8 @@ async def test_kaizen_findings_are_read_by_the_product_owner_before_they_become_
         state,
         items=[
             {"kind": "bug", "title": "estorno somado", "detail": "cli.py linha 40"},
-            {"kind": "tech_debt", "title": "tmp_relatorio.csv fica na raiz", "detail": "..."},
-            {"kind": "opportunity", "title": "Cache do relatório", "detail": "lento"},
+            {"kind": "bug", "title": "tmp_relatorio.csv fica na raiz", "detail": "..."},
+            {"kind": "bug", "title": "Cache do relatório", "detail": "lento"},
         ],
     )
     assert len(script.seen["Triage the findings"]) == 1  # one call for the whole capture
@@ -188,7 +201,7 @@ async def test_kaizen_findings_are_read_by_the_product_owner_before_they_become_
 
 
 async def test_findings_go_in_as_written_when_the_product_owner_is_unavailable(factory: Factory):
-    script = po_answers(**{"Triage the findings": RuntimeError("fora do ar")})
+    script = urgent_architect(po_answers(**{"Triage the findings": RuntimeError("fora do ar")}))
     ctx = make_ctx(factory, script)
     state = StoryState(story_id="SF-009", title="Relatório")
     [sid] = await KaizenAgent(ctx).capture(
@@ -204,19 +217,20 @@ async def test_findings_go_in_as_written_when_the_product_owner_is_unavailable(f
 async def test_a_finding_the_story_already_filed_is_folded_in(factory: Factory):
     """tamagotchi S-048 (plan 12.2): four tasks reported the same stale comment; the Product
     Owner pointed each at S-051, yet every round wrote another learning and paid a triage."""
-    script = po_answers(
-        **{"Triage the findings": {"findings": [{"key": "F1", "duplicate_of": "SF-002"}]}}
+    script = urgent_architect(
+        po_answers(**{"Triage the findings": {"findings": [{"key": "F1", "duplicate_of": "SF-002"}]}})
     )
     ctx = make_ctx(factory, script)
     po = ProductOwnerAgent(ctx)
     po.add_item("Exportar CSV", priority=200)  # SF-001
     state = StoryState(story_id="SF-009", title="Relatório")
-    first = {"kind": "tech_debt", "title": "Comentário obsoleto em a.test.js", "detail": "x"}
+    # high severity, not a bug: the card keeps its feature id (SF-), as the test has always read
+    first = {"kind": "tech_debt", "severity": "high", "title": "Comentário obsoleto em a.test.js", "detail": "x"}
     [card] = await KaizenAgent(ctx).capture(state, items=[first])
     assert card == "SF-002"
     learned = len(ctx.store.list_learnings())
-    same = {"kind": "tech_debt", "title": "comentário  obsoleto em a.test.js", "detail": "y"}
-    reworded = {"kind": "tech_debt", "title": "Comentário velho em a.test.js", "detail": "z"}
+    same = {"kind": "tech_debt", "severity": "high", "title": "comentário  obsoleto em a.test.js", "detail": "y"}
+    reworded = {"kind": "tech_debt", "severity": "high", "title": "Comentário velho em a.test.js", "detail": "z"}
     created = await KaizenAgent(ctx).capture(state, items=[same])
     assert created == ["SF-002"] and len(script.seen["Triage the findings"]) == 1  # no call
     created = await KaizenAgent(ctx).capture(state, items=[reworded])  # the PO says SF-002
@@ -625,11 +639,11 @@ async def test_a_finding_that_changes_nothing_in_the_product_is_not_filed(factor
             }
         }
     )
-    ctx = make_ctx(factory, script)
+    ctx = make_ctx(factory, urgent_architect(script))
     state = StoryState(story_id="S-027", title="Verificar a simulação")
     items = [
-        {"kind": "opportunity", "title": "Rodar npm test e anexar a saída", "detail": "x"},
-        {"kind": "opportunity", "title": "Salvamento sem teste", "detail": "y"},
+        {"kind": "bug", "title": "Rodar npm test e anexar a saída", "detail": "x"},
+        {"kind": "bug", "title": "Salvamento sem teste", "detail": "y"},
     ]
     created = await KaizenAgent(ctx).capture(state, items=items)
     assert len(created) == 1 and len(ctx.store.list_stories(ctx.slug)) == 1
@@ -649,7 +663,7 @@ async def test_a_reservation_or_a_finding_asking_for_records_is_never_a_card(
     script = po_answers(
         **{"Triage the findings": {"findings": [{"key": "F3", "process_only": False}]}}
     )
-    ctx = make_ctx(factory, script)
+    ctx = make_ctx(factory, urgent_architect(script))
     state = StoryState(story_id="S-094", title="Consertar a versão principal")
     items = [
         {
@@ -668,7 +682,7 @@ async def test_a_reservation_or_a_finding_asking_for_records_is_never_a_card(
     created = await KaizenAgent(ctx).capture(state, items=items)
     assert len(created) == 1 and len(ctx.store.list_stories(ctx.slug)) == 1
     (asked,) = script.seen["Triage the findings"]
-    assert "F3" in asked[-1].content and "F1" not in asked[-1].content
+    assert "F1 · Bug colateral" in asked[-1].content and "criar os dois" not in asked[-1].content
     assert len(events(ctx, "backlog.dropped")) == 2
     assert all(item.get("_captured") for item in items)
     await ctx.aclose()
@@ -689,7 +703,7 @@ async def test_the_po_judgment_beats_the_same_file_rule(factory: Factory):  # no
     script = po_answers(
         **{"Triage the findings": {"findings": [{"key": "F1", "duplicate_of": ""}]}}
     )
-    ctx = make_ctx(factory, script)
+    ctx = make_ctx(factory, urgent_architect(script))
     po = ProductOwnerAgent(ctx)
     cycle = po.add_item(
         "[Oportunidade] Quebrar o ciclo de imports em src/lcd_screen.js", origin="kaizen"
@@ -699,7 +713,7 @@ async def test_the_po_judgment_beats_the_same_file_rule(factory: Factory):  # no
         state,
         items=[
             {
-                "kind": "opportunity",
+                "kind": "bug",
                 "title": "_pintarFimDeJogo duplica o laço",
                 "detail": "src/lcd_screen.js",
             }
@@ -708,10 +722,10 @@ async def test_the_po_judgment_beats_the_same_file_rule(factory: Factory):  # no
     assert card != cycle
     # unread (the PO unavailable), the file rule still folds it in
     down = po_answers(**{"Triage the findings": RuntimeError("fora do ar")})
-    ctx2 = make_ctx(factory, down)
+    ctx2 = make_ctx(factory, urgent_architect(down))
     [again] = await KaizenAgent(ctx2).capture(
         StoryState(story_id="S-061", title="x"),
-        items=[{"kind": "opportunity", "title": "Outra coisa em src/lcd_screen.js", "detail": ""}],
+        items=[{"kind": "bug", "title": "Outra coisa em src/lcd_screen.js", "detail": ""}],
     )
     assert again in (cycle, card)
     await ctx.aclose()

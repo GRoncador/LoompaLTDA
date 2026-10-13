@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections import Counter
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
+from typing import Any
 
+from loompa.agents.architect import ArchitectAgent
 from loompa.agents.base import _SHADOW, LoompaAgent
 from loompa.agents.product_owner import ProductOwnerAgent
 from loompa.backlog import TRIAGE_KEY, Triage
@@ -27,6 +31,7 @@ from loompa.decider import (
     process_only,
 )
 from loompa.engine.state import TERMINAL, Stage, StoryState
+from loompa.hygiene import is_test_path
 from loompa.sprints import SprintBoard, SprintStatus
 
 KIND_LABEL = {
@@ -54,12 +59,26 @@ def without_label(title: str) -> str:
     return title.strip()
 
 
+def _urgent_candidate(item: dict) -> bool:
+    """A finding that may jump the queue: a bug a user could meet, or a high-severity finding of
+    the Inspector. The Architect still has to confirm it in the code (plan 20.12)."""
+    return item.get("kind") == "bug" or str(item.get("severity") or "") == "high"
+
+
 def _never_a_card(item: dict) -> bool:
     """A finding about how the story went, or one asking for the factory's records."""
     return bool(item.get("process")) or bool(_RECORDS_TITLE.search(str(item.get("title") or "")))
 
 
 SHADOW_CARDS = 8  # the open cards the shadow's duplicate question chooses among
+# Plan 20.12-20.13: an urgent finding is read by the Architect one at a time, at most this many per
+# capture; the batch is judged once per close, at most BATCH_LIMIT findings a time.
+URGENT_JUDGMENTS = 3
+BATCH_LIMIT = 40
+# what the batch judge may say a finding is; anything else waits for the next close
+BATCH_DECISIONS = ("card", "repeat", "solved", "not_worth", "chain", "process")
+# talk about tests: a Kaizen card about its own tests is a chain (plan 20.11)
+TEST_TALK = re.compile(r"\b(?:tests?|testes?|su[ií]te|fixtures?|mocks?|helpers?)\b", re.I)
 
 
 def _nearest(ctx, text: str, cards: dict[str, str], k: int) -> dict[str, str]:
@@ -88,10 +107,19 @@ class KaizenAgent(LoompaAgent):
     async def capture(
         self, state: StoryState, items: list[dict[str, str]] | None = None
     ) -> list[str]:
-        """File what this story found. The Product Owner reads every finding first (plan 10.1):
-        it rewrites unclear wording, points a finding an open card already covers at that card,
-        and slots each new card among the waiting ones. Still automatic and immediate, with no
-        founder in the loop; when the model is unavailable the findings go in as written."""
+        """File what this story found, in two lanes (plan 20.11 to 20.13, ADR-0056 §3):
+
+        * **urgent**: a bug, or a high-severity finding, that the Architect confirms in the code as
+          one a user would hit, or one an open card of the running sprint needs first. It becomes
+          a card now, through the Product Owner's triage, as it always did.
+        * **batch**: every other finding is registered and waits for the sprint's close, where one
+          judgment reads them together (`close_batch`). Nothing is lost: a refused finding keeps
+          its verdict in the register.
+
+        Process findings (how the story went, the factory's own records) and findings about the
+        story's own tests never become cards (ADR-0037 §8, plan 20.11). The process ones reach the
+        factory's health book as observations (plan 20.14).
+        """
         items = items if items is not None else state.learnings
         fresh = [
             item
@@ -104,17 +132,116 @@ class KaizenAgent(LoompaAgent):
         # Product Owner pointed all four at S-051, yet every round paid a triage call and wrote
         # another learning line (plan 12.2). A finding this story already filed is folded in.
         own = self._filed_by(state.story_id)
+        queued = self._queued_titles(state.story_id)
         created: list[str] = []
         for item in list(fresh):
-            card = own.get(_normal(str(item.get("title") or "")))
+            title = _normal(str(item.get("title") or ""))
+            card = own.get(title)
             if card:
                 self._fold_repeat(state, item, card)
                 fresh.remove(item)
                 created.append(card)
-        if not fresh:
-            return created
+            elif title in queued:  # the same finding of this story, already waiting in the batch
+                self._fold_queued(state, item)
+                fresh.remove(item)
+        urgent: list[dict[str, str]] = []
+        batch: list[dict[str, str]] = []
+        candidates: list[dict[str, str]] = []
+        for item in fresh:
+            if _never_a_card(item):
+                self._register_flow(state, item)
+            elif self._about_own_tests(state, item):
+                self._register_note(
+                    state, item, "fala de um teste desta história: corrigido nela ou descartado"
+                )
+            elif _urgent_candidate(item):
+                candidates.append(item)
+            else:
+                batch.append(item)
+        if candidates:
+            open_cards = self._running_cards()
+            for n, item in enumerate(candidates):
+                if n >= URGENT_JUDGMENTS:  # the rest wait: a whole Architect read per finding
+                    batch.append(item)
+                    continue
+                verdict = await ArchitectAgent(self.ctx).judge_urgent(state, item, open_cards)
+                self.ctx.emit(
+                    "kaizen.urgent_judged",
+                    story_id=state.story_id,
+                    agent=self.name,
+                    title=clip(str(item.get("title") or ""), 140),
+                    urgent=bool(verdict.get("urgent")),
+                    needed_by=verdict.get("needed_by") or "",
+                    reason=str(verdict.get("reason") or "")[:200],
+                )
+                (urgent if verdict.get("urgent") else batch).append(item)
+        for item in batch:
+            self._queue(state, item)
+        if urgent:
+            await self._file(state, urgent, own, created)
+        return created
+
+    async def close_batch(self) -> dict[str, int]:
+        """The batch lane's judgment at a sprint's close (plan 20.13, 20.16): one Architect call
+        reads every queued finding with the code as it is now, and the cards that pass are filed
+        through the Product Owner's triage. Every other verdict stays in the register. A finding
+        the judge leaves out, or a judge that is down, waits for the next close."""
+        rows = self.ctx.store.pending_learnings(BATCH_LIMIT)
+        if not rows:
+            return {}
+        verdicts = await ArchitectAgent(self.ctx).judge_batch(rows)
+        if verdicts is None:
+            self.ctx.emit("kaizen.batch_unjudged", agent=self.name, waiting=len(rows))
+            return {}
+        counts: Counter[str] = Counter()
+        cards: list[dict[str, Any]] = []
+        notes: list[str] = []
+        for row in rows:
+            decision = str((verdicts.get(f"B{row['id']}") or {}).get("decision") or "")
+            if decision not in BATCH_DECISIONS:
+                continue
+            counts[decision] += 1
+            origin = self.ctx.store.get_story(row["story_id"] or "") or {}
+            if decision == "card":
+                cards.append(
+                    {
+                        "title": row["title"],
+                        "detail": row["detail"],
+                        "kind": row["kind"],
+                        "_row": row["id"],
+                        "_story_id": row["story_id"] or "",
+                        "_story_title": origin.get("title") or "",
+                    }
+                )
+                continue
+            self.ctx.store.set_learning_verdict(row["id"], decision)
+            reason = str((verdicts.get(f"B{row['id']}") or {}).get("reason") or "")[:200]
+            notes.append(
+                f"- **{datetime.now(UTC).date().isoformat()} · {row['story_id'] or '—'} · "
+                f"{KIND_LABEL.get(row['kind'], row['kind'])}** — {row['title']} "
+                f"_(fechamento: {decision}{'; ' + reason if reason else ''})_"
+            )
+        self.ctx.emit("kaizen.batch_judged", agent=self.name, judged=len(rows), **dict(counts))
+        if notes:
+            self._write_lines(notes)
+        if cards:
+            first = cards[0]
+            origin_state = StoryState(story_id=first["_story_id"], title=first["_story_title"])
+            await self._file(origin_state, cards, {}, [])
+        return dict(counts)
+
+    async def _file(
+        self,
+        state: StoryState,
+        items: list[dict[str, Any]],
+        own: dict[str, str],
+        created: list[str],
+    ) -> list[str]:
+        """The Product Owner's triage of findings that become cards, then one card each. An item
+        carries its origin (`_story_id`, `_story_title`) when it waited in the batch, and `_row`,
+        the register row to update instead of adding one; a live capture's items are `state`'s."""
         po = ProductOwnerAgent(self.ctx)
-        keyed = {f"F{i}": item for i, item in enumerate(fresh, 1)}
+        keyed = {f"F{i}": item for i, item in enumerate(items, 1)}
         verdicts = await po.triage_findings(
             state,
             [
@@ -132,10 +259,12 @@ class KaizenAgent(LoompaAgent):
         filed: dict[str, str] = {}  # finding key -> card id, for findings that point at another
         lines = []
         for key, item in keyed.items():
+            origin = str(item.get("_story_id") or state.story_id)
             kind = item.get("kind") or "opportunity"
             label = KIND_LABEL.get(kind, kind)
             title = clip(str(item.get("title") or ""), 140)
             detail = str(item.get("detail") or "").strip()
+            row = item.get("_row")
             verdict = verdicts.get(key) or Triage(reviewed=bool(verdicts))
             covered = filed.get(verdict.duplicate_of, verdict.duplicate_of)
             # how the story went (a review's reservations) or the factory's own records: never a
@@ -145,16 +274,14 @@ class KaizenAgent(LoompaAgent):
                 # closing" left eight cards asking to run `npm test` and attach the output
                 self.ctx.emit(
                     "backlog.dropped",
-                    story_id=state.story_id,
+                    story_id=origin,
                     agent=po.name,
                     title=title,
                     reason="process_only",
                 )
-                self.ctx.store.add_learning(
-                    story_id=state.story_id, kind=kind, title=title, detail=detail
-                )
+                self._record(origin, kind, title, detail, row, "process")
                 lines.append(
-                    f"- **{datetime.now(UTC).date().isoformat()} · {state.story_id} · {label}** — "
+                    f"- **{datetime.now(UTC).date().isoformat()} · {origin} · {label}** — "
                     f"{title} _(não virou card: só processo, sem mudança no produto)_"
                 )
                 item["_captured"] = "1"
@@ -174,7 +301,7 @@ class KaizenAgent(LoompaAgent):
                 text = (verdict.description or detail).strip()
                 new_id = po.add_item(
                     f"[{label}] {without_label(verdict.title or title)}",
-                    f"{text}\n\nDescoberto durante {state.story_id} ({state.title}).",
+                    f"{text}\n\nDescoberto durante {origin} ({item.get('_story_title') or state.title}).",
                     epic="kaizen",
                     priority=500 if kind != "bug" else 250,
                     origin="kaizen",
@@ -190,37 +317,166 @@ class KaizenAgent(LoompaAgent):
                     judged=verdict.reviewed,  # the PO read it: its "not a duplicate" stands
                 ).story_id
             filed[key] = new_id
-            self.ctx.store.add_learning(
-                story_id=state.story_id,
-                kind=kind,
-                title=title,
-                detail=detail,
-                created_story_id=new_id,
-            )
+            self._record(origin, kind, title, detail, row, "card", new_id)
             lines.append(
-                f"- **{datetime.now(UTC).date().isoformat()} · {state.story_id} · {label}** — {title}"
+                f"- **{datetime.now(UTC).date().isoformat()} · {origin} · {label}** — {title}"
                 + (f"\n  {detail}" if detail else "")
                 + f" _(card {new_id})_"
             )
             self.ctx.emit(
                 "kaizen.learning",
-                story_id=state.story_id,
+                story_id=origin,
                 agent=self.name,
                 kind=kind,
                 title=title,
                 created_story_id=new_id,
             )
             item["_captured"] = "1"
-            if new_id not in state.finding_cards:
+            if not item.get("_story_id") and new_id not in state.finding_cards:
                 state.finding_cards.append(new_id)
             created.append(new_id)
         if lines:
-            with self.ctx.factory.paths.learnings.open("a", encoding="utf-8") as fh:
-                fh.write("\n".join(lines) + "\n")
-            self.ctx.memory.index_file(
-                self.ctx.factory.paths.learnings, kind="learning", doc_id="learnings.md"
-            )
+            self._write_lines(lines)
         return created
+
+    def _record(
+        self,
+        story_id: str,
+        kind: str,
+        title: str,
+        detail: str,
+        row: Any,
+        verdict: str,
+        created_story_id: str | None = None,
+    ) -> None:
+        """One register row per finding: the batch row that was judged, or a new one."""
+        if row:
+            self.ctx.store.set_learning_verdict(int(row), verdict, created_story_id)
+        else:
+            self.ctx.store.add_learning(
+                story_id=story_id,
+                kind=kind,
+                title=title,
+                detail=detail,
+                created_story_id=created_story_id,
+            )
+
+    def _write_lines(self, lines: list[str]) -> None:
+        with self.ctx.factory.paths.learnings.open("a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        self.ctx.memory.index_file(
+            self.ctx.factory.paths.learnings, kind="learning", doc_id="learnings.md"
+        )
+
+    def _about_own_tests(self, state: StoryState, item: dict[str, str]) -> bool:
+        """The finding names a test file this story owns, or a Kaizen story talks about tests."""
+        text = f"{item.get('title') or ''}\n{item.get('detail') or ''}"
+        names = {
+            PurePosixPath(p).name
+            for p in state.allowed_paths
+            if p and not p.endswith("/") and is_test_path(p)
+        }
+        if any(re.search(rf"(?<![\w.-]){re.escape(n)}(?![\w-])", text) for n in names):
+            return True
+        origin = (self.ctx.store.get_story(state.story_id) or {}).get("origin")
+        return origin == "kaizen" and bool(TEST_TALK.search(str(item.get("title") or "")))
+
+    def _register_flow(self, state: StoryState, item: dict[str, str]) -> None:
+        """How the story went: the register keeps it, and the health book hears it as an
+        agent's observation, a hypothesis to check (plan 20.14)."""
+        title = clip(str(item.get("title") or ""), 140)
+        detail = str(item.get("detail") or "").strip()
+        self.ctx.emit(
+            "backlog.dropped",
+            story_id=state.story_id,
+            agent=self.name,
+            title=title,
+            reason="process_only",
+        )
+        self.ctx.store.add_learning(
+            story_id=state.story_id,
+            kind=str(item.get("kind") or "opportunity"),
+            title=title,
+            detail=detail,
+        )
+        self._write_lines(
+            [
+                f"- **{datetime.now(UTC).date().isoformat()} · {state.story_id} · "
+                f"{KIND_LABEL.get(item.get('kind') or 'opportunity', 'Oportunidade')}** — {title} "
+                "_(não virou card: só processo, sem mudança no produto)_"
+            ]
+        )
+        self.ctx.emit(
+            "flow.observed",
+            story_id=state.story_id,
+            agent=str(item.get("observer") or "agente"),
+            title=title,
+            detail=detail[:300],
+        )
+        item["_captured"] = "1"
+
+    def _register_note(self, state: StoryState, item: dict[str, str], reason: str) -> None:
+        title = clip(str(item.get("title") or ""), 140)
+        self.ctx.store.add_learning(
+            story_id=state.story_id,
+            kind=str(item.get("kind") or "opportunity"),
+            title=title,
+            detail=str(item.get("detail") or "").strip(),
+        )
+        self._write_lines(
+            [
+                f"- **{datetime.now(UTC).date().isoformat()} · {state.story_id}** — {title} "
+                f"_(não virou card: {reason})_"
+            ]
+        )
+        self.ctx.emit("kaizen.not_card", story_id=state.story_id, agent=self.name, reason=reason)
+        item["_captured"] = "1"
+
+    def _queue(self, state: StoryState, item: dict[str, str]) -> None:
+        """A finding for the sprint's close: registered now, judged then (plan 20.13)."""
+        title = clip(str(item.get("title") or ""), 140)
+        detail = str(item.get("detail") or "").strip()
+        kind = str(item.get("kind") or "opportunity")
+        self.ctx.store.add_learning(
+            story_id=state.story_id, kind=kind, title=title, detail=detail, lane="batch"
+        )
+        self._write_lines(
+            [
+                f"- **{datetime.now(UTC).date().isoformat()} · {state.story_id} · "
+                f"{KIND_LABEL.get(kind, kind)}** — {title} _(na fila do fechamento da sprint)_"
+            ]
+        )
+        self.ctx.emit("kaizen.queued", story_id=state.story_id, agent=self.name, title=title)
+        item["_captured"] = "1"
+
+    def _fold_queued(self, state: StoryState, item: dict[str, str]) -> None:
+        self.ctx.emit(
+            "backlog.duplicate",
+            story_id=state.story_id,
+            agent=self.name,
+            title=clip(str(item.get("title") or ""), 140),
+            repeat=True,
+        )
+        item["_captured"] = "1"
+
+    def _queued_titles(self, story_id: str) -> set[str]:
+        return {
+            _normal(row["title"])
+            for row in self.ctx.store.list_learnings()
+            if row["story_id"] == story_id and row["lane"] == "batch"
+        }
+
+    def _running_cards(self) -> dict[str, str]:
+        """The open cards of the running sprint: what an urgent finding may be needed by."""
+        sprint = SprintBoard(self.ctx.store, self.ctx.slug).running()
+        if sprint is None:
+            return {}
+        cards = {}
+        for sid in sprint.story_ids:
+            row = self.ctx.store.get_story(sid)
+            if row and row["stage"] not in TERMINAL:
+                cards[sid] = row["title"]
+        return cards
 
     def _shadow_triage(self, state: StoryState, keyed: dict, verdicts: dict) -> None:
         """13.6 in shadow: the decision model answers the triage's two narrow questions — process

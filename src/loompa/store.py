@@ -113,7 +113,9 @@ CREATE TABLE IF NOT EXISTS learnings (
     detail TEXT NOT NULL DEFAULT '',
     created_story_id TEXT,
     promoted INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    lane TEXT NOT NULL DEFAULT '',
+    verdict TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS sprints (
     id TEXT PRIMARY KEY,
@@ -269,6 +271,12 @@ class Store:
             ("depends_on", "TEXT NOT NULL DEFAULT '[]'"),
             # the product epic the card belongs to (plan 16.5); `epic` stays the group label
             ("epic_id", "TEXT NOT NULL DEFAULT ''"),
+        ),
+        # the finding's lane (plan 20.12, 20.13): "batch" waits for the sprint's close, "urgent"
+        # went to a card at once, "" is what the register held before lanes; the close's verdict
+        "learnings": (
+            ("lane", "TEXT NOT NULL DEFAULT ''"),
+            ("verdict", "TEXT NOT NULL DEFAULT ''"),
         ),
         "usage": (
             ("served_by", "TEXT NOT NULL DEFAULT ''"),
@@ -1172,10 +1180,29 @@ class Store:
         title: str,
         detail: str = "",
         created_story_id: str | None = None,
+        lane: str = "",
     ) -> int:
         return self._x(
-            "INSERT INTO learnings (story_id, kind, title, detail, created_story_id, created_at) VALUES (?,?,?,?,?,?)",
-            (story_id, kind, title, detail, created_story_id, now_iso()),
+            "INSERT INTO learnings (story_id, kind, title, detail, created_story_id, created_at, lane) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (story_id, kind, title, detail, created_story_id, now_iso(), lane),
+        )
+
+    def pending_learnings(self, limit: int = 40) -> list[dict[str, Any]]:
+        """The batch findings the sprint's close has not judged yet, oldest first (plan 20.13).
+        Every sprint's, not only the one that closes: a cancelled sprint's findings wait too."""
+        return self._q(
+            "SELECT * FROM learnings WHERE lane = 'batch' AND verdict = '' ORDER BY id LIMIT ?",
+            (limit,),
+        )
+
+    def set_learning_verdict(
+        self, row_id: int, verdict: str, created_story_id: str | None = None
+    ) -> None:
+        self._x(
+            "UPDATE learnings SET verdict = ?, created_story_id = COALESCE(?, created_story_id) "
+            "WHERE id = ?",
+            (verdict, created_story_id, row_id),
         )
 
     def list_learnings(self, since_iso: str | None = None) -> list[dict[str, Any]]:

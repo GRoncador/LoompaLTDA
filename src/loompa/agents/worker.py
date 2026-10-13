@@ -63,6 +63,8 @@ How to work:
    why: the Architect reviews the plan once before the founder is asked.
    The plan's `Reuso` section names code that already exists: use it, and search with `find_symbol`
    before you write any function, helper or fixture.
+   Record a side finding with `note_learning` only when a user of the product, or the next story,
+   would run into it again. A flaw in a test of this story is fixed in this story or left alone.
    When you fix a failure, the `reason` of your first edit states the root cause you found, not the
    symptom.
    Test behaviour, by risk, in the test file the task names (a new one when it says so): what the

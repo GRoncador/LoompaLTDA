@@ -13,8 +13,12 @@ from loompa.quality import (
     quality_section,
 )
 
-LESSONS = "## 7. Lições incorporadas (Loop Kaizen)\n_(o Architect Loompa acrescenta aqui cada lição)_\n"
-CONSTITUTION = f"# Constitution — x\n\n## 6. Regras invioláveis\n- nada\n\n{LESSONS}- lição antiga\n"
+LESSONS = (
+    "## 7. Lições incorporadas (Loop Kaizen)\n_(o Architect Loompa acrescenta aqui cada lição)_\n"
+)
+CONSTITUTION = (
+    f"# Constitution — x\n\n## 6. Regras invioláveis\n- nada\n\n{LESSONS}- lição antiga\n"
+)
 
 
 def test_worker_and_inspector_quote_the_same_rules():

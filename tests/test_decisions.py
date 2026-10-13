@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -18,7 +19,10 @@ from test_engine import factory, make_ctx, tool_results  # noqa: F401
 
 
 def finder(model: str, messages: list[Message], tools: Any) -> Any:
-    """A worker that writes its test and files two findings on the way."""
+    """A worker that writes its test and files two findings on the way. The Architect reads
+    each bug in the code and confirms it jumps the queue (plan 20.12), so both become cards."""
+    if role_of(messages) == "architect" and "## Finding to judge" in messages[-1].content:
+        return json.dumps({"urgent": True, "reason": "usuário encontra", "needed_by": ""})
     if role_of(messages) != "worker":
         return dry_run_script(model, messages, tools)
     if not tool_results(messages):
@@ -35,7 +39,7 @@ def finder(model: str, messages: list[Message], tools: Any) -> Any:
             ToolCall(
                 "l2",
                 "note_learning",
-                {"title": "Módulo de envio duplicado", "kind": "tech_debt", "detail": "consolidar"},
+                {"title": "Módulo de envio duplicado", "kind": "bug", "detail": "consolidar"},
             ),
             ToolCall(
                 "w",

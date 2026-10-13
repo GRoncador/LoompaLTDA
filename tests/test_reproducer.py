@@ -142,8 +142,10 @@ async def test_a_reproducer_that_never_fails_is_recorded_not_blocking(factory: F
     assert (
         rounds[:2] == ["task", "green"] and state.extra["reproducer"]["status"] == "not_reproduced"
     )
-    cards = [s["title"] for s in ctx.store.list_stories(factory.slug) if s["origin"] == "kaizen"]
-    assert any("reprodução" in t for t in cards)
+    # the finding waits in the batch for the sprint's close (plan 20.13): no card yet
+    assert not [s for s in ctx.store.list_stories(factory.slug) if s["origin"] == "kaizen"]
+    queued = [r["title"] for r in ctx.store.list_learnings() if r["lane"] == "batch"]
+    assert any("reprodução" in t for t in queued)
     await ctx.aclose()
 
 

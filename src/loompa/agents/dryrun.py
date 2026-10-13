@@ -246,6 +246,12 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                 ]
             }
         )
+    if role == "architect" and "## Finding to judge" in messages[-1].content:
+        # a finding that may jump the queue: the simulation never does (plan 20.12)
+        return json.dumps({"urgent": False, "reason": "simulação", "needed_by": ""})
+    if role == "architect" and "## Batch of findings to judge" in messages[-1].content:
+        # the sprint's close: the simulation keeps every finding in the register (plan 20.13)
+        return json.dumps({"verdicts": []})
     if role == "architect":
         if "## Founder's guidance" in messages[-1].content:
             return json.dumps(

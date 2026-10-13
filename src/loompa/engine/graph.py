@@ -1307,6 +1307,8 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
                 items=[
                     {
                         "kind": "opportunity",
+                        "severity": f.get("severity"),  # a high one may jump the queue (plan 20.12)
+                        "observer": "Inspector Loompa",
                         "title": f"{f.get('id', 'QA')}: {str(f.get('text', ''))[:100]}",
                         "detail": f"Ressalva do Inspector ({f.get('severity', 'low')}) em {state.story_id}: {f.get('text', '')}",
                     }

@@ -288,6 +288,20 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         default_tier="tier2",
     ),
     RoleTask(
+        key="architect.kaizen_urgent",
+        role="architect",
+        label="Julgar um achado que pode furar a fila",
+        hint="lê o código do achado (bug de usuário ou achado alto) e diz se a história em curso o exige",
+        default_tier="tier2",
+    ),
+    RoleTask(
+        key="architect.kaizen_batch",
+        role="architect",
+        label="Julgar os achados do fechamento da sprint",
+        hint="uma leitura de código por sprint para todos os achados da fila: vira card, repetido, resolvido ou descartado",
+        default_tier="tier2",
+    ),
+    RoleTask(
         key="product_owner.plan_review",
         role="product_owner",
         label="Revisar plano e tarefas",

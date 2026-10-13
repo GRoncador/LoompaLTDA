@@ -217,12 +217,12 @@ async def test_waived_verdict_asks_the_founder(factory: Factory, answer: str):
         final = load_state(ctx, sid)
         assert final.blocked_reason == "delivery" and final.qa_verdict == "WAIVED"
         assert any(learn["kind"] == "risk" for learn in final.learnings)
-        # the accepted risk is swept into a card at review and offered on the delivery
+        # the accepted risk waits in the batch for the sprint's close, not for this delivery
+        # (plan 20.12): no decision is offered and no card is filed yet
         delivery = ctx.store.get_message(final.blocked_message_id)
-        assert [d.title for d in delivery.decisions] == ["Achado: [risk] Risco aceito pelo Founder"]
-        assert delivery.executive_audit() == [] and final.finding_cards == [
-            delivery.decisions[0].id
-        ]
+        assert delivery.decisions == [] and final.finding_cards == []
+        queued = [r["title"] for r in ctx.store.list_learnings() if r["lane"] == "batch"]
+        assert "Risco aceito pelo Founder" in queued
     await ctx.aclose()
 
 
@@ -255,7 +255,9 @@ async def test_concerns_ship_and_feed_kaizen(factory: Factory):
         }
     ]
     cards = [s for s in ctx.store.list_stories(factory.slug) if s["origin"] == "kaizen"]
-    assert len(cards) == 1 and "PERF-1" in cards[0]["title"]
+    assert cards == []  # a medium finding waits for the sprint's close (plan 20.13)
+    queued = [r for r in ctx.store.list_learnings() if r["lane"] == "batch"]
+    assert len(queued) == 1 and "PERF-1" in queued[0]["title"]
     assert any(r["kind"] == "opportunity" for r in ctx.store.list_learnings())
     await ctx.aclose()
 

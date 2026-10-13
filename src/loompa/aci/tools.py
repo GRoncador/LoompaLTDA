@@ -239,7 +239,12 @@ TOOL_SPECS: list[dict[str, Any]] = [
     },
     {
         "name": "note_learning",
-        "description": "Record a side bug, technical debt or opportunity outside this task's scope, for the backlog. Do not fix it now.",
+        "description": (
+            "Record a side bug, technical debt or opportunity outside this task's scope, for the "
+            "backlog. Do not fix it now. Only for what a user of the product, or the next story, would "
+            "run into again: a flaw in a test of this story is fixed in this story or left alone, "
+            "never recorded. Why: each recorded note is judged and can cost a story of its own."
+        ),
         "parameters": {
             "type": "object",
             "properties": {

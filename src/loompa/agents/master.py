@@ -17,6 +17,7 @@ from loompa.agents.conversation import (
     founder_text,
     run_turn,
 )
+from loompa.agents.kaizen import KaizenAgent
 from loompa.agents.product_owner import ProductOwnerAgent
 from loompa.agents.toolbox import ASK_TOOL, EXPLORE_TOOLS, VAULT_TOOLS
 from loompa.comms import (
@@ -396,6 +397,9 @@ class MasterAgent(LoompaAgent):
                 continue
             counts = board.progress(sprint)
             sprint = board.close(sprint.id)
+            # the queued findings of the sprint are judged against the code as it stands now
+            # (plan 20.13): before the report, so the report can count what the close decided
+            await KaizenAgent(self.ctx).close_batch()
             # set before the report: a close that a pause or a crash cuts short is finished on
             # the next pass instead of leaving a sprint closed with no report (SP-010, 06/10)
             self.ctx.store.set(REPORT_PENDING + sprint.id, "1")

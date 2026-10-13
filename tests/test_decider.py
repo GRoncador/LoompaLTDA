@@ -158,9 +158,12 @@ async def test_the_kaizen_triage_is_answered_in_shadow_beside_the_po(factory: Fa
     import json
 
     from loompa.agents import KaizenAgent, ProductOwnerAgent
-    from test_backlog_doors import po_answers
+    from test_backlog_doors import po_answers, urgent_architect
 
-    ctx = make_ctx(factory, po_answers(**{"Triage the findings": {"findings": [{"key": "F1"}]}}))
+    ctx = make_ctx(
+        factory,
+        urgent_architect(po_answers(**{"Triage the findings": {"findings": [{"key": "F1"}]}})),
+    )
     card = ProductOwnerAgent(ctx).add_item("Limpar arquivos temporários do relatório").story_id
     monkeypatch.setattr(
         "loompa.agents.kaizen.build_decider",
@@ -175,7 +178,7 @@ async def test_the_kaizen_triage_is_answered_in_shadow_beside_the_po(factory: Fa
     state = StoryState(story_id="S-009", title="Relatório")
     await KaizenAgent(ctx).capture(
         state,
-        items=[{"kind": "tech_debt", "title": "tmp_relatorio.csv fica na raiz", "detail": "x"}],
+        items=[{"kind": "bug", "title": "tmp_relatorio.csv fica na raiz", "detail": "x"}],
     )
     await asyncio.gather(*list(_SHADOW))
     (shadow,) = [
