@@ -1,6 +1,6 @@
 # Brief → implementation map
 
-Status as of 2026-10-12 on branch `dev`. ✅ built & tested · 🟡 partial · ⚪ not started
+Status as of 2026-10-13 on branch `dev`. ✅ built & tested · 🟡 partial · ⚪ not started
 
 | Brief section | Status | Where |
 | --- | --- | --- |
@@ -915,6 +915,31 @@ S-094 asked the founder eight times in 24 hours, each answer leading back to the
 - **Master não divide mais:** o Product Owner é o único responsável pelo julgamento do tamanho e eventuais divisões (na triagem com `too_big`, no groom da reunião de sprint e no brainstorm sob confirmação do fundador).
 - **Contrato limpo de classificação:** `children` removido do prompt `CLASSIFY_SYSTEM`, da dataclass `Classification`, e da simulação de dry-run. Método `split_epic` e rotina interna de dependências removidos do `MasterAgent`.
 - **Intake sem bifurcação:** `node_intake` executa classificação direta de `kind`, `complexity`, autonomia e design sem desmembrar epics em filhos ou marcar o pai como DONE. Histórias já existentes com `origin="epic"` são preservadas como histórico. Testes atualizados em `tests/test_dependencies.py`, `tests/test_pipeline.py`, `tests/test_prompt_bench.py` e `tests/test_sprint.py`.
+
+**2026-10-13, velocidade da suíte e do portão de qualidade (sem ADR):**
+
+Medido antes de mexer: dos ~1.150 s de trabalho dos workers, ~900 s eram processos filhos (pytest
+dentro das histórias 360 s, git ~450 s, Chrome 84 s); o código do motor em si pesava pouco.
+
+- **Cache de bytecode compartilhado (`aci/runner.py`):** cada `run_command` usava um
+  `PYTHONPYCACHEPREFIX` novo, então todo comando de uma fábrica recompilava o pytest e as bibliotecas
+  (~0,75 s contra ~0,15 s). Agora o cache fica em `<tmp>/loompa-pyc-<uid>` e só o bytecode dos
+  arquivos da pasta é apagado antes de cada comando (menos `.venv`, `venv`, `node_modules`): a
+  proteção contra rodar a versão velha de uma correção do mesmo tamanho gravada no mesmo segundo
+  continua (teste novo em `tests/test_aci.py`) e nada é gravado no worktree. Vale também ao vivo.
+- **Branch padrão lembrado (`worktrees/manager.py`):** `default_branch()` fazia duas chamadas de git
+  a cada pergunta (~3.000 por rodada da suíte); agora guarda a resposta por repositório até mudar o
+  mtime de `HEAD`, `packed-refs`, `refs/heads` ou `refs/remotes/origin` (teste em
+  `tests/test_worktrees.py`). `get()` lê o branch do arquivo HEAD do worktree em vez de abrir um
+  `git rev-parse`.
+- **Testes:** `git_repo` e `brownfield_repo` são cópias de um modelo montado uma vez por worker; as
+  esperas do navegador são curtas na suíte (`short_browser_waits` no `conftest.py`, as páginas dos
+  testes desenham ao carregar); `look_at` lê sua espera padrão na hora da chamada.
+- **Não feito, de propósito:** trocar o pytest de dentro das histórias por um comando falso (depois
+  do cache custa ~0,25 s e é o que os testes do motor verificam) e um Chrome por worker (abrir custa
+  ~0,55 s). O que sobra é git e pytest de verdade.
+- Suíte com `-n auto`: ~2:30 → ~1:32 (977 testes). Commits `b7c9e1e`, `b8fee79`; `cd1bcec` limpou
+  os achados do ruff que a Etapa 4 deixou em `tests/test_delivery_kinds.py`.
 
 ## Known gaps / next steps
 
