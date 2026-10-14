@@ -537,6 +537,31 @@ class InspectorAgent(LoompaAgent):
         )
         return confirmed
 
+    def _keep_verdicts(self, state: StoryState, criteria: list[dict]) -> None:
+        """A criterion the last judgement passed does not fail on the round that follows the
+        founder's change request: that round changed what the founder asked, and a new reading
+        of untouched code is the judge's variance, not a regression. tamagotchi S-103 (13/10):
+        PASS, the founder asked to delete three files, then FAIL for a criterion untouched by
+        the deletion, back to development, and a tier-1 call of 18 minutes. The flip is kept as
+        a note for the review instead."""
+        passed_before = set(state.extra.get(JUDGED_KEY) or [])
+        if _founder_round(state) and passed_before:
+            flipped = [
+                c for c in criteria if not c.get("pass") and _norm(c.get("text")) in passed_before
+            ]
+            for c in flipped:
+                c["pass"] = True
+                note = f"Criterion passed before the founder's change and was read as failing after it: {c.get('text')} — {c.get('reason')}"
+                state.review_notes = (state.review_notes + "\n" + note[:400]).strip()
+            if flipped:
+                self.ctx.emit(
+                    "inspector.verdict_kept",
+                    story_id=state.story_id,
+                    agent=self.name,
+                    criteria=len(flipped),
+                )
+        state.extra[JUDGED_KEY] = [_norm(c.get("text")) for c in criteria if c.get("pass")]
+
     async def _judge(
         self, state: StoryState, wt: Worktree, checks: str = "", full_diff: str | None = None
     ) -> dict:
@@ -585,8 +610,15 @@ class InspectorAgent(LoompaAgent):
         # A judge that gives no verdict fails the step, it never approves it: the Ops Loompa tries
         # again (three times, the later ones on the tier above) and then asks the founder
         # (ADR-0016 §5). The second smoke run passed S-002 after both models were cut mid-thought.
+        # Effort low: the judge reads a diff against a list, it does not design. On tier 1 with
+        # the provider's default effort one call thought for 18 minutes and 49,932 tokens over a
+        # diff of tests only (tamagotchi S-103, 13/10), and failed what had passed before.
         data = await self.ask_json(
-            JUDGE_SYSTEM.format(language=self.language), user, story=state, max_tokens=2500
+            JUDGE_SYSTEM.format(language=self.language),
+            user,
+            story=state,
+            max_tokens=2500,
+            reasoning_effort="low",
         )
         criteria = [
             c
@@ -606,6 +638,7 @@ class InspectorAgent(LoompaAgent):
                 and _norm(c.get("text")) in revised
             ):
                 c["pass"] = True
+        self._keep_verdicts(state, criteria)
         in_diff = set(re.findall(r"^\+\+\+ b/(.+)$", full_diff or diff, re.M))
         findings: list[dict[str, str]] = []
         dropped = 0
@@ -633,6 +666,16 @@ class InspectorAgent(LoompaAgent):
                 "inspector.findings_dropped", story_id=state.story_id, agent=self.name, n=dropped
             )
         return {"criteria": criteria, "findings": findings, "summary": str(data.get("summary", ""))}
+
+
+JUDGED_KEY = "criteria_passed"  # the criteria the last judgement passed (normalised text)
+
+
+def _founder_round(state: StoryState) -> bool:
+    """This inspection follows a delivery the founder sent back with changes."""
+    return bool(state.failure_history) and state.failure_history[-1].startswith(
+        "Founder asked for changes"  # worker.FOUNDER_CHANGES (imported there from here would loop)
+    )
 
 
 def _norm(text: object) -> str:

@@ -160,3 +160,25 @@ def test_a_warning_already_told_is_not_asked_again_and_advisory_copies_never_are
     block = HygieneIssue("debug.txt", "debris_file", True, "leftover")
     assert actionable_issues(state, [warn, copy, block]) == [warn, block]
     assert actionable_issues(state, [warn, copy, block]) == [block]  # the next task
+
+
+def test_a_criterion_passed_before_the_founders_change_is_not_failed_after_it(factory):  # noqa: F811
+    """tamagotchi S-103 (13/10): PASS; the founder asked to delete three files; the next reading
+    failed a criterion the deletion did not touch, and the story went back to development."""
+    from loompa.agents.inspector import JUDGED_KEY
+
+    ctx = make_ctx(factory)
+    insp = InspectorAgent(ctx)
+    state = StoryState(story_id="S-103", title="t")
+    crit = "Dado o index.html, quando o código procura os elementos, então cada um é encontrado"
+    insp._keep_verdicts(state, [{"text": crit, "pass": True}])
+    assert state.extra[JUDGED_KEY]
+    state.failure_history.append("Founder asked for changes: tirar package-lock.json")
+    after = [{"text": crit, "pass": False, "reason": "nenhum teste verifica 'retorno-acoes'"}]
+    insp._keep_verdicts(state, after)
+    assert after[0]["pass"] is True and "retorno-acoes" in state.review_notes
+    # outside a founder round the judge's word stands
+    state.failure_history.append("Inspector found: x")
+    again = [{"text": crit, "pass": False, "reason": "falta"}]
+    insp._keep_verdicts(state, again)
+    assert again[0]["pass"] is False
