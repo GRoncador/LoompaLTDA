@@ -307,3 +307,22 @@ def test_chat_docs_cli(git_repo: Path, hub, monkeypatch):
     assert r.exit_code == 0, r.stdout
     assert "Conversa guardada" in r.stdout
 
+
+
+def test_a_turn_is_printed_once_in_the_terminal(capsys):
+    """tamagotchi C-049 (13/10): the Master's briefing came out again after /proposta, a command
+    that adds no founder turn."""
+    from types import SimpleNamespace as NS
+
+    from loompa.cli.chat import say_aloud
+    from loompa.conversations import ConversationKind
+
+    brief = NS(who="master", text="Onde o projeto está", name="Master", changes=[], ignored=[])
+    conv = NS(
+        id="C-T1", turns=[brief], limits=[], kind=ConversationKind.REVIEW, draft=NS(items=[])
+    )
+    say_aloud(None, conv)
+    conv.turns.append(NS(who="po", text="Proposta de sprint", name="PO", changes=[], ignored=[]))
+    say_aloud(None, conv)
+    out = capsys.readouterr().out
+    assert out.count("Onde o projeto está") == 1 and "Proposta de sprint" in out

@@ -210,11 +210,18 @@ def print_draft(conv: Conversation) -> None:
     console.print(table)
 
 
+_SHOWN: dict[str, int] = {}  # conversation id -> turns already printed in this terminal
+
+
 def say_aloud(convs: Conversations, conv: Conversation, turn=None) -> None:
     """Print what the Loompas said since the founder's last message: the agent who answered and
     anyone it called in (the Product Owner's sprint proposal follows the Master's turn)."""
     last = max((i for i, t in enumerate(conv.turns) if t.who == "founder"), default=-1)
-    for t in conv.turns[last + 1 :]:
+    # never the same turn twice: a command (/proposta) adds no founder turn, and the Master's
+    # opening briefing was printed again after it (tamagotchi C-049, 13/10)
+    start = max(last + 1, _SHOWN.get(conv.id, 0))
+    _SHOWN[conv.id] = len(conv.turns)
+    for t in conv.turns[start:]:
         console.print(Panel(Text(t.text), title=t.name or "Loompa", border_style="cyan"))
         for change in t.changes:
             console.print(f"  [green]•[/green] {change}")
