@@ -96,11 +96,20 @@ _NO_DEPENDENCY = re.compile(
 )
 
 
+# "npm test ends green and every criterion has a named test": the suite's own verdict, which the
+# Inspector runs on every delivery; a test for it is a test that runs the tests (SF-008, 14/10).
+_ABOUT_SUITE = re.compile(
+    r"\b(?:su[íi]te|suite|npm test|pytest|node --test|comando de teste|test command)\b"
+    r"[^.]{0,120}\b(?:verde|green|passa\w*|pass(?:es)?|termina sem falha|exit 0|c[óo]digo 0)\b",
+    re.I,
+)
+
+
 def about_the_diff(criterion: str) -> bool:
     """Whether a criterion is about the story's diff rather than about the product's behaviour.
     "Intact" alone is not enough ("the saved game stays intact" is behaviour): it needs a path or
     the diff named with it."""
-    if _NO_DEPENDENCY.search(criterion):
+    if _NO_DEPENDENCY.search(criterion) or _ABOUT_SUITE.search(criterion):
         return True
     if _DIFF_WORDS.search(criterion) and _STAYS.search(criterion):
         return True

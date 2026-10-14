@@ -537,3 +537,15 @@ async def test_an_infra_guess_the_plan_does_not_confirm_is_dropped(factory: Fact
     why = [e for e in events if e["type"] == "plan.not_simple"][-1]
     assert "publicação ou ambiente" in json.dumps(why, ensure_ascii=False)
     await ctx.aclose()
+
+
+def test_a_criterion_about_the_suite_itself_is_for_the_review():
+    """SF-008 (14/10): "npm test ends green and every criterion has a named test" was held to a
+    test of its own: a test that runs the tests."""
+    from loompa.plan_check import about_the_diff
+
+    assert about_the_diff(
+        "Dado o comando de teste da fábrica, quando 'npm test' é executado, então a suíte termina "
+        "verde e cada um dos critérios desta história (do 1 ao 19) tem um teste nomeado que o cobre."
+    )
+    assert not about_the_diff("Dado o apelido 'Ana', quando a página abre, então mostra Bom dia, Ana")
