@@ -235,7 +235,10 @@ async def test_a_hole_in_the_traceability_sends_the_plan_back_once(factory: Fact
     assert "criterion 2 has no test planned" in script.seen["plans"][1]
     # the second plan has the same hole: the story goes on and carries it
     assert state.plan_review_rounds == 2
-    assert any("Plan checks still failing" in f for f in state.failure_history)
+    # as review notes, never as the Worker's "last failure": only the Architect edits the plan,
+    # and the Worker asked the founder about it (tamagotchi S-103/SB-001, 13/10)
+    assert "Plan checks still failing" in state.review_notes
+    assert not any("Plan checks still failing" in f for f in state.failure_history)
     # and the review was called this time, with the measured problems as facts
     assert script.seen["plan_review"] and "Automatic checks" in script.seen["plan_review"][0]
     await ctx.aclose()

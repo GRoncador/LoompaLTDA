@@ -174,6 +174,7 @@ class StoryState(BaseModel):
     worker_summary: str = ""
     review_notes: str = ""
     spec_review_rounds: int = 0
+    spec_check_rounds: int = 0  # the code gate's own round, not the Product Owner's (20.8)
     plan_review_rounds: int = 0
     research_review_rounds: int = 0
     docs_review_rounds: int = 0

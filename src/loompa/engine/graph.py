@@ -655,8 +655,10 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
     # with no criterion, a cited library nobody declares
     spec_file = story_dir(ctx.root, state.story_id).spec
     problems = spec_problems(ctx.root, spec_file.read_text(encoding="utf-8")) if spec_file.is_file() else []
-    if problems and state.spec_review_rounds < 1:
-        state.spec_review_rounds += 1
+    if problems and state.spec_check_rounds < 1:
+        # its own counter: sharing the Product Owner's let one false alarm of the code gate
+        # spend the review round, and a spec the Product Owner refused went on (S-103, 13/10)
+        state.spec_check_rounds += 1
         state.hand_off(
             "The spec was refused by the automatic checks. Fix exactly these, keeping the rest: "
             + "; ".join(problems[:6]),
@@ -716,6 +718,7 @@ async def node_plan(ctx: EngineContext, state: StoryState) -> StoryState:
     res = await ArchitectAgent(ctx).run(state, at=at)
     if not res.ok and state.handoff.get("plan"):
         state.spec_review_rounds = 0  # the rewritten spec gets its own review
+        state.spec_check_rounds = 0
         return goto(state, "spec")
     if needs_preflight(state.allowed_paths):
         state.add_marker("schema")
@@ -851,6 +854,7 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
             state.spec_ready = False
             state.plan_ready = False
             state.spec_review_rounds = 0
+            state.spec_check_rounds = 0
             state.plan_review_rounds = 0
             ctx.emit("plan.records_to_spec", story_id=state.story_id, tasks=records)
             return goto(state, "spec")
@@ -871,12 +875,25 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
             # by a gate that read "remove the test that read .loompa/…" as reading it.
             return await _ask_about_empty_plan(ctx, state, why)
     elif report.problems:
-        # the second plan still carries them: the Architect and the Worker see them as the story's
-        # last failure instead of the founder hearing about paths and criterion numbers
+        # the second plan still carries them. They are about the plan, which only the Architect
+        # edits: as the story's "last failure" the Worker read them as its first job, could not
+        # touch plan.md and asked the founder (tamagotchi S-103 and SB-001, 13/10, a `reuse:`
+        # name). They travel as review notes for the Inspector and as a process finding instead.
         # never "a file is missing": the Worker made an empty stub to satisfy it (12.1, S-061)
         kept = [p for p in report.problems if "not in the repository" not in p]
         if kept:
-            state.failure_history.append("Plan checks still failing: " + "; ".join(kept[:8]))
+            state.review_notes = (
+                state.review_notes + "\nPlan checks still failing after the re-plan: "
+                + "; ".join(kept[:8])
+            ).strip()
+            state.learnings.append(
+                {
+                    "kind": "opportunity",
+                    "title": "Plano seguiu com avisos da checagem automática",
+                    "process": True,  # about how the story went, not the product (ADR-0037 §8)
+                    "detail": "; ".join(kept[:8])[:500],
+                }
+            )
     _promote_from_plan(ctx, state, report.signals)
     state.handoff.pop("plan_review", None)  # consumed by the re-plan that just passed
     if not _plan_needs_review(state, report):
@@ -2259,6 +2276,7 @@ def _back_to_spec(ctx: EngineContext, state: StoryState) -> None:
     state.spec_ready = False
     state.plan_ready = False
     state.spec_review_rounds = 0
+    state.spec_check_rounds = 0
     state.plan_review_rounds = 0
     state.tasks_done = []
     state.extra.pop(AMEND_KEY, None)
@@ -2302,6 +2320,7 @@ def apply_founder_answer(
             )
         state.spec_ready = False
         state.spec_review_rounds = 0
+        state.spec_check_rounds = 0
         goto(state, "spec")
     elif reason == BlockedReason.DELIVERY:
         if key in ("approve", "approved", "ok", "yes", "sim"):

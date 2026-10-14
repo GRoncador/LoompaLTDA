@@ -8,6 +8,7 @@ from pathlib import Path
 from loompa.agents.product import SYSTEM as WRITER
 from loompa.agents.product_owner import REVIEW_SYSTEM
 from loompa.spec_rules import NFR_RULE, REGRESSION_RULE, SIZE_RULE, spec_problems
+from test_engine import factory  # noqa: F401
 
 
 def spec(criteria: list[str], edges: list[str] = (), extra: str = "") -> str:
@@ -98,6 +99,115 @@ def test_a_declared_or_constitution_library_passes(tmp_path: Path):
     assert spec_problems(tmp_path, text) == []
 
 
+def test_portuguese_adjectives_after_dependency_are_not_libraries(tmp_path: Path):
+    # the real texts of tamagotchi S-103/S-104 (13/10): each one cost the spec a review round
+    (tmp_path / "package.json").write_text('{"name": "x", "dependencies": {}}')
+    texts = [
+        "Restrição: sem dependência nova (Constituição §3).",
+        "Nenhuma dependência nova: package.json mantém dependencies {}.",
+        "O package.json não ganha dependência alguma.",
+        "Não adicionar qualquer biblioteca externa.",
+        "Adicionar bibliotecas ou dependências está fora do escopo.",
+        "a biblioteca 'nova' citada na versão recusada é descartada",
+        "nenhuma dependência foi acrescentada ao package.json",
+    ]
+    for text in texts:
+        assert spec_problems(tmp_path, spec([], extra=text)) == [], text
+
+
+def test_a_package_shaped_or_capitalised_name_is_still_a_library(tmp_path: Path):
+    (tmp_path / "package.json").write_text('{"name": "x", "dependencies": {}}')
+    for text, name in [
+        ("Usar a biblioteca Phaser para o canvas.", "phaser"),
+        ("Usar o pacote @testing-library/dom.", "@testing-library/dom"),
+        ("Usar a dependência chart.js nos gráficos.", "chart.js"),
+    ]:
+        [problem] = spec_problems(tmp_path, spec([], extra=text))
+        assert f"`{name}`" in problem
+
+
+def _git_repo(root: Path, files: dict[str, str]) -> None:
+    import subprocess
+
+    for rel, body in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(body)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+
+
+def test_a_criterion_citing_an_id_the_code_no_longer_has_is_a_problem(tmp_path: Path):
+    # tamagotchi S-103 CA10 (13/10): `retorno-acoes` had been removed by S-057
+    _git_repo(
+        tmp_path,
+        {
+            "index.html": '<canvas id="tela-lcd"></canvas><div id="avisos"></div>'
+            '<button id="btn-recomecar"></button>',
+            "tests/velho.test.js": "// 'retorno-acoes' still mentioned by an old test",
+        },
+    )
+    text = spec(
+        [
+            "Dado o index.html real carregado em DOM falso, quando o código procura os elementos, "
+            "então cada um é encontrado (exemplos: o canvas com id 'tela-lcd', o elemento com id "
+            "'avisos', o elemento com id 'retorno-acoes' e o botão com id 'btn-recomecar')"
+        ]
+    )
+    [problem] = spec_problems(tmp_path, text)
+    assert "`retorno-acoes`" in problem and "criterion 1" in problem
+
+
+def test_names_the_story_creates_or_removes_are_not_stale(tmp_path: Path):
+    _git_repo(tmp_path, {"src/app.js": "export const x = 1;\n"})
+    text = spec(
+        [
+            "Dado o jogo, quando abre, então o novo botão 'btn-pausa' aparece.",
+            "Dado a suíte, quando roda, então o arquivo `tests/s068_spec.test.js` não existe mais.",
+            "Dado o build, quando roda, então `src/app.js` exporta x.",
+        ]
+    )
+    assert spec_problems(tmp_path, text) == []
+
+
+def test_a_cited_path_that_does_not_exist_is_a_problem(tmp_path: Path):
+    _git_repo(tmp_path, {"src/app.js": "export const x = 1;\n"})
+    text = spec(["Dado o módulo `src/aplicativo.js`, quando importado, então exporta x."])
+    [problem] = spec_problems(tmp_path, text)
+    assert "`src/aplicativo.js`" in problem
+
+
 def test_a_greenfield_repository_is_not_checked_against_nothing(tmp_path: Path):
     text = spec([], extra="Usar a biblioteca `pandas`.")
     assert spec_problems(tmp_path, text) == []
+
+
+async def test_the_code_gate_does_not_spend_the_product_owners_round(factory, monkeypatch):  # noqa: F811
+    """S-103 (13/10): a false alarm of the code gate took the round, and the spec the Product Owner
+    then refused went on to the plan. The gate has its own counter now."""
+    from loompa.agents.base import AgentResult
+    from loompa.agents.dryrun import dry_run_script
+    from loompa.agents.product_owner import ProductOwnerAgent
+    from loompa.engine import build_route, load_state
+    from loompa.engine.graph import node_spec_review
+    from loompa.speckit import story_dir
+    from test_engine import make_ctx, seed_story
+
+    ctx = make_ctx(factory, dry_run_script)
+    sid = seed_story(ctx, "Trocar teste de texto")
+    st = load_state(ctx, sid)
+    st.route = build_route("code")
+    st.phase = "spec_review"
+    spec_file = story_dir(ctx.root, sid).spec
+    spec_file.parent.mkdir(parents=True, exist_ok=True)
+    spec_file.write_text(spec(["Dado um saldo de 10, quando sacar 5, então o saldo é de"]))
+
+    async def refuse(self, state):  # noqa: ANN001
+        return AgentResult(ok=False, summary="critério sem origem")
+
+    monkeypatch.setattr(ProductOwnerAgent, "review_spec", refuse)
+    st = await node_spec_review(ctx, st)
+    assert st.phase == "spec" and st.spec_check_rounds == 1 and st.spec_review_rounds == 0
+    st.phase = "spec_review"  # the gate's round is spent: the Product Owner reads it now
+    st = await node_spec_review(ctx, st)
+    assert st.phase == "spec" and st.spec_review_rounds == 1  # and its refusal still sends it back
+    await ctx.aclose()

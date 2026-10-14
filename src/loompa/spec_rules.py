@@ -33,11 +33,40 @@ NFR_RULE = (
     "rather than invent one. Why: a requirement the spec never states is a requirement nobody tests."
 )
 
-# Requirements a spec may cite as a library, without the project declaring them (checked in code)
+# Requirements a spec may cite as a library, without the project declaring them (checked in code).
+# In Portuguese the adjective follows the noun: "sem dependência nova", "dependência alguma" read
+# as the libraries `nova` and `alguma` and cost a review round on every spec that repeats the
+# constitution's "no new dependency" (tamagotchi S-103/S-104, 13/10). A name counts only between
+# backticks, shaped like a package (`@scope/x`, `x-y`, `x.js`, `x2`) or capitalised, and never
+# after a negation.
 _CITED = re.compile(
-    r"(?:biblioteca|library|pacote|package|depend[eê]ncia|dependency)\s+`?([A-Za-z@][\w@./-]{1,60})`?",
+    r"(?P<before>(?:\b\w+\s+){0,2})"
+    r"(?:biblioteca|library|pacote|package|depend[eê]ncia|dependency)\s+"
+    r"(?P<name>`[^`\s]{2,60}`|[A-Za-z@][\w@./-]{1,60})",
     re.I,
 )
+_NEGATION = re.compile(r"\b(?:sem|nenhuma|nenhum|no|without|not|any|qualquer)\b", re.I)
+_NOT_A_NAME = {
+    "nova", "novo", "novas", "novos", "new", "externa", "externo", "external", "extra",
+    "adicional", "additional", "alguma", "algum", "nenhuma", "nenhum", "none", "any", "própria",
+    "proprio", "próprio", "permitida", "permitidas", "declarada", "existente", "existing",
+    "instalada", "de", "do", "da", "que", "para", "foi", "é", "is", "was", "for", "of", "the",
+}  # fmt: skip
+
+
+def _cited_names(text: str) -> list[str]:
+    out = []
+    for m in _CITED.finditer(text):
+        raw = m.group("name")
+        if raw.startswith("`"):
+            out.append(raw.strip("`").rstrip(".").lower())
+            continue
+        name = raw.rstrip(".,;:")
+        if name.lower() in _NOT_A_NAME or _NEGATION.search(m.group("before") or ""):
+            continue
+        if re.search(r"[@/\-.\d_]", name) or name[:1].isupper():
+            out.append(name.lower())
+    return list(dict.fromkeys(out))
 _MANIFESTS = ("pyproject.toml", "package.json", "requirements.txt", "requirements-dev.txt")
 _CUT = re.compile(r"(?:…|\.\.\.|\[\.\.\.\])")
 # a sentence that stops on one of these was cut in the middle: "…então o saldo é de"
@@ -80,6 +109,73 @@ def _stems(text: str) -> set[str]:
     return {w[:5] for w in words if w not in _STOP}
 
 
+# A name a criterion quotes: an element id, a key, a file. A spec written without reading the
+# current code cited an id an earlier story had removed (tamagotchi S-103, `retorno-acoes`), and the
+# Inspector failed the story twice for not testing it.
+_QUOTED = re.compile(r"[`'\"“‘]([A-Za-z_][\w./-]{2,80})[`'\"”’]")
+_CREATES = re.compile(
+    r"\b(?:cri[ao]|criar|criad[oa]|nov[oa]s?|adicion\w*|acrescent\w*|introduz\w*|passa a|"
+    r"create[sd]?|add(?:s|ed)?|new|introduc\w*|renomead[oa]|renamed?|"
+    # a criterion about a name going away cites a name that may be gone already
+    r"remov\w*|apag\w*|exclu\w*|não existe|nao existe|não aparece|delet\w*|no longer|absent)\b",
+    re.I,
+)
+_PRODUCT_SKIP = ("tests/", "test/", "spec/", "specs/", ".loompa/", "node_modules/", "docs/")
+
+
+def _product_files(root: Path) -> list[Path]:
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["git", "ls-files"], cwd=root, capture_output=True, text=True, timeout=20
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [
+        root / p
+        for p in out.splitlines()
+        if p and not p.startswith(_PRODUCT_SKIP) and (root / p).is_file()
+    ]
+
+
+def stale_references(root: Path, criteria: list[str]) -> list[str]:
+    """Quoted ids and paths in the criteria that the product nowhere has, in criteria that do not
+    say the story creates them. Only names shaped like an identifier (with `-`, `_`, `.` or `/`)
+    are checked: a quoted word is prose."""
+    files = _product_files(root)
+    if not files:  # greenfield, or not a repository: nothing to check against
+        return []
+    corpus: str | None = None
+    out: list[str] = []
+    for n, item in enumerate(criteria, 1):
+        if _CREATES.search(item):
+            continue
+        for name in dict.fromkeys(_QUOTED.findall(item)):
+            if not re.search(r"[-_./]", name) or name.startswith(("http", "www.")):
+                continue
+            if "/" in name and re.search(r"\.\w{1,5}$", name):
+                if not (root / name).exists():
+                    out.append(
+                        f"criterion {n} cites `{name}`, which is not in the repository; if the "
+                        "story creates it, say so, otherwise use the current name"
+                    )
+                continue
+            if corpus is None:
+                corpus = "\n".join(
+                    f.read_text(encoding="utf-8", errors="ignore")
+                    for f in files
+                    if f.stat().st_size < 400_000
+                )
+            if name not in corpus:
+                out.append(
+                    f"criterion {n} cites `{name}`, which the product's code nowhere has (removed "
+                    "or renamed?); read the current code and cite what is there, or say the story "
+                    "creates it"
+                )
+    return out
+
+
 def spec_problems(root: Path, text: str) -> list[str]:
     """What the spec gets wrong that code can see. Model-facing English: the problems go back to
     the spec writer as its hand-off."""
@@ -105,6 +201,8 @@ def spec_problems(root: Path, text: str) -> list[str]:
                     f"edge case with no criterion covering it: “{edge[:80]}”; add a criterion for it"
                 )
 
+    problems.extend(stale_references(root, criteria))
+
     manifests = "".join(
         (root / name).read_text(encoding="utf-8", errors="ignore")
         for name in _MANIFESTS
@@ -114,9 +212,7 @@ def spec_problems(root: Path, text: str) -> list[str]:
     if constitution.is_file():
         manifests += constitution.read_text(encoding="utf-8", errors="ignore")
     if manifests:  # a greenfield repository declares nothing yet: there is nothing to check against
-        for name in dict.fromkeys(
-            m.group(1).strip("`").rstrip(".").lower() for m in _CITED.finditer(text)
-        ):
+        for name in _cited_names(text):
             if name not in manifests.lower():
                 problems.append(
                     f"library `{name}` is cited but neither the project declares it nor the "
