@@ -362,3 +362,26 @@ async def test_intake_self_heal_retry_failure_escalates(factory: Factory):  # no
     assert st.stage == Stage.AWAITING_FOUNDER
     assert st.blocked_reason == "question"
     assert st.blocked_message_id is not None
+
+
+async def test_a_document_that_ships_in_the_product_is_built_as_code(factory: Factory):  # noqa: F811
+    """tamagotchi SF-005 (14/10): "Como jogar" was routed as docs; the Storyteller writes only
+    under .loompa/, so como-jogar.html and its link on index.html never reached the product."""
+    from loompa.engine.graph import node_write
+
+    ctx = make_ctx(factory, dry_run_script)
+    st = StoryState(story_id="SF-005", title="Página Como jogar", kind=StoryKind.DOCS)
+    st.route = build_route(StoryKind.DOCS, "SIMPLE")
+    st.phase = "write"
+    st.acceptance = [
+        "Dado o repositório, quando a raiz é listada, então existe o arquivo como-jogar.html",
+        "Dado index.html, quando lido, então há um link para ./como-jogar.html",
+    ]
+    st = await node_write(ctx, st)
+    assert st.kind == StoryKind.CODE and st.phase == "plan" and "write" not in st.route
+    company = StoryState(story_id="SF-010", title="Manual", kind=StoryKind.DOCS)
+    company.acceptance = ["Dado o manual da empresa, quando lido, então explica o reembolso"]
+    from loompa.engine.graph import _product_files_asked
+
+    assert _product_files_asked(company) == []
+    await ctx.aclose()

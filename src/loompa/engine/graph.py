@@ -2078,8 +2078,35 @@ async def node_research_review(ctx: EngineContext, state: StoryState) -> StorySt
     return state
 
 
+_SHIPPED = re.compile(
+    r"(?<![\w/.-])(?!\.loompa/)(?:[\w-]+/)*[\w-]+\.(?:html?|jsx?|tsx?|css|vue|svelte|py)\b"
+    r"|(?<![\w/.-])README(?:\.md)?\b"
+)
+
+
+def _product_files_asked(state: StoryState) -> list[str]:
+    """Product files the story's criteria name: a document that ships in the product."""
+    found: list[str] = []
+    for c in state.acceptance:
+        for m in _SHIPPED.findall(c or ""):
+            if m not in found:
+                found.append(m)
+    return found
+
+
 async def node_write(ctx: EngineContext, state: StoryState) -> StoryState:
     """The Storyteller writes the document (company docs, copy, README, runbooks; ADR-0052)."""
+    if shipped := _product_files_asked(state):
+        # The document ships in the product (a help page, a link on the home page): the
+        # Storyteller writes only under .loompa/, so nothing would reach the product. tamagotchi
+        # SF-005 (14/10) wrote two copies of "Como jogar" into the factory's records and the
+        # page and its link never existed. It is built as code instead, on the same spec.
+        state.kind = StoryKind.CODE
+        state.route = build_route(
+            StoryKind.CODE, state.complexity, state.autonomy, markers=state.markers
+        )
+        ctx.emit("story.rerouted", story_id=state.story_id, to="code", files=shipped[:5])
+        return goto(state, "plan")
     res = await StorytellerAgent(ctx).write(state)
     if res.blocked_reason:
         return await block(
