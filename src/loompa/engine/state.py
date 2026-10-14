@@ -87,8 +87,10 @@ class StoryMarker(StrEnum):
 KIND_RULE = (
     "`feature` (also written `code`): application code, including a page, help text or README that "
     "ships in the product; `bugfix`: repairs behaviour that already exists (never a cleanup, a "
-    "refactor or test rework, which are `feature`); `design`: pictures and screens delivered as "
-    "approved files, no code; `docs`: the company's own documents (manuals, briefs, runbooks, "
+    "refactor or test rework, which are `feature`); `design`: only when the pictures or screen "
+    "drawings themselves are the delivery (a logo, a mockup to decide on), with no code; a screen "
+    "or animation the product will show is `feature`, and its screens are drawn and approved "
+    "before the code anyway; `docs`: the company's own documents (manuals, briefs, runbooks, "
     "copy), not files of the product; `research`: knowledge the founder reads instead of code (a "
     "report, a study, a comparison, a reading of metrics)"
 )
