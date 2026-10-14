@@ -385,3 +385,31 @@ async def test_a_document_that_ships_in_the_product_is_built_as_code(factory: Fa
 
     assert _product_files_asked(company) == []
     await ctx.aclose()
+
+
+def test_every_prompt_that_decides_a_kind_quotes_the_same_rule():
+    """tamagotchi C-050 (14/10): the card-filing prompts said "otherwise feature", so a design
+    card and three report cards were born SF- and changed kind only at intake."""
+    from loompa.agents.master import CLASSIFY_SYSTEM
+    from loompa.agents.product_owner import (
+        SPLIT_SYSTEM,
+        TRIAGE_FINDINGS_SYSTEM,
+        TRIAGE_REQUEST_SYSTEM,
+    )
+    from loompa.engine.state import KIND_RULE
+
+    for prompt in (CLASSIFY_SYSTEM, SPLIT_SYSTEM, TRIAGE_REQUEST_SYSTEM, TRIAGE_FINDINGS_SYSTEM):
+        assert KIND_RULE in prompt
+        prompt.format(language="pt-BR")  # still formats: the rule carries no braces
+
+
+async def test_a_card_filed_as_research_keeps_its_kind_at_intake(factory: Factory):  # noqa: F811
+    from loompa.agents import ProductOwnerAgent
+    from loompa.engine.graph import node_intake
+
+    ctx = make_ctx(factory, dry_run_script, dry_run=True)
+    sid = ProductOwnerAgent(ctx).add_item("Relatório sobre lembretes", kind="research").story_id
+    assert sid.startswith("SR-")
+    st = await node_intake(ctx, StoryState.from_row(ctx.store.get_story(sid)))
+    assert st.kind == StoryKind.RESEARCH
+    await ctx.aclose()

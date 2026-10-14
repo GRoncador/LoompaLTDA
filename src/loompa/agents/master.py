@@ -43,7 +43,7 @@ from loompa.conversations import (
     to_scale,
 )
 from loompa.dependencies import missing_from, rows_by_id
-from loompa.engine.state import TERMINAL, Complexity, Stage, StoryKind, StoryState
+from loompa.engine.state import KIND_RULE, TERMINAL, Complexity, Stage, StoryKind, StoryState
 from loompa.llm import EnginePaused
 from loompa.sprints import Sprint, SprintBoard, SprintError, SprintStatus, running_message
 from loompa.store import now_iso
@@ -232,12 +232,7 @@ Respond with JSON only: {{"title": str, "context": str, "impact": str,
 CLASSIFY_SYSTEM = """<!-- role:master -->
 You are the Master Loompa. Classify the story below for the factory pipeline: the classification
 decides which phases it goes through and how strong the models working on it are.
-- kind: what the story delivers: `code` (application code), `bugfix` (repairs behaviour that already exists),
-  `design` (pictures and screens as approved files), `docs` (text: company documents, copy, README, runbooks),
-  `research` (knowledge, report, comparison) instead of code. A page, help text or README that ships in
-  the product is `code`: `docs` is for the company's own documents. Reworking or removing tests, refactoring
-  and cleanup are `code` with the "debt" marker, not `bugfix`: a bugfix route demands a test that fails
-  today, and cleanup has no wrong behaviour to show.
+- kind: what the story delivers, one of """ + KIND_RULE + """. Answer `code` for `feature`.
 - markers: list of risk/nature flags that apply: "schema" (touches database schema, tables, migrations),
   "security" (touches authentication, authorization, payment, personal data, credentials),
   "infra" (touches deployment, CI/CD, build tools, server environment; not the product's own code

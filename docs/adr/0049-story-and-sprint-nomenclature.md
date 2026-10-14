@@ -51,3 +51,27 @@ This created visual confusion:
 - Clear, unambiguous identification across all tools, CLI commands, Kanban boards, and git branches.
 - Backward compatibility: existing factories retain valid historical records while adopting the new nomenclature on their next sprint and backlog entries.
 - Technical debt minimised: legacy `SP-%` query in `next_sprint_id` is scheduled for removal once existing factories have completed cutover.
+
+## Amendment (2026-10-14): what the code does today
+
+The list above predates ADR-0052, which made five kinds and turned infra, security, debt and upkeep
+into markers on a story. The rules in force:
+
+1. **Five story prefixes, one per kind:** `SF` (feature, written `code` in the engine), `SB`
+   (bugfix), `SR` (research), `SX` (design) and `SD` (docs). A marker never changes the prefix.
+   `ST`, `SI`, `SS` and `SU` only read old ids, and those cards are code stories.
+2. **The prefix is given when the card is filed and never changes.** A story's id names its
+   branch, worktree, records and history, so the kind has to be right at filing. Every prompt that
+   files a card or classifies a story quotes one text, `engine.state.KIND_RULE`: the brainstorm
+   split, the request triage, the findings triage and the Master's classifier. Before this, the
+   filing prompts said "otherwise feature", and tamagotchi's design card and three report cards
+   (SF-003, SF-006, SF-007, SF-009) were born SF- and became design or research only at intake.
+3. **Intake keeps the kind a non-feature prefix was filed for** (SR, SX, SD, SB), as it already
+   kept the kind the Product Owner's triage gave. `SF` also names the default, so a feature card may
+   still be classified as another kind at intake. Its id then disagrees with its route, and the
+   engine emits `story.kind_changed` so that this is counted rather than hidden.
+4. **The board's icon follows the kind, not the id.** On a card whose id and kind disagree, the
+   icon is the true one and the prefix is the historical one.
+5. **Sprints keep `SP-`** in a factory whose stories still carry the old `S-` ids, and no sprint
+   takes a story's id (ADR-0058 §9). The `SP-%` reading in `next_sprint_id` stays for that reason;
+   the transition note above no longer applies.

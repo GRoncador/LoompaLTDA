@@ -79,6 +79,20 @@ class StoryMarker(StrEnum):
     ANALYTICS = "analytics"  # measures product usage: a research story owned by Metrics (§3)
 
 
+# What each kind delivers, one text for every prompt that decides it: the Product Owner when it files
+# a card (the id's prefix comes from it, ADR-0049) and the Master's classifier at intake (the route
+# comes from it, ADR-0052). The card-filing prompts listed only bugfix and research and said
+# "otherwise feature", so tamagotchi's design and report cards were born SF- and became design or
+# research only at intake, with the wrong prefix for good (SF-003, SF-006, SF-007, SF-009, 14/10).
+KIND_RULE = (
+    "`feature` (also written `code`): application code, including a page, help text or README that "
+    "ships in the product; `bugfix`: repairs behaviour that already exists (never a cleanup, a "
+    "refactor or test rework, which are `feature`); `design`: pictures and screens delivered as "
+    "approved files, no code; `docs`: the company's own documents (manuals, briefs, runbooks, "
+    "copy), not files of the product; `research`: knowledge the founder reads instead of code (a "
+    "report, a study, a comparison, a reading of metrics)"
+)
+
 STORY_KIND_PREFIX: dict[StoryKind, str] = {
     StoryKind.CODE: "SF",
     StoryKind.BUGFIX: "SB",

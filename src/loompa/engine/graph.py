@@ -90,6 +90,7 @@ from loompa.engine.phases import (
     with_preflight,
 )
 from loompa.engine.state import (
+    PREFIX_STORY_KIND,
     Autonomy,
     BlockedReason,
     Complexity,
@@ -513,10 +514,23 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
     # the kind the Product Owner gave the card when it entered the backlog is the card's (the
     # founder already sees it on the board); intake still decides complexity
     triaged = (state.extra.get(TRIAGE_KEY) or {}).get("kind")
+    # ...and so is the kind its id was given for (ADR-0049): SR-, SX-, SD-, SB- were filed as that
+    # kind. SF- also names the default, so a feature card may still become another kind here; the
+    # id then disagrees with the route for good, and that is counted (story.kind_changed).
+    filed = PREFIX_STORY_KIND.get(state.story_id.split("-", 1)[0].upper())
     if triaged and triaged in {k.value for k in StoryKind}:
         state.kind = StoryKind(triaged)
+    elif filed is not None and filed != StoryKind.CODE:
+        state.kind = filed
     else:
         state.kind = verdict.kind
+    if filed is not None and state.kind != filed:
+        ctx.emit(
+            "story.kind_changed",
+            story_id=state.story_id,
+            filed=filed.value,
+            classified=state.kind.value,
+        )
 
     # Inherit markers from verdict if any
     initial_markers = list(state.markers)
