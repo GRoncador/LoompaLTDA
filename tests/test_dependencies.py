@@ -717,3 +717,23 @@ async def test_a_proposal_that_leaves_the_sprint_empty_is_asked_again(factory: F
     assert len(seen) == 2 and "changed nothing in the draft" in seen[1]
     assert conv.draft.find("D1").in_sprint  # and `id` is read as the card's key
     await ctx.aclose()
+
+
+def test_a_research_story_waits_for_the_report_it_builds_on():
+    """tamagotchi SF-007 (14/10) studied browser reminders before SF-006's report existed: the
+    gate ran only before `plan`, and a research route has none. It waits now, and a report
+    written and awaiting the founder already opens it."""
+    from loompa.dependencies import Gate, plan_gate
+
+    research = ["intake", "research", "report", "research_review"]
+    rows = {
+        "SF-006": {"stage": "SPEC", "depends_on": [], "state": {"route": research}},
+        "SF-007": {"stage": "SPEC", "depends_on": ["SF-006"], "state": {"route": research}},
+    }
+    assert plan_gate(rows, "SF-007").gate == Gate.WAIT
+    rows["SF-006"] = {
+        "stage": "AWAITING_FOUNDER",
+        "depends_on": [],
+        "state": {"route": research, "blocked_reason": "delivery"},
+    }
+    assert plan_gate(rows, "SF-007").gate == Gate.OPEN

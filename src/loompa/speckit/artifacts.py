@@ -272,6 +272,7 @@ def render_research(
     limitations: list[str],
     sources: list[str],
     status: str = "draft",
+    author: str = "Analyst Loompa",
 ) -> str:
     """The Analyst's report. Each finding lists the sources that back it; findings without one
     say so, so a reader never mistakes a guess for a cited fact."""
@@ -291,6 +292,7 @@ def render_research(
         recommendation=recommendation.strip() or "_(sem recomendação)_",
         limitations=_bullets(limitations),
         sources=_bullets(sources),
+        author=author,
     )
 
 

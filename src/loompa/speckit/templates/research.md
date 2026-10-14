@@ -1,6 +1,6 @@
 # Pesquisa — {story_id}: {title}
 
-**Status:** {status} · **Autor:** Analyst Loompa · **Data:** {date}
+**Status:** {status} · **Autor:** {author} · **Data:** {date}
 
 ## Pergunta
 {question}

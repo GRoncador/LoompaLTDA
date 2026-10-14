@@ -130,6 +130,17 @@ def parked_before_review(row: Mapping[str, Any]) -> bool:
     return bool(note.get("unmerged")) and row["stage"] not in TERMINAL
 
 
+def report_ready(row: Mapping[str, Any]) -> bool:
+    """A story with no code (no `plan` in its route) whose report waits for the founder: there is
+    no branch to build on, only a document the next story reads."""
+    st = row.get("state") or {}
+    return (
+        row["stage"] == Stage.AWAITING_FOUNDER
+        and "plan" not in list(st.get("route") or ["plan"])
+        and str(st.get("blocked_reason") or "") == "delivery"
+    )
+
+
 def ready_to_merge(row: Mapping[str, Any]) -> bool:
     """The story's code is written and the Inspector passed it; only the merge into the base is
     missing — either because the founder has not accepted the delivery, or because the delivery
@@ -237,6 +248,8 @@ def plan_gate(rows: Mapping[str, Mapping[str, Any]], story_id: str) -> GateResul
         row = rows.get(dep)
         if row is None or row["stage"] in (Stage.CANCELLED, Stage.BACKLOG):
             out.gone.append(dep)
+        elif report_ready(row):
+            continue  # a research report written and awaiting acceptance can be read already
         elif ready_to_merge(row):
             out.unmerged.append(dep)  # built and approved by the Inspector: good enough to plan
         elif row["stage"] != Stage.DONE:

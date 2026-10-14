@@ -101,7 +101,10 @@ def build_graph(
                 state.extra[RESOLVE_KEY] = {**gone, "resume": state.phase}
                 goto(state, "resolve")
                 run = PHASES["resolve"].node
-            if name == "plan":  # a chain story plans only when its chain is ready (ADR-0021)
+            # a chain story plans only when its chain is ready (ADR-0021); a route with no plan
+            # (research) waits the same before its research: tamagotchi SF-007 (14/10) studied
+            # browser reminders before the report it depends on existed, and said so
+            if name == "plan" or (name == "research" and "plan" not in state.route):
                 gated = await gate_plan(ctx, state)
                 if gated is not None:
                     _project(ctx, gated, "gate_plan")
