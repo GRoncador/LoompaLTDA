@@ -529,3 +529,38 @@ teria deixado ~+1.200 linhas de teste, um teste que quebra toda história futura
 um lockfile falso em cada entrega. Os portões que leem prosa (spec_rules, plan_check de registros e
 de critério de revisão, weakened_tests por arquivo) precisam de outra rodada de calibração com estes
 textos reais antes do próximo sprint.
+
+## 4. Correções feitas (14/10)
+
+As 13 correções da lista e os defeitos menores foram construídos no `dev`, um commit por grupo, com
+os textos reais deste sprint como casos de teste. A decisão está registrada na ADR-0058.
+
+| Item | Commit |
+|---|---|
+| 1. `spec_rules`: adjetivos não são biblioteca; rodada própria do portão; ids e caminhos citados que não existem mais | `1fed6a7` |
+| 2. Problemas que sobram do plano não vão para o Worker | `1fed6a7` |
+| 3. `package-lock.json` da instalação fora da entrega (contrato, higiene, Deployer) | `1f491a2`, `13b8ed0` |
+| 4. `plan_check`: `.loompa` só como leitura, arquivo criado antes, ":" e critério de diff | `6d6a40c` |
+| 5. Testes enfraquecidos pelo saldo da história; cópias sem módulo são aviso; aviso não se repete | `44e4645` |
+| 6. Marcador `infra` só com o código concordando; motivo real no `plan.not_simple`; cerca sem arquivos só lidos (prompt) | `6d6a40c` |
+| 7. Pre-flight mantém a complexidade, não repete tarefa nem cria 2º arquivo de teste; um arquivo de teste por história | `6d6a40c` |
+| 8. Histórias do sprint que escrevem o mesmo arquivo viram dependência; módulo compartilhado primeiro | `8d8bdc1`, `7fc9e0f` |
+| 9. Telas aprovadas com `setup` (dados salvos e relógio); diferença que ninguém conferiu não vira cartão | `c4f69b3` |
+| 10. `SP-` para sprints onde há histórias `S-` | `19bccdb` |
+| 11. Resumo do `done` dura entre tarefas; tarefa de relatório aceita | `528c6b0` |
+| 12. Inspector com esforço baixo e veredito mantido depois do pedido do fundador | `7712261` |
+| 13. Relatório: tempo próprio da história, linhas mudadas, nunca "meta atingida" | `acd5580` |
+| Título mutilado no inbox | `cec7b0f` |
+| Briefing duplicado na reunião | `6c4bb43` |
+| Proposta do PO com rascunho vazio | `45ed9c8` |
+| Aceite pedido de novo depois da reintegração | `b599d3c` |
+| `inbox reply` sem aviso durante a mescla | `376894a` |
+| Bug que já não existe; limpeza não é bugfix; cache não é infra | `aa66075` |
+| Pedido de captura do fundador virando tarefa do Worker | `f49019f` |
+| Achado reescrito julgado 4 vezes | `c4f69b3`, `13b8ed0` |
+
+Ficaram de fora:
+- a estimativa da proporção de testes antes do DEV (a regra de um arquivo cobre a maior parte);
+- a separação real entre o que a cerca lê e o que escreve (só o prompt pede);
+- cenários de smoke para histórias sem tela aprovada;
+- o botão "Recomeçar" sem estilo, que é defeito do produto (cartão para o fundador decidir).
