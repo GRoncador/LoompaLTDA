@@ -419,3 +419,37 @@ async def test_a_report_task_with_no_diff_is_done_by_its_summary(factory: Factor
         "no code change was made for this task"
     ]
     await ctx.aclose()
+
+
+def test_the_story_files_since_an_approval_leave_the_base_out(tmp_path):
+    """After an approval, a delivery whose own commits since then touch only tests goes on
+    without asking again (tamagotchi S-079, 13/10); the base merged in does not count."""
+    import subprocess
+
+    from loompa.engine.graph import _head, _story_files_since
+
+    def git(*a: str) -> None:
+        subprocess.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@t")
+    git("config", "user.name", "t")
+    (tmp_path / "app.js").write_text("1")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    git("checkout", "-qb", "story")
+    (tmp_path / "app.js").write_text("2")
+    git("commit", "-qam", "story code")
+    approved = _head(tmp_path)
+    git("checkout", "-q", "main")
+    (tmp_path / "other.js").write_text("x")
+    git("add", "-A")
+    git("commit", "-qm", "another story")
+    git("checkout", "-q", "story")
+    git("merge", "-q", "--no-edit", "main")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "app.test.js").write_text("t")
+    git("add", "-A")
+    git("commit", "-qm", "fit the tests")
+    assert _story_files_since(tmp_path, approved) == ["tests/app.test.js"]
+    assert _story_files_since(tmp_path, "") is None

@@ -1746,6 +1746,40 @@ async def _merge_after_approval(
         return await _diagnose_merge(ctx, state, wt, error)
 
 
+APPROVED_BEFORE_KEY = "approved_before"  # {"at", "head"}: approved, then sent back by the base
+
+
+def _head(path: Path) -> str:
+    import subprocess
+
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True, timeout=20
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _story_files_since(path: Path, head: str) -> list[str] | None:
+    """The files the story's own commits changed after `head` (merges of the base left out);
+    None when git cannot tell, so the founder is asked as usual."""
+    import subprocess
+
+    if not head:
+        return None
+    try:
+        out = subprocess.run(
+            ["git", "log", "--first-parent", "--no-merges", "--name-only", "--format=", f"{head}..HEAD"],
+            cwd=path, capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    files = sorted({f for f in out.stdout.splitlines() if f and not f.startswith(".loompa/")})
+    return files or None
+
+
 def _merged(state: StoryState) -> StoryState:
     dequeue(state.extra)
     state.extra.pop(CONFLICT_RETRIES_KEY, None)
@@ -1768,6 +1802,9 @@ async def _approved_back_to_work(
     ):
         state.extra[CONFLICT_RETRIES_KEY] = state.extra.get(CONFLICT_RETRIES_KEY, 0) + 1
         state.failure_history.append(problem)
+        if after == "approval" and (wt := ctx.worktrees.get(state.story_id)) is not None:
+            # what the founder approved, so the next delivery can say what changed since
+            state.extra[APPROVED_BEFORE_KEY] = {"at": now_iso(), "head": _head(wt.path)}
         ctx.emit("story.reintegrating", story_id=state.story_id, after=after)
         return goto(state, "dev")
     return await block(ctx, state, BlockedReason.CONFLICT, problem, resume="review")
@@ -1928,6 +1965,35 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
             return goto(state, "dev")
         return await block(ctx, state, BlockedReason.CONFLICT, res.summary, resume="review")
     state.extra.pop(CONFLICT_RETRIES_KEY, None)
+    if (before := state.extra.pop(APPROVED_BEFORE_KEY, None)) and (
+        changed := _story_files_since(wt.path, str(before.get("head") or ""))
+    ) is not None and all(is_test_path(f) for f in changed):
+        # Approved already, and since then only tests changed to hold up on the new base, with
+        # the suite green: it goes on without a second question. tamagotchi S-079 (13/10) was
+        # approved at 19:21 and asked again at 20:09 for two test files, with no word of why.
+        if state.blocked_message_id:
+            ctx.store.withdraw_message(state.blocked_message_id)
+        ctx.inbox(
+            FounderMessage(
+                factory=ctx.slug,
+                story_id=state.story_id,
+                kind=MessageKind.INFO,
+                sender=MasterAgent.display,
+                title="Entrega aprovada seguiu sem nova pergunta",
+                context=with_subject(
+                    state.title,
+                    "Você já tinha aprovado esta entrega. Para caber na versão principal atual, "
+                    "só os testes mudaram, e todos passam; por isso ela seguiu sem perguntar de "
+                    "novo.",
+                ),
+                allow_free_text=False,
+            )
+        )
+        seq = enqueue(state.extra, "approved before; only tests changed since")
+        state.blocked_reason = None
+        goto(state, "review")
+        ctx.emit("merge.queued", story_id=state.story_id, seq=seq, why="approved before")
+        return state
     state.blocked_reason = BlockedReason.DELIVERY
     state.resume_stage = Stage.REVIEW
     state.resume_phase = "review"
