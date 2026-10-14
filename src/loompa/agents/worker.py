@@ -195,7 +195,11 @@ import error or a typo). Only test files are writable in this task; the fix come
 REPRODUCER_GREEN = """
 
 The test you wrote PASSES on the current code, so it does not reproduce the bug. Change it so it
-exercises the failing behaviour the spec describes, and check with `run_tests` that it fails."""
+exercises the failing behaviour the spec describes, and check with `run_tests` that it fails.
+If reading the code shows the bug no longer happens (an earlier change already fixed it), do not
+keep a test that cannot fail: delete the test you wrote and call `done` with a summary that starts
+with "NOT REPRODUCIBLE:" and says what in the code shows it. The story's other tasks go on. Why: a
+permanent test that passes by construction costs every later run and proves nothing."""
 
 _BROKEN_TEST = ("ImportError", "ModuleNotFoundError", "SyntaxError", "NameError", "fixture '")
 
@@ -708,6 +712,15 @@ class WorkerAgent(LoompaAgent):
             )
             if result.blocked_reason:
                 return result
+            if result.summary.strip().upper().startswith("NOT REPRODUCIBLE"):
+                # tamagotchi S-104 (13/10): the bug was gone, the Worker wrote 316 lines that
+                # could not fail and asked the founder what to do with them
+                repro.update(status="gone", why=result.summary[:500])
+                state.review_notes = (
+                    state.review_notes + "\nThe reproducer found the bug no longer happens: "
+                    + result.summary[:300]
+                ).strip()
+                break
         self.ctx.emit(
             "bugfix.reproducer",
             story_id=state.story_id,

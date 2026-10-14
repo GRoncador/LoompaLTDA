@@ -234,10 +234,13 @@ You are the Master Loompa. Classify the story below for the factory pipeline: th
 decides which phases it goes through and how strong the models working on it are.
 - kind: what the story delivers: `code` (application code), `bugfix` (repairs behaviour that already exists),
   `design` (pictures and screens as approved files), `docs` (text: company documents, copy, README, runbooks),
-  `research` (knowledge, report, comparison) instead of code.
+  `research` (knowledge, report, comparison) instead of code. Reworking or removing tests, refactoring
+  and cleanup are `code` with the "debt" marker, not `bugfix`: a bugfix route demands a test that fails
+  today, and cleanup has no wrong behaviour to show.
 - markers: list of risk/nature flags that apply: "schema" (touches database schema, tables, migrations),
   "security" (touches authentication, authorization, payment, personal data, credentials),
-  "infra" (touches deployment, CI/CD, build tools, server environment),
+  "infra" (touches deployment, CI/CD, build tools, server environment; not the product's own code
+  that runs in the browser or the app, such as a cache or a service worker),
   "debt" (technical cleanup, refactoring without behavioural change),
   "personal" (stores or shows personal data of people: name, contact, documents, location, behaviour;
   a compliance review of the spec follows), "study" (needs facts from outside the repository before
