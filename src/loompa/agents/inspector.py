@@ -31,6 +31,7 @@ from loompa.hygiene import (
     blocking,
     is_test_path,
     new_files,
+    planned_removals,
     render,
     run_residue,
     scan_diff,
@@ -335,7 +336,18 @@ class InspectorAgent(LoompaAgent):
         state.extra[SHOTS_KEY] = [*(state.extra.get(SHOTS_KEY) or []), *design.shots]
         issues = scan_diff(full_diff, state.allowed_paths or None)
         issues += duplication_issues(wt.path, full_diff)  # the list the Worker was given (20.3)
-        issues += weakened_tests(full_diff)  # a test the story left weaker (20.6)
+        # a test the story left weaker (20.6); a removal the plan or the criteria ask for is not
+        tasks_md = story_dir(self.ctx.root, state.story_id).tasks
+        issues += weakened_tests(
+            full_diff,
+            planned_removals(
+                [
+                    tasks_md.read_text(encoding="utf-8") if tasks_md.is_file() else "",
+                    *state.acceptance,
+                    *state.founder_notes,
+                ]
+            ),
+        )
         for rel in residue:
             # the suite wrote into the repository: a test that will leave files behind on every
             # run (`contas` S-007). Blocking, and this run's copy is removed so nothing ships it.

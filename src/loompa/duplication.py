@@ -139,7 +139,7 @@ def copied_blocks(root: Path, diff: str) -> list[HygieneIssue]:
         lines = cache.get(rel)
         if lines is None or not new:
             continue
-        found: list[tuple[int, int, str]] = []  # (first, last, where the copy is)
+        found: list[tuple[int, int, str, str]] = []  # (first, last, where, the other file)
         for i in range(len(lines) - MIN_LINES + 1):
             window = lines[i : i + MIN_LINES]
             if not all(line.number in new for line in window) or not _is_substantial(lines, i):
@@ -149,17 +149,32 @@ def copied_blocks(root: Path, diff: str) -> list[HygieneIssue]:
                 # in the same file only the later copy is reported: the earlier one is the original
                 if other == rel and not b < first:
                     continue
-                found.append((first, last, f"`{other}` lines {a}–{b}"))
+                found.append((first, last, f"`{other}` lines {a}–{b}", other))
                 break
         # one report per run of overlapping windows
-        runs: list[tuple[int, int, str]] = []
-        for first, last, where in found:
+        runs: list[tuple[int, int, str, str]] = []
+        for first, last, where, other in found:
             if runs and first <= runs[-1][1] + 1:
                 prev = runs[-1]
-                runs[-1] = (prev[0], max(prev[1], last), prev[2])
+                runs[-1] = (prev[0], max(prev[1], last), prev[2], prev[3])
             else:
-                runs.append((first, last, where))
-        for first, last, where in runs[:MAX_PER_FILE]:
+                runs.append((first, last, where, other))
+        for first, last, where, other in runs[:MAX_PER_FILE]:
+            if is_test_path(rel) and is_test_file(other):
+                # copied from another test file: importing a test file runs its tests again,
+                # so there is nothing to call until a shared module exists (tamagotchi S-103,
+                # 13/10: "call the code" pointed at a test file another story was deleting)
+                issues.append(
+                    HygieneIssue(
+                        rel,
+                        ADVISORY_COPY,
+                        False,
+                        f"lines {first}–{last} repeat {where}, a test file: if the plan's files "
+                        "include a shared test module, move the code there; otherwise leave it, "
+                        "it is recorded for a later story",
+                    )
+                )
+                continue
             issues.append(
                 HygieneIssue(
                     rel,
@@ -170,6 +185,19 @@ def copied_blocks(root: Path, diff: str) -> list[HygieneIssue]:
                 )
             )
     return issues
+
+
+# Copies the Worker cannot fix inside the task: no module to import them from yet. They reach the
+# Inspector and the story's notes, never the task's definition of done.
+ADVISORY_COPY = "copied_from_test"
+ADVISORY_HELPER = "helper_without_module"
+ADVISORY = {ADVISORY_COPY, ADVISORY_HELPER}
+_RUNNER_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test\.\w+|[^/]*\.(test|spec)\.[jt]sx?|[^/]*\.(test|spec)\.m?js)$")
+
+
+def is_test_file(path: str) -> bool:
+    """A file the test runner executes (as opposed to a helper module in the tests folder)."""
+    return bool(_RUNNER_FILE.search(path))
 
 
 _DEF = re.compile(r"^(?:export\s+)?(?:async\s+)?(?:def|function|const)\s+([A-Za-z_]\w*)")
@@ -213,7 +241,30 @@ def helpers_defined_again(root: Path, diff: str, min_other_files: int = 2) -> li
             ):
                 continue
             others = sorted(defined.get(sym.name, set()) - {rel})
-            if len(others) >= min_other_files:
+            shared = [o for o in others if not is_test_file(o)]
+            if len(others) >= min_other_files and not shared:
+                issues.append(
+                    HygieneIssue(
+                        rel,
+                        ADVISORY_HELPER,
+                        False,
+                        f"helper `{sym.name}` (line {sym.line}) is also defined in "
+                        f"{len(others)} other test files and no shared module has it: if the "
+                        "plan's files include a shared test module, move it there; otherwise "
+                        "leave it, it is recorded for a later story",
+                    )
+                )
+            elif shared:
+                issues.append(
+                    HygieneIssue(
+                        rel,
+                        "helper_defined_again",
+                        False,
+                        f"helper `{sym.name}` (line {sym.line}) is already defined in the shared "
+                        f"module {shared[0]}: import it from there instead of defining it again",
+                    )
+                )
+            elif len(others) >= min_other_files:
                 issues.append(
                     HygieneIssue(
                         rel,

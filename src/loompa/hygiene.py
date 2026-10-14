@@ -370,35 +370,82 @@ def render(issues: list[HygieneIssue], *, limit: int = 8) -> str:
 _ASSERT_LINE = re.compile(r"\bassert\b|\bexpect\(|\.should\b|pytest\.raises|self\.assert")
 
 
-def weakened_tests(diff: str) -> list[HygieneIssue]:
-    """Tests the diff makes weaker (plan 20.6): a test file deleted whole, or one that loses more
-    assertions than it gains. An earlier task's test silently weakened is the Worker's to restore,
-    or to explain. Warnings: a renamed or rewritten check can be right, and the reader decides."""
+_REMOVAL = re.compile(
+    r"\b(?:remov\w*|apag\w*|exclu\w*|delet\w*|elimin\w*|retir\w*|não existe mais"
+    r"|deixa de existir|no longer exists)\b",
+    re.I,
+)
+_A_PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)+[\w.-]+\.[a-z]{1,5}\b")
+
+
+def planned_removals(texts: list[str]) -> set[str]:
+    """Test files a task or a criterion says to remove: deleting them is the story's work, not a
+    test weakened (tamagotchi S-104, 13/10: criterion 2 asked for the file to go, and the warning
+    asked why it went)."""
+    out: set[str] = set()
+    for text in texts:
+        for clause in re.split(r"(?<=[.;])\s+|\n", text or ""):
+            if _REMOVAL.search(clause):
+                out.update(p for p in _A_PATH.findall(clause) if is_test_path(p))
+    return out
+
+
+def weakened_tests(diff: str, planned: set[str] | None = None) -> list[HygieneIssue]:
+    """Tests the story makes weaker (plan 20.6): a test file deleted whole that no task or
+    criterion asked to remove, or assertions taken out and not put back anywhere in the story.
+
+    Measured over the whole diff, not file by file: tamagotchi S-017 (13/10) moved a repeated
+    sequence into a helper (the copies rule asked for it) and moved text checks into a new
+    behaviour test file, and each move was counted as assertions lost in the file they left; the
+    Worker undid the helper to silence it. An assertion whose text the diff adds anywhere is
+    moved, not removed. Warnings: a rewritten check can be right, and the reader decides."""
+    planned = planned or set()
+    files = _files(diff)
+    tests = [f for f in files if is_test_path(f.path)]
+    put_back = {
+        _squash([line]) for f in tests for line in f.added or [] if _ASSERT_LINE.search(line)
+    }
+    added = sum(1 for f in tests for line in f.added or [] if _ASSERT_LINE.search(line))
     issues: list[HygieneIssue] = []
-    for f in _files(diff):
-        if not is_test_path(f.path):
-            continue
+    lost: dict[str, int] = {}
+    for f in tests:
         if f.deleted:
-            issues.append(
-                HygieneIssue(
-                    f.path,
-                    "test_deleted",
-                    False,
-                    "the test file was deleted with its checks: keep what it checked somewhere, or "
-                    "say why it no longer applies",
+            if f.path not in planned:
+                issues.append(
+                    HygieneIssue(
+                        f.path,
+                        "test_deleted",
+                        False,
+                        "the test file was deleted with its checks: keep what it checked somewhere, "
+                        "or say why it no longer applies",
+                    )
                 )
-            )
             continue
-        removed = sum(1 for line in f.removed or [] if _ASSERT_LINE.search(line))
-        added = sum(1 for line in f.added or [] if _ASSERT_LINE.search(line))
-        if removed > added:
+        gone = [
+            line
+            for line in f.removed or []
+            if _ASSERT_LINE.search(line) and _squash([line]) not in put_back
+        ]
+        if gone:
+            lost[f.path] = len(gone)
+    # a deleted file's checks count in the balance only when nothing planned its removal
+    deleted = sum(
+        1
+        for f in tests
+        if f.deleted and f.path not in planned
+        for line in f.removed or []
+        if _ASSERT_LINE.search(line) and _squash([line]) not in put_back
+    )
+    if lost and sum(lost.values()) + deleted > added:
+        for path, n in lost.items():
             issues.append(
                 HygieneIssue(
-                    f.path,
+                    path,
                     "assertions_removed",
                     False,
-                    f"{removed - added} assertion(s) removed and not replaced: a test that asserts "
-                    "less checks less; restore them, or say why the behaviour no longer needs them",
+                    f"{n} assertion(s) removed and not put back anywhere in this story: a test "
+                    "that asserts less checks less; restore them, or say why the behaviour no "
+                    "longer needs them",
                 )
             )
     return issues

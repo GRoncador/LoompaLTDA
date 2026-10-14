@@ -106,3 +106,57 @@ async def test_a_second_reading_that_fails_never_clears_a_finding(
 
     assert confirmed == findings
     await ctx.aclose()
+
+
+# ------------------------------------------- tamagotchi sprint S-017 (13/10): the rule fought 20.3
+
+
+def test_a_repeated_check_moved_into_a_helper_is_not_weaker():
+    """S-079: the copies rule asked to extract `concederEm22DeOutubro`; the 9 removed asserts
+    came back as 3 in the helper, and the warning made the Worker undo the extraction."""
+    check = "  assert.equal(r.presente, 'semente');"
+    removed = [check, check, check, "  assert.ok(r.dia);", "  assert.ok(r.dia);"]
+    helper = ["function concederEm22DeOutubro(r) {", check, "  assert.ok(r.dia);", "}"]
+    diff = _diff("tests/presente.test.js", removed, helper)
+    assert weakened_tests(diff) == []
+
+
+def test_checks_moved_to_another_test_file_are_not_weaker():
+    """S-103 T4: text checks left index_pwa.test.js for a new behaviour file of the same story."""
+    old = _diff("tests/index_pwa.test.js", ["  assert.match(html, /manifest/);"] * 3, [])
+    new = _diff(
+        "tests/index_manifesto_pwa.test.js",
+        [],
+        ["  assert.equal(res.status, 200);", "  assert.equal(tags.length, 1);", "  assert.ok(href);"],
+        new_file=True,
+    )
+    assert weakened_tests(old + new) == []
+    assert [i.rule for i in weakened_tests(old)] == ["assertions_removed"]  # alone, it is weaker
+
+
+def test_a_test_file_the_criteria_ask_to_remove_is_not_a_warning():
+    from loompa.hygiene import planned_removals
+
+    diff = (
+        "diff --git a/tests/s068_spec_datas_d7.test.js b/tests/s068_spec_datas_d7.test.js\n"
+        "deleted file mode 100644\n--- a/tests/s068_spec_datas_d7.test.js\n+++ /dev/null\n"
+        "@@ -1 +0,0 @@\n-  assert.match(spec, /D7/);\n"
+    )
+    planned = planned_removals(
+        ["Dado a suíte, quando roda, então o arquivo tests/s068_spec_datas_d7.test.js não existe mais"]
+    )
+    assert planned == {"tests/s068_spec_datas_d7.test.js"}
+    assert weakened_tests(diff, planned) == []
+    assert [i.rule for i in weakened_tests(diff)] == ["test_deleted"]
+
+
+def test_a_warning_already_told_is_not_asked_again_and_advisory_copies_never_are():
+    from loompa.agents.worker import actionable_issues
+    from loompa.hygiene import HygieneIssue
+
+    state = StoryState(story_id="S-103", title="t")
+    warn = HygieneIssue("tests/index_pwa.test.js", "assertions_removed", False, "3 removed")
+    copy = HygieneIssue("tests/x.test.js", "copied_from_test", False, "repeats a test file")
+    block = HygieneIssue("debug.txt", "debris_file", True, "leftover")
+    assert actionable_issues(state, [warn, copy, block]) == [warn, block]
+    assert actionable_issues(state, [warn, copy, block]) == [block]  # the next task

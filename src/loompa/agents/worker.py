@@ -19,13 +19,14 @@ from loompa.agents.base import AgentResult, LoompaAgent, founder_guidance, lifte
 from loompa.agents.loopguard import LoopGuard
 from loompa.agents.toolbox import PROFILES, Toolbox, prune_tool_history  # noqa: F401 (re-exported)
 from loompa.design import approved_html
-from loompa.duplication import duplication_issues
+from loompa.duplication import ADVISORY, duplication_issues
 from loompa.engine.state import Autonomy, StoryKind, StoryState
 from loompa.finance.story_cap import over_cap, story_spent
 from loompa.hygiene import (
     cited_criteria,
     covered,
     new_files,
+    planned_removals,
     scan_diff,
     tests_to_trim,
     weakened_tests,
@@ -236,6 +237,27 @@ def effort_arm(state: StoryState, number: int, share: float) -> str:
 
 
 TRIMMED_KEY = "tests_trimmed"  # the story's tests were cut down once already
+HEARD_KEY = "hygiene_heard"  # "path|rule" of warnings the Worker was already told about
+
+
+def actionable_issues(state: StoryState, issues: list) -> list:
+    """The hygiene issues a task's definition of done asks for: not an advisory copy, and not a
+    warning already told in an earlier task of the story (remembered in `HEARD_KEY`)."""
+    heard = state.extra.setdefault(HEARD_KEY, [])
+    out = []
+    for issue in issues:
+        key = f"{issue.path}|{issue.rule}"
+        if issue.rule in ADVISORY or (not issue.blocking and key in heard):
+            continue
+        out.append(issue)
+        if not issue.blocking:
+            heard.append(key)
+    return out
+
+
+def planned_removals_of(state: StoryState, tasks_md: str) -> set[str]:
+    """Test files the plan, the criteria or the founder ask to remove."""
+    return planned_removals([tasks_md, *state.acceptance, *state.founder_notes])
 
 
 class WorkerAgent(LoompaAgent):
@@ -469,7 +491,7 @@ class WorkerAgent(LoompaAgent):
             *scan_diff(task_diff, state.allowed_paths or None),
             *duplication_issues(wt.path, task_diff),
             # the whole story: an earlier task's test weakened by a later one is found here (20.6)
-            *weakened_tests(self._story_diff(wt)),
+            *weakened_tests(self._story_diff(wt), planned_removals_of(state, tasks_md)),
         ]
         residue = sorted(
             p for p in task_aci.test_residue | aci.test_residue if (wt.path / p).exists()
@@ -483,7 +505,12 @@ class WorkerAgent(LoompaAgent):
                 issues=[i.line() for i in dirty[:8]]
                 + [f"{p}: created by a test run" for p in residue[:5]],
             )
-        missing = [f"Diff hygiene: {i.line()}" for i in dirty[:5]] + [
+        # What the task can act on: a copy with no module to import it from is recorded, not
+        # demanded (it asked the impossible, S-103), and a warning the Worker already answered in
+        # an earlier task is not asked again (the same "assertions removed" came back in every
+        # task of S-103 and SB-001, 24 incomplete checks in one sprint). Blocking issues always count.
+        actionable = actionable_issues(state, dirty)
+        missing = [f"Diff hygiene: {i.line()}" for i in actionable[:5]] + [
             f"Diff hygiene: {p}: a test run created it; make the test write to a temporary "
             "directory (tmp_path) and delete the file"
             for p in residue[:3]

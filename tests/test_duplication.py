@@ -117,9 +117,20 @@ def test_a_helper_already_in_two_test_files_is_reported_when_defined_again(tmp_p
     issues = helpers_defined_again(tmp_path, _diff("tests/c.test.js", new))
 
     assert len(issues) == 1
-    assert issues[0].rule == "helper_defined_again"
+    # no shared module has it yet: importing a .test.js would run its tests again, so the copy is
+    # recorded for later instead of holding the task (tamagotchi S-103, 13/10)
+    assert issues[0].rule == "helper_without_module"
     assert "`criarArmazenamentoFake`" in issues[0].detail
     assert "2 other test files" in issues[0].detail
+
+
+def test_a_helper_a_shared_module_has_is_imported_from_there(tmp_path):
+    fake = ["export const criarArmazenamentoFake = () => ({ itens: [] });"]
+    _write(tmp_path, "tests/helpers/fakes.js", fake)
+    new = ["const criarArmazenamentoFake = () => ({ itens: [] });", "test('x', () => {});"]
+    _write(tmp_path, "tests/c.test.js", new)
+    [issue] = helpers_defined_again(tmp_path, _diff("tests/c.test.js", new))
+    assert issue.rule == "helper_defined_again" and "tests/helpers/fakes.js" in issue.detail
 
 
 def test_a_helper_in_one_other_file_is_not_reported(tmp_path):
@@ -135,7 +146,7 @@ def test_a_python_helper_is_checked_the_same_way(tmp_path):
     new = ["def _registrar(x):", "    return x", "", "def test_c():", "    assert _registrar(1)"]
     _write(tmp_path, "tests/test_c.py", new)
     issues = duplication_issues(tmp_path, _diff("tests/test_c.py", new))
-    assert [i.rule for i in issues] == ["helper_defined_again"]
+    assert [i.rule for i in issues] == ["helper_without_module"]
 
 
 def test_product_code_is_not_a_helper_check(tmp_path):
