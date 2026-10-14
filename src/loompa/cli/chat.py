@@ -249,6 +249,7 @@ async def session(
     ctx: EngineContext, conv: Conversation, first: str | None, *, run_after: bool
 ) -> None:
     convs = Conversations(ctx)
+    _SHOWN.pop(conv.id, None)  # a new terminal session prints the conversation from its start
     title, hint = INTRO[conv.kind]
     console.print(Panel.fit(f"[bold]{title}[/bold] · {conv.id}\n{hint}\n\n{_help(conv)}"))
     if conv.turns:
