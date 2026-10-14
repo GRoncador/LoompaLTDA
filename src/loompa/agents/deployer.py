@@ -496,7 +496,9 @@ class DeployerAgent(LoompaAgent):
 
     async def _summary(self, state: StoryState, stat: str, log: list[str]) -> str:
         fallback = sanitize_for_founder(
-            f"{state.worker_summary or state.title}. {len(log)} passos concluídos e verificados pelos testes automáticos."
+            # a task's summary may now carry a whole inventory (worker TASK_NOTES_KEY): not for the founder
+            f"{state.worker_summary if 0 < len(state.worker_summary) <= 400 else state.title}. "
+            f"{len(log)} passos concluídos e verificados pelos testes automáticos."
         )
         if self.ctx.dry_run:
             return fallback

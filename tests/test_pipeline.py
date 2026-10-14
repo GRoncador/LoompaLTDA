@@ -365,3 +365,57 @@ def test_no_phase_is_reviewed_by_its_own_owner():
     with pytest.raises(PhaseError):
         register(Phase("self_review", PHASES["dev"].node, Stage.DEV, "worker", reviewer="worker"))
     assert "self_review" not in PHASES
+
+
+async def test_what_a_task_reports_reaches_the_later_tasks(factory: Factory):  # noqa: F811
+    """tamagotchi S-105 (13/10): T1's inventory lived only in its conversation, T3 could not read
+    it and asked the founder for a list the founder did not have."""
+    seen: list[str] = []
+
+    def architect(model: str, messages: list[Message]) -> Any:
+        out = dry_run_script(model, messages, None)
+        if isinstance(out, str) and '"tasks"' in out:
+            plan = json.loads(out)
+            plan["tasks"] = [
+                {"task": "Inventariar os casos repetidos em loompa_dryrun/a.md", "verify": "pytest"},
+                {"task": "Cortar os casos do inventário em loompa_dryrun/b.md", "verify": "pytest"},
+            ]
+            return json.dumps(plan)
+        return out
+
+    def worker(model: str, messages: list[Message]) -> Any:
+        user = next(m.content for m in messages if m.role == "user")
+        n = "1" if "# Task T1" in user else "2"
+        if not tool_results(messages):
+            seen.append(user)
+            return [ToolCall("w1", "write_file", {"path": f"loompa_dryrun/t{n}.md", "content": n})]
+        summary = "inventário: casca.test.js linhas 10-40 e presente.test.js linhas 5-9"
+        return [ToolCall("w2", "done", {"summary": summary if n == "1" else "cortado"})]
+
+    ctx = make_ctx(factory, scripted({"architect": architect, "worker": worker}), dry_run=True)
+    sid = seed_story(ctx, "Juntar testes repetidos")
+    await Scheduler(ctx).run()
+    second = [u for u in seen if "# Task T2" in u]
+    assert second and "What earlier tasks of this story reported" in second[0]
+    assert "casca.test.js linhas 10-40" in second[0]
+    assert "inventário" in load_state(ctx, sid).extra["task_notes"]["1"]
+    await ctx.aclose()
+
+
+async def test_a_report_task_with_no_diff_is_done_by_its_summary(factory: Factory):  # noqa: F811
+    """S-105 T1 ("registrar a linha de base e o inventário, nenhum arquivo do repositório") was
+    refused for "no code change"; a code task with no diff still is."""
+    from loompa.agents.worker import WorkerAgent
+
+    ctx = make_ctx(factory, scripted({}))
+    sid = seed_story(ctx, "Inventário")
+    wt = ctx.worktrees.create(sid, title="Inventário")
+    st = load_state(ctx, sid)
+    w = WorkerAgent(ctx)
+    report = "Registrar a linha de base e refazer o inventário (relatório, nenhum arquivo do repositório)"
+    found = "linha de base: 1041 testes; repetidos: casca.test.js 10-40, presente.test.js 5-9"
+    assert await w._dod_check(st, wt, report, found) == []
+    assert await w._dod_check(st, wt, "Ajustar loompa_dryrun/x.md", "feito") == [
+        "no code change was made for this task"
+    ]
+    await ctx.aclose()

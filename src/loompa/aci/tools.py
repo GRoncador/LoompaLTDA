@@ -218,7 +218,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
     },
     {
         "name": "done",
-        "description": "Signal that the current task is complete and its checks are green, with a one-sentence summary.",
+        "description": "Signal that the current task is complete and its checks are green, with a one-sentence summary. When the task inventoried, measured or decided something the later tasks need (a list of files or cases, a baseline count), put it in the summary in full: the later tasks of the story read it, and nothing else carries it.",
         "parameters": {
             "type": "object",
             "properties": {"summary": {"type": "string"}},
