@@ -226,3 +226,15 @@ def test_a_brainstorm_opinion_reads_in_blocks_with_one_point_per_line():
         "Parecer preliminar (O1)\nA carta já existe.\n\nPontos de atenção\n"
         "• O nome não aparece no backlog.\n• O conteúdo está indefinido"
     )
+
+
+def test_a_name_after_a_contraction_reads_as_portuguese():
+    """tamagotchi SB-001 (13/10): "bump do um valor do código", and index.html went through."""
+    from loompa.comms.executive import sanitize_for_founder
+
+    out = sanitize_for_founder(
+        "[Bug colateral] sw.js: pré-cache de src/resumo_volta.js e bump do NOME_CACHE para não "
+        "servir index.html antigo"
+    )
+    assert "do um" not in out and "bump de um valor do código" in out
+    assert "index.html" not in out

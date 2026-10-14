@@ -200,7 +200,7 @@ _FILE_LINE = re.compile(r"\b[\w\-/]+\.(py|ts|tsx|js|jsx|go|rs|java|rb):\d+\b")
 # A project file named by path or name, without a line ("src/contas/cli.py", "package.json"): contas
 # Sprint 2 put "git checkout -- src/contas/cli.py" in a founder option and the audit let it through.
 _FILE_NAME = re.compile(
-    r"(?<![\w@.])[\w\-]+(?:/[\w.\-]+)*\.(?:py|pyi|ts|tsx|js|jsx|mjs|go|rs|java|rb|toml|json|ya?ml|cfg|ini|lock|sql|sh)\b"
+    r"(?<![\w@.])[\w\-]+(?:/[\w.\-]+)*\.(?:py|pyi|ts|tsx|js|jsx|mjs|go|rs|java|rb|toml|json|ya?ml|cfg|ini|lock|sql|sh|html|css|webmanifest)\b"
 )
 # A name from the code: a constant (FAIXA_RETORNO_Y) or a snake_case identifier. Prose in any
 # language has no underscore inside a word. A line reference ("linhas 1959-1963") goes with it:
@@ -328,6 +328,11 @@ _PLACEHOLDERS = {
     "um comando técnico": "comandos técnicos",
 }
 _COUNT = {2: "dois", 3: "três"}
+_CONTRACTED = {
+    "do": "de ", "da": "de ", "dos": "de ", "das": "de ", "dum": "de ", "duma": "de ",
+    "no": "em ", "na": "em ", "nos": "em ", "nas": "em ", "num": "em ", "numa": "em ",
+    "ao": "a ", "à": "a ",
+}  # fmt: skip
 _EMPTY_PARENS = re.compile(r"\s*\(\s*[,;]?\s*\)")
 
 
@@ -342,6 +347,13 @@ def _tidy(line: str) -> str:
         line = run.sub(plural, line)
         # an article the writer had already put before the name: "para o um valor do código"
         line = re.sub(rf"\b(?:o|a|os|as)\s+({one})", r"\1", line)
+        # ...or a contraction: "bump do um valor do código" (tamagotchi SB-001's title, 13/10)
+        line = re.sub(
+            rf"\b(do|da|dos|das|no|na|nos|nas|ao|à|num|numa|dum|duma)\s+({one})",
+            lambda m, _one=one: _CONTRACTED.get(m.group(1).lower(), "de ") + m.group(2),
+            line,
+            flags=re.I,
+        )
     # a title that opened with the file it is about ("sw.js: start_url …"): the place says nothing
     line = re.sub(r"(^|\]\s|:\s)um arquivo do projeto:\s+", r"\1", line)
     return _EMPTY_PARENS.sub("", line)
