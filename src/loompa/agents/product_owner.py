@@ -876,6 +876,7 @@ class ProductOwnerAgent(LoompaAgent):
         self.set_state("WORKING", detail="propondo o sprint")
         members = set(conv.draft.members)
         refused: list[str] = []
+        unapplied = ""
         best = None  # (draft, report, picks, data) of the last answer that could be applied
         try:
             for _attempt in range(2):  # a proposal that closes a cycle is asked once more
@@ -884,6 +885,13 @@ class ProductOwnerAgent(LoompaAgent):
                     f"dependency cycle and were not applied: {'; '.join(refused)}. "
                     "Propose again without a cycle."
                     if refused
+                    else ""
+                ) + (
+                    "\n\n## Your last proposal changed nothing in the draft\nNone of its picks "
+                    "matched a card of the draft, so the sprint stayed empty while your reply "
+                    f"described it. {unapplied} Each pick's `ref` is a card key exactly as the "
+                    "Current draft lists it, with `in_sprint: true` for the cards that enter."
+                    if unapplied
                     else ""
                 )
                 try:
@@ -897,7 +905,12 @@ class ProductOwnerAgent(LoompaAgent):
                         )
                 except Exception:  # noqa: BLE001
                     break
-                picks = [p for p in data.get("picks") or [] if isinstance(p, dict) and p.get("ref")]
+                picks = [
+                    {**p, "ref": p.get("ref") or p.get("key") or p.get("id") or p.get("story_id")}
+                    for p in data.get("picks") or []
+                    if isinstance(p, dict)
+                    and (p.get("ref") or p.get("key") or p.get("id") or p.get("story_id"))
+                ]
                 ops = [
                     {
                         "op": "update",
@@ -913,9 +926,17 @@ class ProductOwnerAgent(LoompaAgent):
                 trial = conv.draft.model_copy(deep=True)
                 report = apply_ops(trial, ops, cards, origin="product_owner")
                 best = (trial, report, picks, data)
-                if not report.cycles:
+                # tamagotchi C-049 (13/10): the reply said "a sprint of 4 cards" over an empty
+                # draft, and the founder had to add them by hand and ask again
+                empty = picks and not trial.in_sprint() and not conv.draft.in_sprint()
+                if not report.cycles and not empty:
                     break
                 refused = report.cycles
+                unapplied = (
+                    ("Ignored: " + "; ".join(report.ignored[:5]) + ".")
+                    if report.ignored
+                    else "No pick was applied."
+                ) if empty else ""
         finally:
             self.set_state("IDLE")
         if best is None:

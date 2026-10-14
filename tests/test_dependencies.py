@@ -694,3 +694,26 @@ def test_two_sprint_stories_writing_the_same_file_are_chained(factory):  # noqa:
     # a folder in common is not a shared file
     c_state = StoryState(story_id=c, title="Outra", allowed_paths=["tests/", "src/outra.js"])
     assert _sprint_overlap(ctx, c_state) is None
+
+
+async def test_a_proposal_that_leaves_the_sprint_empty_is_asked_again(factory: Factory):
+    """tamagotchi C-049 (13/10): "Sprint proposto com 4 cartas" over an empty draft."""
+    seen: list[str] = []
+    wrong = {"reply": "Sprint com 2 cartas.", "picks": [{"ref": "X9", "in_sprint": True}]}
+    right = {"reply": "Sprint com 2 cartas.", "picks": [{"id": "D1", "in_sprint": True}]}
+    ctx = make_ctx(factory, meeting_script([wrong, right], seen))
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    await chats.say(conv.id, "Centavos\nOrçamento")
+    chats.edit(
+        conv.id,
+        [
+            {"op": "update", "ref": "D1", "in_sprint": False},
+            {"op": "update", "ref": "D2", "in_sprint": False},
+        ],
+    )
+    await chats.propose(conv.id)
+    conv = chats.board.require(conv.id)
+    assert len(seen) == 2 and "changed nothing in the draft" in seen[1]
+    assert conv.draft.find("D1").in_sprint  # and `id` is read as the card's key
+    await ctx.aclose()
