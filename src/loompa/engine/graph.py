@@ -814,6 +814,34 @@ async def node_plan(ctx: EngineContext, state: StoryState) -> StoryState:
     return advance(state)
 
 
+_BUILT = (Stage.DEV, Stage.TEST, Stage.REVIEW, Stage.AWAITING_FOUNDER)
+
+
+def _sprint_overlap(ctx: EngineContext, state: StoryState) -> tuple[str, list[str]] | None:
+    """Another story of the open sprint, already past its plan and not merged, whose plan writes
+    files this plan writes too: (its id, the shared files). Folders do not count (two stories may
+    each add a file to tests/), only the same file; nor a story already linked to this one."""
+    sprint = SprintBoard(ctx.store, ctx.slug).sprint_of(state.story_id)
+    if sprint is None:
+        return None
+    mine = {p for p in state.allowed_paths if "." in Path(p).name and not p.startswith(".loompa/")}
+    if not mine:
+        return None
+    rows = rows_by_id(ctx.store, ctx.slug)
+    linked = set(deps_of(rows.get(state.story_id))) | set(dependents(rows, state.story_id))
+    for sid in sprint.story_ids:
+        row = rows.get(sid)
+        if sid == state.story_id or sid in linked or row is None:
+            continue
+        if row.get("stage") not in {s.value for s in _BUILT}:
+            continue
+        theirs = set((row.get("state") or {}).get("allowed_paths") or [])
+        shared = sorted(mine & theirs)
+        if shared:
+            return sid, shared
+    return None
+
+
 async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
     """The plan's gate (ADR-0026). Code first: `check_plan` measures in the repository what a
     plan can get wrong (a criterion with no planned test, a task that names no file, a path that
@@ -915,6 +943,29 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
                     "detail": "; ".join(kept[:8])[:500],
                 }
             )
+    if (overlap := _sprint_overlap(ctx, state)) is not None:
+        other, files = overlap
+        # Two stories of a sprint writing the same files: tamagotchi SB-001 created a helper by
+        # moving a function out of a test file whose same function S-103 was deleting (13/10),
+        # and no gate crossed their fences. This one waits for the other and plans on top of
+        # its delivery; the Product Owner records the dependency (ADR-0021).
+        try:
+            ProductOwnerAgent(ctx).set_dependencies(
+                state.story_id, [*deps_of(ctx.store.get_story(state.story_id)), other]
+            )
+        except Exception:  # noqa: BLE001 - a cycle or a closed card: the merge sorts it out
+            overlap = None
+        else:
+            ctx.emit("plan.overlap", story_id=state.story_id, other=other, files=files[:5])
+            state.plan_ready = False
+            state.plan_review_rounds = 0
+            state.hand_off(
+                f"Story {other} of this sprint already plans to change {', '.join(files[:5])}. "
+                "This story waited for it: plan on top of its delivery, which is in your "
+                "worktree now.",
+                phase="plan_review",
+            )
+            return goto(state, "plan")
     _promote_from_plan(ctx, state, report.signals)
     state.handoff.pop("plan_review", None)  # consumed by the re-plan that just passed
     if not _plan_needs_review(state, report):

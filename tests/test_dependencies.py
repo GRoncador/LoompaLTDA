@@ -669,3 +669,28 @@ def test_a_story_waits_while_the_delivery_it_stands_on_is_reworked():
     assert not parent_in_rework(rows, "S-061") and not still_waiting(rows, rows["S-061"])
     rows["S-060"]["stage"] = Stage.REVIEW  # accepted and merging: not rework
     assert not parent_in_rework(rows, "S-061")
+
+
+def test_two_sprint_stories_writing_the_same_file_are_chained(factory):  # noqa: F811
+    """tamagotchi S-017 (13/10): SB-001 moved a function from tests/sw_modo_exibicao_cache.test.js
+    into a helper while S-103 deleted that same function from that same file; no gate crossed
+    their fences. The later plan now waits for the story already being built."""
+    from loompa.agents import MasterAgent, ProductOwnerAgent
+    from loompa.engine.graph import _sprint_overlap
+    from loompa.engine.state import StoryState
+
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    a, b, c = (po.add_item(t).story_id for t in ("Cache offline", "Trocar testes", "Outra"))
+    MasterAgent(ctx).start_sprint([a, b, c], goal="g")
+    shared = "tests/sw_modo_exibicao_cache.test.js"
+    ctx.store.update_story(a, stage="DEV")
+    row = ctx.store.get_story(a)
+    st_a = StoryState.from_row(row)
+    st_a.allowed_paths = ["sw.js", shared, "tests/helpers/"]
+    ctx.store.upsert_story({**row, "state": st_a.model_dump(mode="json")})
+    b_state = StoryState(story_id=b, title="Trocar testes", allowed_paths=[shared, "tests/"])
+    assert _sprint_overlap(ctx, b_state) == (a, [shared])
+    # a folder in common is not a shared file
+    c_state = StoryState(story_id=c, title="Outra", allowed_paths=["tests/", "src/outra.js"])
+    assert _sprint_overlap(ctx, c_state) is None
