@@ -440,8 +440,9 @@ Reunião C-049 pelo terminal (`loompa chat meeting` com entrada canalizada):
   deveria descontar a espera por dependência e o sono (que o motor registra em `engine.slept`).
 - "As histórias esperaram 5 minutos pelas suas respostas": verdade (respondi rápido). O número
   contrasta com as 4h57 do SP-016, quando o fundador era humano.
-- **[F20] Kaizen em lote não rodou no fechamento** (nenhum `kaizen.batch_judged`). Os três achados
-  do Inspector foram descartados como "fala de um teste desta história". Os defeitos do processo
+- **[F20] Kaizen em lote sem nada a julgar no fechamento** (nenhum `kaizen.batch_judged`, porque a
+  fila estava vazia: o último `kaizen.queued` foi às 20:08, antes do julgamento do SP-016). Os três
+  achados do Inspector foram descartados como "fala de um teste desta história". Os defeitos do processo
   (lockfile 3×, portões falsos) não viraram nenhum cartão: quem os registrou foi só este documento.
   A faixa de autodiagnóstico da fábrica (Fase 8) não os vê.
 
@@ -452,9 +453,26 @@ Reunião C-049 pelo terminal (`loompa chat meeting` com entrada canalizada):
 | 20.11-14 Kaizen em lote | **funcionou** (6 achados → 1 cartão coerente, 4 min) |
 | 20.2 reuso nomeado no plano | acerta o diagnóstico, mas o aviso que sobra vira **pergunta ao fundador** (2×) |
 | 20.3 cópias medidas | dispara onde não há módulo importável (pede o impossível) e **brigou com a 20.6** (3×) |
-| 20.4 regras do spec | **falso positivo grave**: "dependência nova/alguma" lida como biblioteca (3 rodadas) e contamina o spec |
+| 20.8 regras do spec | **falso positivo grave**: "dependência nova/alguma" lida como biblioteca (3 rodadas) e contamina o spec |
 | 20.6 testes enfraquecidos | conta por arquivo e por linha; dispara em extração para helper, em substituição em outro arquivo e na remoção pedida; repete a cada tarefa |
 | Proporção de testes (ADR-0030) | certa, mas só no fim do DEV |
+
+### Conferência posterior: tier por tarefa (ADR-0053), 14/10
+
+- **Todas as 54 tarefas do Worker rodaram no tier2** (o padrão do Worker). Nenhuma escalou por
+  tentativa: nenhuma chegou à 3ª.
+- **O pre-flight apaga a complexidade das tarefas.** `architect.py:844` reescreve o `tasks.md` com
+  `t.text`, que vem sem a marca `[SIMPLE|STANDARD|COMPLEX]`, e as tarefas extras do pre-flight
+  também chegam sem marca. SB-001 e S-103 perderam todas as marcas, e tudo virou STANDARD. Correção:
+  reescrever com a marca de cada `TaskItem` e pedir a complexidade nas tarefas extras.
+- A única tarefa COMPLEX (S-104 T4) foi retirada pela resposta do fundador, então a subida de tier
+  por complexidade nunca foi exercida. `worker.simple_effort` está desligado e
+  `effort_ab_low_share` está em 0, então o esforço baixo também não foi exercido.
+- **Por história funcionou:** a S-103, promovida a COMPLEX por ter 7 tarefas, teve a revisão do
+  Inspector e o aceite do PO no tier1 (6 chamadas). O custo veio junto: 442 a 1.114 s e de 20 a 50 mil
+  tokens de saída por chamada do Inspector.
+- O caderno de lições (20.15-20.16) segue vazio (0 lições, nenhum `lesson.*`) depois do julgamento
+  em lote do SP-016. A 20.14 chegou ao hub: há 1 `flow.observed_by_agent` em `factory_health.db`.
 
 ### O padrão do sprint
 
