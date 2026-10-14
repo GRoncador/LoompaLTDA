@@ -522,6 +522,12 @@ def inbox_reply(
         decisions[card.strip()] = choice.strip()
     f = resolve_factory(factory)
     ctx = build_context(f, dry_run=dry_run)
+    # an approval can merge the delivery right here, which took over two minutes in tamagotchi
+    # (13/10) with nothing on screen: say so before, so the terminal does not look stuck
+    console.print(
+        "[dim]Registrando a resposta… se ela levar uma entrega à versão principal, "
+        "isso pode levar alguns minutos.[/dim]"
+    )
     state = Scheduler(ctx).answer(
         message_id, FounderAnswer(option_key=option, text=text, decisions=decisions)
     )
