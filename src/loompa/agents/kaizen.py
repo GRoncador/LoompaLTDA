@@ -66,6 +66,32 @@ def _urgent_candidate(item: dict) -> bool:
     return item.get("kind") == "bug" or str(item.get("severity") or "") == "high"
 
 
+_UNVERIFIED = re.compile(r"differs from the approved screen|nobody with vision", re.I)
+
+
+def _unverified_screen(item: dict) -> bool:
+    """A built page that differs from its approved screen, which no one could look at."""
+    return bool(_UNVERIFIED.search(f"{item.get('title') or ''} {item.get('detail') or ''}"))
+
+
+_IDENT = re.compile(r"[\w./-]*[./_-][\w./-]+")
+
+
+def same_finding(title: str, filed: dict[str, str]) -> str:
+    """The card a finding of the same story already filed, when the new one is the same finding
+    in other words: tamagotchi S-078 (13/10) reported the missing pre-cache entry four times in
+    four wordings, and each paid an Architect's urgent judgement before the duplicate was seen.
+    Same when the words mostly overlap, or two code names (files, keys) are shared."""
+    from loompa.lessons import similar
+
+    names = {n.strip(".,:;'\"`").lower() for n in _IDENT.findall(title)}
+    for old, card in filed.items():
+        shared = names & {n.strip(".,:;'\"`").lower() for n in _IDENT.findall(old)}
+        if len(shared) >= 2 or similar(title, old) >= 0.5:
+            return card
+    return ""
+
+
 def _never_a_card(item: dict) -> bool:
     """A finding about how the story went, or one asking for the factory's records."""
     return bool(item.get("process")) or bool(_RECORDS_TITLE.search(str(item.get("title") or "")))
@@ -137,7 +163,7 @@ class KaizenAgent(LoompaAgent):
         created: list[str] = []
         for item in list(fresh):
             title = _normal(str(item.get("title") or ""))
-            card = own.get(title)
+            card = own.get(title) or same_finding(str(item.get("title") or ""), own)
             if card:
                 self._fold_repeat(state, item, card)
                 fresh.remove(item)
@@ -151,6 +177,12 @@ class KaizenAgent(LoompaAgent):
         for item in fresh:
             if _never_a_card(item):
                 self._register_flow(state, item)
+            elif _unverified_screen(item):
+                # tamagotchi S-079 (13/10): the smoke cannot reach the state the approved screen
+                # shows, the picture differs 17%, and the difference was queued as a card
+                self._register_note(
+                    state, item, "comparação de tela que ninguém pôde conferir: fica para a revisão"
+                )
             elif self._about_own_tests(state, item):
                 self._register_note(
                     state, item, "fala de um teste desta história: corrigido nela ou descartado"

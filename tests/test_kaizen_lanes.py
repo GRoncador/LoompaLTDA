@@ -287,3 +287,25 @@ async def test_the_urgent_stage_never_moves_a_story(factory: Factory):  # noqa: 
     await KaizenAgent(ctx).capture(StoryState(story_id=sid, title="Relatório"), items=[dict(BUG)])
     assert ctx.store.get_story(sid)["stage"] == Stage.BACKLOG
     await ctx.aclose()
+
+
+def test_a_reworded_finding_of_the_same_story_is_the_card_it_already_filed():
+    """tamagotchi S-078 (13/10): the missing pre-cache entry came back in four wordings, each
+    paying an urgent judgement before the duplicate was seen."""
+    from loompa.agents.kaizen import _normal, _unverified_screen, same_finding
+
+    filed = {
+        _normal(
+            "sw.js: pré-cache sem src/resumo_volta.js e cache 'tama-retro-v1' servindo index.html "
+            "antigo no 1º load"
+        ): "SB-001"
+    }
+    assert (
+        same_finding("sw.js não pré-cacheia src/resumo_volta.js — PWA offline falha", filed)
+        == "SB-001"
+    )
+    assert same_finding("Botão Recomeçar sem estilo de carcaça", filed) == ""
+    assert _unverified_screen(
+        {"title": "UX-1: “Presente surpresa do dia” (/, computer) differs from the approved "
+         "screen in 17% of the picture; nobody with vision compared them"}
+    )  # fmt: skip

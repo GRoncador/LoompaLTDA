@@ -239,6 +239,26 @@ def approve_round(factory_root: Path, story_id: str, n: int, *, alternative: str
     return dst
 
 
+def screen_setup(raw: Any) -> dict[str, Any]:
+    """A screen's `setup`, kept to what the page loader understands: string storage entries and
+    an ISO clock. Anything else is dropped (the manifest is the model's output)."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    storage = raw.get("storage")
+    if isinstance(storage, dict):
+        entries = {
+            str(k)[:200]: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+            for k, v in list(storage.items())[:30]
+        }
+        if entries:
+            out["storage"] = entries
+    clock = str(raw.get("clock") or "").strip()
+    if re.match(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?", clock):
+        out["clock"] = clock[:40]
+    return out
+
+
 def screen_files(folder: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
     """Each screen state of a manifest with its files: html, desktop and mobile pictures."""
     out = []
@@ -252,6 +272,7 @@ def screen_files(folder: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
                     "title": s.get("title"),
                     "alt": s.get("alt") or "",
                     "route": s.get("route") or "",
+                    "setup": s.get("setup") or {},
                     "state": name,
                     "html": d / f"{name}.html",
                     "desktop": d / f"{name}.desktop.png",

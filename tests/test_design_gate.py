@@ -471,3 +471,38 @@ def test_the_image_suggestion_reads_the_saved_list_unless_refreshed(web: Factory
         body = r.json()
         assert body["draft"] == [] and body["final"] == []
         assert "Atualizar lista de imagem" in body["note"]
+
+
+def test_a_screen_says_how_to_reach_the_state_it_shows():
+    """tamagotchi S-079 (13/10): the approved screen showed the gift of the day, every picture of
+    the built page showed a first visit, and the comparison could never pass. The screen carries
+    the saved data and the clock that reach its state; the page is loaded that way."""
+    import shutil
+    import subprocess
+
+    from loompa.design import screen_setup
+    from loompa.design.render import setup_script
+
+    setup = screen_setup(
+        {
+            "storage": {"ultimo_dia_presente": "2026-10-21", "registro_pet": {"fome": 3}},
+            "clock": "2026-10-22T09:00:00",
+            "evil": "x",
+        }
+    )
+    assert setup == {
+        "storage": {"ultimo_dia_presente": "2026-10-21", "registro_pet": '{"fome": 3}'},
+        "clock": "2026-10-22T09:00:00",
+    }
+    assert screen_setup({"clock": "amanhã"}) == {} and screen_setup("x") == {}
+    if not shutil.which("node"):
+        pytest.skip("no node here")
+    probe = (
+        "const store = {}; globalThis.localStorage = {clear: () => {}, "
+        "setItem: (k, v) => { store[k] = v }}; "
+        + setup_script(setup)
+        + "\nconsole.log(JSON.stringify([store.registro_pet, new Date().getDate(), "
+        "new Date(2020, 0, 1).getFullYear(), Date.now() > 0]));"
+    )
+    out = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == ['{"fome": 3}', 22, 2020, True]

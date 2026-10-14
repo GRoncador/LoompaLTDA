@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from loompa import smoke
 from loompa.smoke import (
@@ -58,13 +59,13 @@ def axe_available() -> bool:
 
 
 async def look_at(
-    pages: list[tuple[str, Path]],
+    pages: list[tuple[str, Path]] | list[tuple[str, Path, dict[str, Any] | None]],
     *,
     chrome: str | None = None,
     accessibility: bool = True,
     settle_s: float | None = None,
 ) -> list[PageLook] | None:
-    """Open each `(url, picture prefix)` and photograph it at both widths, as
+    """Open each `(url, picture prefix[, setup])` and photograph it at both widths, as
     `<prefix>.desktop.png` and `<prefix>.mobile.png`. None when there is no browser to look with."""
     browser = chrome if chrome is not None else find_chrome()
     if not browser or not pages:
@@ -74,10 +75,21 @@ async def look_at(
     async with browser_page(browser) as page:
         if page is None:
             return None
-        for url, prefix in pages:
+        for entry in pages:
+            url, prefix = entry[0], entry[1]
+            setup = entry[2] if len(entry) > 2 else None
             look = PageLook(url=url)
             page.errors.clear()
             await page.viewport(*VIEWPORTS[0][1:])
+            script_id = ""
+            if setup:
+                # the state the approved screen shows, set before the page's own code runs:
+                # tamagotchi S-079 (13/10) drew "the gift of the day" and every picture showed
+                # a first visit, so the comparison could never pass
+                added = await page.call(
+                    "Page.addScriptToEvaluateOnNewDocument", source=setup_script(setup)
+                )
+                script_id = str(added.get("identifier") or "")
             await page.call("Page.navigate", url=url)
             await page.settle(PAGE_SETTLE_S if settle_s is None else settle_s)
             for viewport, width, height, mobile in VIEWPORTS:
@@ -100,8 +112,33 @@ async def look_at(
                     found = []
                 look.a11y = [v for v in found if v.get("impact") in AXE_IMPACTS]
             look.errors = list(page.errors)
+            if script_id:
+                await page.call("Page.removeScriptToEvaluateOnNewDocument", identifier=script_id)
+                # the next page starts from a clean origin, not from this screen's saved data
+                await page.evaluate("try { localStorage.clear(); sessionStorage.clear() } catch (e) {}")
             out.append(look)
     return out
+
+
+def setup_script(setup: dict[str, Any]) -> str:
+    """JavaScript run before the page's code: the screen's saved data in localStorage and, when
+    given, a clock fixed at that moment (new Date() and Date.now() start there and move on)."""
+    storage = setup.get("storage") or {}
+    lines = ["try { localStorage.clear();"]
+    lines += [
+        f"localStorage.setItem({json.dumps(k)}, {json.dumps(v)});" for k, v in storage.items()
+    ]
+    lines.append("} catch (e) {}")
+    if clock := setup.get("clock"):
+        lines.append(
+            "(() => { const Real = Date; const start = Real.now();"
+            f" const at = new Real({json.dumps(clock)}).getTime();"
+            " const now = () => at + (Real.now() - start);"
+            " class Fixed extends Real { constructor(...a) { super(...(a.length ? a : [now()])); } }"
+            " Fixed.now = now; Fixed.parse = Real.parse; Fixed.UTC = Real.UTC;"
+            " globalThis.Date = Fixed; })();"
+        )
+    return "\n".join(lines)
 
 
 def file_url(path: Path) -> str:

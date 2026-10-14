@@ -114,6 +114,7 @@ async def check_design(
             (
                 app.base.rstrip("/") + "/" + f["route"].lstrip("/"),
                 shots_dir / f"built-{f['screen']}",
+                f.get("setup") or None,
             )
             for f in screens
         ]
