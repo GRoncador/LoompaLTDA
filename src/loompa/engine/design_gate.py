@@ -302,7 +302,7 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         answers=list(d.get("answers") or []),
         feedback=str(d.get("feedback") or ""),
         alternatives=bool(d.get("alternatives")),
-        pieces=4 if pictures_allowed(ctx) else 0,
+        pieces=4 if pictures_allowed(ctx) and not d.get("budget_spent") else 0,
     )
     made = await _pieces(ctx, state, result)
     problems, shots = await _check_round(ctx, state, folder, result)
@@ -321,8 +321,17 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         looked=seen is not None,
     )
     if problems and tries < UX_TRIES:
+        # the founder's adjustments stay in front of every try: replaced by the checks, tries 2
+        # and 3 of a round no longer knew what the founder had asked (SF-003, 14/10)
+        asked = d.get("adjustments") or []
         d["feedback"] = (
-            "The factory's checks found these problems in your screens; fix them and keep the "
+            (
+                "The founder asked for these adjustments, round by round; all of them still "
+                "hold:\n" + "\n".join(f"- {a}" for a in asked) + "\n\n"
+                if asked
+                else ""
+            )
+            + "The factory's checks found these problems in your screens; fix them and keep the "
             "rest:\n" + "\n".join(f"- {p}" for p in problems[:20])
         )
         return goto(state, "design")
@@ -365,9 +374,15 @@ async def _check_round(
         body = html.split("</style>", 1)[-1] if 'data-loompa="tokens"' in html else html
         for ref in sorted(set(_PIECE_REF.findall(html))):
             if not (f["html"].parent / ref).is_file():
+                fix = (
+                    "no new picture can be made for this story: draw it in the HTML itself "
+                    "(pixels with CSS) or leave it out"
+                    if _progress(state).get("budget_spent")
+                    else "list it in `pieces` so it is made, or draw the screen without it"
+                )
                 problems.append(
                     f"{f['screen']} ({f['state']}): the picture {ref.rsplit('/', 1)[-1]} does not "
-                    "exist; list it in `pieces` so it is made, or draw the screen without it"
+                    f"exist; {fix}"
                 )
         if stray := sorted(colours_in(body) - allowed):
             problems.append(
@@ -448,6 +463,7 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
             if f[v].is_file():
                 item[v] = _rel(ctx, f[v])
         screens.append(item)
+    drawn = len(screens)  # the pictures below are pieces, not screens ("5 telas" for 1, SF-003)
     pieces_dir = DesignPaths.of(ctx.root).story(state.story_id) / "pieces"
     for piece in data.get("pieces") or []:
         if (pieces_dir / str(piece.get("file"))).is_file():
@@ -462,9 +478,14 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
     assumptions = list(data.get("assumptions") or [])
     left = list((data.get("review") or {}).get("problems") or [])
     parts = [
-        f"Desenhei {len(screens)} tela(s) para esta história, no computador e no celular. "
+        f"Desenhei {drawn} tela(s) para esta história, no computador e no celular. "
         "Aprovadas, elas viram o contrato: o código é feito e conferido contra elas."
     ]
+    if d.get("budget_spent"):
+        parts.append(
+            "O limite de imagens desta história acabou, então as telas não trazem imagens novas; "
+            "o que faltar de desenho fica para o código da tela."
+        )
     if n >= ROUNDS_NOTE_FROM:
         parts.append(
             f"Esta é a rodada {n}. Se preferir, aprove esta versão e os detalhes viram outra "
@@ -827,6 +848,8 @@ async def _pieces(ctx: EngineContext, state: StoryState, result: dict[str, Any])
         try:
             made = await DesignerAgent(ctx).pieces(state, missing, folder, screens_note)
         except ImageBudgetSpent as exc:
+            # said, not silent: the next tries draw without new pictures, and the founder hears
+            d["budget_spent"] = str(exc)[:200]
             ctx.emit("designer.budget", story_id=state.story_id, why=str(exc))
     listed = {sp.name for sp in specs}
     kept = [k for k in known if k["name"] not in listed and (folder / str(k.get("file"))).is_file()]

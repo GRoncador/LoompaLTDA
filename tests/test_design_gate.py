@@ -555,3 +555,13 @@ async def test_a_new_round_keeps_the_pieces_it_does_not_redo(factory, tmp_path):
     out = await _pieces(ctx, state, {"pieces": [], "screens": []})
     assert (folder / "ovo.png").is_file() and [p["name"] for p in out] == ["ovo"]
     await ctx.aclose()
+
+
+def test_a_missing_picture_with_the_budget_spent_is_drawn_in_the_html():
+    """SF-003 (14/10): 24 pictures spent (the wiped folder made each round redo them), the next
+    pieces were silently not made, and three tries were told to list a piece that could not be."""
+    from loompa.engine.design_gate import _PIECE_REF
+
+    assert _PIECE_REF.findall('<img src="../../pieces/abertura-ovo-inteiro.png" alt="">') == [
+        "../../pieces/abertura-ovo-inteiro.png"
+    ]
