@@ -2162,3 +2162,32 @@ def test_state_with_process_learning_reloads() -> None:
     state.learnings.append({"kind": "opportunity", "title": "x", "process": True, "detail": "d"})
     row = {"id": "S-1", "title": "t", "stage": "SPEC", "state": json.loads(state.model_dump_json())}
     assert StoryState.from_row(row).learnings[0]["process"] is True
+
+
+async def test_a_founder_request_for_a_picture_never_becomes_a_worker_task(factory: Factory):
+    """tamagotchi S-079 (13/10): "a picture of the first visit of the day" became "regenerate
+    shots/S-079/desktop.png", and the Worker, with no browser, asked the founder twice."""
+    from loompa.agents.architect import ArchitectAgent
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "architect" and "## Founder's guidance" in messages[-1].content:
+            return json.dumps(
+                {
+                    "files": ["shots/"],
+                    "tasks": [
+                        "Regenerar shots/S-079/desktop.png com o presente do dia",
+                        "Ajustar app/presente.py para o rótulo novo",
+                    ],
+                    "reason": "pedido",
+                }
+            )
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Presente do dia")
+    await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    await ArchitectAgent(ctx).amend(state, "quero ver a captura do primeiro abrir do dia")
+    text = (factory.paths.specs / sid / "tasks.md").read_text()
+    assert "shots/S-079" not in text and "Ajustar app/presente.py" in text
+    await ctx.aclose()

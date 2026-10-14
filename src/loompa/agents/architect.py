@@ -803,6 +803,15 @@ class ArchitectAgent(LoompaAgent):
             + (LOOMPA_NOTE if ".loompa/" in t and LOOMPA_NOTE not in t else "")
             for t in self._list(data, "tasks")[:3]
         ]
+        # a screenshot is the Inspector's smoke, never a Worker's task: a founder's "show me the
+        # screen on the first visit of the day" became "regenerate shots/S-079/desktop.png", and
+        # the Worker, with no browser, asked twice (tamagotchi, 13/10)
+        from loompa.plan_check import screenshot_tasks
+
+        shots = {int(p.split()[1]) for p in screenshot_tasks(tasks)}
+        if shots:
+            self.ctx.emit("plan.screenshot_tasks_dropped", story_id=state.story_id, n=len(shots))
+            tasks = [t for i, t in enumerate(tasks, 1) if i not in shots]
         state.allowed_paths = state.allowed_paths + files
         files += self._follow_tasks(state, tasks, "amend")
         current = tasks_from_markdown(tasks_md)
