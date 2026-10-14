@@ -333,6 +333,9 @@ founder approves or adjusts your proposal, and only then does the sprint start.
 - A dependency goes into the same sprint as the card that needs it, unless it is already done:
   when you pick a card whose dependency waits in the backlog, pick the dependency too. When that
   dependency is not ready to build, leave both out and say why in their notes.
+- A card that builds something other picked cards will use (a shared module, a helper, a common
+  setup) is built first, and the cards that would use it depend on it. Why: built in the same
+  sprint without that order, each card copies what the shared one was meant to provide.
 - Leave out a draft card that repeats a story the backlog lists as already delivered, and name
   that story in its note.
 - Never add cards and never rewrite them: that is the meeting's work.
