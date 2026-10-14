@@ -185,7 +185,7 @@ async def install(root: Path, contract: RunContract) -> str:
     try:
         return await _run_install(root, contract, stamp, mark)
     finally:
-        # what the install wrote at the root and git does not ignore (npm's package-lock.json in
+        # a lockfile the install wrote and git does not ignore (npm's package-lock.json in
         # a project that tracks none) is not the story's work: the finalize commit shipped it in
         # 3 of 3 deliveries of tamagotchi S-017 (13/10). Generated folders stay: the run needs
         # them, and the Testar check already asks for them in .gitignore.
@@ -195,10 +195,15 @@ async def install(root: Path, contract: RunContract) -> str:
 
 
 def _root_untracked(root: Path) -> set[str]:
-    """Untracked, not ignored files at the root of `root` (a file, never a folder)."""
+    """Untracked, not ignored lockfiles at the root of `root`."""
     from loompa.hygiene import new_files
 
-    return {p for p in new_files(Path(root)) if "/" not in p and (Path(root) / p).is_file()}
+    # lockfiles only: an install may also write a file the run needs (a generated config)
+    return {
+        p
+        for p in new_files(Path(root))
+        if "/" not in p and p in LOCKFILES and (Path(root) / p).is_file()
+    }
 
 
 async def _run_install(root: Path, contract: RunContract, stamp: Path, mark: str) -> str:

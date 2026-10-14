@@ -233,8 +233,10 @@ async def test_a_finding_the_story_already_filed_is_folded_in(factory: Factory):
     reworded = {"kind": "tech_debt", "severity": "high", "title": "Comentário velho em a.test.js", "detail": "z"}
     created = await KaizenAgent(ctx).capture(state, items=[same])
     assert created == ["SF-002"] and len(script.seen["Triage the findings"]) == 1  # no call
-    created = await KaizenAgent(ctx).capture(state, items=[reworded])  # the PO says SF-002
-    assert created == ["SF-002"] and len(script.seen["Triage the findings"]) == 2
+    # reworded, it is still the card this story filed: folded in code, no call either
+    # (tamagotchi S-078, 13/10: four wordings of one bug, four urgent judgements)
+    created = await KaizenAgent(ctx).capture(state, items=[reworded])
+    assert created == ["SF-002"] and len(script.seen["Triage the findings"]) == 1
     assert len(ctx.store.list_learnings()) == learned  # no second learning
     assert ctx.factory.paths.learnings.read_text(encoding="utf-8").count("(card SF-002)") == 1
     assert [e["payload"].get("repeat") for e in events(ctx, "backlog.duplicate")] == [True, True]
