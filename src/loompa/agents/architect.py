@@ -31,6 +31,7 @@ from loompa.speckit.artifacts import (
     PLAN_FOR_BUILDING,
     SPEC_FOR_BUILDING,
     SPEC_FOR_REVIEW,
+    TaskItem,
     fit_sections,
 )
 from loompa.stack_check import STACK_KEY, STACK_STATES
@@ -46,7 +47,8 @@ Plan in this order:
    trade-off and why it lost, citing the constitution when it decides. A trivial change may list one.
 2. Files. `files` is the exhaustive list of paths (files or directories, relative to the repo root)
    the Worker may create or edit, test paths included. The Worker cannot touch anything else, so a
-   missing path blocks the story. `loompa.run.yaml` at the root says how the product installs and
+   missing path blocks the story. A file the story only reads stays out: the Worker reads any file,
+   and a fence padded with read-only paths makes the story look bigger than it is. `loompa.run.yaml` at the root says how the product installs and
    starts (`interface: web` with `install` and `start` argument lists, or `interface: none` when
    it has no screens); the factory opens the product with it before every delivery and refuses
    one without it. When the story creates the product or changes how it installs or starts, list
@@ -130,7 +132,8 @@ Plan in this order:
    designs, this story is not simple.
 2. Files. `files` is the exhaustive list of paths (files or directories, relative to the repo root)
    the Worker may create or edit, test paths included. The Worker cannot touch anything else, so a
-   missing path blocks the story. If the change alters how the product installs or starts, list
+   missing path blocks the story. A file the story only reads stays out: the Worker reads any file,
+   and a fence padded with read-only paths makes the story look bigger than it is. If the change alters how the product installs or starts, list
    `loompa.run.yaml` (the root file the factory opens the product with) and update it.
 3. Tasks. 1-3 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str, "complexity": str}}: the task names the exact files it
@@ -338,6 +341,52 @@ def _proposal_of(decisions: Path, story_id: str) -> Path | None:
 
 TASKS_WITHDRAWN_KEY = "tasks_withdrawn"  # task numbers an amendment withdrew (ADR-0037 §3)
 WITHDRAWN_MARK = " — (retirada pelo ajuste do plano)"
+
+
+COMPLEXITY_TAG = re.compile(r"^\s*\[(SIMPLE|STANDARD|COMPLEX)\]\s*", re.I)
+
+
+def task_line(task: TaskItem) -> str:
+    """A task as its tasks.md line body, with the complexity tag the Worker's tier reads."""
+    return f"[{task.complexity}] {task.text}"
+
+
+_CREATES = re.compile(r"\b(?:cri(?:a|e|ar|ando)|create[sd]?|add|nov[oa]s?|new)\b", re.I)
+_HELPER_PATH = re.compile(r"(?:^|/)(?:helpers?|apoio|support|fixtures?)/|conftest\.py$")
+
+
+def useful_mitigations(root: Path, tasks: list[str], extra: list[str]) -> tuple[list[str], list[str]]:
+    """The pre-flight's extra tasks worth adding: not one whose files the plan's tasks already
+    name (tamagotchi SB-001, 13/10: "create tests/helpers/pre_cache.js" again, after T1 created
+    it), and not a second new test file (ADR-0030: one per story; S-103 got a characterisation
+    file on top of four). What is dropped stays in risk.md as a mitigation to follow."""
+    from loompa.hygiene import is_test_path
+
+    named = {p for t in tasks for p in PATH_REF.findall(t)}
+    created = {p for t in tasks if _CREATES.search(t) for p in PATH_REF.findall(t)}
+
+    def new_tests(text: str) -> set[str]:
+        return {
+            p
+            for p in PATH_REF.findall(text)
+            if is_test_path(p) and not _HELPER_PATH.search(p) and not (root / p).exists()
+        }
+
+    has_test_file = any(new_tests(t) for t in tasks)
+    kept: list[str] = []
+    dropped: list[str] = []
+    for e in extra:
+        paths = set(PATH_REF.findall(e))
+        if _CREATES.search(e) and paths and paths <= created:
+            dropped.append(e)
+            continue
+        fresh = new_tests(e) - named
+        if fresh and has_test_file:
+            dropped.append(e)
+            continue
+        has_test_file = has_test_file or bool(fresh)
+        kept.append(e)
+    return kept, dropped
 
 
 def withdraw_tasks(tasks_md: str, numbers: list[int]) -> str:
@@ -840,8 +889,15 @@ class ArchitectAgent(LoompaAgent):
         # The prompt asks each task to name the files it writes; one that names none is a
         # process step ("run the suite", "record the baseline") the engine already does.
         extra = [t for t in self._list(data, "extra_tasks") if FILE_REF.search(t)][:3]
+        current = tasks_from_markdown(tasks_md)
+        extra, dropped = useful_mitigations(self.ctx.root, [t.text for t in current], extra)
+        if dropped:
+            self.ctx.emit("preflight.tasks_dropped", story_id=state.story_id, tasks=dropped[:3])
         if extra:
-            tasks = [t.text for t in tasks_from_markdown(paths.tasks.read_text(encoding="utf-8"))]
+            # the tasks keep their complexity: rewritten from `t.text`, every one of them became
+            # STANDARD and the tier per task (ADR-0053) never moved (tamagotchi SB-001, S-103)
+            tasks = [task_line(t) for t in tasks_from_markdown(paths.tasks.read_text(encoding="utf-8"))]
+            extra = [e if COMPLEXITY_TAG.match(e) else f"[STANDARD] {e}" for e in extra]
             at = 1 if (state.extra.get(REPRO_KEY) or {}).get("status") == "pending" else 0
             origins = task_origins(state, len(tasks))
             set_task_origins(state, [*origins[:at], *["preflight"] * len(extra), *origins[at:]])

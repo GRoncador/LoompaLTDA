@@ -349,3 +349,191 @@ def test_a_criterion_about_a_record_may_be_traced_to_the_review_in_a_code_story(
         "acceptance criterion 2 is traced to the review, but the story changes product code: "
         "plan a test for it"
     ]
+
+
+# ------------------------------------------- tamagotchi sprint S-017 (13/10): the gate's false alarms
+
+S104_T4 = (
+    "Prova ponta a ponta e higiene do diff: copiar a árvore para um tmpdir sem .loompa e sem "
+    "specs/, rodar npm test nela confirmando exit 0 fora de qualquer guarda de ambiente; rodar npm "
+    "test na árvore completa confirmando exit 0; conferir com git status/git diff que specs/, "
+    ".loompa/, src/, index.html, sw.js e servidor.js e tests/casca_body_scripts.test.js estão "
+    "intocados e que só os arquivos listados mudaram; registrar o resultado no plan.md. — "
+    "verificação: review: o diff da história contém apenas tests/documentos_fabrica.test.js "
+    "(criado), tests/s068_spec_datas_d7.test.js (removido) e tests/corte_s108.test.js (guarda "
+    "atualizada); exit 0 nas duas execuções registradas"
+)
+S104_T3_V2 = (
+    "Prova prévia de cobertura e remoção no mesmo corte: reverter a quebra (diff de src/ vazio); "
+    "remover tests/s068_spec_datas_d7.test.js. Commit test: só com os arquivos de tests/; nada de "
+    "specs/, .loompa/ ou código do jogo muda. — verificação: node --test "
+    "tests/corte_s108.test.js → exit 0; git diff -- specs/ .loompa/ src/ index.html sw.js "
+    "servidor.js → vazio"
+)
+SB001_T1 = (
+    "tests only — reproduzir os dois defeitos: criar tests/helpers/pre_cache.js (exporta "
+    "extrairArquivosDePreCache(codigo)) e os dois testes novos: tests/sw_fechamento.test.js (CA3: "
+    "monta do disco o grafo de imports; CA4: simula a lista sem './src/resumo_volta.js' e exige "
+    "falha; CA5: fixture em os.tmpdir() com import inexistente e exige falha com o caminho) e "
+    "tests/sw_nome_cache_vigente.test.js (CA9: extrai NOME_CACHE do sw.js e exige 'tama-retro-v2' "
+    "— FALHA no atual 'tama-retro-v1'; exige o literal v2 nos quatro arquivos apontados e varre "
+    "todos os tests/*.test.js exceto a si mesmo)"
+)
+
+
+def _tree(root: Path, files: list[str]) -> Path:
+    for rel in files:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("x\n")
+    return root
+
+
+def test_checking_that_the_records_stay_untouched_is_not_reading_them(tmp_path: Path):
+    from loompa.plan_check import factory_records_in_tasks
+
+    assert factory_records_in_tasks([S104_T4]) == []
+    assert factory_records_in_tasks([S104_T3_V2]) == []
+    # the gate is not driven around by dropping the slash (S-104's third plan did)
+    found = factory_records_in_tasks(
+        ["Criar tests/x.test.js que lê o plano em .loompa e confere o texto 'S-015'"]
+    )
+    assert [p.split(":")[0] for p in found] == ["task 1 has a test read .loompa"]
+
+
+def test_a_file_an_earlier_task_creates_is_not_missing(tmp_path: Path):
+    from loompa.plan_check import edits_of_missing_files
+
+    root = _tree(tmp_path, ["tests/s068_spec_datas_d7.test.js", "tests/corte_s108.test.js"])
+    first = "Criar tests/documentos_fabrica.test.js como reprodutor do bug"
+    assert edits_of_missing_files(root, [first, S104_T4]) == []
+    # the plan written against another tree is still caught
+    assert edits_of_missing_files(root, ["Ajustar app/antigo.py"]) == [
+        "task 1 changes app/antigo.py, which is not in the repository"
+    ]
+
+
+def test_a_colon_does_not_split_create_from_its_paths(tmp_path: Path):
+    from loompa.plan_check import edits_of_missing_files
+
+    root = _tree(tmp_path, ["sw.js"])
+    assert edits_of_missing_files(root, [SB001_T1]) == []
+
+
+def test_a_criterion_about_the_diff_may_be_traced_to_the_review_in_a_code_story():
+    from loompa.plan_check import about_the_diff, criteria_without_test
+
+    criteria = [
+        "Dado o diff da história, quando a suíte é revisada, então nenhum arquivo de src/, "
+        "index.html, sw.js ou teste de comportamento já verde foi alterado e nenhuma dependência "
+        "foi acrescentada ao package.json",
+        "Dado o AC6 de tests/casca_body_scripts.test.js, quando a story termina, então ele está "
+        "byte a byte como estava antes",
+        "Dado a suíte, quando roda, então o arquivo tests/s068_spec_datas_d7.test.js não existe mais",
+        "Dado um save antigo, quando o jogo abre, então o pet salvo fica intacto",
+    ]
+    plan = "".join(f"- Critério {n} → review: confere\n" for n in range(1, 5))
+    assert criteria_without_test(plan, criteria, ["src/metricas.js", "tests/"]) == [
+        "acceptance criterion 4 is traced to the review, but the story changes product code: "
+        "plan a test for it"
+    ]
+    assert not about_the_diff(criteria[3])  # behaviour, even with "intacto"
+
+
+def test_a_story_plans_one_new_test_file(tmp_path: Path):
+    from loompa.plan_check import new_test_files
+
+    root = _tree(tmp_path, ["tests/index_pwa.test.js"])
+    assert new_test_files(root, [SB001_T1]) == [
+        "the plan creates 2 new test files (tests/sw_fechamento.test.js, "
+        "tests/sw_nome_cache_vigente.test.js): a story's new tests go in one test file of its own, "
+        "with setup other files share in a helper module (ADR-0030); put them in one file"
+    ]
+    one = "Criar tests/helpers/pre_cache.js e o teste novo tests/sw_cache.test.js; ajustar tests/index_pwa.test.js"
+    assert new_test_files(root, [one]) == []
+
+
+def test_a_task_that_makes_a_screenshot_is_refused():
+    from loompa.plan_check import screenshot_tasks
+
+    tasks = [
+        "Regenerar shots/S-079/desktop.png com o presente do dia na tela",
+        "Gerar a captura icones/tela.png do primeiro abrir do dia",
+        "Criar icones/pet-192.png a partir do sprite existente",
+    ]
+    found = screenshot_tasks(tasks)
+    assert [p.split(":")[0] for p in found] == [
+        "task 1 produces shots/S-079/desktop.png",
+        "task 2 produces icones/tela.png",
+    ]
+
+
+def test_preflight_mitigations_neither_repeat_a_task_nor_add_a_second_test_file(tmp_path: Path):
+    from loompa.agents.architect import useful_mitigations
+
+    root = _tree(tmp_path, ["sw.js", "tests/sw_pwa.test.js"])
+    plan = [SB001_T1, "sw.js + tests/sw_pwa.test.js — corrigir o pré-cache"]
+    extra = [
+        "Criar tests/helpers/pre_cache.js com a extração de ARQUIVOS_PRE_CACHE",  # T1 does it
+        "Criar tests/pre_cache_extracao.test.js fixando a extração",  # a second test file
+        "Rodar o reprodutor antes de sw.js mudar e anotar em tests/sw_pwa.test.js",
+    ]
+    kept, dropped = useful_mitigations(root, plan, extra)
+    assert kept == [extra[2]] and dropped == extra[:2]
+
+
+def test_the_preflight_rewrite_keeps_each_tasks_complexity():
+    from loompa.agents.architect import task_line
+    from loompa.speckit import render_tasks, tasks_from_markdown
+
+    md = render_tasks(
+        story_id="S-1",
+        title="t",
+        tasks=["[COMPLEX] Mudar src/a.js", "[SIMPLE] Ajustar README.md"],
+    )
+    again = render_tasks(
+        story_id="S-1", title="t", tasks=[task_line(t) for t in tasks_from_markdown(md)]
+    )
+    assert [t.complexity for t in tasks_from_markdown(again)] == ["COMPLEX", "SIMPLE"]
+
+
+async def test_an_infra_guess_the_plan_does_not_confirm_is_dropped(factory: Factory, monkeypatch):
+    """tamagotchi SB-001 (13/10): a two-line service-worker fix classified with the `infra`
+    marker lost its short plan ("touches a schema, migration or contract", false) and got a
+    pre-flight. The plan's paths decide; the reason given is the real one."""
+    from loompa.agents.architect import LEAN_KEY, ArchitectAgent
+    from loompa.agents.base import AgentResult
+    from loompa.engine import build_route
+    from loompa.engine.graph import node_plan
+
+    async def plan(self, state, at=None):  # noqa: ANN001
+        state.allowed_paths = ["loompa_dryrun/cache.py", "tests/"]  # the stack is Python
+        return AgentResult(ok=True, summary="plano")
+
+    monkeypatch.setattr(ArchitectAgent, "run", plan)
+    ctx = make_ctx(factory, dry_run_script)
+    sid = seed_story(ctx, "Pré-cache do PWA")
+    st = load_state(ctx, sid)
+    st.markers = ["infra"]
+    st.route = build_route("bugfix", "SIMPLE", markers=["infra"])
+    assert "preflight" in st.route
+    st.phase = "plan"
+    st.extra[LEAN_KEY] = True
+    st = await node_plan(ctx, st)
+    assert "infra" not in st.markers and "preflight" not in st.route
+    assert st.phase == "plan_review"  # the short plan stands: no "not simple" re-plan
+    types = [e["type"] for e in ctx.store.events_since(0, limit=10_000)]
+    assert "story.marker_dropped" in types and "plan.not_simple" not in types
+
+    # a plan that does touch the deploy keeps it, and says why in its own words
+    async def deploy_plan(self, state, at=None):  # noqa: ANN001
+        state.allowed_paths = [".github/workflows/deploy.yml", "loompa_dryrun/cache.py"]
+        return AgentResult(ok=True, summary="plano")
+
+    monkeypatch.setattr(ArchitectAgent, "run", deploy_plan)
+    st.phase = "plan"
+    st.extra[LEAN_KEY] = True
+    st = await node_plan(ctx, st)
+    events = ctx.store.events_since(0, limit=10_000)
+    why = [e for e in events if e["type"] == "plan.not_simple"][-1]
+    assert "publicação ou ambiente" in json.dumps(why, ensure_ascii=False)
+    await ctx.aclose()

@@ -39,6 +39,7 @@ from loompa.agents.architect import (
     LEAN_KEY,
     REPLANNED_KEY,
     TASKS_WITHDRAWN_KEY,
+    task_line,
     withdraw_tasks,
 )
 from loompa.agents.base import AgentResult
@@ -726,17 +727,35 @@ async def node_plan(ctx: EngineContext, state: StoryState) -> StoryState:
         state.add_marker("security")
     if touches_infra(state.allowed_paths):
         state.add_marker("infra")
+    elif "infra" in state.markers:
+        # the classifier's guess, made before anyone read the code: tamagotchi SB-001 (13/10), a
+        # two-line fix in the service worker, was read as "infra" (cache/PWA), and the marker threw
+        # away its short plan and added a pre-flight. The plan's paths are the better evidence.
+        state.markers.remove("infra")
+        if state.autonomy != Autonomy.PREFLIGHT and not any(
+            m in state.markers for m in ("schema", "security")
+        ):
+            state.route = [p for p in state.route if p != "preflight"]
+        ctx.emit("story.marker_dropped", story_id=state.story_id, marker="infra")
 
-    escalate_preflight = (
-        needs_preflight(state.allowed_paths)
-        or any(m in state.markers for m in ("schema", "security", "infra"))
-    )
+    reasons = [
+        why
+        for hit, why in (
+            (needs_preflight(state.allowed_paths), "o plano toca schema, migração ou contrato"),
+            ("schema" in state.markers, "a entrega muda o formato de dados guardados"),
+            ("security" in state.markers, "a entrega mexe em segurança"),
+            ("infra" in state.markers, "a entrega mexe em publicação ou ambiente"),
+        )
+        if hit
+    ]
+    escalate_preflight = bool(reasons)
     lean = state.extra.pop(LEAN_KEY, False)
     if lean and (state.extra.get(FULL_PLAN_KEY) or escalate_preflight):
         # the short form left out exactly what this plan needs: the impact on what uses the code
         # it changes, the rollback of a schema or a contract, the constitution it has to argue
-        # with. The story is planned again, in full, over the same spec (ADR-0028).
-        why = state.extra.get(FULL_PLAN_KEY) or "o plano toca schema, migração ou contrato"
+        # with. The story is planned again, in full, over the same spec (ADR-0028). The reason
+        # given is the one that holds: a fixed "touches a schema" was false for SB-001.
+        why = state.extra.get(FULL_PLAN_KEY) or reasons[0]
         state.extra[FULL_PLAN_KEY] = why
         ctx.emit("plan.not_simple", story_id=state.story_id, why=why)
         return goto(state, "plan")
@@ -809,7 +828,9 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
     development cycle to find there, and this review costs one call."""
     paths = story_dir(ctx.root, state.story_id)
     tasks = (
-        [t.text for t in tasks_from_markdown(paths.tasks.read_text(encoding="utf-8"))]
+        # with the complexity tag: read without it, `task_complexity_problems` and the COMPLEX
+        # size signal saw every task as STANDARD
+        [task_line(t) for t in tasks_from_markdown(paths.tasks.read_text(encoding="utf-8"))]
         if paths.tasks.is_file()
         else []
     )

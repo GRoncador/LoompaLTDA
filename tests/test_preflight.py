@@ -242,7 +242,7 @@ async def test_a_plan_touching_a_migration_gets_a_preflight(factory: Factory):
     assert "| app/calc.py |" in risk and "[medium/high] banco" in risk
     assert "listar gastos antigos" in risk
     tasks = (factory.paths.specs / sid / "tasks.md").read_text()
-    assert "[x] T1: Escrever teste de caracterização" in tasks and "[x] T2: Ajustar" in tasks
+    assert "[x] T1: [STANDARD] Escrever teste de caracterização" in tasks and "[x] T2: [STANDARD] Ajustar" in tasks
     assert any(p.startswith("tests/") for p in state.allowed_paths)  # its tests are writable
     await ctx.aclose()
 
@@ -262,7 +262,7 @@ async def test_a_preflight_task_that_writes_no_file_is_left_out(factory: Factory
     sid = seed_story(ctx, "Nova coluna")
     await Scheduler(ctx).run()
     tasks = (factory.paths.specs / sid / "tasks.md").read_text()
-    assert "baseline" not in tasks and "T1: Escrever teste de caracterização" in tasks
+    assert "baseline" not in tasks and "T1: [STANDARD] Escrever teste de caracterização" in tasks
     await ctx.aclose()
 
 

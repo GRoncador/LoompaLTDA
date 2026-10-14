@@ -76,6 +76,37 @@ _RECORD_CRITERION = re.compile(
 )
 
 
+# A criterion about the story's own diff, not about what the product does: "the diff touches only
+# tests/", "tests/x.test.js stays byte for byte", "the file no longer exists", "no dependency was
+# added". Its proof is the diff, read in the review; held to a test, it became a permanent test
+# that ran `git status` on src/ and would fail every later story editing the code (tamagotchi
+# S-103, 13/10), in the sprint whose goal was cutting tests that pin text.
+_DIFF_WORDS = re.compile(r"\b(?:diff|reposit[óo]rio|repository|commit)\b", re.I)
+_STAYS = re.compile(
+    r"\b(?:intact\w*|intocad\w*|inalterad\w*|unchanged|untouched|byte a byte|byte[- ]for[- ]byte"
+    r"|como estava|as it was|n[ãa]o existe mais|deixa de existir|no longer exists|removid[oa]s?"
+    r"|apagad[oa]s?|deleted|n[ãa]o (?:é|foi|são|foram) (?:alterad|modificad|tocad)\w*"
+    r"|nenhum\s+arquivo|no\s+file)\b",
+    re.I,
+)
+_NO_DEPENDENCY = re.compile(
+    r"\b(?:nenhuma\s+depend[êe]ncia|depend[êe]ncia\s+alguma|sem\s+depend[êe]ncia"
+    r"|no\s+(?:new\s+)?dependenc\w*)",
+    re.I,
+)
+
+
+def about_the_diff(criterion: str) -> bool:
+    """Whether a criterion is about the story's diff rather than about the product's behaviour.
+    "Intact" alone is not enough ("the saved game stays intact" is behaviour): it needs a path or
+    the diff named with it."""
+    if _NO_DEPENDENCY.search(criterion):
+        return True
+    if _DIFF_WORDS.search(criterion) and _STAYS.search(criterion):
+        return True
+    return bool(PATH_REF.search(criterion) and _STAYS.search(criterion))
+
+
 def criteria_without_test(
     plan_md: str, criteria: list[str], files: list[str] | None = None
 ) -> list[str]:
@@ -101,6 +132,7 @@ def criteria_without_test(
             body.strip().lower().startswith(REVIEW_MARK)
             and not reviewable
             and not _RECORD_CRITERION.search(criteria[n - 1])
+            and not about_the_diff(criteria[n - 1])
         ):
             out.append(
                 f"acceptance criterion {n} is traced to the review, but the story changes "
@@ -135,8 +167,17 @@ def edits_of_missing_files(root: Path, tasks: list[str]) -> list[str]:
     (`contas` S-049 shape). A task that *creates* a file is not this: only clauses that ask to
     change something already there count, and never one that says to leave a file alone."""
     out = []
+    created: set[str] = set()
     for i, task in enumerate(tasks, 1):
-        for clause in re.split(r"(?<=[.;:])\s+|\n", task):
+        # A colon introduces what a clause is about ("create X and the two new tests: A and B"),
+        # it does not end it: split there, the "create" and its paths fell in different clauses
+        # (tamagotchi SB-001, 13/10).
+        clauses = re.split(r"(?<=[.;])\s+|\n", task)
+        # what this task or an earlier one creates is not missing: S-104's last task cited, in its
+        # check, the test file its first task creates (13/10)
+        if _ADD.search(task) or _CREATED.search(task):
+            created.update(PATH_REF.findall(task))
+        for clause in clauses:
             if not _EDIT.search(clause) or LEAVE_ALONE.search(clause):
                 continue
             # "create tests/novo.test.js and adjust tests/old.test.js": the new file is created
@@ -144,10 +185,18 @@ def edits_of_missing_files(root: Path, tasks: list[str]) -> list[str]:
             if _ADD.search(clause):
                 continue
             for rel in PATH_REF.findall(clause):
-                if rel.startswith(".loompa/") or (root / rel).exists():
+                if rel.startswith(".loompa/") or rel in created or (root / rel).exists():
                     continue
                 out.append(f"task {i} changes {rel}, which is not in the repository")
     return list(dict.fromkeys(out))
+
+
+# a path the task marks as new: "tests/x.test.js (criado)", "os dois testes novos", "arquivo novo"
+_CREATED = re.compile(
+    r"\b(?:criad[oa]s?|(?:arquivos?|testes?|m[óo]dulos?)\s+nov[oa]s?"
+    r"|nov[oa]s?\s+(?:arquivos?|testes?|m[óo]dulos?)|created|new\s+(?:files?|tests?|modules?))\b",
+    re.I,
+)
 
 
 # A test file this long takes a new story's tests in a file of the story's own (`casca.test.js` and
@@ -185,7 +234,70 @@ def tests_appended_to_long_files(root: Path, tasks: list[str]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+# Setup modules a story may create next to its test file (ADR-0030 amended, 20.4).
+_HELPER = re.compile(
+    r"(?:^|/)(?:helpers?|apoio|support|fixtures?|testdata|__fixtures__)/|conftest\.py$"
+)
+
+
+def new_test_files(root: Path, tasks: list[str]) -> list[str]:
+    """ADR-0030: a story's new tests go in ONE test file of its own (plus a shared setup module).
+    tamagotchi S-017 (13/10): a 2-line cache fix planned 2 new test files and a pre-flight a
+    third, and a story whose goal was to swap text tests for behaviour tests planned 4; the
+    sprint meant to shrink the suite grew it by 594 lines. Counted before any line is written."""
+    found: list[str] = []
+    for task in tasks:
+        if not (_ADD.search(task) or _CREATED.search(task)):
+            continue
+        for rel in PATH_REF.findall(task):
+            if (
+                is_test_path(rel)
+                and not _HELPER.search(rel)
+                and rel.endswith(CODE_TEST_SUFFIXES)
+                and not (root / rel).exists()
+                and rel not in found
+            ):
+                found.append(rel)
+    if len(found) <= 1:
+        return []
+    return [
+        f"the plan creates {len(found)} new test files ({', '.join(found[:5])}): a story's new "
+        "tests go in one test file of its own, with setup other files share in a helper module "
+        "(ADR-0030); put them in one file"
+    ]
+
+
+CODE_TEST_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rb", ".rs")
+
+# Screenshots are the Inspector's smoke, never a task: tamagotchi S-079 (13/10) got "regenerate
+# shots/S-079/desktop.png" from a founder's request for a picture, and the Worker, with no
+# browser, asked the founder twice.
+_SHOT_PATH = re.compile(r"(?:^|/)shots?/|(?:^|/)screenshots?/")
+_SHOT_WORD = re.compile(r"\b(?:captur\w*|screenshot\w*|print\s+da\s+tela)\b", re.I)
+
+
+def screenshot_tasks(tasks: list[str]) -> list[str]:
+    out = []
+    for i, task in enumerate(tasks, 1):
+        images = [
+            p
+            for p in PATH_REF.findall(task)
+            if _SHOT_PATH.search(p)
+            or (p.endswith((".png", ".jpg", ".jpeg", ".webp")) and _SHOT_WORD.search(task))
+        ]
+        if images:
+            out.append(
+                f"task {i} produces {images[0]}: screenshots are taken by the Inspector's run of "
+                "the page, never by a task; drop the task, and say in the plan which state of the "
+                "page must be on screen"
+            )
+    return out
+
+
 _FACTORY_PATH = re.compile(r"(?<![\w/.-])\.loompa/[\w./-]*")
+# the read check also takes `.loompa` without the slash: S-104's plan passed the gate by writing
+# it that way (13/10), the gate driven around by spelling
+_FACTORY_ANY = re.compile(r"(?<![\w/.-])\.loompa(?:/[\w./-]*)?(?![\w-])")
 # a product path named after a story: the factory's records copied into the product
 # (tamagotchi: specs/S-068/tasks.md, specs/S-070/tasks.md, five of them, a Worker task each)
 _STORY_SEGMENT = re.compile(r"(?:^|/)S-\d+[A-Z]?(?:/|$)")
@@ -201,7 +313,11 @@ _RECORD_NAMES = ("spec.md", "plan.md", "tasks.md")
 _NOT_USED = re.compile(
     r"\b(?:remov\w*|apag\w*|elimin\w*|exclu\w*|retir\w*|tir(?:a|e|ar|ando)|delet\w*|strip\w*"
     r"|drop\w*|ausen\w*|inexist\w*|enoent|missing|absent|hoje|today|currently|falh\w*|fail\w*"
-    r"|lan[çc]a|throws|lia|liam|used to read|nenhum\w*|nada|zero|none|nothing|no longer|pul(?:a|ando))\b",
+    r"|lan[çc]a|throws|lia|liam|used to read|nenhum\w*|nada|zero|none|nothing|no longer|pul(?:a|ando)"
+    # a check that the records stay as they are is not a read of them: "git diff -- specs/
+    # .loompa/ → vazio", "specs/, .loompa/ … intocados" (tamagotchi S-104, 13/10)
+    r"|diff|status|intact\w*|intocad\w*|inalterad\w*|unchanged|untouched|vazi[oa]s?|empty"
+    r"|sem|without|troc\w*|substitu\w*|replac\w*)\b",
     re.I,
 )
 _NONE = re.compile(r"\b(?:nenhum\w*|nada|none|nothing|no longer)\b", re.I)
@@ -221,7 +337,7 @@ def factory_records_in_tasks(tasks: list[str]) -> list[str]:
             if LEAVE_ALONE.search(clause):
                 continue
             if not _NOT_USED.search(clause):
-                refs.extend(_FACTORY_PATH.findall(clause))
+                refs.extend(_FACTORY_ANY.findall(clause))
             if _NONE.search(clause):
                 continue
             writes = _ADD.search(clause) or _EDIT.search(clause)
@@ -348,6 +464,8 @@ def check_plan(
             *tests_appended_to_long_files(root, tasks),
             *factory_records_in_tasks(tasks),
             *task_complexity_problems(tasks),
+            *new_test_files(root, tasks),
+            *screenshot_tasks(tasks),
             *reuse_problems(root, reuse or []),
         ],
         signals=size_signals(tasks, files),
