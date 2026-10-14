@@ -24,6 +24,7 @@ Every wait is the story's own (`block`): the rest of the line keeps moving.
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -338,6 +339,9 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     return advance(state)
 
 
+_PIECE_REF = re.compile(r"""src=["']((?:\.\./)*pieces/[^"']+)["']""")
+
+
 async def _check_round(
     ctx: EngineContext, state: StoryState, folder: Path, result: dict[str, Any]
 ) -> tuple[list[str], list[tuple[str, Path]]]:
@@ -359,6 +363,12 @@ async def _check_round(
     for f in files:
         html = f["html"].read_text(encoding="utf-8") if f["html"].is_file() else ""
         body = html.split("</style>", 1)[-1] if 'data-loompa="tokens"' in html else html
+        for ref in sorted(set(_PIECE_REF.findall(html))):
+            if not (f["html"].parent / ref).is_file():
+                problems.append(
+                    f"{f['screen']} ({f['state']}): the picture {ref.rsplit('/', 1)[-1]} does not "
+                    "exist; list it in `pieces` so it is made, or draw the screen without it"
+                )
         if stray := sorted(colours_in(body) - allowed):
             problems.append(
                 f"{f['screen']} ({f['state']}): colours outside the tokens: {', '.join(stray[:6])}"
@@ -558,12 +568,17 @@ def apply_design_answer(
         ctx.emit("design.approved", story_id=state.story_id, round=n, alternative=alt)
         goto(state, state.next_phase("design_review") or "plan")
         return
-    d["feedback"] = "The founder asked for these adjustments to the previous round:\n" + (
-        text or guidance
+    # every adjustment the founder asked still holds: replaced round by round, round 3 of
+    # SF-003 forgot round 2's "the buttons are not greyed" and drew them greyed again (14/10)
+    asked = [*(d.get("adjustments") or []), f"Round {n}: {text or guidance}"]
+    d["adjustments"] = asked
+    d["feedback"] = (
+        "The founder asked for these adjustments, round by round; all of them still hold, and "
+        "what they did not ask about stays as it was:\n" + "\n".join(f"- {a}" for a in asked)
     )
     d["round"] = n + 1
     d["tries"] = 0
-    d["redo_pieces"] = True  # the adjustment may be about a picture: they are made again
+    d["redo_pieces"] = True  # the adjustment may be about a picture: the listed ones are redone
     goto(state, "design")
 
 
@@ -587,15 +602,26 @@ def use_figma_frame(ctx: EngineContext, story_id: str, approved: Path, ref_id: s
 def _answers(msg: FounderMessage, answer: FounderAnswer, *, use_defaults: bool) -> list[str]:
     """Each question with the founder's answer, in plain words for the UX prompt."""
     out = []
+    # The founder's own words outrank every default: tamagotchi SF-003 (14/10) was answered in
+    # free text ("the buttons stay as always and keep working"), the per-question answers were
+    # empty, and the recommended "visibly disabled" was stored instead and drawn three rounds.
+    written = (answer.text or "").strip()
     for q in msg.questions:
         given = (answer.answers.get(q.id) or "").strip()
         option = next((o for o in q.options if o.key == given), None)
+        if option is None and not given and written and not use_defaults:
+            continue  # answered in the founder's own words, below
         if option is None and (use_defaults or not given):
             option = next((o for o in q.options if o.recommended), None)
             given = ""
         reply = option.label if option is not None else given
         if reply:
             out.append(f"{q.text} → {reply}")
+    if written:
+        out.append(
+            "The founder answered in their own words (this decides every question it covers): "
+            + written
+        )
     return out
 
 
@@ -781,12 +807,19 @@ async def _pieces(ctx: EngineContext, state: StoryState, result: dict[str, Any])
     specs = piece_specs(result.get("pieces"))
     d = _progress(state)
     folder = DesignPaths.of(ctx.root).story(state.story_id) / "pieces"
-    if d.pop("redo_pieces", False) and folder.exists():
-        shutil.rmtree(folder)
-    if not specs:
-        return []
+    # A new round redoes only the pieces it lists; the others stay. The folder used to be wiped,
+    # the new round's screens still pointed at the earlier pictures without listing them, and
+    # SF-003's screen showed a broken image where the egg had been (14/10).
+    redo = bool(d.pop("redo_pieces", False))
     known = read_json(folder / "pieces.json").get("pieces") or []
-    have = {k["name"]: k for k in known if (folder / str(k.get("file"))).is_file()}
+    if not specs:
+        return [k for k in known if (folder / str(k.get("file"))).is_file()]
+    have = {
+        k["name"]: k
+        for k in known
+        if (folder / str(k.get("file"))).is_file()
+        and not (redo and k["name"] in {sp.name for sp in specs})
+    }
     missing = [sp for sp in specs if sp.name not in have]
     made: list[dict] = []
     if missing:
@@ -795,8 +828,10 @@ async def _pieces(ctx: EngineContext, state: StoryState, result: dict[str, Any])
             made = await DesignerAgent(ctx).pieces(state, missing, folder, screens_note)
         except ImageBudgetSpent as exc:
             ctx.emit("designer.budget", story_id=state.story_id, why=str(exc))
+    listed = {sp.name for sp in specs}
+    kept = [k for k in known if k["name"] not in listed and (folder / str(k.get("file"))).is_file()]
     out = [have[sp.name] for sp in specs if sp.name in have] + made
-    write_json(folder / "pieces.json", {"pieces": out})
+    write_json(folder / "pieces.json", {"pieces": [*kept, *out]})
     return out
 
 

@@ -23,7 +23,7 @@ from loompa.engine import Scheduler, Stage, load_state
 from loompa.engine.design_gate import BASE_KEY, DESIGN_KEY
 from loompa.engine.phases import build_route
 from loompa.factory import Factory, bootstrap_factory
-from test_engine import PYTEST_CMD, make_ctx
+from test_engine import PYTEST_CMD, factory, make_ctx  # noqa: F401
 
 
 @pytest.fixture
@@ -506,3 +506,52 @@ def test_a_screen_says_how_to_reach_the_state_it_shows():
     )
     out = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
     assert json.loads(out.stdout) == ['{"fome": 3}', 22, 2020, True]
+
+
+def test_the_founders_own_words_answer_the_design_questions():
+    """tamagotchi SF-003 (14/10): answered in free text, the per-question answers were empty and
+    the recommended "visibly disabled buttons" was stored instead, and drawn for three rounds."""
+    from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option
+    from loompa.comms.executive import Question
+    from loompa.engine.design_gate import _answers
+
+    msg = FounderMessage(
+        factory="f",
+        kind=MessageKind.DECISION,
+        title="2 perguntas",
+        context="x",
+        questions=[
+            Question(
+                id="q1",
+                text="Como ficam os botões durante a abertura?",
+                options=[
+                    Option(key="0", label="Visivelmente desativados", recommended=True),
+                    Option(key="1", label="Iguais aos de sempre"),
+                ],
+            )
+        ],
+    )
+    said = "Os botões ficam iguais e funcionando durante a abertura."
+    out = _answers(msg, FounderAnswer(option_key="answer", text=said), use_defaults=False)
+    assert not any("desativados" in line for line in out) and said in out[-1]
+    picked = _answers(msg, FounderAnswer(answers={"q1": "1"}), use_defaults=False)
+    assert picked == ["Como ficam os botões durante a abertura? → Iguais aos de sempre"]
+
+
+async def test_a_new_round_keeps_the_pieces_it_does_not_redo(factory, tmp_path):  # noqa: F811
+    """SF-003 (14/10): the founder's adjustment wiped the pieces folder; the new round still
+    pointed at the egg picture without listing it, and showed a broken image."""
+    from loompa.design import DesignPaths, write_json
+    from loompa.engine.design_gate import DESIGN_KEY, _pieces
+    from loompa.engine.state import StoryState
+
+    ctx = make_ctx(factory)
+    state = StoryState(story_id="SF-003", title="Abertura")
+    state.extra[DESIGN_KEY] = {"redo_pieces": True}
+    folder = DesignPaths.of(ctx.root).story("SF-003") / "pieces"
+    folder.mkdir(parents=True)
+    (folder / "ovo.png").write_bytes(b"png")
+    write_json(folder / "pieces.json", {"pieces": [{"name": "ovo", "file": "ovo.png"}]})
+    out = await _pieces(ctx, state, {"pieces": [], "screens": []})
+    assert (folder / "ovo.png").is_file() and [p["name"] for p in out] == ["ovo"]
+    await ctx.aclose()

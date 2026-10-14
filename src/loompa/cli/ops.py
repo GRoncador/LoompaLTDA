@@ -509,6 +509,12 @@ def inbox_reply(
         "-d",
         help="Decisão sobre um card sugerido, no formato S-007=sprint|backlog|drop (repetível).",
     ),
+    answers: list[str] = typer.Option(
+        None,
+        "--answer",
+        "-a",
+        help="Resposta a uma pergunta de um lote, no formato q1=1 ou q1=texto livre (repetível).",
+    ),
     factory: str | None = typer.Option(None, "--factory", "-f"),
     dry_run: bool = typer.Option(False, "--dry-run"),
 ) -> None:
@@ -528,8 +534,15 @@ def inbox_reply(
         "[dim]Registrando a resposta… se ela levar uma entrega à versão principal, "
         "isso pode levar alguns minutos.[/dim]"
     )
+    by_question = {
+        q.strip(): a.strip()
+        for item in answers or []
+        for q, sep, a in [item.partition("=")]
+        if sep and q.strip()
+    }
     state = Scheduler(ctx).answer(
-        message_id, FounderAnswer(option_key=option, text=text, decisions=decisions)
+        message_id,
+        FounderAnswer(option_key=option, text=text, decisions=decisions, answers=by_question),
     )
     if state is None:
         console.print("[green]✔[/green] resposta registrada")
