@@ -127,8 +127,10 @@ measured in code; write the executive summary that opens it, for the founder, wh
 technical. Write it as the team reporting to them: the team delivered, spent and got blocked
 ("we delivered"); the founder appears only for what they did, in the second person and without
 assuming their gender (the changes you asked for, the time the stories waited for your answers).
-In at most five short sentences of plain {language}: what the sprint delivered against its goal,
-what took longest or cost most and why (rework, blocks, time waiting for the founder's answers), what
+In at most five short sentences of plain {language}: what the sprint delivered, with its goal as
+context (never say the goal was reached or met: no number below measures it, and a claim the
+numbers contradict misleads the founder), what took longest (the story's own working time, not
+its waits) or cost most and why (rework, blocks, time waiting for the founder's answers), what
 entered without being planned, and how it compares with the previous sprint when one is given.
 Use only the numbers below and never contradict them; when a number is missing, leave the point
 out instead of guessing. Story ids are fine; file names, code and error names are not (the text is
@@ -467,7 +469,7 @@ class MasterAgent(LoompaAgent):
         top, worded by a `low` call (the numbers are given; ADR-0016) and written in code when
         no model can or its text fails the audit. Saved next to the factory's other records and
         returned as `(report, summary)`."""
-        report = sprint_report.measure(self.ctx.store, self.ctx.slug, sprint)
+        report = sprint_report.measure(self.ctx.store, self.ctx.slug, sprint, root=self.ctx.root)
         if health is not None:
             report["factory"] = [
                 {
@@ -493,7 +495,7 @@ class MasterAgent(LoompaAgent):
                 denied = sprint_report.denies_facts(report, text)
                 if denied:
                     self.ctx.emit("sprint.summary_rejected", sprint_id=sprint.id, denied=denied)
-                bad = audit_executive_text(text) or denied
+                bad = audit_executive_text(text) or denied or sprint_report.claims_goal(text)
                 summary = "" if bad else text[:MAX_FOUNDER_CHARS]
             except (Exception, EnginePaused):  # noqa: BLE001 - the summary written in code stands in
                 summary = ""

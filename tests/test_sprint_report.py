@@ -368,3 +368,75 @@ def test_the_summary_in_code_counts_right_and_says_when_the_computer_slept():
     assert "(S-058, S-064 e S-059)." in text and ".." not in text
     assert "1 história entrou no meio do sprint" in text and "Houve 1 retrabalho." in text
     assert "O computador ficou dormindo 7h19 desse tempo; ativo, foram 2h43." in text
+
+
+def test_a_storys_time_leaves_out_its_waits_and_the_sleep():
+    """tamagotchi S-017 (13/10): "S-105 took longest, 11h48", the whole sprint; it waited ~4h for
+    S-103 and ~4h for a Mac asleep, and worked about 1h15."""
+    from loompa.sprints import Sprint
+    from loompa.store import Store
+
+    def ev(at: str, type_: str, **payload: Any) -> dict[str, Any]:
+        return {"created_at": f"2026-10-14T{at}:00+00:00", "type": type_, "payload": payload}
+
+    store = Store(":memory:")
+    store.upsert_story({"id": "S-105", "factory": "f", "title": "Junção", "stage": "DONE"})
+    evs = [
+        ev("00:00", "story.stage", stage="SPEC"),
+        ev("00:10", "story.waiting", pending=["S-103"]),
+        ev("04:10", "story.stage", stage="PLAN", node="gate_open"),  # 4h waiting for S-103
+        ev("05:00", "story.stage", stage="DEV"),
+        ev("07:00", "story.stage", stage="DONE"),
+    ]
+    slept = [ev(f"0{h}:30", "engine.slept", minutes=30, running=["S-105"]) for h in (5, 6)]
+    slept.append(ev("06:45", "engine.slept", minutes=30, running=["S-999"]))  # not this story
+    sprint = Sprint(id="SP-017", factory="f", story_ids=["S-105"])
+    s = sprint_report._story(
+        store, "S-105", sprint, evs, [], planned=True, end=evs[-1]["created_at"],
+        traced=True, split_children=set(), slept=slept,
+    )  # fmt: skip
+    assert s["wall_s"] == 7 * 3600
+    assert s["dependency_wait_s"] == 4 * 3600 and s["asleep_s"] == 3600
+    assert s["active_s"] == 2 * 3600
+
+
+def test_a_summary_that_claims_the_goal_is_refused():
+    for text in (
+        "A meta foi atingida: a suíte deixou de sustentar regra de fábrica.",
+        "Cumprimos a meta do sprint com 4 entregas.",
+        "O sprint alcançou o objetivo.",
+    ):
+        assert sprint_report.claims_goal(text), text
+    assert not sprint_report.claims_goal(
+        "Entregamos as 4 histórias; a meta era o jogo voltar a abrir offline."
+    )
+
+
+def test_the_report_counts_the_lines_the_delivered_stories_changed(tmp_path: Path):
+    import subprocess
+
+    from loompa.store import Store
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("config", "user.email", "t@t")
+    git("config", "user.name", "t")
+    (tmp_path / "sw.js").write_text("a\n")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    (tmp_path / "sw.js").write_text("b\nc\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "sw.test.js").write_text("1\n2\n3\n")
+    git("add", "-A")
+    git("commit", "-qm", "story")
+    store = Store(":memory:")
+    store.upsert_story(
+        {"id": "SB-001", "factory": "f", "title": "x", "stage": "DONE",
+         "state": {"merged_sha": git("rev-parse", "HEAD")}}
+    )  # fmt: skip
+    lines = sprint_report.lines_changed(tmp_path, [{"id": "SB-001", "result": "delivered"}], store)
+    assert lines == {"product_added": 2, "product_removed": 1, "tests_added": 3, "tests_removed": 0}

@@ -131,6 +131,7 @@ def _story(
     traced: bool,
     split_children: set[str],
     split_parents: set[str] = frozenset(),
+    slept: list[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     row = store.get_story(sid) or {}
     st = row.get("state") or {}
@@ -202,6 +203,34 @@ def _story(
     else:
         tasks = None
     cost = sum(float(u["cost_usd"] or 0) for u in usage)
+    # The story's own time: tamagotchi S-017's report said "S-105 took longest, 11h48", the whole
+    # sprint, while S-105 waited ~4h for S-103 (a dependency) and ~4h for a Mac asleep on battery,
+    # and worked about 1h15 (13/10).
+    waited = 0.0
+    for e in by_type.get("story.waiting", []):
+        resumed = next(
+            (
+                x["created_at"]
+                for x in evs
+                if x["created_at"] > e["created_at"]
+                and x["type"] == "story.stage"
+                and x["payload"].get("node") == "gate_open"
+            ),
+            last,
+        )
+        if resumed:
+            waited += _seconds(e["created_at"], resumed)
+    asleep = sum(
+        float(e["payload"].get("minutes") or 0) * 60
+        for e in slept
+        if sid in (e["payload"].get("running") or [])
+        and first
+        and last
+        and first <= e["created_at"] <= last
+    )
+    wall = _seconds(first, last) if first and last else 0.0
+    founder_wait = stage_times.get("AWAITING_FOUNDER", 0.0)
+    active = max(0.0, wall - waited - asleep - founder_wait)
     if sid in split_children:
         joined_how = ORIGIN_STORY["epic"]
     else:
@@ -218,7 +247,10 @@ def _story(
         "result": result,
         "started_at": first,
         "finished_at": finished_at,
-        "wall_s": round(_seconds(first, last)) if first and last else 0,
+        "wall_s": round(wall),
+        "active_s": round(active),
+        "dependency_wait_s": round(waited),
+        "asleep_s": round(asleep),
         "model_s": round(sum(int(u["duration_ms"] or 0) for u in usage) / 1000),
         "stage_s": {k: round(v) for k, v in stage_times.items()},
         "founder_wait_s": round(stage_times.get("AWAITING_FOUNDER", 0.0)),
@@ -250,7 +282,46 @@ def _story(
 # --------------------------------------------------------------------------- report
 
 
-def measure(store: Store, slug: str, sprint: Sprint, *, previous: bool = True) -> dict[str, Any]:
+def lines_changed(root: Path | None, stories: list[dict[str, Any]], store: Store) -> dict[str, int] | None:
+    """Lines the delivered stories changed in the product and in its tests, from each merge
+    commit against its first parent. The report never says whether the goal was met (a model
+    cannot tell that from numbers), but the facts it gives must let nobody claim a "slimmer
+    suite" over +594 test lines (tamagotchi S-017, 13/10). None when there is no repository."""
+    import subprocess
+
+    from loompa.hygiene import is_test_path
+
+    if root is None or not (Path(root) / ".git").exists():
+        return None
+    out = {"product_added": 0, "product_removed": 0, "tests_added": 0, "tests_removed": 0}
+    seen = False
+    for s in stories:
+        if s["result"] != "delivered":
+            continue
+        sha = ((store.get_story(s["id"]) or {}).get("state") or {}).get("merged_sha")
+        if not sha:
+            continue
+        try:
+            text = subprocess.run(
+                ["git", "diff", "--numstat", f"{sha}^1", sha],
+                cwd=root, capture_output=True, text=True, timeout=30,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for line in text.splitlines():
+            parts = line.split("\t")
+            if len(parts) != 3 or not parts[0].isdigit() or parts[2].startswith(".loompa/"):
+                continue
+            seen = True
+            kind = "tests" if is_test_path(parts[2]) else "product"
+            out[f"{kind}_added"] += int(parts[0])
+            out[f"{kind}_removed"] += int(parts[1])
+    return out if seen else None
+
+
+def measure(
+    store: Store, slug: str, sprint: Sprint, *, previous: bool = True, root: Path | None = None
+) -> dict[str, Any]:
     """The measured part of a sprint's report, as plain data (JSON-ready)."""
     start, end = window(sprint)
     events = store.events_between(slug, start, end)
@@ -284,6 +355,7 @@ def measure(store: Store, slug: str, sprint: Sprint, *, previous: bool = True) -
             traced=traced,
             split_children=split_children,
             split_parents={e["story_id"] for e in events if e["type"] == "story.split"},
+            slept=[e for e in events if e["type"] == "engine.slept"],
         )
         for sid in ids
     ]
@@ -351,6 +423,7 @@ def measure(store: Store, slug: str, sprint: Sprint, *, previous: bool = True) -
             if e["type"] == "engine.slept"
         )
     )
+    totals["lines"] = lines_changed(root, stories, store)
     totals["asleep_s"] = min(asleep, totals["duration_s"])
     totals["active_s"] = max(0, totals["duration_s"] - totals["asleep_s"])
     report: dict[str, Any] = {
@@ -632,6 +705,22 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
         ("Bloqueios", _num(t["blocks"]), ""),
         ("Respostas suas", _num(t["founder_answers"]), ""),
         ("Pedidos de ajuste na entrega", _num(t["changes_asked"]), ""),
+        *(
+            [
+                (
+                    "Linhas mudadas no produto (entregues)",
+                    f"+{ln['product_added']} / −{ln['product_removed']}",
+                    "",
+                ),
+                (
+                    "Linhas mudadas nos testes (entregues)",
+                    f"+{ln['tests_added']} / −{ln['tests_removed']}",
+                    "",
+                ),
+            ]
+            if (ln := t.get("lines"))
+            else []
+        ),
         ("Tarefas concluídas", _num(t["tasks_done"]), ""),
         ("Respostas cortadas pelo limite", _num(t["cuts"]), ""),
     ]
@@ -641,7 +730,7 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
 
     lines += ["## Por história", ""]
     lines += [
-        "| História | Resultado | Tempo | Modelo | Consultas | Custo | Tentativas | Bloqueios | Tarefas |",
+        "| História | Resultado | Tempo de trabalho | Modelo | Consultas | Custo | Tentativas | Bloqueios | Tarefas |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for s in report["stories"]:
@@ -655,7 +744,7 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
         tries = s["retries"] + s["restarts"]
         lines.append(
             f"| {s['id']} · {_cell(s['title'])} | {RESULT_LABEL[s['result']]} | "
-            f"{duration(s['wall_s'])} | {duration(s['model_s'])} | {s['calls']} | "
+            f"{duration(s.get('active_s', s['wall_s']))} | {duration(s['model_s'])} | {s['calls']} | "
             f"{usd(s['cost_usd'])} | {tries}"
             + (f" (+{s['escalations']} subida)" if s["escalations"] else "")
             + f" | {sum(s['blocks'].values())} | {task_text} |"
@@ -817,10 +906,31 @@ def summary_facts(report: dict[str, Any]) -> str:
             )
             + f", rework {p['rework']}."
         )
-    lines.append("## Stories")
-    for s in report["stories"]:
+    if ln := t.get("lines"):
         lines.append(
-            f'- {s["id"]} "{s["title"]}": {s["result"]}, {duration(s["wall_s"])}, '
+            f"Lines changed by the delivered stories: product +{ln['product_added']}/"
+            f"-{ln['product_removed']}, tests +{ln['tests_added']}/-{ln['tests_removed']}."
+        )
+    lines.append(
+        "Whether the goal was met is NOT measured: say what was delivered, never that the goal "
+        "was reached or met."
+    )
+    lines.append("## Stories (time is the story's own working time; waits listed apart)")
+    for s in report["stories"]:
+        waits = [
+            f"waited for other stories {duration(s['dependency_wait_s'])}"
+            if s.get("dependency_wait_s")
+            else "",
+            f"computer asleep {duration(s['asleep_s'])}" if s.get("asleep_s") else "",
+            f"waited for the founder {duration(s['founder_wait_s'])}"
+            if s.get("founder_wait_s")
+            else "",
+        ]
+        lines.append(
+            f'- {s["id"]} "{s["title"]}": {s["result"]}, '
+            f"working time {duration(s.get('active_s', s['wall_s']))}"
+            + "".join(f", {w}" for w in waits if w)
+            + ", "
             f"{usd(s['cost_usd'])}, retries {s['retries']}, blocks {sum(s['blocks'].values())}"
             + ("" if s["planned"] else f", joined mid-sprint ({s['joined_how']})")
         )
@@ -848,6 +958,22 @@ _DENIALS: tuple[tuple[str, str], ...] = (
     ("escalations", r"(?:escalad\w*|escalonament\w*|subidas?)"),
     ("cancelled", r"(?:cancelad\w*|cancelament\w*)"),
 )
+
+
+# "a meta foi atingida", "cumprimos a meta", "goal reached": the report does not measure it, and
+# tamagotchi S-017's summary said it over a suite that grew 594 lines in a sprint meant to slim it.
+_GOAL_CLAIM = re.compile(
+    r"\b(?:meta|objetivo|goal)\b[^.]{0,40}\b(?:atingid\w*|alcançad\w*|cumprid\w*|batid\w*"
+    r"|reached|met|achieved)\b"
+    r"|\b(?:atingi\w*|alcançam\w*|alcançou|cumpri\w*|bateu|batemos|reached|met|achieved)\b"
+    r"[^.]{0,20}\b(?:a\s+)?(?:meta|objetivo|goal)\b",
+    re.I,
+)
+
+
+def claims_goal(text: str) -> bool:
+    """The summary says the goal was reached, which no number in the report shows."""
+    return bool(_GOAL_CLAIM.search(text or ""))
 
 
 def denies_facts(report: dict[str, Any], text: str) -> list[str]:
