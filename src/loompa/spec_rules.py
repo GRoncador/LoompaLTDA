@@ -68,7 +68,9 @@ def _cited_names(text: str) -> list[str]:
             out.append(name.lower())
     return list(dict.fromkeys(out))
 _MANIFESTS = ("pyproject.toml", "package.json", "requirements.txt", "requirements-dev.txt")
-_CUT = re.compile(r"(?:…|\.\.\.|\[\.\.\.\])")
+# An ellipsis cuts a sentence only at its end ("…então o sistema mostra…"); inside it is text the
+# product shows ("retorno 'Alimentando…' registrado", tamagotchi SF-003, 14/10). "[...]" always is.
+_CUT = re.compile(r"(?:\[\.\.\.\]|\[…\]|(?:…|\.\.\.)\s*$)")
 # a sentence that stops on one of these was cut in the middle: "…então o saldo é de"
 _CONNECTORS = {
     "de", "da", "do", "das", "dos", "e", "o", "a", "os", "as", "um", "uma", "que", "com", "para",

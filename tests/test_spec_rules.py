@@ -211,3 +211,16 @@ async def test_the_code_gate_does_not_spend_the_product_owners_round(factory, mo
     st = await node_spec_review(ctx, st)
     assert st.phase == "spec" and st.spec_review_rounds == 1  # and its refusal still sends it back
     await ctx.aclose()
+
+
+def test_an_ellipsis_inside_quoted_screen_text_is_not_a_cut(tmp_path: Path):
+    """tamagotchi SF-003 (14/10): the label 'Alimentando…' inside a criterion read as cut text."""
+    text = spec(
+        [
+            "Dado a tela de abertura ativa aos 500 ms, quando o jogador aciona Alimentar, então a "
+            "ação percorre o mesmo caminho de sempre (retorno 'Alimentando…' registrado) e nada é "
+            "bloqueado"
+        ]
+    )
+    assert spec_problems(tmp_path, text) == []
+    assert any("cut off" in p for p in spec_problems(tmp_path, spec(["Dado A, então [...] B"])))
