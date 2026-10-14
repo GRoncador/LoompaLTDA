@@ -1289,7 +1289,17 @@ class Store:
             m = re.match(r"^(?:S|SP)-(\d+)", r["id"])
             if m:
                 highest = max(highest, int(m.group(1)))
-        return f"S-{highest + 1:03d}"
+        # A factory whose stories still carry the old `S-` ids keeps `SP-` for its sprints:
+        # tamagotchi's sprint came out as S-017 while story S-017 existed (13/10), and "S-105"
+        # would be both a story and a sprint some day. And never a story's id, whatever the prefix.
+        stories = {
+            r["id"] for r in self._q("SELECT id FROM stories WHERE factory = ?", (factory,))
+        }
+        prefix = "SP" if any(re.match(r"^S-\d+[A-Z]?$", sid) for sid in stories) else "S"
+        n = highest + 1
+        while f"{prefix}-{n:03d}" in stories:
+            n += 1
+        return f"{prefix}-{n:03d}"
 
     def put_sprint(self, sprint: dict[str, Any]) -> None:
         row = {**sprint, "story_ids_json": json.dumps(sprint["story_ids"])}

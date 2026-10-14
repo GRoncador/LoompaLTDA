@@ -60,6 +60,22 @@ def test_ids_follow_the_highest_number_used_not_the_count():
     assert s.next_sprint_id("f") == "S-1000"
 
 
+def test_a_factory_with_old_story_ids_keeps_sp_for_its_sprints():
+    """tamagotchi (13/10): the new sprint came out as S-017, and story S-017 existed."""
+    s = Store(":memory:")
+    s.upsert_story({"id": "S-017", "factory": "f", "title": "antiga", "stage": "DONE"})
+    s.upsert_story({"id": "SB-001", "factory": "f", "title": "nova", "stage": "BACKLOG"})
+    s.put_sprint(
+        {"id": "SP-016", "factory": "f", "goal": "", "status": "closed", "story_ids": [],
+         "created_at": "t"}
+    )  # fmt: skip
+    assert s.next_sprint_id("f") == "SP-017"
+    # a factory born with the new ids uses S- and still never takes a story's id
+    s.upsert_story({"id": "S-001", "factory": "g", "title": "x", "stage": "DONE"})
+    s._x("UPDATE stories SET id = 'SF-001' WHERE id = 'S-001'")
+    assert s.next_sprint_id("g") == "S-001"
+
+
 def test_checkpoints_and_events():
     s = Store(":memory:")
     s.upsert_story({"id": "S-1", "factory": "f", "title": "t", "stage": "SPEC"})
