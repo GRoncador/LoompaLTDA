@@ -549,3 +549,16 @@ def test_a_criterion_about_the_suite_itself_is_for_the_review():
         "verde e cada um dos critérios desta história (do 1 ao 19) tem um teste nomeado que o cobre."
     )
     assert not about_the_diff("Dado o apelido 'Ana', quando a página abre, então mostra Bom dia, Ana")
+
+
+def test_a_record_named_as_the_source_of_values_is_not_written():
+    """SF-008 (14/10): "declare the variables with the values of .loompa/design/tokens.json and
+    swap the colours" was read as writing the tokens file, and the story went back to its spec."""
+    from loompa.plan_check import factory_records_in_tasks
+
+    task = (
+        "`estilo.css`: declarar em `:root` as variáveis de design com os valores de "
+        "`.loompa/design/tokens.json` e trocar as cores fora dos tokens"
+    )
+    assert factory_records_in_tasks([task]) == []
+    assert factory_records_in_tasks(["Atualizar .loompa/design/tokens.json com a cor nova"])

@@ -330,6 +330,13 @@ _NOT_USED = re.compile(
     re.I,
 )
 _NONE = re.compile(r"\b(?:nenhum\w*|nada|none|nothing|no longer)\b", re.I)
+# the words that make a path the source of what is written, right before it
+_SOURCE_OF = re.compile(
+    r"(?:\b(?:valores?|values?|cores|colou?rs?|tokens?|dados|data|conteúdo|content)\s+)?"
+    r"\b(?:de|do|da|dos|das|from|of|em|in|segundo|conforme|according to|lid[oa]s? de|read from)"
+    r"\s*`?$",
+    re.I,
+)
 
 
 def factory_records_in_tasks(tasks: list[str]) -> list[str]:
@@ -354,6 +361,10 @@ def factory_records_in_tasks(tasks: list[str]) -> list[str]:
             # record is read (that is the other problem, below)
             makes_test = any(is_test_path(p) for p in PATH_REF.findall(clause))
             for rel in _FACTORY_PATH.findall(clause):
+                # "with the values of .loompa/design/tokens.json": the record is where the
+                # values come from, not what the task writes (tamagotchi SF-008, 14/10)
+                if _SOURCE_OF.search(clause.split(rel, 1)[0][-60:]):
+                    continue
                 if writes and not makes_test:
                     out.append(
                         f"task {i} writes {rel}: the factory keeps its records under .loompa/ "
