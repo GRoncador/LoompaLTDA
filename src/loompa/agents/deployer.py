@@ -19,7 +19,7 @@ from loompa.company import DOCS as COMPANY_DOCS
 from loompa.company import company_dir, filled
 from loompa.dependencies import INTEGRATION_KEY
 from loompa.engine.state import StoryState
-from loompa.hygiene import is_debris, is_stray_data, new_files
+from loompa.hygiene import is_debris, is_install_residue, is_stray_data, new_files
 from loompa.worktrees import Worktree
 
 SUMMARY_SYSTEM = """<!-- role:deployer -->
@@ -157,7 +157,9 @@ class DeployerAgent(LoompaAgent):
         # (a `??` check alone missed every leftover once the Inspector had looked at the diff)
         for rel in sorted(new_files(wt.path)):
             path = wt.path / rel
-            if (is_debris(rel) or is_stray_data(rel, allowed)) and path.is_file():
+            if (
+                is_debris(rel) or is_stray_data(rel, allowed) or is_install_residue(rel, allowed)
+            ) and path.is_file():
                 path.unlink()
                 dropped.append(rel)
         if dropped:

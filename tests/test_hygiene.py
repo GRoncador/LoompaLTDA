@@ -326,3 +326,34 @@ def test_the_criteria_the_tests_name_are_read_from_the_diff():
         "+// critério 99 is not a test\n"
     )
     assert cited_criteria(diff) == {9, 10, 13}
+
+
+def test_a_lockfile_with_no_dependency_change_is_install_residue():
+    """tamagotchi S-017 (13/10): `package-lock.json` with `"name": "SB-001"` in 3 of 3 deliveries,
+    written by the run contract's `npm install`, with package.json untouched."""
+    from loompa.hygiene import is_install_residue
+
+    lock = _diff("package-lock.json", ['{"name": "SB-001", "lockfileVersion": 3}'])
+    sw = _diff("sw.js", ["const NOME_CACHE = 'tama-retro-v2';"], new=False, removed=["v1"])
+    issues = scan_diff(lock + sw)
+    assert [(i.path, i.rule, i.blocking) for i in issues] == [
+        ("package-lock.json", "install_residue", True)
+    ]
+    # a story that adds a dependency ships its lockfile
+    deps = _diff("package.json", ['  "dependencies": {"x": "1"}'], new=False, removed=["{}"])
+    assert scan_diff(lock + deps) == []
+    assert scan_diff(lock, ["package-lock.json"]) == []  # or one the plan lists
+    assert is_install_residue("package-lock.json") and is_install_residue("uv.lock")
+    assert not is_install_residue("package-lock.json", ["package-lock.json"])
+    assert not is_install_residue("web/package-lock.json") and not is_install_residue("app.js")
+
+
+async def test_the_finalize_commit_never_ships_an_install_lockfile(factory: Factory):
+    ctx = make_ctx(factory, dry_run_script)
+    sid = seed_story(ctx, "Cache do PWA")
+    wt = ctx.worktrees.create(sid, title="Cache do PWA")
+    (wt.path / "package-lock.json").write_text('{"name": "SB-001"}')
+    state = StoryState(story_id=sid, title="Cache do PWA", allowed_paths=["sw.js"])
+    dropped = DeployerAgent(ctx)._drop_debris(state, wt)
+    assert dropped == ["package-lock.json"] and not (wt.path / "package-lock.json").exists()
+    await ctx.aclose()

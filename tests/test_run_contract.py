@@ -93,3 +93,21 @@ async def test_the_inspector_refuses_a_product_that_does_not_say_how_it_runs(fac
     run = await InspectorAgent(ctx)._run_contract(wt, None, [])
     assert isinstance(run, RunContract) and not run.opens
     await ctx.aclose()
+
+
+async def test_the_install_leaves_no_file_of_its_own_at_the_root(tmp_path: Path, hub):
+    """tamagotchi S-017 (13/10): `npm install` in the worktree wrote package-lock.json, and the
+    finalize commit shipped it in 3 of 3 deliveries. What the install writes at the root and git
+    does not ignore goes; a folder it needs to run stays."""
+    git("init", "-q", cwd=tmp_path)
+    (tmp_path / "package.json").write_text("{}")
+    (tmp_path / "notas.md").write_text("da história")  # untracked before: the story's own work
+    script = (
+        "import pathlib; pathlib.Path('package-lock.json').write_text('{}'); "
+        "pathlib.Path('node_modules').mkdir(); pathlib.Path('node_modules/x.js').write_text('')"
+    )
+    run = RunContract(start=["x"], install=[sys.executable, "-c", script])
+    assert await install(tmp_path, run) == ""
+    assert not (tmp_path / "package-lock.json").exists()
+    assert (tmp_path / "node_modules" / "x.js").exists()
+    assert (tmp_path / "notas.md").exists() and (tmp_path / "package.json").exists()

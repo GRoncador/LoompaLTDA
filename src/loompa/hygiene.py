@@ -82,6 +82,17 @@ _RUN_REPORTS = re.compile(
     r"^(\.coverage(\..*)?|coverage\.(xml|json|lcov)|lcov\.info|junit.*\.xml|nosetests\.xml"
     r"|test-results?\.xml)$|^(htmlcov|coverage|test-results|\.hypothesis|\.tox|\.nox|\.benchmarks)/"
 )
+# Lockfiles an install writes, and the manifests a dependency change edits: a new lockfile with no
+# manifest change is what the run contract's install left behind (tamagotchi S-017, 13/10).
+LOCKFILES = {
+    "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb",
+    "uv.lock", "poetry.lock", "Pipfile.lock", "Gemfile.lock", "composer.lock", "Cargo.lock",
+    "pubspec.lock", "go.sum",
+}  # fmt: skip
+MANIFESTS = {
+    "package.json", "pyproject.toml", "Pipfile", "Gemfile", "composer.json", "Cargo.toml",
+    "pubspec.yaml", "go.mod", "requirements.txt", "setup.py", "setup.cfg",
+}  # fmt: skip
 CODE_SUFFIXES = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".rs", ".rb")
 
 _MACHINE_PATH = re.compile(
@@ -157,6 +168,13 @@ def is_stray_data(path: str, allowed: list[str] | None = None) -> bool:
         and not _ROOT_CONFIG_PATTERN.match(name)
         and not covered(path, allowed)
     )
+
+
+def is_install_residue(path: str, allowed: list[str] | None = None) -> bool:
+    """An uncommitted lockfile at the root that the plan does not list: a task that changes the
+    dependencies commits its lockfile, so one still untracked at the end was written by a run."""
+    p = PurePosixPath(path)
+    return len(p.parts) == 1 and p.name in LOCKFILES and not covered(path, allowed)
 
 
 def _git_lines(root: Path, *args: str) -> list[str]:
@@ -254,7 +272,9 @@ def scan_diff(diff: str, allowed: list[str] | None = None) -> list[HygieneIssue]
     """Hygiene issues in a unified diff (`git diff` output); at most one per rule and file.
     `allowed` is the plan's paths: a root data file they list is the story's own work."""
     issues: list[HygieneIssue] = []
-    for f in _files(diff):
+    files = _files(diff)
+    manifest_changed = any(PurePosixPath(f.path).name in MANIFESTS for f in files)
+    for f in files:
         if f.deleted:
             continue
         found: dict[str, HygieneIssue] = {}
@@ -280,6 +300,18 @@ def scan_diff(diff: str, allowed: list[str] | None = None) -> list[HygieneIssue]
                 True,
                 "data file at the repository root that the plan does not list, most likely "
                 "written by a test run; delete it and make the test use a temporary directory",
+            )
+        elif (
+            f.new
+            and PurePosixPath(f.path).name in LOCKFILES
+            and not manifest_changed
+            and not covered(f.path, allowed)
+        ):
+            add(
+                "install_residue",
+                True,
+                "lockfile created by an install run, with no dependency change in this story and "
+                "not in the plan; delete it",
             )
         code = f.path.endswith(CODE_SUFFIXES)
         test = is_test_path(f.path)

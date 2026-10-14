@@ -181,6 +181,27 @@ async def install(root: Path, contract: RunContract) -> str:
     with contextlib.suppress(OSError):
         if stamp.read_text() == mark:
             return ""
+    before = _root_untracked(root)
+    try:
+        return await _run_install(root, contract, stamp, mark)
+    finally:
+        # what the install wrote at the root and git does not ignore (npm's package-lock.json in
+        # a project that tracks none) is not the story's work: the finalize commit shipped it in
+        # 3 of 3 deliveries of tamagotchi S-017 (13/10). Generated folders stay: the run needs
+        # them, and the Testar check already asks for them in .gitignore.
+        for rel in _root_untracked(root) - before:
+            with contextlib.suppress(OSError):
+                (Path(root) / rel).unlink()
+
+
+def _root_untracked(root: Path) -> set[str]:
+    """Untracked, not ignored files at the root of `root` (a file, never a folder)."""
+    from loompa.hygiene import new_files
+
+    return {p for p in new_files(Path(root)) if "/" not in p and (Path(root) / p).is_file()}
+
+
+async def _run_install(root: Path, contract: RunContract, stamp: Path, mark: str) -> str:
     try:
         proc = await asyncio.create_subprocess_exec(
             *contract.install,
