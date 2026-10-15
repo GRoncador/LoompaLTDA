@@ -17,6 +17,7 @@ Two checks, both run on every story once the factory has a visual base:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -59,19 +60,88 @@ class DesignCheck:
         )
 
 
+def _style_files(diff: str) -> list:
+    return [
+        f
+        for f in _files(diff)
+        if not f.deleted
+        and f.path.lower().endswith(STYLE_SUFFIXES)
+        and not is_test_path(f.path)
+        and not f.path.startswith(".loompa/")
+    ]
+
+
 def stray_colours(diff: str, tokens: dict) -> list[tuple[str, str]]:
-    """Colours the diff adds to style files and page templates that are not design tokens."""
+    """Colours the diff brings into style files and page templates that are not design tokens.
+
+    A colour the diff also removes somewhere is the product's own, moved or rewritten, not a new
+    one: tamagotchi SF-008 (14/10) moved the device's two colours into CSS variables, the check
+    read them as new, and three tries ended with the whole device repainted, then put back."""
     allowed = token_colours(tokens) | ALWAYS_ALLOWED
+    files = _style_files(diff)
+    existing = {c for f in files for line in (f.removed or []) for c in colours_in(line)}
     out: list[tuple[str, str]] = []
-    for f in _files(diff):
-        if f.deleted or not f.path.lower().endswith(STYLE_SUFFIXES) or is_test_path(f.path):
-            continue
-        if f.path.startswith(".loompa/"):
-            continue
+    for f in files:
         for line in f.added or []:
-            for colour in sorted(colours_in(line) - allowed):
+            for colour in sorted(colours_in(line) - allowed - existing):
                 out.append((f.path, colour))
     return list(dict.fromkeys(out))
+
+
+_VAR_USE = re.compile(r"var\(\s*(--[\w-]+)\s*\)")  # with no fallback value
+_VAR_DEF = re.compile(r"(--[\w-]+)\s*:")
+
+
+def undefined_variables(diff: str, worktree: Path) -> list[tuple[str, str]]:
+    """CSS variables the diff uses, without a fallback, that no stylesheet or page of the product
+    defines: the property is dropped and the element falls back to nothing (tamagotchi SF-008:
+    the nickname field had no border and no background, invisible)."""
+    used = [
+        (f.path, name)
+        for f in _style_files(diff)
+        for line in (f.added or [])
+        for name in _VAR_USE.findall(line)
+    ]
+    if not used:
+        return []
+    defined: set[str] = set()
+    for path in _product_style_files(worktree):
+        try:
+            defined |= set(_VAR_DEF.findall(path.read_text(encoding="utf-8", errors="ignore")))
+        except OSError:
+            continue
+    return list(dict.fromkeys((p, n) for p, n in used if n not in defined))
+
+
+def _product_style_files(worktree: Path) -> list[Path]:
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+            cwd=worktree,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [
+        worktree / p
+        for p in out.splitlines()
+        if p.lower().endswith(STYLE_SUFFIXES)
+        and not p.startswith((".loompa/", "node_modules/"))
+        and (worktree / p).is_file()
+    ]
+
+
+def token_names(tokens: dict) -> str:
+    """The colour tokens as `--name #value`, for a message: the Worker is told which variable
+    to use instead of being sent to look for it."""
+    from loompa.design import _flat
+
+    pairs = [(n, v) for n, v in _flat("", tokens) if colours_in(v)]
+    return ", ".join(f"--{n} {v}" for n, v in pairs[:16])
 
 
 async def check_design(
@@ -89,10 +159,17 @@ async def check_design(
     tokens = load_tokens(root)
     if tokens:
         stray = stray_colours(diff, tokens)
+        names = token_names(tokens)
         for path, colour in stray[:8]:
             out.problems.append(
-                f"{path} uses the colour {colour}, which is not one of the design tokens: use the "
-                "token's CSS variable (see the constitution's Front-end section)"
+                f"{path} brings in the colour {colour}, which is not one of the design tokens "
+                f"and the product did not use before: use the token's CSS variable ({names})"
+            )
+        for path, name in undefined_variables(diff, worktree)[:8]:
+            out.problems.append(
+                f"{path} uses var({name}), which no stylesheet of the product defines, so the "
+                "browser drops the property: declare the design tokens once in the product's "
+                f"stylesheet (`:root {{ --name: value; }}` with the tokens' values: {names})"
             )
     data = approved_manifest(root, state.story_id)
     if not data or not smoke_cmd:
@@ -138,12 +215,19 @@ async def check_design(
             seen = await ux.compare(state, picture, label, _front_diff(diff)) if ux else None
             where = f"“{f['title']}” ({f['route']}, {width})"
             if seen is None:
+                keys = ", ".join(sorted((f.get("setup") or {}).get("storage") or {}))
+                saved = (
+                    f" (it was opened with saved data under {keys}: a product that stores "
+                    "another format shows its empty state there)"
+                    if keys
+                    else ""
+                )
                 out.findings.append(
                     {
                         "severity": "medium",
                         "prefix": "UX",
                         "text": f"{where} differs from the approved screen in {moved:.0%} of the "
-                        "picture; nobody with vision compared them",
+                        f"picture; nobody with vision compared them{saved}",
                     }
                 )
             elif seen["deviation"] or seen["workaround"]:

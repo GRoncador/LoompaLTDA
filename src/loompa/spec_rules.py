@@ -178,6 +178,28 @@ def stale_references(root: Path, criteria: list[str]) -> list[str]:
     return out
 
 
+def off_palette(root: Path, criteria: list[str]) -> list[str]:
+    """Criteria that fix a colour the design tokens do not have. tamagotchi SF-008 (14/10): a
+    criterion asked for `--color-surface: #D7CCB4` while the tokens said #F7F3EA, so the judge
+    failed the token and the colour check failed the criterion, on every try."""
+    from loompa.design import colours_in, load_tokens, token_colours
+
+    tokens = load_tokens(root)
+    if not tokens:
+        return []
+    allowed = token_colours(tokens)
+    out = []
+    for n, item in enumerate(criteria, 1):
+        stray = sorted(colours_in(item) - allowed)
+        if stray:
+            out.append(
+                f"criterion {n} fixes the colour {', '.join(stray)}, which is not a design token: "
+                "the colour check refuses it in the code; name the token (its CSS variable) instead, "
+                "or, if the product already shows this colour, say the tokens must gain it"
+            )
+    return out
+
+
 def spec_problems(root: Path, text: str) -> list[str]:
     """What the spec gets wrong that code can see. Model-facing English: the problems go back to
     the spec writer as its hand-off."""
@@ -204,6 +226,7 @@ def spec_problems(root: Path, text: str) -> list[str]:
                 )
 
     problems.extend(stale_references(root, criteria))
+    problems.extend(off_palette(root, criteria))
 
     manifests = "".join(
         (root / name).read_text(encoding="utf-8", errors="ignore")

@@ -163,6 +163,56 @@ def test_colours_outside_the_tokens_in_style_files_are_refused():
     assert stray_colours(diff, tokens) == [("src/app.css", "#123456")]
 
 
+def test_a_colour_the_product_already_had_is_not_a_new_one():
+    """tamagotchi SF-008 (14/10): the device's two colours, moved into CSS variables, were read as
+    new; three tries ended with the device repainted to the tokens and put back again."""
+    from loompa.design.check import stray_colours
+
+    tokens = {"color": {"bg": "#EDE7DA", "border": "#55504A"}}
+    diff = (
+        "diff --git a/estilo.css b/estilo.css\n--- a/estilo.css\n+++ b/estilo.css\n"
+        "+:root {\n+  --color-plastic: #E4DDCB;\n+  --color-control: #D7CCB4;\n+}\n"
+        "+.novo { color: #123456 }\n"
+        "-  background-color: #E4DDCB;\n-  background-color: #D7CCB4;\n"
+    )
+    assert stray_colours(diff, tokens) == [("estilo.css", "#123456")]
+
+
+def test_a_variable_no_stylesheet_defines_is_a_problem(tmp_path: Path):
+    """tamagotchi SF-008: the field used var(--color-surface) and var(--color-border), which the
+    product never declared, so it had no border and no background."""
+    from loompa.design.check import undefined_variables
+
+    git("init", "-q", cwd=tmp_path)
+    (tmp_path / "estilo.css").write_text(":root { --color-border: #55504A; }\n")
+    diff = (
+        "diff --git a/estilo.css b/estilo.css\n--- a/estilo.css\n+++ b/estilo.css\n"
+        "+#campo { border: 2px solid var(--color-border); background: var(--color-surface); }\n"
+        "+#outro { color: var(--color-text, #222); }\n"
+    )
+    assert undefined_variables(diff, tmp_path) == [("estilo.css", "--color-surface")]
+
+
+def test_approved_screens_tell_the_plan_their_saved_data_and_the_tokens(git_repo: Path, hub):
+    """tamagotchi SF-008: the screen was opened with `consentimento`, the product stored
+    `consentimento_em`, and the comparison showed an empty page nobody could explain."""
+    from loompa.design import DesignPaths, approved_html
+
+    root = bootstrap_factory(git_repo, name="Shop", store=hub).factory.root
+    paths = DesignPaths.of(root)
+    paths.root.mkdir(parents=True, exist_ok=True)
+    paths.tokens.write_text(json.dumps({"color": {"surface": "#F7F3EA"}}))
+    folder = paths.approved("SF-008")
+    (folder / "principal").mkdir(parents=True)
+    (folder / "principal" / "main.html").write_text("<p id='saudacao'>Bom dia, Ana</p>")
+    setup = {"storage": {"apelido_jogador": '{"valor":"Ana","consentimento":"x"}'}}
+    manifest = {"screens": [{"id": "p", "dir": "principal", "states": ["main"], "route": "/", "setup": setup}]}
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    text = approved_html(root, "SF-008")
+    assert "apelido_jogador" in text and "consentimento" in text
+    assert "--color-surface: #F7F3EA" in text and "declare them" in text
+
+
 def test_a_figma_link_names_its_file_and_frame():
     from loompa.design.figma import FigmaError, parse_link
 

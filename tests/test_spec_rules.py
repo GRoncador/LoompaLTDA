@@ -224,3 +224,22 @@ def test_an_ellipsis_inside_quoted_screen_text_is_not_a_cut(tmp_path: Path):
     )
     assert spec_problems(tmp_path, text) == []
     assert any("cut off" in p for p in spec_problems(tmp_path, spec(["Dado A, então [...] B"])))
+
+
+def test_a_criterion_that_fixes_a_colour_off_the_palette_is_a_spec_problem(tmp_path: Path):
+    """tamagotchi SF-008 (14/10): CA26 asked for #D7CCB4 where the token said #F7F3EA."""
+    import json
+
+    from loompa.spec_rules import off_palette
+
+    (tmp_path / ".loompa" / "design").mkdir(parents=True)
+    (tmp_path / ".loompa" / "design" / "tokens.json").write_text(
+        json.dumps({"color": {"surface": "#F7F3EA", "border": "#55504A"}})
+    )
+    criteria = [
+        "Campo com --color-border: #55504A e --color-surface: #D7CCB4",
+        "O campo usa var(--color-surface)",
+    ]
+    out = off_palette(tmp_path, criteria)
+    assert len(out) == 1 and "criterion 1" in out[0] and "#d7ccb4" in out[0]
+    assert off_palette(tmp_path / "nada", criteria) == []

@@ -299,13 +299,27 @@ def approved_html(factory_root: Path, story_id: str, max_chars: int = 12_000) ->
         body = body[:left]
         left -= len(body)
         route = f" (route `{f['route']}`)" if f["route"] else ""
-        parts.append(f"### {f['title'] or f['screen']} · {f['state']}{route}\n```html\n{body}\n```")
+        setup = ""
+        if f["setup"]:
+            setup = (
+                "\nThe factory opens the built page with this saved data before comparing it: "
+                f"`{json.dumps(f['setup'], ensure_ascii=False)[:600]}`"
+            )
+        parts.append(
+            f"### {f['title'] or f['screen']} · {f['state']}{route}\n```html\n{body}\n```{setup}"
+        )
     if not parts:
         return ""
+    tokens = load_tokens(factory_root)
     head = (
         "## Approved screens (the founder approved these; build to match them)\n"
         "The CSS variables they use are the design tokens: use the same variables, never new "
-        "colours or sizes. The example data in them is illustrative.\n"
+        "colours or sizes, and declare them in the product's stylesheet when it does not have "
+        "them yet (the screens carry their own copy, the product does not: tamagotchi SF-008's "
+        "field was invisible for that). The example data in them is illustrative. Saved data a "
+        "screen is opened with shows the format the product reads: store and read exactly that "
+        "key and those fields, or say in the plan's risks why the spec's format differs.\n"
+        + (f"Design tokens:\n```css\n{tokens_css(tokens)[:2500]}```\n" if tokens else "")
     )
     return head + "\n\n".join(parts) + "\n\n"
 
