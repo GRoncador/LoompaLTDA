@@ -549,6 +549,24 @@ def inbox_reply(
     else:
         console.print(f"[green]✔[/green] {state.story_id} → [cyan]{state.stage}[/cyan]")
     ctx.close()
+    exit_now()
+
+
+def exit_now(code: int = 0) -> None:
+    """Leave without the interpreter's teardown, once everything is saved and printed. An answer
+    that indexes the memory starts onnxruntime's threads (fastembed), and on macOS their C++
+    teardown aborted after the answer was recorded: "libc++abi: ... recursive_mutex lock failed"
+    under every `inbox reply` of tamagotchi SP-018 (14/10), which read as a failure."""
+    import os
+    import sys
+
+    from loompa.memory.embedders import HASH_ONLY_ENV
+
+    if "onnxruntime" not in sys.modules or os.environ.get(HASH_ONLY_ENV):
+        return  # nothing native to tear down (and the tests run the command in-process)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 @inbox_app.command("batch")
@@ -603,6 +621,7 @@ def inbox_batch(
         )
         console.print(f"  [green]✔[/green] {state.stage if state else 'ok'}")
     ctx.close()
+    exit_now()
 
 
 # ----------------------------------------------------------------------- kaizen/report
