@@ -49,7 +49,7 @@ export default function DesignModal({ slug, story, onClose, onReply, onOpenStory
           {tab === "history" && <History slug={slug} stories={data.stories} initial={story ?? null} />}
           {!data.sees && (
             <p className="text-[11px] text-slate-500">
-              Nenhum modelo com visão configurado (Configurações › Modelos): o UX não olha as próprias telas nem compara o produto com as aprovadas; a conferência em código continua valendo.
+              A fábrica está sem visão (Configurações › Modelos e papéis › Imagem › Leitura): o UX não olha as próprias telas nem compara o produto com as aprovadas; a conferência em código continua valendo.
             </p>
           )}
         </div>

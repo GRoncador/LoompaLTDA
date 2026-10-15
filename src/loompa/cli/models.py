@@ -262,3 +262,85 @@ def models_aa(
                 )
             if p[tier]:
                 console.print(table)
+
+
+@models_app.command("vision")
+def models_vision(factory: str | None = typer.Option(None, "--factory", "-f")) -> None:
+    """Sugestão para a vaga de leitura de imagem do cluster Imagem: pela bancada de visão da
+    fábrica quando ela já rodou; senão, pelo índice geral da Artificial Analysis por preço, entre
+    os modelos que aceitam imagem. Só sugere: escolher e configurar é do Founder."""
+    from loompa.llm import vision_catalog
+
+    f = resolve_factory(factory)
+    result = vision_catalog.suggest_cached(f.config)
+    now = ", ".join(c.model for c in f.config.models.vision) or "nenhum (a fábrica está sem visão)"
+    console.print(f"Configurado hoje: {now}")
+    console.print(f"[dim]{result['note']}[/dim]")
+    if not result["picks"]:
+        console.print("Sem modelos com preço e nota: atualize com `loompa models aa --refresh`.")
+        return
+    table = Table(title=f"Leitura de imagem ({result['considered']} modelos aceitam imagem)")
+    for col in ("modelo", "id na OpenRouter", "US$/mi entrada", "US$/mi saída", "índice AA", "bancada"):
+        table.add_column(col)
+    for p in result["picks"]:
+        bench = p["bench"]
+        table.add_row(
+            p["name"],
+            p["openrouter_id"],
+            f"{p['price_in']:.2f}",
+            f"{p['price_out']:.2f}" if p["price_out"] is not None else "—",
+            f"{p['aa_index']:.1f}" if p["aa_index"] is not None else "—",
+            f"{bench['correct']}/{bench['cases']}" if bench else "—",
+        )
+    console.print(table)
+    console.print(f"[dim]{result['attribution']}[/dim]")
+
+
+@models_app.command("vision-bench")
+def models_vision_bench(
+    model: list[str] = typer.Option(
+        ..., "--model", "-m", help="provedor/modelo, ex.: openrouter/google/gemini-…; repita"
+    ),
+    factory: str | None = typer.Option(None, "--factory", "-f"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Simula as respostas, sem gastar."),
+) -> None:
+    """Bancada de visão: cada modelo lê as telas reais da fábrica com resposta conhecida (telas
+    quebradas e certas da tamagotchi) e o acerto é contado em código. O resultado passa a
+    ordenar a sugestão de `loompa models vision`. Gasta chamadas de API de cada modelo."""
+    import asyncio
+    import tempfile
+    from pathlib import Path
+
+    from loompa.bench import vision
+    from loompa.config.secrets import Secrets
+
+    f = resolve_factory(factory)
+    providers = None
+    if dry_run:
+        from loompa.agents.dryrun import dry_run_provider
+
+        provider = dry_run_provider()
+        providers = dict.fromkeys(f.config.providers, provider) | {"dry-run": provider}
+    with tempfile.TemporaryDirectory() as tmp:
+        report = asyncio.run(
+            vision.run_bench(
+                f.config, Secrets.load(f.root), model, providers=providers, work=Path(tmp)
+            )
+        )
+    if not dry_run:
+        console.print(f"Relatório: {vision.save(report)}")
+    table = Table(title=f"Bancada de visão ({len(report['cases'])} casos)")
+    for col in ("modelo", "acertos", "inventou diferença", "erros", "US$ por caso", "s por caso"):
+        table.add_column(col)
+    for spec, r in report["results"].items():
+        table.add_row(
+            spec,
+            f"{r['correct']}/{r['cases']}",
+            str(r["invented"]),
+            str(r["errors"]),
+            f"{r['cost_per_case_usd']:.4f}",
+            f"{r['seconds_per_case']:.1f}",
+        )
+    console.print(table)
+    if dry_run:
+        console.print("[dim]Simulação: nada foi gravado nem gasto.[/dim]")

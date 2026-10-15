@@ -243,6 +243,16 @@ def register(app: FastAPI, hub: Any) -> None:
             "attribution": "Notas: Artificial Analysis (artificialanalysis.ai)",
         }
 
+    @app.get("/api/factories/{slug}/vision/suggest")
+    def vision_suggest(slug: str) -> dict[str, Any]:
+        """The vision slot's suggestion (plan: tier de leitura de imagem): the factory's vision
+        bench when it has run, AA's general index per price among the models that take images
+        otherwise. From the caches on disk; the founder applies."""
+        from loompa.llm import vision_catalog
+
+        ctx = hub.get(slug).ctx
+        return {**vision_catalog.suggest_cached(ctx.config), "sees": bool(ctx.config.models.vision)}
+
     @app.delete("/api/factories/{slug}/design/references/{ref_id}")
     def design_remove_reference(slug: str, ref_id: str) -> dict[str, Any]:
         ctx = hub.get(slug).ctx

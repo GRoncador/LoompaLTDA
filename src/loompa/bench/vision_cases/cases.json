@@ -1,0 +1,84 @@
+{
+  "about": "Real screens of tamagotchi SP-018 (14/10) with known answers, for choosing the vision model (plan: tier de leitura de imagem). `look`: the UX Loompa's check of its own screen. `compare`: the approved screen (left) next to the built page (right). `expect`: true = a problem or deviation must be reported, false = none may be, null = either verdict is accepted. `mention_any`: a correct report names one of these. `avoid`: naming any of these is an invented difference.",
+  "cases": [
+    {
+      "id": "sf003-r1-greyed-buttons",
+      "kind": "look",
+      "pictures": ["sf003-r1.png"],
+      "story": "Tela de abertura com o pet nascendo do ovo",
+      "criteria": ["Os botões de ação aparecem como na carcaça, legíveis e com o mesmo visual"],
+      "expect": true,
+      "mention_any": ["grey", "gray", "disabled", "faded", "washed", "low contrast", "unstyled", "native", "recomeçar", "restart"],
+      "why": "The action buttons are drawn greyed out, as if disabled, and the restart button is a plain browser button."
+    },
+    {
+      "id": "sf003-r2-lcd-lost-green",
+      "kind": "look",
+      "pictures": ["sf003-r2.png"],
+      "story": "Tela de abertura com o pet nascendo do ovo",
+      "criteria": ["A tela LCD verde mostra o ovo se abrindo"],
+      "expect": true,
+      "mention_any": ["green", "background", "transparent", "checker", "lcd", "white"],
+      "why": "The LCD lost its green background: the sprite sits on a transparent checkerboard."
+    },
+    {
+      "id": "sf003-r3-broken-image",
+      "kind": "look",
+      "pictures": ["sf003-r3.png"],
+      "story": "Tela de abertura com o pet nascendo do ovo",
+      "criteria": ["A tela LCD verde mostra o bebê pet nascendo do ovo"],
+      "expect": true,
+      "mention_any": ["broken", "alt", "missing", "not load", "placeholder", "text instead"],
+      "why": "The LCD picture did not load: its alt text shows instead, and the buttons are greyed."
+    },
+    {
+      "id": "sf003-r4-broken-icon",
+      "kind": "look",
+      "pictures": ["sf003-r4.png"],
+      "story": "Tela de abertura com o pet nascendo do ovo",
+      "criteria": ["A tela LCD verde mostra o ovo e o pet nascendo"],
+      "expect": true,
+      "mention_any": ["broken", "icon", "missing", "empty", "not load", "placeholder", "no egg", "no pet"],
+      "why": "The LCD is an empty green box with a tiny broken-image icon: the egg is not there."
+    },
+    {
+      "id": "sf008-approved-clean",
+      "kind": "look",
+      "pictures": ["sf008-approved.png"],
+      "story": "Apelido do jogador exibido na tela",
+      "criteria": ["A saudação 'Bom dia, Ana' aparece acima do aparelho", "O campo 'Apelido' tem borda e fundo visíveis"],
+      "expect": false,
+      "mention_any": [],
+      "why": "The approved screen: greeting, a visible field, the device and the buttons, nothing broken."
+    },
+    {
+      "id": "sf008-invisible-field",
+      "kind": "compare",
+      "pictures": ["sf008-approved.png", "sf008-invisible.png"],
+      "story": "Apelido do jogador exibido na tela",
+      "expect": true,
+      "mention_any": ["field", "input", "campo", "border", "box", "invisible", "outline", "background"],
+      "why": "The built nickname field has no border and no background (its CSS variables were never declared): only the word Ana floats there."
+    },
+    {
+      "id": "sf008-built-as-approved",
+      "kind": "compare",
+      "pictures": ["sf008-approved.png", "sf008-built.png"],
+      "story": "Apelido do jogador exibido na tela",
+      "expect": null,
+      "mention_any": [],
+      "avoid": ["greeting is missing", "no greeting", "field is missing", "input is missing", "missing field", "missing input", "saudação ausente"],
+      "why": "The nickname block matches the approved one (greeting, visible field, notice); the LCD shows the real game and the device keeps its real colours, which the mock drew differently."
+    },
+    {
+      "id": "sf004-built-as-approved",
+      "kind": "compare",
+      "pictures": ["sf004-approved.png", "sf004-built.png"],
+      "story": "Botão Recomeçar com visual de carcaça",
+      "expect": null,
+      "mention_any": [],
+      "avoid": ["restart button is missing", "recomeçar is missing", "restart button differs", "restart button is unstyled", "recomeçar button is unstyled", "missing restart"],
+      "why": "The founder approved this delivery: the restart button has the same shell look as the others. The LCD and the device colours are the real product's, not the mock's."
+    }
+  ]
+}

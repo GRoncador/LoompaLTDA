@@ -165,6 +165,10 @@ def init(
         run_setup(f, scope=secrets_scope, out=console)
     else:
         console.print("Chaves dos provedores: [bold]loompa setup[/bold]")
+    from loompa.llm.vision_catalog import NO_VISION, lacks_vision
+
+    if lacks_vision(f.config):
+        console.print(f"[yellow]![/yellow] {NO_VISION}")
     console.print(f"Relatório executivo: {f.paths.onboarding_report}")
     console.print('Próximo passo: [bold]loompa meeting "metas de hoje"[/bold]')
 

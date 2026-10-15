@@ -154,6 +154,7 @@ async def check_design(
     shots_dir: Path,
     threshold: float,
     ux: UXAgent | None,
+    blocks: bool = True,
 ) -> DesignCheck:
     out = DesignCheck()
     tokens = load_tokens(root)
@@ -233,7 +234,17 @@ async def check_design(
             elif seen["deviation"] or seen["workaround"]:
                 why = "; ".join(seen["changes"]) or "differs from the approved screen"
                 kind = "bends layout or data to pass a check" if seen["workaround"] else "deviates"
-                out.problems.append(f"{where} {kind}: {why}")
+                if blocks:
+                    out.problems.append(f"{where} {kind}: {why}")
+                else:
+                    # a finding for the founder until they trust the model (`vision_blocks`)
+                    out.findings.append(
+                        {
+                            "severity": "medium",
+                            "prefix": "UX",
+                            "text": f"{where} {kind} (seen by the vision model, not blocking): {why}",
+                        }
+                    )
         for v in look.a11y[:3]:
             out.findings.append(
                 {

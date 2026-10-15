@@ -497,6 +497,7 @@ class InspectorAgent(LoompaAgent):
             shots_dir=shots_dir(self.ctx.slug, state.story_id),
             threshold=self.ctx.config.design.diff_threshold,
             ux=UXAgent(self.ctx),
+            blocks=self.ctx.config.design.vision_blocks,
         )
         self.ctx.emit(
             "inspector.design",

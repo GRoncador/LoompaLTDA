@@ -223,6 +223,10 @@ def run(
 
         if on_battery():
             console.print(f"[yellow]![/yellow] {BATTERY_WARNING}")
+        from loompa.llm.vision_catalog import NO_VISION, lacks_vision
+
+        if lacks_vision(f.config):
+            console.print(f"[yellow]![/yellow] {NO_VISION}")
     running = SprintBoard(ctx.store, f.slug).running()
     waiting = len(ctx.store.list_stories(f.slug, stage=Stage.BACKLOG))
     if running is not None:  # one sprint at a time (ADR-0018): the backlog waits for the next

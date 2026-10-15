@@ -418,9 +418,18 @@ export interface ImagesSettings { draft: string[]; final: string[]; final_ceilin
 export interface ImagePick { id: string; name: string; price: number; elo: number; edit_elo: number | null; value: number; references: number }
 export interface ImageSuggestion { draft: ImagePick[]; final: ImagePick[]; fetched_at?: number; note: string; attribution: string }
 
+/** The vision slot's suggestion: the factory's vision bench when it ran, else AA's general index
+ * per price among the models that take images (it does not measure reading a screen). */
+export interface VisionPick {
+  openrouter_id: string; name: string; price_in: number; price_out: number | null;
+  aa_index: number | null; value: number | null; configured: boolean;
+  bench: { accuracy: number; correct: number; cases: number; invented: number; cost_per_case_usd: number; at?: string } | null;
+}
+export interface VisionSuggestion { basis: "bench" | "aa_index"; note: string; attribution: string; picks: VisionPick[]; considered: number; sees: boolean }
+
 export interface Settings {
   factory?: { name: string; kind: FactoryKind; kinds: { key: FactoryKind; label: string; hint: string }[] };
-  design?: { gate: DesignGate; diff_threshold: number; figma_token_env: string; figma_key: { configured: boolean; label?: string }; vision: Candidate[]; images: ImagesSettings };
+  design?: { gate: DesignGate; diff_threshold: number; figma_token_env: string; figma_key: { configured: boolean; label?: string }; vision: Candidate[]; vision_blocks?: boolean; images: ImagesSettings };
   providers: ProviderInfo[];
   models?: { tier1_ceiling: number; tier2_floor: number; clusters_enabled: boolean; default_route?: "auto" | "openrouter" };
   tiers: Record<string, Candidate[]>;
@@ -451,6 +460,7 @@ export interface SettingsPatch {
   factory_kind?: FactoryKind;
   design_gate?: DesignGate;
   vision?: Candidate[];
+  vision_blocks?: boolean;
   figma_key?: string;
   clear_figma_key?: boolean;
   images?: Partial<ImagesSettings>;

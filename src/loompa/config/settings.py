@@ -110,6 +110,7 @@ def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
             "figma_token_env": config.design.figma_token_env,
             "figma_key": secrets.status(config.design.figma_token_env),
             "vision": [c.model_dump() for c in config.models.vision],
+            "vision_blocks": config.design.vision_blocks,
             "images": config.design.images.model_dump(),
         },
         "providers": providers,
@@ -208,6 +209,7 @@ class SettingsPatch(BaseModel):
     factory_kind: str | None = None  # "personal" | "commercial" (16.1)
     design_gate: Literal["auto", "full", "light", "off"] | None = None  # ADR-0039
     vision: list[ModelCandidate] | None = None  # the models that look at pictures (15.1)
+    vision_blocks: bool | None = None  # a deviation the vision model sees fails the story
     figma_key: str | None = None  # written to the secrets file, never to config (15.9)
     clear_figma_key: bool = False
     images: dict[str, Any] | None = None  # the Image cluster's slots (15.13)
@@ -244,6 +246,13 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
         if [c.model_dump() for c in vision] != [c.model_dump() for c in config.models.vision]:
             config.models.vision = vision
             notes.append("modelos com visão atualizados")
+    if patch.vision_blocks is not None and patch.vision_blocks != config.design.vision_blocks:
+        config.design.vision_blocks = patch.vision_blocks
+        notes.append(
+            "desvio de tela visto pelo modelo reprova a história"
+            if patch.vision_blocks
+            else "desvio de tela visto pelo modelo vira aviso, sem reprovar"
+        )
     if patch.images is not None:
         from loompa.config.schema import ImagesConfig
 

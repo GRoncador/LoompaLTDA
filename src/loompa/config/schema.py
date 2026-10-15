@@ -778,6 +778,10 @@ class DesignConfig(BaseModel):
     # A built page whose picture differs from the approved one by more than this share of pixels
     # (after both are shrunk, see `loompa.design.compare`) is looked at by a model with vision.
     diff_threshold: float = Field(0.12, ge=0, le=1)
+    # Whether the vision model's "the built page deviates from the approved screen" fails the
+    # story. Off, it is a finding for the founder at delivery: the founder's choice for the first
+    # sprint with vision (15/10), to see how often the model is right before it can send work back.
+    vision_blocks: bool = False
     # The Figma personal token's environment variable (15.9): read only, never written to config.
     figma_token_env: str = "FIGMA_TOKEN"
     images: ImagesConfig = Field(default_factory=ImagesConfig)

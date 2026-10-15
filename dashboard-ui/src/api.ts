@@ -1,6 +1,6 @@
 import type { AASuggestion, AvailableDTO, FactoryFinding, FactoryScan, ProductFinding } from "./types";
 import type { TraceDetail, TraceOutline } from "./types";
-import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, PreviewView, ProductView, PublishView, StoryDesign } from "./types";
+import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, PreviewView, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
 import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
 
 /** The backend did not answer at all (terminal closed, server stopped, network down). */
@@ -102,6 +102,7 @@ export const api = {
   /** The sprint's report (8.2): saved once it ended, measured as of now while it runs. */
   sprintReport: (slug: string, id: string) => req<SprintReport>(`/api/factories/${slug}/sprints/${id}/report`),
   report: (slug: string) => req<Message>(`/api/factories/${slug}/report`, { method: "POST" }),
+  visionSuggest: (slug: string) => req<VisionSuggestion>(`/api/factories/${slug}/vision/suggest`),
   imageSuggest: (slug: string, refresh = false) => req<ImageSuggestion>(`/api/factories/${slug}/images/suggest${refresh ? "?refresh=true" : "?cached=true"}`),
   growth: (slug: string) => req<GrowthView>(`/api/factories/${slug}/growth`),
   publish: (slug: string) => req<PublishView>(`/api/factories/${slug}/publish`),

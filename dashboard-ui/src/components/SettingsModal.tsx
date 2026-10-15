@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import type { AAPick, AASuggestion, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
+import type { AAPick, AASuggestion, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
 import { KindPicker } from "./KindPicker";
 import { Modal } from "./Modal";
 import { PROVIDER_NAMES, ProviderBadge, ProviderIcon, cleanModelName, cleanModelId } from "./ProviderIcon";
@@ -59,19 +59,15 @@ const GATE_OPTIONS: { key: DesignGate; title: string; note: string }[] = [
 function FactoryPanel({ s, onSave }: { s: Settings; onSave: (p: SettingsPatch) => Promise<void> }) {
   const [kind, setKind] = useState<FactoryKind>(s.factory?.kind ?? "personal");
   const [gate, setGate] = useState<DesignGate>(s.design?.gate ?? "auto");
-  const [vision, setVision] = useState((s.design?.vision ?? []).map((c) => `${c.provider}/${c.model}`).join("\n"));
+  const [visionBlocks, setVisionBlocks] = useState(Boolean(s.design?.vision_blocks));
   const [figma, setFigma] = useState("");
   const [logo, setLogo] = useState<ImagesSettings["logo"]>(s.design?.images?.logo ?? "auto");
   useEffect(() => {
     setKind(s.factory?.kind ?? "personal");
     setLogo(s.design?.images?.logo ?? "auto");
     setGate(s.design?.gate ?? "auto");
-    setVision((s.design?.vision ?? []).map((c) => `${c.provider}/${c.model}`).join("\n"));
+    setVisionBlocks(Boolean(s.design?.vision_blocks));
   }, [s]);
-  const visionList = (): Candidate[] => vision.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-    const i = l.indexOf("/");
-    return { provider: l.slice(0, i), model: l.slice(i + 1) } as Candidate;
-  });
   return (
     <div className="max-w-3xl space-y-4">
       <KindPicker value={kind} onChange={setKind} />
@@ -93,17 +89,18 @@ function FactoryPanel({ s, onSave }: { s: Settings; onSave: (p: SettingsPatch) =
         </select>
         <span className="mt-0.5 block text-[11px] text-slate-500">Os modelos que desenham ficam no cluster Imagem, em Modelos e papéis.</span>
       </label>
-      <label className="block text-xs text-slate-400">
-        Modelos com visão (um por linha, provedor/modelo)
-        <textarea className={`${input} mt-1 font-mono`} rows={2} value={vision} onChange={(e) => setVision(e.target.value)} placeholder="openrouter/google/gemini-…" />
-        <span className="mt-0.5 block text-[11px] text-slate-500">Usados quando um Loompa precisa olhar imagens: o UX revisando as próprias telas e comparando o produto com as aprovadas. Vazio: essas olhadas ficam de fora.</span>
+      <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-400">
+        <input type="checkbox" className="mt-0.5" checked={visionBlocks} onChange={(e) => setVisionBlocks(e.target.checked)} />
+        <span>Desvio de tela visto pelo modelo de visão reprova a história
+          <span className="mt-0.5 block text-[11px] text-slate-500">Desligado: o desvio vira observação para você na entrega, sem mandar o trabalho de volta. Ligue quando confiar no modelo. Os modelos que leem imagem ficam no cluster Imagem, em Modelos e papéis ({(s.design?.vision ?? []).length ? `${s.design?.vision?.length} configurado(s)` : "nenhum configurado: a fábrica está sem visão"}).</span>
+        </span>
       </label>
       <label className="block text-xs text-slate-400">
         Token pessoal do Figma ({s.design?.figma_key?.configured ? "configurado" : "não configurado"})
         <input type="password" className={`${input} mt-1`} value={figma} onChange={(e) => setFigma(e.target.value)} placeholder="só leitura: baixar a imagem de um quadro a partir do link" />
       </label>
       <div className="text-right">
-        <button className="btn-primary" onClick={() => onSave({ factory_kind: kind, design_gate: gate, vision: visionList(), images: { logo }, ...(figma ? { figma_key: figma } : {}) }).then(() => setFigma(""))}>Salvar</button>
+        <button className="btn-primary" onClick={() => onSave({ factory_kind: kind, design_gate: gate, vision_blocks: visionBlocks, images: { logo }, ...(figma ? { figma_key: figma } : {}) }).then(() => setFigma(""))}>Salvar</button>
       </div>
     </div>
   );
@@ -121,12 +118,14 @@ const IMAGE_SLOTS = [
 type ImageSlot = (typeof IMAGE_SLOTS)[number]["key"];
 const MAX_MODELS_PER_SLOT = 4;
 
-function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling }: {
+function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, setVision }: {
   slug: string;
   slots: Record<ImageSlot, string[]>;
   setSlots: (s: Record<ImageSlot, string[]>) => void;
   ceiling: number;
   setCeiling: (v: number) => void;
+  vision: Candidate[];
+  setVision: (v: Candidate[]) => void;
 }) {
   const [sug, setSug] = useState<ImageSuggestion | null>(null);
   const [open, setOpen] = useState<ImageSlot | null>(null);
@@ -209,11 +208,90 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling }: {
           </div>
         );
       })}
+      <VisionSlot slug={slug} vision={vision} setVision={setVision} />
       <label className="flex items-center gap-2 text-[10px] text-slate-400">
         Teto por imagem na vaga final (US$)
         <input type="number" min={0} step={0.01} className="w-20 rounded border border-line bg-ink px-1 py-0 text-[11px] text-slate-200" value={ceiling} onChange={(e) => setCeiling(Number(e.target.value))} />
       </label>
       <datalist id="image-models">{Object.values(known).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</datalist>
+    </div>
+  );
+}
+
+/** The Image cluster's reading slot: the models that look at pictures (the UX checking its own
+ * screens and comparing the built page with the approved one, the Designer picking a draft).
+ * Text models billed per token, so the suggestion has its own table. */
+function VisionSlot({ slug, vision, setVision }: { slug: string; vision: Candidate[]; setVision: (v: Candidate[]) => void }) {
+  const [sug, setSug] = useState<VisionSuggestion | null>(null);
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState("");
+  useEffect(() => { api.visionSuggest(slug).then(setSug).catch(() => {}); }, [slug]);
+  const known = useMemo(() => Object.fromEntries((sug?.picks ?? []).map((p) => [p.openrouter_id, p])), [sug]);
+  const write = (list: Candidate[]) => setVision(list.slice(0, MAX_MODELS_PER_SLOT));
+  const add = (id: string, first = false) => {
+    const clean = id.trim(); if (!clean) return;
+    const slash = clean.indexOf("/");
+    const cand: Candidate = clean.startsWith("openrouter/") ? { provider: "openrouter", model: clean.slice(11) } : slash > 0 && !clean.includes("/", slash + 1) ? { provider: "openrouter", model: clean } : { provider: clean.slice(0, slash), model: clean.slice(slash + 1) };
+    const rest = vision.filter((c) => c.model !== cand.model);
+    write(first ? [cand, ...rest] : [...rest, cand]);
+  };
+  const move = (i: number, d: number) => { const l = [...vision]; const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; write(l); };
+  return (
+    <div className="space-y-1.5 rounded-md border border-line/60 bg-raised-hover p-2">
+      <div className="flex items-center justify-between">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 text-[10px] font-semibold text-emerald-300">Leitura</span>
+          <span className="truncate text-[10px] text-slate-400">Olhar telas e imagens · UX, Inspector e Designer</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button type="button" className="btn-ghost px-1 py-0 text-[11px]" title="Sugestões para a vaga de leitura de imagem" onClick={() => setOpen(!open)}><Icon name="lightbulb" className="h-3.5 w-3.5" /></button>
+          <span className="font-mono text-[9px] text-slate-500">{vision.length}/{MAX_MODELS_PER_SLOT}</span>
+        </div>
+      </div>
+      {vision.length === 0 && <div className="rounded border border-amber-800/60 bg-amber-950/30 px-1.5 py-1 text-[10px] text-amber-300">A fábrica está sem visão: o UX não olha as próprias telas e ninguém compara a página construída com a aprovada por imagem. A conferência em código continua.</div>}
+      {vision.map((c, i) => {
+        const info = known[c.model];
+        return (
+          <div key={`${c.provider}/${c.model}`} className="flex min-w-0 items-center gap-1.5 rounded border border-line/60 bg-panel p-1.5">
+            <span className="w-3 flex-shrink-0 font-mono text-[10px] text-slate-500">{i + 1}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-emerald-300" title={`${c.provider}/${c.model}`}>{info?.name ?? c.model}</span>
+            {info?.bench && <span className="flex-shrink-0 font-mono text-[10px] text-slate-400">acertou {info.bench.correct}/{info.bench.cases}</span>}
+            <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={i === 0} title="Subir" onClick={() => move(i, -1)}>↑</button>
+            <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={i === vision.length - 1} title="Descer (reserva)" onClick={() => move(i, 1)}>↓</button>
+            <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-rose-400 hover:text-rose-200" title="Remover" onClick={() => write(vision.filter((_, j) => j !== i))}><Icon name="x" className="h-3 w-3" /></button>
+          </div>
+        );
+      })}
+      {vision.length < MAX_MODELS_PER_SLOT && (
+        <div className="flex gap-1">
+          <input className="min-w-0 flex-1 rounded border border-line bg-ink px-1.5 py-0.5 font-mono text-[11px] text-slate-200" placeholder="id na OpenRouter, ex.: google/gemini-…" list="vision-models"
+            value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { add(adding); setAdding(""); } }} />
+          <button type="button" className="btn-ghost px-1.5 py-0 text-[10px] text-brand" onClick={() => { add(adding); setAdding(""); }}>+ modelo</button>
+        </div>
+      )}
+      {open && (
+        <div className="space-y-1 rounded border border-brand/40 bg-panel p-1.5">
+          <div className="text-[10px] text-slate-400">Sugestão · {sug?.basis === "bench" ? "bancada de visão da fábrica" : "índice geral da Artificial Analysis por preço"}</div>
+          {sug?.note && <p className="text-[10px] text-amber-300">{sug.note}</p>}
+          {!sug || sug.picks.length === 0 ? <p className="text-[10px] text-slate-500">Sem modelos com preço e nota: atualize as listas na aba Benchmark de modelos.</p> : (
+            <table className="w-full text-[11px]">
+              <thead className="text-slate-500"><tr><th className="text-left font-normal">modelo</th><th className="font-normal">US$/mi entrada · saída</th><th className="font-normal">{sug.basis === "bench" ? "acertos" : "índice AA"}</th><th /></tr></thead>
+              <tbody>
+                {sug.picks.slice(0, 6).map((m) => (
+                  <tr key={m.openrouter_id} className="border-t border-line/40">
+                    <td className="py-0.5 text-slate-300" title={m.openrouter_id}>{m.name}</td>
+                    <td className="text-center tabular-nums">{m.price_in.toFixed(2)} · {m.price_out != null ? m.price_out.toFixed(2) : "—"}</td>
+                    <td className="text-center tabular-nums">{m.bench ? `${m.bench.correct}/${m.bench.cases}` : m.aa_index ?? "—"}</td>
+                    <td className="text-right"><button type="button" className="text-brand hover:underline" onClick={() => { add(m.openrouter_id, true); setOpen(false); }}>usar</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {sug && <p className="text-[9px] text-slate-500">{sug.attribution}</p>}
+        </div>
+      )}
+      <datalist id="vision-models">{(sug?.picks ?? []).map((p) => <option key={p.openrouter_id} value={p.openrouter_id}>{p.name}</option>)}</datalist>
     </div>
   );
 }
@@ -940,6 +1018,7 @@ function ModelsPanel({
   const imageSlotsOf = (x: Settings) => ({ draft: x.design?.images?.draft ?? [], final: x.design?.images?.final ?? [] });
   const [imageSlots, setImageSlots] = useState<Record<ImageSlot, string[]>>(imageSlotsOf(s));
   const [imageCeiling, setImageCeiling] = useState(s.design?.images?.final_ceiling_usd ?? 0.15);
+  const [visionSlots, setVisionSlots] = useState<Candidate[]>(s.design?.vision ?? []);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncNote, setSyncNote] = useState<string | null>(null);
@@ -966,6 +1045,7 @@ function ModelsPanel({
     setDefaultRoute(s.models?.default_route ?? "auto");
     setImageSlots(imageSlotsOf(s));
     setImageCeiling(s.design?.images?.final_ceiling_usd ?? 0.15);
+    setVisionSlots(s.design?.vision ?? []);
   }, [s]);
 
   /** The maker that also serves an OpenRouter id with its own API, keyed or not (plan 9.6). */
@@ -1046,7 +1126,8 @@ function ModelsPanel({
     clustersEnabled !== (s.models?.clusters_enabled ?? true) ||
     defaultRoute !== (s.models?.default_route ?? "auto") ||
     JSON.stringify(imageSlots) !== JSON.stringify(imageSlotsOf(s)) ||
-    imageCeiling !== (s.design?.images?.final_ceiling_usd ?? 0.15);
+    imageCeiling !== (s.design?.images?.final_ceiling_usd ?? 0.15) ||
+    JSON.stringify(visionSlots) !== JSON.stringify(s.design?.vision ?? []);
 
   const runSync = async (forceRefresh: boolean) => {
     if (!openrouterReady) { setSyncError(NO_OPENROUTER_HINT); setSyncNote(null); return; }
@@ -1125,6 +1206,7 @@ function ModelsPanel({
       clusters_enabled: clustersEnabled,
       default_route: defaultRoute,
       images: { ...imageSlots, final_ceiling_usd: imageCeiling },
+      vision: visionSlots,
     });
 
   return (
@@ -1464,7 +1546,7 @@ function ModelsPanel({
             </div>
           </div>
         ))}
-        <ImageClusterCard slug={slug} slots={imageSlots} setSlots={setImageSlots} ceiling={imageCeiling} setCeiling={setImageCeiling} />
+        <ImageClusterCard slug={slug} slots={imageSlots} setSlots={setImageSlots} ceiling={imageCeiling} setCeiling={setImageCeiling} vision={visionSlots} setVision={setVisionSlots} />
       </div>
 
       {/* ------------------------------------------------------------ roles */}
