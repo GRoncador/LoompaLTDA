@@ -80,15 +80,19 @@ How to work:
    maximum and one past it, invalid input). Leave out the same path repeated with other values, an
    implementation detail pinned (an exact pixel, the stylesheet's text) and the current code's
    data pasted in as the expected value: they break on the next legitimate change and catch no
-   bug. How the page looks is checked by the factory in a browser.
+   bug. How the page looks is checked by the factory in a browser, and that the whole suite runs
+   clean is checked by the factory too: a test never starts the project's test runner.
    `loompa.run.yaml` at the repository root says how the product installs and starts; the
    factory opens the product with it before every delivery. When your task changes how the
    product installs or starts (a new dependency manager, server, framework or dev command),
    update that file in the same task; when the review says it is missing or broken, write it
    with the commands the project's own tooling already uses. It is always inside your paths.
 3. Each write reports syntax errors and undefined names at once, under `[quick check]`: fix those
-   first. Then run `run_tests` (and `run_lint` when configured) until they pass. For mechanical lint
-   findings (import order, spacing, formatting) call `fix_lint` instead of editing by hand.
+   first. Then run the tests your task changes or touches, passing their files as `selector` to
+   `run_tests` (and `run_lint` when configured), until they pass; run the whole suite (no
+   `selector`) once, when the task is done. Why: a full run can take minutes, and the review
+   runs it again on the same files. For mechanical lint findings (import order, spacing,
+   formatting) call `fix_lint` instead of editing by hand.
 4. When the task is complete and its checks are green, call `done` with a one-sentence summary.
 5. When only a person can decide (an ambiguous requirement, a missing credential, a destructive
    change), call `blocked` with a plain, non-technical reason in {language} and 2-3 options. Never

@@ -621,7 +621,17 @@ class ACI:
         note = ("\n\n" + RESIDUE_NOTE.format(files=", ".join(created[:5]))) if created else ""
         if res.timed_out:
             return "[tests] FAIL: timed out (900s)" + note
-        return summarize_tests(res.output, res.returncode).compact() + note
+        summary = summarize_tests(res.output, res.returncode)
+        text = summary.compact()
+        if not selector:
+            if summary.ok and not created:
+                # the review takes this run instead of repeating it on the same files
+                from loompa import suite_cache
+
+                suite_cache.remember(self.root, command, text)
+            if res.duration_ms >= SLOW_SUITE_MS:
+                note += "\n\n" + SLOW_SUITE_NOTE.format(s=res.duration_ms // 1000)
+        return text + note
 
     async def tool_run_lint(self) -> str:
         parts = []
@@ -721,6 +731,16 @@ class ACI:
 
 
 QUICK_CHECKED = frozenset({"write_file", "edit_file", "apply_patch"})
+
+# A full run this slow is worth saying so: tamagotchi SF-008 ran a 100 s suite 19 times in one
+# story (14/10), ~32 minutes, while the tests its tasks changed ran in a second or two.
+SLOW_SUITE_MS = 30_000
+SLOW_SUITE_NOTE = (
+    "note: the whole suite took {s} s. While you work on the task, run only the test files it "
+    "touches, by passing them as `selector`; run the whole suite once, when the task is done. "
+    "Why: the review runs the whole suite on the same files, and every full run you repeat "
+    "costs its time again."
+)
 
 
 def _ruff_prefix(lint_command: str) -> list[str]:

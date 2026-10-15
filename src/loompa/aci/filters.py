@@ -107,6 +107,32 @@ def summarize_tests(output: str, returncode: int, *, cwd_prefix: str = "") -> Co
     return summary
 
 
+_TAP_TOP = re.compile(r"^(?:not )?ok \d+ - (.+?)\s*$")
+_TAP_DURATION = re.compile(r"^\s+duration_ms: ([\d.]+)")
+_PYTEST_SLOW = re.compile(r"^([\d.]+)s (?:call|setup|teardown)\s+(\S+)", re.M)
+
+
+def slowest_tests(output: str, limit: int = 5) -> list[tuple[str, float]]:
+    """(name, seconds) of the slowest top-level tests a run reports, slowest first: the
+    top-level entries of a TAP run with their `duration_ms`, or pytest's `--durations` table.
+    [] when the output says neither."""
+    text = _strip_ansi(output)
+    found: list[tuple[str, float]] = []
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        m = _TAP_TOP.match(line)
+        if not m:
+            continue
+        for nxt in lines[i + 1 : i + 6]:
+            d = _TAP_DURATION.match(nxt)
+            if d:
+                found.append((m.group(1), float(d.group(1)) / 1000))
+                break
+    if not found:
+        found = [(name, float(sec)) for sec, name in _PYTEST_SLOW.findall(text)]
+    return sorted(found, key=lambda x: -x[1])[:limit]
+
+
 _TAP_COUNT = re.compile(r"^# (pass|fail|skipped|cancelled|tests) (\d+)\s*$", re.M)
 _TAP_NOT_OK = re.compile(r"^(\s*)not ok \d+ - (.+?)\s*$")
 

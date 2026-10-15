@@ -61,7 +61,7 @@ Plan in this order:
    file does not define.
 3. Tasks. 2-8 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str, "complexity": str}}: the task names the
-   exact files it touches, `verify` the check that proves it done (a test, a command), and
+   exact files it touches, `verify` the check that proves it done (the task's own test file run alone: the factory runs the whole suite at review, and no test may start the test runner itself), and
    `complexity` is "SIMPLE", "STANDARD" or "COMPLEX" (ADR-0053 §3). A task that touches a schema,
    a migration or a public contract is COMPLEX; a task with no file is not SIMPLE. A task is what the
    Worker finishes in one run of a few dozen tool calls: one concern, a few files. A change that
@@ -137,7 +137,7 @@ Plan in this order:
    `loompa.run.yaml` (the root file the factory opens the product with) and update it.
 3. Tasks. 1-3 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str, "complexity": str}}: the task names the exact files it
-   touches, `verify` the check that proves it done (a test, a command), and `complexity` is "SIMPLE", "STANDARD" or "COMPLEX" (ADR-0053 §3).
+   touches, `verify` the check that proves it done (the task's own test file run alone: the factory runs the whole suite at review, and no test may start the test runner itself), and `complexity` is "SIMPLE", "STANDARD" or "COMPLEX" (ADR-0053 §3).
    Tests: new tests for this story go in a new test file of its own, next to the existing ones,
    named after what it tests and so the test runner finds it,
    never appended to an existing test file; an existing one changes only where its own tests

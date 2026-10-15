@@ -17,7 +17,9 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from loompa import suite_cache
 from loompa.aci import run_command, summarize_lint, summarize_tests, summarize_typecheck
+from loompa.aci.filters import slowest_tests
 from loompa.agents.base import AgentResult, LoompaAgent, founder_guidance
 from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY, CRITERIA_REVIEW_KEY
 from loompa.callers import callers_of_diff
@@ -164,6 +166,28 @@ def shots_dir(slug: str, story_id: str) -> Path:
     return hub_home() / "shots" / slug / story_id
 
 
+# A story that makes the suite this much slower than on the base gets a finding: tamagotchi's
+# suite took 100 s where its code needed 2 s, after four stories each added a test that ran the
+# suite again, and no gate ever said the suite got slower (14/10).
+SLOWER_BY_S = 10
+SLOWER_RATIO = 1.5
+
+
+def slower_suite(state: StoryState, seconds: int, output: str) -> str:
+    """A TEST finding when the story's run is clearly slower than the base's, naming the
+    slowest top-level tests a TAP run reports; "" otherwise."""
+    base = (state.extra.get("baseline") or {}).get("seconds")
+    if not isinstance(base, int) or seconds < base + SLOWER_BY_S or seconds < base * SLOWER_RATIO:
+        return ""
+    slowest = slowest_tests(output)
+    names = "; ".join(f"{name[:60]} ({s:.0f} s)" for name, s in slowest[:3])
+    return (
+        f"the test suite took {seconds} s with this story against {base} s on the base"
+        + (f"; slowest: {names}" if names else "")
+        + ". A test that waits, starts a server or runs other tests costs this in every later run"
+    )
+
+
 class InspectorAgent(LoompaAgent):
     role = "inspector"
     display = "Inspector Loompa"
@@ -205,6 +229,7 @@ class InspectorAgent(LoompaAgent):
         tests = test_command_for(q.test_command, where)
         if tests:
             res = await run_command(tests, where, timeout=900)
+            out["seconds"] = res.duration_ms // 1000
             summary = summarize_tests(res.output, res.returncode)
             out["tests_ok"] = summary.ok and not res.timed_out
             out["failing"] = sorted({f.name for f in summary.failures})
@@ -225,11 +250,23 @@ class InspectorAgent(LoompaAgent):
         failing: list[dict[str, str]] = []
         residue: list[str] = []
         tests = test_command_for(q.test_command, wt.path)
-        if tests:
+        suite_slower = ""
+        reused = suite_cache.recall(wt.path, tests) if tests else None
+        if reused:
+            # the Worker's last full run was green on exactly these files: the same run again
+            # would only cost its time (tamagotchi SF-008: 19 + 3 runs of a 100 s suite)
+            parts.append(reused + "\n  (the Worker's full run on these same files)")
+            self.ctx.emit("inspector.tests", story_id=state.story_id, agent=self.name, ok=True, reused=True)
+        elif tests:
             before = new_files(wt.path)
             res = await run_command(tests, wt.path, timeout=900)
             residue = run_residue(before, new_files(wt.path))
             summary = summarize_tests(res.output, res.returncode)
+            if summary.ok and not res.timed_out and not residue:
+                suite_cache.remember(wt.path, tests, summary.compact())
+            slower = slower_suite(state, res.duration_ms // 1000, res.output)
+            if slower:
+                suite_slower = slower
             if res.timed_out:
                 ok = False
                 parts.append("[tests] FAIL: timed out")
@@ -380,7 +417,12 @@ class InspectorAgent(LoompaAgent):
         failed: list[dict] = []
         findings: list[dict[str, str]] = []
         if ok and judge:
-            findings = _numbered([*weak_tests(full_diff), *design.findings])
+            slow = (
+                [{"severity": "medium", "prefix": "TEST", "text": suite_slower}]
+                if suite_slower
+                else []
+            )
+            findings = _numbered([*weak_tests(full_diff), *design.findings, *slow])
         if ok and judge and state.acceptance and not self.ctx.dry_run:
             judge = await self._judge(state, wt, "\n".join(parts), full_diff)
             failed = [c for c in judge.get("criteria", []) if not c.get("pass")]

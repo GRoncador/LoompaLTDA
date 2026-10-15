@@ -107,6 +107,14 @@ _CONFLICT = re.compile(r"^(<{7} |>{7} )")  # a bare ======= is also a Markdown u
 _TODO = re.compile(r"(#|//|/\*|<!--)\s*(TODO|FIXME|XXX|HACK)\b")
 _DEBUG_PRINT = re.compile(r"\bprint\(.*\b(debug|DEBUG|Debug)\b")
 _CONSOLE_LOG = re.compile(r"\bconsole\.(log|debug)\(")
+# A test that starts the project's test runner runs the suite inside the suite: in tamagotchi
+# (14/10) four such files held 22 of 1128 tests and 98% of the time (100 s against 2 s without
+# them), repeated in every run of every task. That the suite runs clean is the factory's check.
+_RUNS_SUITE = re.compile(
+    r"""['"]--test['"]|['"](?:-m['"]\s*,\s*['"])?pytest['"]|"""
+    r"""(?:spawn|exec|execFile|execSync|spawnSync|Popen|subprocess\.\w+|run_command)\W.*"""
+    r"""(?:\bnode\s+--test\b|\bnpm\s+(?:run\s+)?test\b|\bpytest\b|\bjest\b|\bvitest\b)"""
+)
 
 
 @dataclass(frozen=True)
@@ -330,6 +338,14 @@ def scan_diff(diff: str, allowed: list[str] | None = None) -> list[HygieneIssue]
                     "a test reads the factory's records under .loompa/, which never reach the "
                     "base with the story: it passes here and fails after the merge. Test what the "
                     f"product does instead: `{text.strip()[:80]}`",
+                )
+            if test and _RUNS_SUITE.search(text):
+                add(
+                    "runs_suite",
+                    True,
+                    "a test starts the project's test runner, so the suite runs inside the suite "
+                    "and every run pays for it again; that the suite runs clean is checked by the "
+                    f"factory. Test the code itself instead: `{text.strip()[:80]}`",
                 )
             if _CONFLICT.match(text):
                 add("conflict_marker", True, "merge conflict marker left in the file")
