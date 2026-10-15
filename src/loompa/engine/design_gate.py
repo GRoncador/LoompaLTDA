@@ -261,6 +261,11 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
 
     ensure_gitignore(ctx.root)
     d = _progress(state)
+    if d.get("approved") and approved_manifest(ctx.root, state.story_id):
+        # screens the founder approved stay approved when the spec is written again (records to
+        # spec, a compliance round): tamagotchi SF-008 (14/10) asked for the same screens twice
+        ctx.emit("design.kept", story_id=state.story_id, round=d["approved"])
+        return goto(state, state.next_phase("design_review") or "plan")
     if not load_tokens(ctx.root):
         owner = base_owner(ctx, state.story_id)
         if owner:

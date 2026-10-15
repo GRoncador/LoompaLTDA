@@ -1715,13 +1715,33 @@ async def climb(
     if state.attempts_tier1 < tier1_limit:
         ctx.emit("story.retry", story_id=state.story_id, tier="tier1", attempt=state.attempts_tier1)
         return goto(state, "dev")
+    conflict = checks_in_conflict(state.failure_history)
     return await block(
         ctx,
         state,
         BlockedReason.PERSISTENT_FAILURE,
-        failure,
+        (conflict + "\n\n" if conflict else "") + failure,
         resume="dev",
-        executive=executive,
+        executive=(f"{conflict}\n\n{executive}" if conflict else executive),
+    )
+
+
+_CHECK = re.compile(r"^\[([\w:-]+)\] FAIL", re.M)
+
+
+def checks_in_conflict(history: list[str]) -> str:
+    """When the last two tries failed different checks, each fix broke the other rule: say so,
+    for the founder to decide which wins. tamagotchi SF-008 (14/10): one try failed a spec
+    criterion for using the token colour, the next failed the colour check for using the
+    criterion's colour, and the question offered only "try again"."""
+    tries = [set(_CHECK.findall(h)) for h in history[-2:]]
+    if len(tries) < 2 or not tries[0] or not tries[1] or tries[0] & tries[1]:
+        return ""
+    before, after = ", ".join(sorted(tries[0])), ", ".join(sorted(tries[1]))
+    return (
+        f"The last two tries failed different checks: first {before}, then {after}. Fixing one "
+        "broke the other, so another try will not settle it: the founder decides which "
+        "requirement wins, or changes one of them (a free-text answer)."
     )
 
 

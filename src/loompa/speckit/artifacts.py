@@ -256,8 +256,20 @@ def render_risk(
     )
 
 
+# The model numbering its own task inside the text, after the tag or not: "T2 — Consolidar",
+# "T1 (feat:): criar", "[STANDARD] T2 — ..." came out as "T2: [STANDARD] T2 — ..." (tamagotchi
+# S-105, S-079, 13/10), and a renumbered checklist then named two different tasks T2.
+_SELF_NUMBER = re.compile(
+    r"^(\s*(?:\[(?:SIMPLE|STANDARD|COMPLEX)\]\s*)?)T\d+\s*(?:\(\w+:?\)\s*:?|[:.\-—–])\s*"
+)
+
+
+def strip_self_number(task: str) -> str:
+    return _SELF_NUMBER.sub(r"\1", task, count=1)
+
+
 def render_tasks(*, story_id: str, title: str, tasks: list[str]) -> str:
-    lines = [f"- [ ] T{i + 1}: {t}" for i, t in enumerate(tasks)]
+    lines = [f"- [ ] T{i + 1}: {strip_self_number(t)}" for i, t in enumerate(tasks)]
     return _template("tasks.md").format(story_id=story_id, title=title, tasks="\n".join(lines))
 
 

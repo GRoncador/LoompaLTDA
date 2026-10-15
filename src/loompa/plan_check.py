@@ -237,8 +237,9 @@ def tests_appended_to_long_files(root: Path, tasks: list[str]) -> list[str]:
                 if lines > LONG_TEST_FILE:
                     out.append(
                         f"task {i} adds tests to {rel}, already {lines} lines long: put this "
-                        "story's new tests in a new test file of its own, next to it and named "
-                        "so the test runner finds it"
+                        "story's new tests in the story's one new test file (create it next to "
+                        "this one, named so the test runner finds it, if the plan has none yet; "
+                        "never a second new test file)"
                     )
     return list(dict.fromkeys(out))
 
@@ -272,7 +273,8 @@ def new_test_files(root: Path, tasks: list[str]) -> list[str]:
     return [
         f"the plan creates {len(found)} new test files ({', '.join(found[:5])}): a story's new "
         "tests go in one test file of its own, with setup other files share in a helper module "
-        "(ADR-0030); put them in one file"
+        "(ADR-0030); put them in one file, also the tests a task meant to add to a long "
+        "existing test file"
     ]
 
 

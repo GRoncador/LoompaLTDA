@@ -33,6 +33,7 @@ from loompa.speckit.artifacts import (
     SPEC_FOR_REVIEW,
     TaskItem,
     fit_sections,
+    strip_self_number,
 )
 from loompa.stack_check import STACK_KEY, STACK_STATES
 
@@ -821,7 +822,7 @@ class ArchitectAgent(LoompaAgent):
             if f not in state.allowed_paths and not f.removeprefix("./").startswith(".loompa/")
         ]
         tasks = [
-            TASK_PREFIX.sub("", t)
+            strip_self_number(TASK_PREFIX.sub("", t))
             + (LOOMPA_NOTE if ".loompa/" in t and LOOMPA_NOTE not in t else "")
             for t in self._list(data, "tasks")[:3]
         ]

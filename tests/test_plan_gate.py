@@ -129,7 +129,8 @@ def test_new_tests_appended_to_a_long_test_file_are_a_problem(tmp_path: Path):
     )
     assert report.problems == [
         "task 1 adds tests to tests/casca.test.js, already 900 lines long: put this story's new "
-        "tests in a new test file of its own, next to it and named so the test runner finds it"
+        "tests in the story's one new test file (create it next to this one, named so the test "
+        "runner finds it, if the plan has none yet; never a second new test file)"
     ]
 
 
@@ -446,7 +447,8 @@ def test_a_story_plans_one_new_test_file(tmp_path: Path):
     assert new_test_files(root, [SB001_T1]) == [
         "the plan creates 2 new test files (tests/sw_fechamento.test.js, "
         "tests/sw_nome_cache_vigente.test.js): a story's new tests go in one test file of its own, "
-        "with setup other files share in a helper module (ADR-0030); put them in one file"
+        "with setup other files share in a helper module (ADR-0030); put them in one file, also "
+        "the tests a task meant to add to a long existing test file"
     ]
     one = "Criar tests/helpers/pre_cache.js e o teste novo tests/sw_cache.test.js; ajustar tests/index_pwa.test.js"
     assert new_test_files(root, [one]) == []

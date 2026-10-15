@@ -354,3 +354,16 @@ async def test_local_failure_escalates_on_the_same_branch_without_a_replan():
     out = await climb(ctx, state, "[design] FAIL", executive="x", plan_suspect=False)
     assert out.current_tier == "tier1" and "story.escalated" in seen
     assert "story.replanned" not in seen and out.phase == "dev"
+
+
+def test_two_tries_failing_different_checks_are_named_as_a_conflict():
+    """tamagotchi SF-008 (14/10): the criterion failed when the token was used, the colour check
+    when the criterion's colour was, and the founder was offered only "try again"."""
+    from loompa.engine.graph import checks_in_conflict
+
+    a = "[node:test] PASS (1128 passed)\n[acceptance] FAIL\n- CA26 ..."
+    b = "[node:test] PASS (1128 passed)\n[design] FAIL\n- estilo.css uses the colour #e4ddcb"
+    text = checks_in_conflict([a, b])
+    assert "first acceptance, then design" in text and "decides which" in text
+    assert checks_in_conflict([a, a]) == ""
+    assert checks_in_conflict([b]) == ""

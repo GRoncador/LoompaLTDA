@@ -615,3 +615,27 @@ def test_a_missing_picture_with_the_budget_spent_is_drawn_in_the_html():
     assert _PIECE_REF.findall('<img src="../../pieces/abertura-ovo-inteiro.png" alt="">') == [
         "../../pieces/abertura-ovo-inteiro.png"
     ]
+
+
+async def test_approved_screens_are_not_asked_again_when_the_spec_is_rewritten(tmp_path: Path):
+    """tamagotchi SF-008 (14/10): a records-to-spec round sent the story back through the design
+    gate and the founder approved the same screens a second time."""
+    from types import SimpleNamespace
+
+    from loompa.design import DesignPaths
+    from loompa.engine.design_gate import node_design
+    from loompa.engine.state import StoryState
+
+    folder = DesignPaths.of(tmp_path).approved("SF-008")
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text(json.dumps({"screens": []}))
+    seen: list[str] = []
+    ctx = SimpleNamespace(root=tmp_path, emit=lambda t, **k: seen.append(t))
+    state = StoryState(
+        story_id="SF-008",
+        title="t",
+        route=["spec", "design", "design_review", "plan", "dev"],
+        extra={DESIGN_KEY: {"approved": 3}},
+    )
+    out = await node_design(ctx, state)
+    assert out.phase == "plan" and seen == ["design.kept"]
