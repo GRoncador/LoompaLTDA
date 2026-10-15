@@ -732,3 +732,30 @@ async def test_the_po_judgment_beats_the_same_file_rule(factory: Factory):  # no
     assert again in (cycle, card)
     await ctx.aclose()
     await ctx2.aclose()
+
+
+def test_an_uncited_idea_a_card_already_carries_is_not_carded_twice():
+    """tamagotchi C-050 (14/10): the Product Owner carded an idea without citing its key, and
+    code added the idea again as a card of its own, a duplicate."""
+    from types import SimpleNamespace
+
+    from loompa.agents.product_owner import _split
+    from loompa.conversations import DraftItem
+
+    ideas = [
+        DraftItem(key="D1", title="Apelido do jogador exibido na tela"),
+        DraftItem(key="D2", title="Página Como jogar em texto"),
+    ]
+    data = {
+        "cards": [
+            {"title": "Apelido do jogador exibido na tela", "description": "Bom dia, Ana",
+             "kind": "feature", "ideas": []},
+            {"title": "Relatório do D1", "description": "ler o número", "kind": "docs",
+             "ideas": []},
+        ]
+    }  # fmt: skip
+    split, held = _split(data, SimpleNamespace(items=ideas), {})
+    titles = [c.title for c in split]
+    assert titles.count("Apelido do jogador exibido na tela") == 1
+    assert next(c for c in split if c.title.startswith("Apelido")).ideas == ["D1"]
+    assert "Página Como jogar em texto" in titles  # an idea no card carries still enters

@@ -1798,6 +1798,31 @@ def bring_dependencies(draft, cards: dict) -> list[str]:
     return said
 
 
+_STOP_WORDS = {
+    "para", "com", "que", "uma", "dos", "das", "pelo", "pela", "sem", "mais", "quando",
+    "the", "and", "for", "with", "from", "into", "this", "that",
+}  # fmt: skip
+
+
+def _stems(text: str) -> set[str]:
+    return {w[:5] for w in re.findall(r"[a-zà-ú]{4,}", text.lower()) if w not in _STOP_WORDS}
+
+
+def _covering_card(idea: DraftItem, split: list[DraftItem]) -> DraftItem | None:
+    """The card that already carries most of an idea's title words (half or more of them),
+    best first; None when none does."""
+    words = _stems(idea.title)
+    if len(words) < 2:
+        return None
+    best, score = None, 0.0
+    for card in split:
+        have = _stems(f"{card.title} {card.description}")
+        share = len(words & have) / len(words)
+        if share >= 0.5 and share > score:
+            best, score = card, share
+    return best
+
+
 def _split(data: dict, draft, cards: dict) -> tuple[list[DraftItem], dict[str, str]]:
     """The Product Owner's split as code will stand for it, and the ideas it held back."""
     from loompa.backlog import normalize_title
@@ -1866,6 +1891,13 @@ def _split(data: dict, draft, cards: dict) -> tuple[list[DraftItem], dict[str, s
             held[key] = reason
     for key, idea in ideas.items():  # nothing the founder approved vanishes silently
         if key in used or key in held:
+            continue
+        cover = _covering_card(idea, split)
+        if cover is not None:
+            # the Product Owner carded the idea and forgot to cite its key: the idea went in
+            # again as a card of its own, a duplicate of the one it was in (tamagotchi C-050,
+            # 14/10). An uncited idea whose words a card already carries is that card's.
+            cover.ideas = [*cover.ideas, key]
             continue
         note = (
             "O Product Owner não citou esta ideia; entra como estava." if data.get("cards") else ""
