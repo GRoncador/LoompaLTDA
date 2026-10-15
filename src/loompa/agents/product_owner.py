@@ -52,6 +52,7 @@ from loompa.conversations import (
 )
 from loompa.dependencies import delivered_brief
 from loompa.engine.state import KIND_RULE, Stage, StoryKind, StoryState
+from loompa.origin import REQUEST_KEY, request_block, request_record
 from loompa.risk import declared_dependencies
 from loompa.spec_rules import NFR_RULE, REGRESSION_RULE, SIZE_RULE
 from loompa.speckit import story_dir
@@ -1311,7 +1312,10 @@ class ProductOwnerAgent(LoompaAgent):
                             "conversation": conv.id,
                             "direction": (approved.direction if approved else "")[:1200],
                             "ideas": item.ideas,
-                        }
+                        },
+                        REQUEST_KEY: request_record(
+                            _ideas_said(draft.items, approved, item.ideas), "brainstorm", conv.id
+                        ),
                     },
                 )
                 item.story_id = added.story_id
@@ -1388,7 +1392,8 @@ class ProductOwnerAgent(LoompaAgent):
         paths = story_dir(self.ctx.root, state.story_id)
         spec = paths.spec.read_text(encoding="utf-8") if paths.spec.is_file() else ""
         user = (
-            f"# Story {state.story_id}: {state.title}\n\n## Founder's request\n{state.description or state.title}\n\n"
+            f"# Story {state.story_id}: {state.title}\n\n## The card (the Product Owner's reading of the request)\n{state.description or state.title}\n\n"
+            + request_block(state.extra)
             + (
                 "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
                 if state.founder_notes
@@ -1419,6 +1424,7 @@ class ProductOwnerAgent(LoompaAgent):
         numbered = "\n".join(f"{i}. {c}" for i, c in enumerate(state.acceptance, 1))
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## Acceptance criteria\n{numbered}\n\n"
+            + request_block(state.extra)
             + (
                 "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
                 if state.founder_notes
@@ -1660,7 +1666,8 @@ class ProductOwnerAgent(LoompaAgent):
                 f"{len(report['dropped_sources'])} fonte(s) citada(s) não foram encontradas nas consultas"
             )
         user = (
-            f"# Story {state.story_id}: {state.title}\n\n## Founder's request\n{state.description or state.title}\n\n"
+            f"# Story {state.story_id}: {state.title}\n\n## The card (the Product Owner's reading of the request)\n{state.description or state.title}\n\n"
+            + request_block(state.extra)
             + (
                 "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
                 if state.founder_notes
@@ -1692,7 +1699,8 @@ class ProductOwnerAgent(LoompaAgent):
         doc = state.extra.get("doc") or {}
         content = str(doc.get("content") or "")
         user = (
-            f"# Story {state.story_id}: {state.title}\n\n## Founder's request\n{state.description or state.title}\n\n"
+            f"# Story {state.story_id}: {state.title}\n\n## The card (the Product Owner's reading of the request)\n{state.description or state.title}\n\n"
+            + request_block(state.extra)
             + (
                 "## Acceptance criteria\n" + "\n".join(f"- {c}" for c in state.acceptance) + "\n\n"
                 if state.acceptance
@@ -1796,6 +1804,21 @@ def bring_dependencies(draft, cards: dict) -> list[str]:
                     continue
                 said.append(f"{dep} entrou junto no sprint: {item.key} depende dela")
     return said
+
+
+def _ideas_said(items: list[DraftItem], approved: Any, keys: list[str]) -> str:
+    """The approved ideas a card comes from, as the brainstorm wrote them, and its direction:
+    the card's own text is the Product Owner's reading of them."""
+    by_key = {i.key: i for i in items}
+    ideas = [
+        f"- {i.title}" + (f": {i.description}" if i.description else "")
+        for k in keys
+        if (i := by_key.get(k)) is not None
+    ]
+    direction = str(getattr(approved, "direction", "") or "").strip()
+    return "\n".join(
+        [*(["Ideas:", *ideas] if ideas else []), *([f"Direction: {direction}"] if direction else [])]
+    )
 
 
 _STOP_WORDS = {

@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from loompa.comms.executive import clip
 from loompa.engine.state import TERMINAL, Stage, StoryKind, StoryState
+from loompa.origin import ensure_request
 from loompa.store import now_iso
 
 if TYPE_CHECKING:
@@ -180,13 +181,15 @@ class Backlog:
             self.ctx.emit("backlog.duplicate", story_id=dup, agent=self.agent, title=title)
             return Admission(dup, created=False, duplicate_of=dup)
         story_id = self.ctx.store.next_story_id(self.ctx.slug, kind=kind or "feature")
+        extra = dict(extra or {})
+        ensure_request(extra, text="\n".join(p for p in (title, description) if p), source=origin)
         state = StoryState(
             story_id=story_id,
             title=title,
             description=description.strip(),
             epic=epic.strip(),
             founder_notes=list(founder_notes or []),
-            extra=dict(extra or {}),
+            extra=extra,
         )
         if kind in {k.value for k in StoryKind}:
             state.kind = StoryKind(kind)

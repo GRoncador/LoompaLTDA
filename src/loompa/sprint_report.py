@@ -75,6 +75,12 @@ def _seconds(a: str, b: str) -> float:
     return max(0.0, (_ts(b) - _ts(a)).total_seconds())
 
 
+ORIGIN_LABEL = {
+    "founder": "pedido seu",
+    "brainstorm": "brainstorm",
+    "kaizen": "achado da fábrica",
+    "?": "sem origem",
+}
 CLOSE_TAIL_MIN = 15  # minutes after the close whose Kaizen cards still belong to the sprint
 
 
@@ -537,7 +543,25 @@ def _totals(
         ),
         "tasks_done": sum(t["done"] for t in tasks) if tasks else None,
         "cuts": sum(s["cuts"] or 0 for s in stories) if traced else None,
+        "by_origin": drift_by_origin(stories),
     }
+
+
+def drift_by_origin(stories: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """How far each kind of card drifted from what was meant, by where it came from: the
+    founder's changes at delivery, the specs the Product Owner sent back and the re-plans. A
+    card born in a brainstorm read by the Product Owner, or found by Kaizen, is told apart from
+    one the founder wrote, to see which source the factory misreads (the origin's request, 14/10)."""
+    out: dict[str, dict[str, int]] = {}
+    for s in stories:
+        row = out.setdefault(
+            s.get("origin") or "?",
+            {"stories": 0, "changes_asked": 0, "spec_rejections": 0, "replans": 0},
+        )
+        row["stories"] += 1
+        for k in ("changes_asked", "spec_rejections", "replans"):
+            row[k] += int(s.get(k) or 0)
+    return out
 
 
 def _stage_time(stories: list[dict[str, Any]]) -> dict[str, int]:
@@ -751,6 +775,22 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
     lines += ["| Medida | Valor |", "| --- | --- |"]
     lines += [f"| {k} | {v}{d} |" for k, v, d in rows]
     lines.append("")
+    origins = t.get("by_origin") or {}
+    if len(origins) > 1 or any(
+        o["changes_asked"] or o["spec_rejections"] or o["replans"] for o in origins.values()
+    ):
+        lines += [
+            "### Desvio por origem do cartão",
+            "",
+            "| Origem | Histórias | Ajustes pedidos por você | Specs devolvidas | Replanejamentos |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        lines += [
+            f"| {ORIGIN_LABEL.get(k, k)} | {o['stories']} | {o['changes_asked']} | "
+            f"{o['spec_rejections']} | {o['replans']} |"
+            for k, o in sorted(origins.items())
+        ]
+        lines.append("")
 
     lines += ["## Por história", ""]
     lines += [

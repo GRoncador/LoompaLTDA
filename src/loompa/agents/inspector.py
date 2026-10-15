@@ -41,6 +41,7 @@ from loompa.hygiene import (
     weakened_tests,
 )
 from loompa.onboarding.greenfield import test_command_for
+from loompa.origin import request_block
 from loompa.prompt_ab import finding_prefixes
 from loompa.quality import CODE_QUALITY_PROMPT
 from loompa.run_contract import MISSING, ContractError, RunContract, resolve
@@ -641,6 +642,7 @@ class InspectorAgent(LoompaAgent):
                 else ""
             )
             + f"\n\n## Spec (whole sections; the criteria above are the current ones)\n{spec}\n\n"
+            + request_block(state.extra)
             + founder_guidance(state)
             + _criteria_revision(state)
             + (f"## Automated checks (already run; facts)\n{checks}\n\n" if checks else "")
