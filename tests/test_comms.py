@@ -238,3 +238,12 @@ def test_a_name_after_a_contraction_reads_as_portuguese():
     )
     assert "do um" not in out and "bump de um valor do código" in out
     assert "index.html" not in out
+
+
+def test_a_file_name_with_two_dots_and_an_article_before_a_name_read_well():
+    """tamagotchi SF-013's triage (15/10): "conserta um um valor do código dentro de um valor do
+    código.test.js"."""
+    from loompa.comms.executive import sanitize_for_founder
+
+    out = sanitize_for_founder("S-095 só conserta um NODE_TEST_CONTEXT dentro de ciclo_imports.test.js.")
+    assert out == "S-095 só conserta um valor do código dentro de um arquivo do projeto."

@@ -200,7 +200,9 @@ _FILE_LINE = re.compile(r"\b[\w\-/]+\.(py|ts|tsx|js|jsx|go|rs|java|rb):\d+\b")
 # A project file named by path or name, without a line ("src/contas/cli.py", "package.json"): contas
 # Sprint 2 put "git checkout -- src/contas/cli.py" in a founder option and the audit let it through.
 _FILE_NAME = re.compile(
-    r"(?<![\w@.])[\w\-]+(?:/[\w.\-]+)*\.(?:py|pyi|ts|tsx|js|jsx|mjs|go|rs|java|rb|toml|json|ya?ml|cfg|ini|lock|sql|sh|html|css|webmanifest)\b"
+    # a name with more dots ("ciclo_imports.test.js") is one file: matched from its first part,
+    # its tail ".test.js" was left behind a placeholder (tamagotchi SF-013's triage, 15/10)
+    r"(?<![\w@.])[\w\-]+(?:\.[\w\-]+)*(?:/[\w.\-]+)*\.(?:py|pyi|ts|tsx|js|jsx|mjs|go|rs|java|rb|toml|json|ya?ml|cfg|ini|lock|sql|sh|html|css|webmanifest)\b"
 )
 # A name from the code: a constant (FAIXA_RETORNO_Y) or a snake_case identifier. Prose in any
 # language has no underscore inside a word. A line reference ("linhas 1959-1963") goes with it:
@@ -346,7 +348,7 @@ def _tidy(line: str) -> str:
 
         line = run.sub(plural, line)
         # an article the writer had already put before the name: "para o um valor do código"
-        line = re.sub(rf"\b(?:o|a|os|as)\s+({one})", r"\1", line)
+        line = re.sub(rf"\b(?:o|a|os|as|um|uma)\s+({one})", r"\1", line)
         # ...or a contraction: "bump do um valor do código" (tamagotchi SB-001's title, 13/10)
         line = re.sub(
             rf"\b(do|da|dos|das|no|na|nos|nas|ao|à|num|numa|dum|duma)\s+({one})",
