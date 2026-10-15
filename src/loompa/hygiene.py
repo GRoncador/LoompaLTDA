@@ -518,7 +518,43 @@ def weak_tests(diff: str) -> list[dict[str, str]]:
         )
     if ratio := test_ratio(files):
         findings.append(ratio)
+    from loompa.plan_check import _HELPER
+
+    fresh = [f.path for f in tests if f.new and not _HELPER.search(f.path)]
+    if len(fresh) > 1:
+        # one per story was checked on the plan only: SF-008's re-plan kept three and the
+        # delivery shipped two (14/10)
+        findings.append(
+            {
+                "severity": "medium",
+                "file": fresh[1],
+                "text": f"the story adds {len(fresh)} new test files ({', '.join(fresh[:4])}): "
+                "a story's new tests go in one test file of its own, setup in a helper module",
+            }
+        )
+    for f in tests:
+        added = f.added or []
+        text_checks = sum(1 for a in added if _TEXT_ASSERT.search(a))
+        if any(_READS_SOURCE.search(a) for a in added) and text_checks >= SOURCE_CHECKS_MIN:
+            findings.append(
+                {
+                    "severity": "medium",
+                    "file": f.path,
+                    "text": f"{f.path} reads the text of a page or stylesheet and checks it "
+                    f"{text_checks} times; such tests break on every legitimate edit and catch "
+                    "no bug: test what the page does (the DOM, the behaviour) instead",
+                }
+            )
     return findings
+
+
+# A test that reads a page's or a stylesheet's source text to assert on it: the tests that grew
+# tamagotchi's suite most (S-102's inventory found them across the suite, 12/10).
+_READS_SOURCE = re.compile(
+    r"(?:readFileSync|readFile|read_text|open)\s*\([^)]*\.(?:html?|css|scss)\b", re.I
+)
+_TEXT_ASSERT = re.compile(r"assert\.(?:match|doesNotMatch)|\.match\(|\.includes\(|toContain\(|assertIn\(")
+SOURCE_CHECKS_MIN = 5
 
 
 # What a product change can be written in besides code: a page and its styles are the whole
@@ -532,6 +568,9 @@ TEST_RATIO_MIN_LINES = 150  # below this, a few careful tests are not worth a re
 # lines for ~70 of product, and its legacy pixel-count tests then blocked S-061).
 TEST_TRIM_RATIO = 6
 TEST_TRIM_MIN_LINES = 300
+# Past this many new test lines a story trims whatever its product size: tamagotchi SF-008
+# (14/10) added ~1,300 test lines for a nickname field, 3x its product, under every ratio.
+TEST_TRIM_ABSOLUTE = 800
 
 
 def _sizes(files: list[_FileDiff]) -> tuple[int, int]:
@@ -550,11 +589,13 @@ def tests_to_trim(diff: str) -> str:
     an earlier task's code is measured fairly. "" when the tests are in proportion."""
     files = [f for f in _files(diff) if not f.deleted]
     tests, product = _sizes(files)
-    if tests < TEST_TRIM_MIN_LINES or tests <= TEST_TRIM_RATIO * max(product, 1):
+    if tests < TEST_TRIM_ABSOLUTE and (
+        tests < TEST_TRIM_MIN_LINES or tests <= TEST_TRIM_RATIO * max(product, 1)
+    ):
         return ""
     return (
         f"Test size: this story adds {tests} lines of tests for {product} lines of product "
-        f"(over {TEST_TRIM_RATIO}x). Cut the tests this story added down to the behaviour, its "
+        f"(over {TEST_TRIM_RATIO}x, or over {TEST_TRIM_ABSOLUTE} lines). Cut the tests this story added down to the behaviour, its "
         "limits and its error paths: merge tests that walk the same path with other values, and "
         "drop the ones that pin implementation details (exact pixels, counts of drawn points, "
         "the text of a stylesheet or of a comment). Keep every acceptance criterion covered."

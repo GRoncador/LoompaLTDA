@@ -357,3 +357,46 @@ async def test_the_finalize_commit_never_ships_an_install_lockfile(factory: Fact
     dropped = DeployerAgent(ctx)._drop_debris(state, wt)
     assert dropped == ["package-lock.json"] and not (wt.path / "package-lock.json").exists()
     await ctx.aclose()
+
+
+def test_tests_that_read_page_source_and_too_many_test_lines_are_called_out():
+    """tamagotchi SF-008 (14/10): ~1,050 test lines for 393 of product (under every ratio), and
+    a test file that read index.html and estilo.css and checked their text 18 times."""
+    from loompa.hygiene import tests_to_trim, weak_tests
+
+    checks = "\n".join(f'+  assert.match(html, /id="campo-{i}"/);' for i in range(6))
+    diff = (
+        "diff --git a/tests/apelido.test.js b/tests/apelido.test.js\n--- /dev/null\n"
+        "+++ b/tests/apelido.test.js\n"
+        "+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');\n"
+        f"{checks}\n"
+        "diff --git a/src/apelido.js b/src/apelido.js\n--- /dev/null\n+++ b/src/apelido.js\n"
+        "+export const x = 1;\n"
+    )
+    assert any("checks it 6 times" in f["text"] for f in weak_tests(diff))
+    big = "".join(f"+  it('caso {i}', () => {{}});\n" for i in range(820))
+    many = (
+        "diff --git a/tests/b.test.js b/tests/b.test.js\n--- /dev/null\n+++ b/tests/b.test.js\n"
+        + big
+        + "diff --git a/src/b.js b/src/b.js\n--- /dev/null\n+++ b/src/b.js\n"
+        + "".join(f"+const v{i} = {i};\n" for i in range(300))
+    )
+    assert "over 800 lines" in tests_to_trim(many)
+
+
+def test_a_delivery_with_two_new_test_files_is_called_out():
+    from loompa.hygiene import weak_tests
+
+    def new(path: str) -> str:
+        return f"diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n+it('x', () => assert.ok(f()));\n"
+
+    diff = (
+        new("tests/apelido.test.js")
+        + new("tests/apelido_casca.test.js")
+        + new("tests/helpers/falsos.js")
+    )
+    texts = [f["text"] for f in weak_tests(diff)]
+    assert any("adds 2 new test files" in t for t in texts)
+    assert not any(
+        "new test files" in t for t in (f["text"] for f in weak_tests(new("tests/a.test.js")))
+    )
