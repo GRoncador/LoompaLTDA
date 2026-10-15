@@ -403,11 +403,15 @@ def measure(
         if sprint.closed_at
         else []
     )
+    seen_ids = {e["id"] for e in events}
     kaizen_tail = [
         t
         for t in tail
-        if t["type"] == "kaizen.learning"
-        or (t["type"] == "story.created" and t["payload"].get("origin") == "kaizen")
+        if t["id"] not in seen_ids  # the close's own instant is in both windows
+        and (
+            t["type"] == "kaizen.learning"
+            or (t["type"] == "story.created" and t["payload"].get("origin") == "kaizen")
+        )
     ]
     created = [
         e
