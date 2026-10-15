@@ -110,3 +110,17 @@ def test_a_story_that_makes_the_suite_much_slower_gets_a_finding():
     state.extra["baseline"]["seconds"] = 60
     assert slower_suite(state, 75, TAP) == ""  # +15 s on a 60 s suite is under +50%
     assert slower_suite(StoryState(story_id="S-2", title="t"), 100, TAP) == ""  # no base known
+
+
+def test_the_self_check_never_sends_tests_back_to_a_second_file():
+    """tamagotchi SF-008 (14/10): the tests went into the story's one file, as the plan review
+    asked, and the self-check had the Worker recreate the second file the task named."""
+    from loompa.agents.worker import _TEST_FILE_PLACE
+
+    sf008 = (
+        "The new tests must be in `tests/apelido_casca.test.js` as the task and its verification "
+        "command require. Create that file with those casca tests."
+    )
+    assert _TEST_FILE_PLACE.search(sf008)
+    assert _TEST_FILE_PLACE.search("Split the casca tests into a separate test file")
+    assert not _TEST_FILE_PLACE.search("CA7 has no test: the empty nickname shows no greeting")

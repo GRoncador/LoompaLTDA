@@ -184,3 +184,47 @@ async def test_a_refused_file_goes_to_the_architect_before_the_founder(factory: 
     ]
     assert events and events[0]["payload"]["granted"] == ["app/ui.py"]
     await ctx.aclose()
+
+
+async def test_an_old_test_the_worker_names_goes_to_the_architect_before_the_founder(
+    factory: Factory,
+):
+    """tamagotchi SF-008 (14/10): the Worker stopped three times naming old tests that pin the
+    page's element list, without trying to write them, so no write was refused and each went to
+    the founder. A test file the `blocked` reason names is reviewed like a refused write."""
+    (factory.root / "tests" / "test_lista.py").write_text("ELEMENTOS = ['a']\n")
+    git("add", ".", cwd=factory.root)
+    git("commit", "-qm", "test: lista", cwd=factory.root)
+    amends: list[str] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        role = role_of(messages)
+        last = messages[-1].content
+        if role == "architect" and "## The Worker's request" in last:
+            amends.append(last)
+            return json.dumps(
+                {"files": ["tests/test_lista.py"], "tasks": [], "reason": "lista fechada"}
+            )
+        if role == "worker":
+            results = tool_results(messages)
+            if not amends and not results:
+                return [
+                    ToolCall(
+                        "b",
+                        "blocked",
+                        {"reason": "`tests/test_lista.py` guarda a lista fechada de elementos"},
+                    )
+                ]
+            return [ToolCall("d", "done", {"summary": "ok"})]
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Novo elemento")
+    await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    assert len(amends) == 1 and "tests/test_lista.py" in amends[0]
+    assert "tests/test_lista.py" in state.allowed_paths
+    assert "tests/test_lista.py" in state.extra["granted_paths"]
+    blocks = [m for m in ctx.store.list_messages(factory.slug) if m.kind == "blocked"]
+    assert not [m for m in blocks if "lista" in (m.context or "")]  # the founder was not asked
+    await ctx.aclose()

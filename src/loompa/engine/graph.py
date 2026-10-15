@@ -1232,6 +1232,26 @@ async def _drop_records_task(ctx: EngineContext, state: StoryState, res: AgentRe
     return True
 
 
+_PATHISH = re.compile(r"[\w./-]+\.\w{1,5}")
+
+
+def _tests_named_in(ctx: EngineContext, state: StoryState, reason: str) -> list[str]:
+    """Existing test files a Worker's `blocked` names without having tried to write them: an old
+    test that pins a closed list (the offline files, the storage keys, the page's elements) the
+    story adds to. tamagotchi SF-008 asked the founder three times for such files (14/10), and
+    S-079 once; the Architect reviews them first, as it does a refused write."""
+    from loompa.hygiene import is_test_path
+
+    if not reason:
+        return []
+    root = ctx.worktrees.path_for(state.story_id)
+    return [
+        p
+        for p in dict.fromkeys(m.strip("`'\".,;:()") for m in _PATHISH.findall(reason))
+        if is_test_path(p) and (root / p).is_file()
+    ]
+
+
 async def _widen_fence(ctx: EngineContext, state: StoryState, res: AgentResult) -> bool:
     """The Worker stopped because the plan's fence refused a file (contas Sprint 2, S-047: task 4
     needed cli.py, the plan left it out, and it became a finding for the founder). The Architect,
@@ -1239,9 +1259,13 @@ async def _widen_fence(ctx: EngineContext, state: StoryState, res: AgentResult) 
     file the Worker asked for, and the Worker runs again."""
     refused = [
         f
-        for f in (res.data or {}).get("fence_refused") or []
+        for f in [
+            *((res.data or {}).get("fence_refused") or []),
+            *_tests_named_in(ctx, state, res.blocked_reason or ""),
+        ]
         if f not in state.allowed_paths and not _records([f])  # never opened: _drop_records_task
     ]
+    refused = list(dict.fromkeys(refused))
     if (
         not refused
         or not (res.blocked_reason or unfinished(res))
@@ -1676,6 +1700,7 @@ async def climb(
             # test). Once per story, the Architect re-plans with the failures in hand.
             state.extra[REPLANNED_KEY] = True
             state.plan_review_rounds = 0  # the re-plan gets its own gate round (ADR-0026)
+            state.extra.pop(FENCE_AMEND_KEY, None)  # a new plan's fence gets its own review
             # and a clean branch: the new plan is not built on the old plan's commits (12.1)
             kept = _fresh_branch(ctx, state, f"{state.story_id}-{state.attempts_tier2}")
             ctx.emit("story.replanned", story_id=state.story_id, kept=kept or None)

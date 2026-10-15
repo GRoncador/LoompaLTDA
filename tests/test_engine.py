@@ -2193,3 +2193,24 @@ async def test_a_founder_request_for_a_picture_never_becomes_a_worker_task(facto
     text = (factory.paths.specs / sid / "tasks.md").read_text()
     assert "shots/S-079" not in text and "Ajustar app/presente.py" in text
     await ctx.aclose()
+
+
+async def test_files_an_amendment_opened_survive_a_replan(factory: Factory):
+    """tamagotchi SF-008 (14/10): the founder allowed two fixed-list tests, the escalation
+    re-planned the story, the new fence lacked them, and the same question came back."""
+    from loompa.agents.architect import GRANTED_KEY, ArchitectAgent
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "architect" and "## Founder's guidance" in messages[-1].content:
+            return json.dumps({"files": ["tests/test_lista.py"], "tasks": [], "reason": "pedido"})
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Lista")
+    await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    await ArchitectAgent(ctx).amend(state, "pode atualizar a lista do teste antigo")
+    assert state.extra[GRANTED_KEY] == ["tests/test_lista.py"]
+    await ArchitectAgent(ctx).run(state)  # the re-plan
+    assert "tests/test_lista.py" in state.allowed_paths
+    await ctx.aclose()

@@ -73,7 +73,9 @@ Plan in this order:
    Tests: new tests for this story go in a new test file of its own, next to the existing ones,
    named after what it tests and so the test runner finds it,
    never appended to an existing test file; an existing one changes only where its own tests
-   change. Why: parallel stories appending to the same file conflicted at every merge, and the
+   change, and a test that pins a closed list the story adds to (the files kept offline, the
+   storage keys, the page's elements) is one: put it in `files` (search the tests for the
+   list). Why: parallel stories appending to the same file conflicted at every merge, and the
    Worker re-reads a long file on every task. Setup that more than one test file needs (a fake, a
    fixture, a builder) lives once, in the project's shared test helpers (`conftest.py` or a helpers
    module, named in `files` when the plan creates it); a new test file imports it and never copies
@@ -141,7 +143,9 @@ Plan in this order:
    Tests: new tests for this story go in a new test file of its own, next to the existing ones,
    named after what it tests and so the test runner finds it,
    never appended to an existing test file; an existing one changes only where its own tests
-   change. Why: parallel stories appending to the same file conflicted at every merge, and the
+   change, and a test that pins a closed list the story adds to (the files kept offline, the
+   storage keys, the page's elements) is one: put it in `files` (search the tests for the
+   list). Why: parallel stories appending to the same file conflicted at every merge, and the
    Worker re-reads a long file on every task. Test behaviour, by risk: each acceptance criterion,
    plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
    one past it, invalid input) — that is where bugs live (an external code read with the wrong
@@ -201,6 +205,10 @@ _REPRODUCER_WORDS = re.compile(r"\b(test|teste|reproduz|reproduce|reprodu)", re.
 REPRO_KEY = "reproducer"
 BOUNCED_KEY = "spec_bounced"  # the Architect sent the spec back once already
 REPLANNED_KEY = "replanned"  # the story was re-planned after its tier-2 attempts failed
+# Every file an amendment opened (the founder's yes, the Architect's fence review): a re-plan
+# keeps them. tamagotchi SF-008 (14/10): the founder allowed two fixed-list tests, the re-plan
+# dropped them, and the same question came back.
+GRANTED_KEY = "granted_paths"
 # A SIMPLE story is planned with the short form (`SIMPLE_SYSTEM`); `LEAN_KEY` says the plan that
 # came out is that one, and `FULL_PLAN_KEY` why the story went back for the long one (ADR-0028).
 LEAN_KEY = "lean_plan"
@@ -618,6 +626,14 @@ class ArchitectAgent(LoompaAgent):
                 else ""
             )
             + (
+                "## Files already opened for this story (by the founder or a plan review; they "
+                "stay allowed, list them in `files` where a task needs them)\n"
+                + "\n".join(f"- {g}" for g in state.extra[GRANTED_KEY])
+                + "\n\n"
+                if state.extra.get(GRANTED_KEY)
+                else ""
+            )
+            + (
                 "## Earlier failures (filtered)\n"
                 + "\n".join(state.failure_history[-2:])
                 + "\n\n"
@@ -728,6 +744,10 @@ class ArchitectAgent(LoompaAgent):
         # worktree has no such folder, and a fence that offered it sent Workers looking (§5)
         state.allowed_paths = [f for f in files if not f.removeprefix("./").startswith(".loompa/")]
         state.allowed_paths += tests_named(tasks, state.allowed_paths)
+        granted = [g for g in state.extra.get(GRANTED_KEY) or [] if g not in state.allowed_paths]
+        if granted:
+            state.allowed_paths += granted
+            self.ctx.emit("plan.grants_kept", story_id=state.story_id, files=granted)
         self._follow_tasks(state, tasks, "plan")
         state.tasks_total = len(tasks)
         state.tasks_done = []
@@ -772,6 +792,8 @@ class ArchitectAgent(LoompaAgent):
             found = re.search(r"files=(\[.*?\])", done)
             again = json.loads(found.group(1)) if found else []
             state.allowed_paths = list(dict.fromkeys([*state.allowed_paths, *again]))
+            kept = state.extra.setdefault(GRANTED_KEY, [])
+            kept.extend(f for f in again if f not in kept)
             numbers = [t.number for t in tasks_from_markdown(tasks_md)]
             state.tasks_total = max(numbers, default=state.tasks_total)
             return AgentResult(ok=True, summary="orientação já aplicada ao plano")
@@ -814,6 +836,8 @@ class ArchitectAgent(LoompaAgent):
             tasks = [t for i, t in enumerate(tasks, 1) if i not in shots]
         state.allowed_paths = state.allowed_paths + files
         files += self._follow_tasks(state, tasks, "amend")
+        kept = state.extra.setdefault(GRANTED_KEY, [])
+        kept.extend(f for f in files if f not in kept)
         current = tasks_from_markdown(tasks_md)
         still_open = {t.number for t in current if not t.done and t.number not in state.tasks_done}
         dropped = sorted(
