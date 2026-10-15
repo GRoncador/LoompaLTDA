@@ -120,3 +120,30 @@ async def test_worker_prompt_has_stable_prefix(tmp_path, monkeypatch):
     )
     assert "criar tela" in seen[0][1].content and "criar tela" not in s1.content
     ctx.close()
+
+
+def test_the_budget_counts_written_files_and_old_writes_are_compacted():
+    """tamagotchi SF-008 (14/10): the Worker wrote whole files as tool arguments; the budget
+    counted only text, never fired, and tasks grew from 15k to 126k tokens."""
+    from loompa.agents.toolbox import PRUNED
+    from loompa.llm import Message, ToolCall
+
+    big = "x" * 30_000
+    msgs = [Message("system", "s"), Message("user", "task")]
+    for n in range(5):
+        msgs.append(
+            Message(
+                "assistant",
+                "",
+                tool_calls=[ToolCall(f"w{n}", "write_file", {"path": f"a{n}.js", "content": big})],
+            )
+        )
+        msgs.append(Message("tool", "written", tool_call_id=f"w{n}", name="write_file"))
+    prune_tool_history(msgs, keep_last=2, budget_chars=100_000)
+    written = [m.tool_calls[0].arguments["content"] for m in msgs if m.role == "assistant"]
+    assert all(w.startswith(PRUNED) for w in written[:3]) and written[3:] == [big, big]
+    assert [m.tool_calls[0].arguments["path"] for m in msgs if m.role == "assistant"][0] == "a0.js"
+    # under the budget nothing changes: the prompt cache keeps hitting
+    small = [Message("assistant", "", tool_calls=[ToolCall("w", "write_file", {"content": big})])]
+    prune_tool_history(small, keep_last=0, budget_chars=100_000)
+    assert small[0].tool_calls[0].arguments["content"] == big

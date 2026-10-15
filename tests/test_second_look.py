@@ -182,3 +182,28 @@ def test_a_criterion_passed_before_the_founders_change_is_not_failed_after_it(fa
     again = [{"text": crit, "pass": False, "reason": "falta"}]
     insp._keep_verdicts(state, again)
     assert again[0]["pass"] is False
+
+
+async def test_a_retry_judges_only_the_criteria_still_open(factory, tmp_path):  # noqa: F811
+    """tamagotchi SF-008 (14/10): every fix round judged all 27 criteria again, and the judge
+    took 20 minutes of the story. The ones met last time are context; the rest are judged."""
+    from loompa.agents.inspector import JUDGED_KEY
+
+    ctx = make_ctx(factory)
+    insp = InspectorAgent(ctx)
+    met, open_ = "CA1 — a saudação aparece", "CA26 — o campo tem borda e fundo"
+    state = StoryState(story_id="SF-008", title="t", acceptance=[met, open_])
+    state.extra[JUDGED_KEY] = [" ".join(met.split()).lower()]
+    state.failure_history.append("[design] FAIL")
+    asked: list[str] = []
+
+    async def judge(system, user, **kw):
+        asked.append(user)
+        return {"criteria": [{"text": open_, "pass": True}], "findings": []}
+
+    insp.ask_json = judge  # type: ignore[method-assign]
+    ctx.worktrees.diff = lambda wt, max_chars=0: "+++ b/estilo.css\n+a\n"  # type: ignore[method-assign]
+    out = await insp._judge(state, SimpleNamespace(path=tmp_path), "", "")
+    criteria_part = asked[0].split("## Criteria the last review")[0]
+    assert open_ in criteria_part and met not in criteria_part
+    assert {c["text"] for c in out["criteria"] if c["pass"]} == {met, open_}

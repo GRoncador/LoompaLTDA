@@ -23,6 +23,7 @@ Credentials and factory state are unreadable for every role (`aci.tools.is_prote
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -595,10 +596,12 @@ def prune_tool_history(
 
     Results of web tools (`<external_data>`) stay verbatim too, newest first, up to
     `KEEP_EXTERNAL_CHARS`."""
-    if budget_chars and sum(len(m.content) for m in messages) <= budget_chars:
+    if budget_chars and sum(_size(m) for m in messages) <= budget_chars:
         return 0
     tool_idx = [i for i, m in enumerate(messages) if m.role == "tool"]
     older = tool_idx[:-keep_last] if keep_last else tool_idx
+    if older:
+        _prune_written(messages, before=older[-1] + 1, max_chars=max_chars)
     keep: set[int] = set()
     web_budget = KEEP_EXTERNAL_CHARS
     for i in reversed(older):
@@ -629,6 +632,34 @@ def prune_tool_history(
         m.content = f"{PRUNED} earlier {m.name or 'tool'} result ({len(m.content)} chars), removed to save context; call again if you need it: {first} …"
         pruned += 1
     return pruned
+
+
+def _size(m: Message) -> int:
+    """What a message weighs in the request: its text and the arguments of its tool calls. A
+    Worker that writes whole files sends them as arguments; counted by text alone, tamagotchi
+    SF-008's tasks grew from 15k to 126k tokens under a 50k-token budget that never fired."""
+    calls = m.tool_calls or []
+    return len(m.content) + sum(len(json.dumps(c.arguments, ensure_ascii=False)) for c in calls)
+
+
+_WRITTEN_ARGS = ("content", "patch", "new_string", "old_string", "replacement", "text")
+
+
+def _prune_written(messages: list[Message], *, before: int, max_chars: int) -> None:
+    """The text of old writes, in the calls before index `before`: the file holds it now, and a
+    read gives its current form. The call itself, its path and its id stay."""
+    for m in messages[:before]:
+        if m.role != "assistant":
+            continue
+        for c in m.tool_calls or []:
+            if c.name not in WRITE_TOOLS or not isinstance(c.arguments, dict):
+                continue
+            for key in _WRITTEN_ARGS:
+                value = c.arguments.get(key)
+                if isinstance(value, str) and len(value) > max_chars and not value.startswith(PRUNED):
+                    c.arguments[key] = (
+                        f"{PRUNED} {len(value)} chars written; read the file for its current text"
+                    )
 
 
 def _calls_by_id(messages: list[Message]) -> dict[str, tuple[str, dict[str, Any]]]:

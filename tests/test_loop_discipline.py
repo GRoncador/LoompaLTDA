@@ -153,7 +153,9 @@ def test_the_history_only_grows_until_it_passes_the_budget():
             Message("assistant", "", tool_calls=[tc]),
             Message("tool", body, tool_call_id=f"c{i}", name="run_tests"),
         ]
-    size = sum(len(m.content) for m in messages)
+    from loompa.agents.toolbox import _size
+
+    size = sum(_size(m) for m in messages)  # the calls' arguments weigh too (SF-008)
     assert prune_tool_history(messages, keep_last=2, budget_chars=size) == 0
     assert prune_tool_history(messages, keep_last=2, budget_chars=size - 1) == 6
     assert sum(len(m.content) for m in messages) < size // 2

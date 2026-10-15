@@ -624,9 +624,22 @@ class InspectorAgent(LoompaAgent):
             if paths.spec.is_file()
             else ""
         )
+        # A retry re-reads only the criteria still open: those the last judgement passed stay
+        # passed (`_keep_verdicts`), and judging all 27 of tamagotchi SF-008 again on every fix
+        # round made its judge take 20 minutes (14/10). The diff is still read whole, for findings.
+        passed_before = set(state.extra.get(JUDGED_KEY) or []) if state.failure_history else set()
+        open_now = [c for c in state.acceptance if _norm(c) not in passed_before]
+        met = [c for c in state.acceptance if _norm(c) in passed_before]
         user = (
             "## Acceptance criteria\n"
-            + "\n".join(f"- {c}" for c in state.acceptance)
+            + ("\n".join(f"- {c}" for c in open_now) or "(none left to judge)")
+            + (
+                "\n\n## Criteria the last review found met (context only: do not judge them "
+                "again; report a regression of one as a finding)\n"
+                + "\n".join(f"- {c}" for c in met)
+                if met
+                else ""
+            )
             + f"\n\n## Spec (whole sections; the criteria above are the current ones)\n{spec}\n\n"
             + founder_guidance(state)
             + _criteria_revision(state)
@@ -680,6 +693,12 @@ class InspectorAgent(LoompaAgent):
                 and _norm(c.get("text")) in revised
             ):
                 c["pass"] = True
+        judged = {_norm(c.get("text")) for c in criteria}
+        criteria += [
+            {"text": c, "pass": True, "reason": "met in the last review"}
+            for c in met
+            if _norm(c) not in judged
+        ]
         self._keep_verdicts(state, criteria)
         in_diff = set(re.findall(r"^\+\+\+ b/(.+)$", full_diff or diff, re.M))
         findings: list[dict[str, str]] = []
