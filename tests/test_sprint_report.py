@@ -440,3 +440,26 @@ def test_the_report_counts_the_lines_the_delivered_stories_changed(tmp_path: Pat
     )  # fmt: skip
     lines = sprint_report.lines_changed(tmp_path, [{"id": "SB-001", "result": "delivered"}], store)
     assert lines == {"product_added": 2, "product_removed": 1, "tests_added": 3, "tests_removed": 0}
+
+
+async def test_kaizen_cards_filed_right_after_the_close_count_for_the_sprint(factory: Factory):
+    """tamagotchi SP-018 (14/10): the last delivery's Kaizen batch filed two cards four minutes
+    after the close, and the report counted one new card instead of three."""
+    from datetime import UTC, datetime, timedelta
+
+    from loompa.sprints import Sprint
+
+    ctx = make_ctx(factory, dry_run=True)
+    sprint_with_history(ctx)
+    closed = (datetime.now(UTC) - timedelta(minutes=4)).isoformat()
+    ctx.store._x("UPDATE sprints SET status='closed', closed_at=? WHERE id='S-001'", (closed,))
+    late = ProductOwnerAgent(ctx).add_item("[Oportunidade] copiar o resumo", origin="kaizen")
+    ctx.emit("kaizen.learning", story_id=None, kind="opportunity", title="x",
+             created_story_id=late.story_id)  # fmt: skip
+    ProductOwnerAgent(ctx).add_item("Pedido de outro sprint")  # not Kaizen: not counted
+    sprint = Sprint.model_validate(ctx.store.get_sprint("S-001"))
+    report = sprint_report.measure(ctx.store, ctx.slug, sprint, previous=False)
+    origins = [c["origin"] for c in report["later"]["cards"]]
+    assert origins.count("kaizen") == 2 and late.story_id in {c["id"] for c in report["later"]["cards"]}
+    assert len(origins) == 2
+    await ctx.aclose()

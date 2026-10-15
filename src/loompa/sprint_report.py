@@ -75,6 +75,15 @@ def _seconds(a: str, b: str) -> float:
     return max(0.0, (_ts(b) - _ts(a)).total_seconds())
 
 
+CLOSE_TAIL_MIN = 15  # minutes after the close whose Kaizen cards still belong to the sprint
+
+
+def _plus_minutes(iso: str, minutes: int) -> str:
+    from datetime import timedelta
+
+    return (_ts(iso) + timedelta(minutes=minutes)).isoformat()
+
+
 def window(sprint: Sprint) -> tuple[str, str]:
     """The sprint's time window: from its start (its creation while it is still planned) to its
     close, or now while it runs."""
@@ -379,12 +388,27 @@ def measure(
         "restarts": sum(s["restarts"] for s in stories),
     }
 
-    # what was left for later: cards filed during the sprint that are not part of it
+    # what was left for later: cards filed during the sprint that are not part of it. The
+    # Kaizen batch of the last delivery runs right after the close: SP-018's two cards were
+    # filed four minutes after it and the report said one (14/10). A few minutes past the close
+    # still count, when the sprint is closed.
+    tail = (
+        store.events_between(slug, end, _plus_minutes(end, CLOSE_TAIL_MIN))
+        if sprint.closed_at
+        else []
+    )
+    kaizen_tail = [
+        t
+        for t in tail
+        if t["type"] == "kaizen.learning"
+        or (t["type"] == "story.created" and t["payload"].get("origin") == "kaizen")
+    ]
     created = [
         e
-        for e in events
+        for e in [*events, *kaizen_tail]
         if e["type"] == "story.created" and e["story_id"] and e["story_id"] not in in_sprint
     ]
+    events = [*events, *(t for t in kaizen_tail if t["type"] == "kaizen.learning")]
     left = []
     for e in created:
         row = store.get_story(e["story_id"]) or {}
