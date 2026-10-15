@@ -299,18 +299,20 @@ async def test_escalation_ladder_tier2_to_tier1_and_constitution_lesson(factory:
     await Scheduler(ctx).run()
     state = load_state(ctx, sid)
     assert state.stage == Stage.AWAITING_FOUNDER and state.blocked_reason == "delivery"
-    assert state.attempts_tier2 == 2 and state.current_tier == "tier1" and state.attempts_tier1 == 0
-    # tier2 twice (initial + one retry), then tier1 fixes it
+    # tier2 twice (initial + one retry), then the escalation: the re-plan runs on tier 1 and its
+    # task is built on the task's own tier (it never failed), the Inspector fails it once more and
+    # the fix pass, which follows the escalated story, runs on tier 1 and fixes it
+    assert state.attempts_tier2 == 2 and state.current_tier == "tier1" and state.attempts_tier1 == 1
     tiers = [r["key"] for r in ctx.store.usage_by("tier", factory.slug)]
     assert {"tier1", "tier2"} <= set(tiers) <= {"tier1", "tier2", "tier3"}  # tier 3: wording
     tier2_model = factory.config.models.candidates_for("worker", "tier2")[0].model
-    assert seen_models.count(tier2_model) == 6 and seen_models.count(tier1_model) == 3
+    assert seen_models.count(tier2_model) == 9 and seen_models.count(tier1_model) == 3
     types = [e["type"] for e in ctx.store.events_since(0, limit=10_000)]
-    assert types.count("story.retry") == 1 and types.count("story.escalated") == 1
+    assert types.count("story.retry") == 2 and types.count("story.escalated") == 1
     # escalating re-plans once: two failures may mean the plan fences the Worker off the cause
     assert types.count("story.replanned") == 1
     assert [c["node"] for c in ctx.store.checkpoints(sid)].count("node_plan") == 2
-    assert len(state.failure_history) == 2 and "assert (1 + 1) == 3" in state.failure_history[0]
+    assert len(state.failure_history) == 3 and "assert (1 + 1) == 3" in state.failure_history[0]
     assert (
         "[pytest] FAIL" in state.failure_history[0] and "Traceback" not in state.failure_history[0]
     )

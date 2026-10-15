@@ -1355,13 +1355,21 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
                 return goto(state, "resolve")
     if (spent := over_cap(ctx, state)) is not None:
         return await cost_cap_block(ctx, state, spent)
-    tier = state.extra.get("tier_override")
+    # The tier of each task is the Worker's to resolve (its complexity, its own tries, the fix
+    # pass on an escalated story): nothing imposes one story-wide. An `extra["tier_override"]`
+    # was read here that nothing ever wrote.
     opencode = ctx.config.worker.backend == "opencode"
     worker_cls = OpenCodeWorker if opencode else WorkerAgent
     label = " ".join(
-        p for p in ("Worker Loompa", "Sr" if tier == "tier1" else "", "(OpenCode)" if opencode else "") if p
+        p
+        for p in (
+            "Worker Loompa",
+            "Sr" if state.current_tier == "tier1" else "",
+            "(OpenCode)" if opencode else "",
+        )
+        if p
     )
-    worker = worker_cls(ctx, name=label, tier_override=tier)
+    worker = worker_cls(ctx, name=label)
     res = await worker.run(state, wt)
     if await _widen_fence(ctx, state, res) or await _drop_records_task(ctx, state, res):
         res = await worker.run(state, wt)
@@ -1535,7 +1543,12 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
     else:
         state.extra.pop(OWN_FAILURES_KEY, None)
     facts, executive = _failure_story(origin)
-    return await climb(ctx, state, facts + res.summary, executive=executive)
+    # With the suite green, what failed is local (a colour, a criterion, debris): the plan is not
+    # the suspect, and a re-plan from a clean branch threw away 7 good commits of tamagotchi
+    # SF-008 (14/10) over one colour. Tier 1 fixes it on the same branch instead.
+    return await climb(
+        ctx, state, facts + res.summary, executive=executive, plan_suspect=bool(failing)
+    )
 
 
 OWN_FAILURES_KEY = "own_failures"  # the story's own failing tests at the last test run
@@ -1615,6 +1628,7 @@ async def climb(
     *,
     executive: str,
     task_level: bool = False,
+    plan_suspect: bool = True,
 ) -> StoryState:
     """A failed attempt climbs the escalation ladder: tier 2 once more, then tier 1 twice (re-planned
     on the way up), then the founder — three tries after the first failure (ADR-0016 §5), each
@@ -1624,7 +1638,10 @@ async def climb(
     `task_level`: the Worker could not finish one task (a loop, the call limit). The plan is not
     the suspect, so tier 1 takes over that task on the same branch, keeping the tasks done: in
     tamagotchi SP-013, 7 of 9 stories were re-planned from a clean branch after one task looped,
-    discarding US$ 1.59 and ~9.4 h of good work (ADR-0037 §6)."""
+    discarding US$ 1.59 and ~9.4 h of good work (ADR-0037 §6).
+
+    `plan_suspect=False`: the suite was green and only a local check failed (a colour, a
+    criterion): the same, tier 1 fixes it on the same branch with no re-plan."""
     state.failure_history.append(failure)
     if task_level and any(int(att) > 4 for att in (state.extra.get("task_attempts") or {}).values()):
         return await block(
@@ -1651,7 +1668,7 @@ async def climb(
             after_attempts=state.attempts_tier2,
             **({"task_level": True} if task_level else {}),
         )
-        if task_level:
+        if task_level or not plan_suspect:
             return goto(state, "dev")
         if "plan" in state.route and not state.extra.get(REPLANNED_KEY):
             # Two failed attempts may mean the plan, not the code: its `files` fence the Worker

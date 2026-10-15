@@ -144,17 +144,11 @@ class OpenCodeWorker(LoompaAgent):
         else:
             base = worker_default
         if task:
-            task_attempts = state.extra.get("task_attempts") or {}
-            attempt = int(task_attempts.get(str(task.number), 1))
-            if state.current_tier == "tier1":
-                story_attempt = 2 + max(1, state.attempts_tier1)
-                attempt = max(attempt, story_attempt)
-            from loompa.llm.router import TIER_ABOVE
+            from loompa.agents.worker import ladder_tier
 
-            if attempt > 2:
-                base = TIER_ABOVE.get(base, base)
-            if attempt > 3:
-                base = TIER_ABOVE.get(base, base)
+            # only the task's own failures climb it, as in WorkerAgent._task_tier
+            task_attempts = state.extra.get("task_attempts") or {}
+            base = ladder_tier(base, int(task_attempts.get(str(task.number), 1)))
         _, candidates = self.ctx.router.candidates(
             self.role, base, str(state.complexity)
         )

@@ -322,3 +322,35 @@ def test_config_upgrade_revision_7():
     upgraded_custom = _upgrade(custom_data)
     assert upgraded_custom["worker"]["simple_effort"] is True
     assert upgraded_custom["models"]["roles"]["worker"] == "tier3"
+
+
+def test_escalated_story_does_not_lift_tasks_that_never_failed():
+    """tamagotchi SF-008 (14/10): after the story went to tier 1 for one colour, every task of the
+    re-plan ran on tier 1. Only a task's own tries climb it; the fix pass follows the story."""
+    cfg = LoompaConfig()
+    cfg.models.roles["worker"] = "tier2"
+    agent = WorkerAgent(SimpleNamespace(config=cfg, language="en"))
+    state = StoryState(story_id="S-001", title="Test", current_tier="tier1", attempts_tier1=1)
+
+    assert agent._task_tier(state, TaskItem(number=1, text="a", complexity="SIMPLE")) == "tier2"
+    assert agent._task_tier(state, TaskItem(number=2, text="b", complexity="COMPLEX")) == "tier1"
+    state.extra["task_attempts"] = {"1": 3}
+    assert agent._task_tier(state, TaskItem(number=1, text="a", complexity="SIMPLE")) == "tier1"
+    assert agent._fix_tier(state) == "tier1"
+    assert agent._fix_tier(StoryState(story_id="S-002", title="t")) == "tier2"
+
+
+async def test_local_failure_escalates_on_the_same_branch_without_a_replan():
+    """tamagotchi SF-008 (14/10): a colour outside the tokens, with the suite green, re-planned the
+    story from a clean branch and threw away 7 commits. A failure the plan is not suspected of
+    goes to tier 1 on the same branch."""
+    from loompa.config.schema import LoompaConfig as _Config
+    from loompa.engine.graph import climb
+
+    seen: list[str] = []
+    ctx = SimpleNamespace(config=_Config(), emit=lambda t, **k: seen.append(t))
+    state = StoryState(story_id="S-001", title="t", route=["spec", "plan", "dev", "test"])
+    state.attempts_tier2 = 1  # the second failure escalates
+    out = await climb(ctx, state, "[design] FAIL", executive="x", plan_suspect=False)
+    assert out.current_tier == "tier1" and "story.escalated" in seen
+    assert "story.replanned" not in seen and out.phase == "dev"

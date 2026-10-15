@@ -270,6 +270,15 @@ def planned_removals_of(state: StoryState, tasks_md: str) -> set[str]:
     return planned_removals([tasks_md, *state.acceptance, *state.founder_notes])
 
 
+def ladder_tier(base: str, attempt: int) -> str:
+    """A task's tier on its `attempt`-th try (ADR-0053 §5): its base twice, then one tier above,
+    then two."""
+    if attempt <= 2:
+        return base
+    above = TIER_ABOVE.get(base, base)
+    return above if attempt == 3 else TIER_ABOVE.get(above, above)
+
+
 class WorkerAgent(LoompaAgent):
     role = "worker"
     display = "Worker Loompa"
@@ -288,18 +297,12 @@ class WorkerAgent(LoompaAgent):
         else:
             base = worker_default
 
+        # Only the task's own failures climb it. The story on tier 1 used to count as a third try
+        # of every task, so after one FAIL a re-plan rebuilt all of them on tier 1, the simple
+        # ones too (tamagotchi SF-008, 14/10: 31 of 32 Worker calls on tier 1 for a colour). The
+        # re-plan itself, and the pass that fixes what the Inspector failed, run on tier 1.
         task_attempts = state.extra.get("task_attempts") or {}
-        attempt = int(task_attempts.get(str(task.number), 1))
-        if state.current_tier == "tier1":
-            story_attempt = 2 + max(1, state.attempts_tier1)
-            attempt = max(attempt, story_attempt)
-        if attempt <= 2:
-            return base
-        elif attempt == 3:
-            return TIER_ABOVE.get(base, base)
-        else:
-            above = TIER_ABOVE.get(base, base)
-            return TIER_ABOVE.get(above, above)
+        return ladder_tier(base, int(task_attempts.get(str(task.number), 1)))
 
     def _fix_tier(self, state: StoryState) -> str:
         """Resolve tier for _fix_pass (task 0) based on attempt ladder (ADR-0053 §5)."""
@@ -307,15 +310,8 @@ class WorkerAgent(LoompaAgent):
         task_attempts = state.extra.get("task_attempts") or {}
         attempt = int(task_attempts.get("0", 1))
         if state.current_tier == "tier1":
-            story_attempt = 2 + max(1, state.attempts_tier1)
-            attempt = max(attempt, story_attempt)
-        if attempt <= 2:
-            return base
-        elif attempt == 3:
-            return TIER_ABOVE.get(base, base)
-        else:
-            above = TIER_ABOVE.get(base, base)
-            return TIER_ABOVE.get(above, above)
+            attempt = max(attempt, 2 + max(1, state.attempts_tier1))
+        return ladder_tier(base, attempt)
 
     async def run(self, state: StoryState, wt: Worktree) -> AgentResult:
         paths = story_dir(self.ctx.root, state.story_id)
