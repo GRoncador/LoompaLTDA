@@ -639,3 +639,51 @@ async def test_approved_screens_are_not_asked_again_when_the_spec_is_rewritten(t
     )
     out = await node_design(ctx, state)
     assert out.phase == "plan" and seen == ["design.kept"]
+
+
+async def test_a_try_that_leaves_the_same_problem_is_not_drawn_again(web: Factory, monkeypatch):
+    """SF-003 (14/10): the fourth round drew three times for one unchanged problem, ~35 minutes
+    of the UX Loompa. The second try with the same problem goes to the founder."""
+    from loompa.design import DesignPaths
+    from loompa.engine import design_gate
+    from loompa.engine.state import StoryState
+
+    ctx = make_ctx(web, dry_run=True)
+    paths = DesignPaths.of(ctx.root)
+    paths.root.mkdir(parents=True, exist_ok=True)
+    paths.tokens.write_text(json.dumps({"color": {"bg": "#fff"}}))
+    monkeypatch.setattr(design_gate, "wants_logo", lambda ctx: False)
+    drawn: list[int] = []
+
+    class FakeUX:
+        def __init__(self, ctx):
+            pass
+
+        async def draw(self, state, n, **kw):
+            drawn.append(n)
+            return {"screens": [{"id": "s"}], "pieces": [], "assumptions": []}
+
+        async def look(self, state, shots):
+            return None
+
+    async def same_problem(ctx, state, folder, result):
+        return ["the button has no visible label"], []
+
+    async def no_pieces(ctx, state, result):
+        return []
+
+    monkeypatch.setattr(design_gate, "UXAgent", FakeUX)
+    monkeypatch.setattr(design_gate, "_check_round", same_problem)
+    monkeypatch.setattr(design_gate, "_pieces", no_pieces)
+    state = StoryState(
+        story_id="SF-003",
+        title="t",
+        route=["spec", "design", "design_review", "plan"],
+        extra={DESIGN_KEY: {"mode": "light", "asked": True}},
+    )
+    for _ in range(3):
+        state = await design_gate.node_design(ctx, state)
+        if state.phase != "design":
+            break
+    assert len(drawn) == 2 and state.phase == "design_review"
+    await ctx.aclose()

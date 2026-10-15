@@ -325,7 +325,12 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         problems=len(problems),
         looked=seen is not None,
     )
-    if problems and tries < UX_TRIES:
+    same = sorted(problems) == sorted(d.get("last_problems") or [])
+    d["last_problems"] = problems[:20]
+    if problems and tries < UX_TRIES and not (same and tries > 1):
+        # A try that left the very same problems is not retried: SF-003's fourth round drew
+        # three times for one unchanged problem, ~35 minutes (14/10). The screens go to the
+        # founder with the problem in the review instead.
         # the founder's adjustments stay in front of every try: replaced by the checks, tries 2
         # and 3 of a round no longer knew what the founder had asked (SF-003, 14/10)
         asked = d.get("adjustments") or []
@@ -348,6 +353,7 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     write_json(folder / "manifest.json", result)
     d["feedback"] = ""
     d["tries"] = 0
+    d.pop("last_problems", None)
     if not result["screens"]:
         raise RuntimeError("the UX Loompa drew no screen")
     return advance(state)
