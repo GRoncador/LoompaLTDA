@@ -69,6 +69,9 @@ def _urgent_candidate(item: dict) -> bool:
 _UNVERIFIED = re.compile(r"differs from the approved screen|nobody with vision", re.I)
 
 
+_VISION_NOTE = re.compile(r"seen by the vision model, not blocking|modo vis[aã]o", re.I)
+
+
 def _unverified_screen(item: dict) -> bool:
     """A built page that differs from its approved screen, which no one could look at."""
     return bool(_UNVERIFIED.search(f"{item.get('title') or ''} {item.get('detail') or ''}"))
@@ -103,7 +106,7 @@ SHADOW_CARDS = 8  # the open cards the shadow's duplicate question chooses among
 URGENT_JUDGMENTS = 3
 BATCH_LIMIT = 40
 # what the batch judge may say a finding is; anything else waits for the next close
-BATCH_DECISIONS = ("card", "repeat", "solved", "not_worth", "chain", "process")
+BATCH_DECISIONS = ("card", "repeat", "solved", "not_worth", "chain", "process", "founder")
 # talk about tests: a Kaizen card about its own tests is a chain (plan 20.11)
 TEST_TALK = re.compile(r"\b(?:tests?|testes?|su[ií]te|fixtures?|mocks?|helpers?)\b", re.I)
 
@@ -177,6 +180,13 @@ class KaizenAgent(LoompaAgent):
         for item in fresh:
             if _never_a_card(item):
                 self._register_flow(state, item)
+            elif _VISION_NOTE.search(f"{item.get('title') or ''} {item.get('detail') or ''}"):
+                # a deviation the vision model saw while it only advises: the founder weighs it
+                # at delivery. tamagotchi SB-005 (15/10) was filed from two such notes, both
+                # an animation photographed at the wrong moment
+                self._register_note(
+                    state, item, "desvio de tela visto pelo modelo de visão, só aviso: o founder decide"
+                )
             elif _unverified_screen(item):
                 # tamagotchi S-079 (13/10): the smoke cannot reach the state the approved screen
                 # shows, the picture differs 17%, and the difference was queued as a card
@@ -277,6 +287,15 @@ class KaizenAgent(LoompaAgent):
                 f"{KIND_LABEL.get(row['kind'], row['kind'])}** — {row['title']} "
                 f"_(fechamento: {decision}{'; ' + reason if reason else ''})_"
             )
+        decide = [
+            row["title"]
+            for row in rows
+            if str((verdicts.get(f"B{row['id']}") or {}).get("decision") or "") == "founder"
+        ]
+        if decide:
+            # a domain to buy or an account to open is the founder's, never a story: tamagotchi
+            # SF-017 "define and publish the definitive domain" was filed as a card (15/10)
+            self._tell_founder(decide)
         self._apply_lessons(judged.get("lessons") or [], rows, notebook)
         self.ctx.emit("kaizen.batch_judged", agent=self.name, judged=len(rows), **dict(counts))
         if notes:
@@ -286,6 +305,21 @@ class KaizenAgent(LoompaAgent):
             origin_state = StoryState(story_id=first["_story_id"], title=first["_story_title"])
             await self._file(origin_state, cards, {}, [])
         return counts
+
+    def _tell_founder(self, titles: list[str]) -> None:
+        from loompa.comms import FounderMessage, MessageKind, sanitize_for_founder
+
+        self.ctx.inbox(
+            FounderMessage(
+                factory=self.ctx.slug,
+                kind=MessageKind.INFO,
+                sender=self.name,
+                title="Decisões que só você pode tomar",
+                context="Do fechamento do sprint, sem virar card:\n"
+                + "\n".join(f"• {sanitize_for_founder(t, max_chars=160)}" for t in titles[:6]),
+                impact="Nada espera por isso agora; quando decidir, conte numa conversa.",
+            )
+        )
 
     def _apply_lessons(
         self, ops: list[dict[str, Any]], rows: list[dict[str, Any]], notebook: Notebook

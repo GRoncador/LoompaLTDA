@@ -139,6 +139,34 @@ def strip_scripts(html: str) -> str:
     return re.sub(r"<script\b.*?</script>", "", html, flags=re.S | re.I)
 
 
+_STYLESHEET = re.compile(
+    r"<link\b[^>]*\brel=[\"']?stylesheet[\"']?[^>]*\bhref=[\"']([^\"'>]+)[\"'][^>]*>"
+    r"|<link\b[^>]*\bhref=[\"']([^\"'>]+)[\"'][^>]*\brel=[\"']?stylesheet[\"']?[^>]*>",
+    re.I,
+)
+
+
+def inline_product_styles(html: str, root: Path) -> str:
+    """A screen that links the product's own stylesheet (`./estilo.css`) gets it inlined: the
+    screen file lives in the design folder, where that link resolves to nothing, and tamagotchi
+    SF-014's privacy page was drawn three rounds in the browser's default font (15/10)."""
+
+    def inline(m: re.Match[str]) -> str:
+        href = (m.group(1) or m.group(2) or "").split("?")[0]
+        if "://" in href or href.startswith("//"):
+            return m.group(0)
+        path = (Path(root) / href.lstrip("./").lstrip("/")).resolve()
+        try:
+            inside = path.is_file() and path.is_relative_to(Path(root).resolve())
+        except OSError:
+            inside = False
+        if not inside or path.suffix.lower() != ".css":
+            return m.group(0)
+        return f"<style data-from=\"{href}\">\n{path.read_text(encoding='utf-8', errors='ignore')}\n</style>"
+
+    return _STYLESHEET.sub(inline, html)
+
+
 def with_tokens(html: str, css: str) -> str:
     """The screen with the tokens inlined in its head, replacing any copy already there, so each
     file opens on its own (in the browser, in the panel and for the Worker)."""
@@ -256,6 +284,12 @@ def screen_setup(raw: Any) -> dict[str, Any]:
     clock = str(raw.get("clock") or "").strip()
     if re.match(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?", clock):
         out["clock"] = clock[:40]
+    # the moment of an animation the screen shows, in ms after the page loads: tamagotchi
+    # SF-010's opening was approved at 0 ms and photographed built at ~3 s, so the comparison
+    # always saw "the egg is hatching" (15/10)
+    at = raw.get("at_ms")
+    if isinstance(at, int | float) and not isinstance(at, bool) and 0 <= at <= 60_000:
+        out["at_ms"] = int(at)
     return out
 
 

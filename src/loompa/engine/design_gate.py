@@ -264,6 +264,39 @@ def _rel(ctx: EngineContext, p: Path) -> str:
     return str(p.relative_to(_root(ctx)))
 
 
+_STORY_ID = re.compile(r"\b(?:S[FBRXD]?|S)-\d{3}\b")
+
+
+def _inherit_approved(ctx: EngineContext, state: StoryState) -> str | None:
+    """A story that builds the screens another story got approved ("implement the opening
+    approved in SF-003") takes those screens as its own, instead of drawing them again and asking
+    the founder the same questions (tamagotchi SF-010, 15/10). Only screens whose review left no
+    problem open: SF-003's approved picture had a broken image, and that one is drawn again."""
+    if approved_manifest(ctx.root, state.story_id):
+        return None
+    from loompa.origin import REQUEST_KEY
+
+    text = " ".join(
+        [state.title, state.description, str((state.extra.get(REQUEST_KEY) or {}).get("text") or "")]
+    )
+    for source in dict.fromkeys(_STORY_ID.findall(text)):
+        if source == state.story_id:
+            continue
+        data = approved_manifest(ctx.root, source)
+        if not data or (data.get("review") or {}).get("problems"):
+            continue
+        paths = DesignPaths.of(ctx.root)
+        dst = paths.approved(state.story_id)
+        if dst.exists():
+            shutil.rmtree(dst)
+        shutil.copytree(paths.approved(source), dst)
+        data["story_id"] = state.story_id
+        data["inherited_from"] = source
+        write_json(dst / "manifest.json", data)
+        return source
+    return None
+
+
 async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     from loompa.engine.graph import block
 
@@ -273,6 +306,14 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         # screens the founder approved stay approved when the spec is written again (records to
         # spec, a compliance round): tamagotchi SF-008 (14/10) asked for the same screens twice
         ctx.emit("design.kept", story_id=state.story_id, round=d["approved"])
+        return goto(state, state.next_phase("design_review") or "plan")
+    if (source := _inherit_approved(ctx, state)) is not None:
+        d["approved"] = d.get("approved") or 1
+        ctx.emit("design.kept", story_id=state.story_id, round=d["approved"], inherited=source)
+        state.note(
+            f"As telas aprovadas na {source} são o contrato desta história; o que elas deixaram "
+            "para o código continua com o código."
+        )
         return goto(state, state.next_phase("design_review") or "plan")
     if not load_tokens(ctx.root):
         owner = base_owner(ctx, state.story_id)
@@ -370,6 +411,23 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
 _PIECE_REF = re.compile(r"""src=["']((?:\.\./)*pieces/[^"']+)["']""")
 
 
+def _first_font(family: str) -> str:
+    return family.split(",")[0].strip().strip("\"'").lower()
+
+
+def _token_fonts(tokens: dict[str, Any]) -> set[str]:
+    """Every family the tokens name, lower case and unquoted ("courier new", "courier",
+    "monospace"); empty when the tokens name no font."""
+    fonts = tokens.get("font") if isinstance(tokens.get("font"), dict) else {}
+    return {
+        part.strip().strip("\"'").lower()
+        for value in fonts.values()
+        if isinstance(value, str) and not re.match(r"^[\d.]+(?:px|rem|em|%)$", value.strip())
+        for part in value.split(",")
+        if part.strip()
+    }
+
+
 async def _check_round(
     ctx: EngineContext, state: StoryState, folder: Path, result: dict[str, Any]
 ) -> tuple[list[str], list[tuple[str, Path]]]:
@@ -409,8 +467,22 @@ async def _check_round(
             )
     looks = await look_at([(file_url(f["html"]), f["html"].with_suffix("")) for f in files])
     shots: list[tuple[str, Path]] = []
+    fonts = _token_fonts(load_tokens(ctx.root))
     for f, look in zip(files, looks or [], strict=False):
         problems += [f"{f['screen']} ({f['state']}): {p}" for p in look.problems]
+        stray = {
+            el: family
+            for el, family in (look.fonts or {}).items()
+            if fonts and _first_font(family) not in fonts
+        }
+        if stray:
+            # tamagotchi SF-014 (15/10): three rounds in Times, the browser's default, and
+            # neither the review nor the vision model said so
+            problems.append(
+                f"{f['screen']} ({f['state']}): text drawn in a font the tokens do not have ("
+                + ", ".join(f"{el}: {fam}" for el, fam in list(stray.items())[:3])
+                + "): use the tokens' font variables or the product's stylesheet"
+            )
         for v, p in look.shots.items():
             width = "computer, 1280 px" if v == "desktop" else "phone, 390 px"
             shots.append((f"{f['title']} · {f['state']} · {width}", p))

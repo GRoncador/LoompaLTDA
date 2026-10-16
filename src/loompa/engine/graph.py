@@ -2068,6 +2068,21 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
     if state.kind in (StoryKind.DESIGN, StoryKind.DOCS):
         await KaizenAgent(ctx).capture(state)
         story = ctx.store.get_story(state.story_id) or {}
+        cards = KaizenAgent(ctx).suggested_cards(state)
+        if (
+            state.kind == StoryKind.DESIGN
+            and (state.extra.get(DESIGN_KEY) or {}).get("approved")
+            and not cards
+        ):
+            # the screens are the delivery and the founder approved them already: asking to
+            # approve "pieces and screens approved" again was one more message for nothing
+            # (tamagotchi SX-001, 15/10)
+            state.stage = Stage.DONE
+            state.phase = ""
+            ctx.emit(
+                "story.delivered", story_id=state.story_id, agent="UX Loompa", pr_url=None, commits=0
+            )
+            return state
         doc_info = state.extra.get("doc") or {}
         summary = (
             state.delivery_summary
@@ -2085,7 +2100,7 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
             summary=summary,
             pr_url=None,
             cost_usd=float(story.get("cost_usd") or 0.0),
-            cards=KaizenAgent(ctx).suggested_cards(state),
+            cards=cards,
         )
         ctx.inbox(msg)
         state.blocked_message_id = msg.id

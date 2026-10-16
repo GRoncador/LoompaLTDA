@@ -467,6 +467,9 @@ class InspectorAgent(LoompaAgent):
             verdict=verdict,
             findings=len(findings),
             prefixes=finding_prefixes(findings),  # the prompt A/B counts the TEST ones
+            # the code-only run after the base was merged in: a CONCERNS then a PASS a second
+            # apart read as two contradictory verdicts in the feed (tamagotchi SF-002, 15/10)
+            recheck=not judge,
         )
         return AgentResult(
             ok=ok,

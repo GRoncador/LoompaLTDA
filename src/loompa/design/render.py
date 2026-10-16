@@ -41,6 +41,7 @@ class PageLook:
     layout: dict[str, str] = field(default_factory=dict)  # key -> problem, as the smoke reports
     errors: list[str] = field(default_factory=list)  # JavaScript errors in the page
     a11y: list[dict] = field(default_factory=list)  # axe-core violations, serious and critical
+    fonts: dict[str, str] = field(default_factory=dict)  # element -> computed font-family
 
     @property
     def problems(self) -> list[str]:
@@ -90,11 +91,19 @@ async def look_at(
                     "Page.addScriptToEvaluateOnNewDocument", source=setup_script(setup)
                 )
                 script_id = str(added.get("identifier") or "")
+            at_ms = (setup or {}).get("at_ms")
             await page.call("Page.navigate", url=url)
-            await page.settle(PAGE_SETTLE_S if settle_s is None else settle_s)
+            await page.settle(
+                at_ms / 1000 if at_ms is not None else PAGE_SETTLE_S if settle_s is None else settle_s
+            )
             for viewport, width, height, mobile in VIEWPORTS:
                 await page.viewport(width, height, mobile)
-                await page.settle(smoke.LAYOUT_SETTLE_S)
+                if at_ms is not None:
+                    # an animation's moment: each width loads again and is photographed there
+                    await page.call("Page.navigate", url=url)
+                    await page.settle(at_ms / 1000)
+                else:
+                    await page.settle(smoke.LAYOUT_SETTLE_S)
                 seen = await page.evaluate(LAYOUT_PROBE)
                 look.layout.update(layout_problems(viewport, json.loads(seen or "{}")))
                 shot = SmokeResult()
@@ -102,6 +111,10 @@ async def look_at(
                 await _screenshot(page.call, target, width, shot)
                 if shot.shots:
                     look.shots[viewport] = target
+            try:
+                look.fonts = json.loads(await page.evaluate(FONT_PROBE) or "{}")
+            except ValueError:
+                look.fonts = {}
             if axe_src:
                 await page.viewport(*VIEWPORTS[0][1:])
                 await page.evaluate(axe_src)
@@ -118,6 +131,13 @@ async def look_at(
                 await page.evaluate("try { localStorage.clear(); sessionStorage.clear() } catch (e) {}")
             out.append(look)
     return out
+
+
+# the font each kind of text is drawn in, as the browser resolved it
+FONT_PROBE = """JSON.stringify(Object.fromEntries(['body', 'h1', 'h2', 'p', 'button']
+  .map((s) => [s, document.querySelector(s)])
+  .filter(([, el]) => el)
+  .map(([s, el]) => [s, getComputedStyle(el).fontFamily])))"""
 
 
 def setup_script(setup: dict[str, Any]) -> str:

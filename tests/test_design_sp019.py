@@ -1,0 +1,100 @@
+"""Screens and vision (tamagotchi SP-019, 15/10): an animation's moment is photographed when it
+shows, a screen linking the product's stylesheet gets it, approved screens of another story are
+inherited, a font the tokens lack is a problem, and an advisory vision note is never a card.
+No network."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from loompa.agents.kaizen import _VISION_NOTE
+from loompa.design import DesignPaths, inline_product_styles, screen_setup
+from loompa.engine.design_gate import DESIGN_KEY, _first_font, _token_fonts, node_design
+from loompa.engine.state import StoryState
+from test_engine import factory  # noqa: F401
+
+
+def test_an_animations_moment_is_kept_in_the_setup():
+    assert screen_setup({"at_ms": 0}) == {"at_ms": 0}
+    assert screen_setup({"at_ms": 2500, "clock": "2026-10-15T10:00"})["at_ms"] == 2500
+    assert "at_ms" not in screen_setup({"at_ms": "soon"}) and "at_ms" not in screen_setup(
+        {"at_ms": 10**9}
+    )
+
+
+def test_a_screen_linking_the_products_stylesheet_gets_it_inline(tmp_path: Path):
+    (tmp_path / "estilo.css").write_text("body { font-family: 'Courier New'; }")
+    html = '<head><link rel="stylesheet" href="./estilo.css"></head><body>oi</body>'
+    out = inline_product_styles(html, tmp_path)
+    assert "Courier New" in out and "<link" not in out
+    outside = '<link rel="stylesheet" href="https://fonts.example/x.css">'
+    assert inline_product_styles(outside, tmp_path) == outside
+
+
+def test_fonts_the_tokens_lack_are_told_apart_from_theirs():
+    tokens = {"font": {"body": '"Courier New", Courier, monospace', "size-md": "15px"}}
+    fonts = _token_fonts(tokens)
+    assert fonts == {"courier new", "courier", "monospace"}
+    assert _first_font('"Courier New", monospace') in fonts
+    assert _first_font("Times") not in fonts
+
+
+async def test_a_story_building_another_storys_approved_screens_inherits_them(tmp_path: Path):
+    paths = DesignPaths.of(tmp_path)
+    source = paths.approved("SF-003")
+    source.mkdir(parents=True)
+    (source / "manifest.json").write_text(json.dumps({"screens": [], "review": {"problems": []}}))
+    seen: list[tuple[str, dict]] = []
+    ctx = SimpleNamespace(root=tmp_path, emit=lambda t, **k: seen.append((t, k)))
+    state = StoryState(
+        story_id="SF-010",
+        title="Implementar a tela de abertura aprovada na SF-003",
+        route=["spec", "design", "design_review", "plan", "dev"],
+        extra={DESIGN_KEY: {}},
+    )
+    out = await node_design(ctx, state)
+    assert out.phase == "plan" and seen[0][0] == "design.kept"
+    assert seen[0][1]["inherited"] == "SF-003"
+    kept = json.loads((paths.approved("SF-010") / "manifest.json").read_text())
+    assert kept["inherited_from"] == "SF-003"
+
+
+async def test_approved_screens_with_an_open_problem_are_not_inherited(tmp_path: Path, monkeypatch):
+    from loompa.engine import design_gate
+
+    paths = DesignPaths.of(tmp_path)
+    source = paths.approved("SF-003")
+    source.mkdir(parents=True)
+    broken = {"screens": [], "review": {"problems": ["the picture abertura.png does not exist"]}}
+    (source / "manifest.json").write_text(json.dumps(broken))
+    state = StoryState(story_id="SF-010", title="Construir o aprovado na SF-003", extra={})
+    ctx = SimpleNamespace(root=tmp_path, emit=lambda *a, **k: None)
+    assert design_gate._inherit_approved(ctx, state) is None
+
+
+def test_an_advisory_vision_note_is_recognised_as_such():
+    text = "“Abertura” (/, computer) deviates (seen by the vision model, not blocking): o ovo"
+    assert _VISION_NOTE.search(text)
+    assert _VISION_NOTE.search("Corrigir desvios visuais apontados pelo Inspector (modo visão)")
+
+
+async def test_a_design_only_story_with_approved_screens_closes_without_a_second_ask(factory):  # noqa: F811
+    from loompa.engine.graph import node_review
+    from loompa.engine.state import Stage, StoryKind
+    from test_engine import make_ctx, seed_story
+
+    ctx = make_ctx(factory, dry_run=True)
+    sid = seed_story(ctx, "Desenhar a tela do Diário do pet")
+    state = StoryState(
+        story_id=sid,
+        title="Desenhar a tela do Diário do pet",
+        kind=StoryKind.DESIGN,
+        stage=Stage.REVIEW,
+        phase="review",
+        extra={DESIGN_KEY: {"approved": 1}},
+    )
+    out = await node_review(ctx, state)
+    assert out.stage == Stage.DONE and out.blocked_message_id is None
+    await ctx.aclose()
