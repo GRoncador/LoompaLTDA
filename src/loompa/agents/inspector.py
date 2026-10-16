@@ -97,6 +97,10 @@ cannot tell.
      unit, the untouched screens and exports that read it show wrong numbers while every test
      passes. That list is a text search: skip a line that only
      shares the name.
+   - ARCH medium: a setting the diff adds to a configuration file that no code, tool or service
+     of the product reads: it looks like a protection and does nothing. Name what would have to
+     read it. Why: "excluir_da_publicacao" was added to a publication file nothing reads, while
+     the real protection was elsewhere (tamagotchi SF-016).
    - medium: a real defect risk to fix soon: an error path of a criterion left unhandled, a stated
      edge case untested, logic duplicated from an existing function. The automated checks list
      the copied blocks and the helpers defined again: a listed copy the diff keeps is a medium

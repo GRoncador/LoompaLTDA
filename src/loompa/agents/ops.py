@@ -42,6 +42,24 @@ WAKE_GRACE_S = 300.0
 RETRY_AFTER_WAKE_S = 30.0
 
 
+OFFLINE_WAIT_S = 120.0  # how often a story checks again whether the network came back
+_PROBE_HOSTS = (("openrouter.ai", 443), ("1.1.1.1", 443))
+
+
+def online(timeout: float = 3.0) -> bool:
+    """Whether this machine reaches the internet at all: a name resolves and a TCP connection
+    opens. A provider that is down answers "online"; a machine asleep or unplugged does not."""
+    import socket
+
+    for host, port in _PROBE_HOSTS:
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 @dataclass
 class Triage:
     transient: bool
@@ -119,6 +137,22 @@ class OpsAgent(LoompaAgent):
                 after_sleep=True,
             )
             return RETRY_AFTER_WAKE_S  # not counted: the sleep took the network, not the story
+        if t.network and not online():
+            # the machine itself is off the network (no name resolves): waiting is the fix, not
+            # a try, a stronger model or the founder. tamagotchi SP-019 (15/10): three tries in
+            # seven minutes at 02:21, two of them on a dearer model, then a "persistent failure"
+            # and four stories stood still until morning
+            self.set_state("waiting", state, detail="sem internet; aguardo a conexão voltar")
+            self.ctx.emit(
+                "story.retry",
+                story_id=state.story_id,
+                node=node,
+                wait_s=OFFLINE_WAIT_S,
+                recoveries=int(incident.get("recoveries", 0)),
+                cause="o computador ficou sem internet",
+                offline=True,
+            )
+            return OFFLINE_WAIT_S
         recoveries = int(incident.get("recoveries", 0)) + 1
         incident.update(node=node, cause=t.cause, recoveries=recoveries, transient=t.transient)
         state.extra[INCIDENT_KEY] = incident
@@ -126,8 +160,10 @@ class OpsAgent(LoompaAgent):
             state.extra.pop(TIER_LIFT_KEY, None)
             self.set_state("idle", state)
             return None
-        if recoveries >= 2:
+        if recoveries >= 2 and not t.network:
+            # a stronger model cannot fix a connection: only a failure of the step itself climbs
             state.extra[TIER_LIFT_KEY] = True
+            incident["lifted"] = int(incident.get("lifted", 0)) + 1
         wait = self.wait_for(recoveries) if t.transient else RETRY_AT_ONCE_S
         self.set_state(
             "waiting",
@@ -151,7 +187,8 @@ class OpsAgent(LoompaAgent):
         cause = str(incident.get("cause") or "aconteceu um problema inesperado nesta etapa")
         tried = int(incident.get("recoveries", 1)) - 1
         if tried > 0:
-            stronger = f", {tried - 1} delas com um modelo de IA mais forte," if tried >= 2 else ""
+            lifted = int(incident.get("lifted", 0))
+            stronger = f", {lifted} delas com um modelo de IA mais forte," if lifted else ""
             return (
                 f"{cause[0].upper()}{cause[1:]}. O Ops Loompa tentou retomar sozinho {tried} vez(es)"
                 f"{stronger} sem sucesso, e preferiu pedir sua orientação em vez de insistir."

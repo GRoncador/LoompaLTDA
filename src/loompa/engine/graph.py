@@ -1982,6 +1982,22 @@ async def _diagnose_merge(
     diagnoses it and the code runs the action it picks (GIT_ACTIONS), three tries at most — the
     first on its tier, the others on the tier above — before the founder hears of it."""
     deployer = DeployerAgent(ctx)
+    if ".gitignore" in error:
+        from loompa.design import GITIGNORE_LINES as DESIGN_IGNORES
+        from loompa.factory import GITIGNORE_LINES as FACTORY_IGNORES
+
+        try:
+            moved = deployer.git.move_factory_ignores({*DESIGN_IGNORES, *FACTORY_IGNORES})
+        except GitError:
+            moved = False
+        if moved:
+            ctx.emit("merge.factory_ignores_moved", story_id=state.story_id)
+            try:
+                deployer.merge(state, wt)
+            except GitError as exc:
+                error = str(exc)[-2000:]
+            else:
+                return _merged(state)
     tried = 0
     for n in range(ctx.config.schedule.ops_max_recoveries):
         action = await deployer.diagnose(

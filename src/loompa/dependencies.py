@@ -26,6 +26,7 @@ accepted is not resolved by the factory: the story stops and asks.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -469,7 +470,14 @@ def note_dependents(store: Any, slug: str, msg: Any) -> None:
         f"sua resposta destrava {'as duas' if one else 'todas'}."
     )
     if line not in msg.impact:
-        msg.impact = f"{msg.impact} {line}".strip()
+        # "the others go on as usual" is false when these wait on this answer: tamagotchi SB-002
+        # (15/10) said both while four stories stood still behind it all night
+        impact = re.sub(
+            r"\s*(?:Enquanto isso, )?[Aa]s demais (?:entregas|frentes) seguem normalmente[^.]*\.",
+            "",
+            msg.impact or "",
+        ).strip()
+        msg.impact = f"{impact} {line}".strip()
 
 
 def delivered_brief(store: Any, story_id: str, *, limit: int = 4000) -> str:

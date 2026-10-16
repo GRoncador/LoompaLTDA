@@ -359,12 +359,9 @@ def approved_html(factory_root: Path, story_id: str, max_chars: int = 12_000) ->
 
 
 def ensure_gitignore(root: Path) -> None:
-    gi = Path(root) / ".gitignore"
-    existing = gi.read_text(encoding="utf-8") if gi.is_file() else ""
-    missing = [ln for ln in GITIGNORE_LINES if ln not in existing.splitlines()]
-    if missing:
-        sep = "" if not existing or existing.endswith("\n") else "\n"
-        gi.write_text(existing + sep + "\n".join(missing) + "\n", encoding="utf-8")
+    from loompa.factory import add_ignored
+
+    add_ignored(Path(root), GITIGNORE_LINES)
 
 
 # -------------------------------------------------------------------- contrast (WCAG)

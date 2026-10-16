@@ -138,6 +138,13 @@ def hashed_memory(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def assume_online(monkeypatch: pytest.MonkeyPatch):
+    """Ops asks whether the machine is online before counting a network failure; tests never
+    touch the network, so they are online unless a test says otherwise."""
+    monkeypatch.setattr("loompa.agents.ops.online", lambda timeout=3.0: True)
+
+
+@pytest.fixture(autouse=True)
 def lean_inner_pytest(monkeypatch: pytest.MonkeyPatch):
     """The quality gate runs a real `python -m pytest` in each story's worktree; every plugin
     installed here (langsmith, cov, xdist…) loaded on each call. The test repos need none."""

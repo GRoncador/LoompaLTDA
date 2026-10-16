@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import shutil
 import time
@@ -585,7 +586,13 @@ class Scheduler:
     async def aanswer(self, message_id: str, answer: FounderAnswer) -> StoryState | None:
         """Apply an inbox reply; returns the updated story state (None for non-story messages)."""
         state = await self._apply_answer(message_id, answer)
-        await self.close_sprints()  # an approval or a cancel may have finished the sprint
+        # an approval or a cancel may have finished the sprint. When the engine runs in another
+        # process, its next pass closes it: closing here ran the Kaizen batch, the health scan
+        # and the report inside the founder's `inbox reply`, which hung for 7 minutes
+        # (tamagotchi SP-019, 15/10)
+        engine = EngineLock(self.ctx.factory.paths.loompa / "engine.lock").holder()
+        if engine is None or engine == str(os.getpid()):
+            await self.close_sprints()
         return state
 
     def _remember_answer(self, msg: FounderMessage) -> None:

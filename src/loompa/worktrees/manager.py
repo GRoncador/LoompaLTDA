@@ -665,6 +665,26 @@ class WorktreeManager:
         self._require_deployer("git merge")
         self.git("merge", "--abort", check=False)
 
+    def move_factory_ignores(self, lines: set[str]) -> bool:
+        """The main checkout's .gitignore carries only lines the factory itself added (its
+        runtime folders) and nobody saved: they move to `.git/info/exclude` and the file goes
+        back to what is committed. True when it did. A merge stopped on exactly that, with the
+        Deployer guarding the lines as the founder's work (tamagotchi SF-016, 15/10)."""
+        self._require_deployer("git checkout")
+        diff = self.git("diff", "--unified=0", "--", ".gitignore", check=False)
+        if not diff.strip():
+            return False
+        added = [ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+        removed = [ln for ln in diff.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+        ours = [a for a in added if a.strip() and not a.startswith("#")]
+        if removed or not ours or any(a not in lines for a in ours):
+            return False
+        self.git("checkout", "--", ".gitignore")
+        from loompa.factory import add_ignored
+
+        add_ignored(self.repo_root, ours)
+        return True
+
     def main_status(self) -> str:
         """`git status --short --branch` of the main checkout, for the Deployer's diagnosis.
         `.loompa/` is left out: specs, learnings and config are the factory's own files, always

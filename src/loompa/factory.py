@@ -159,9 +159,67 @@ GITIGNORE_LINES = (
 
 
 def ensure_gitignore(root: Path) -> None:
+    add_ignored(Path(root), GITIGNORE_LINES)
+
+
+def _tracked(root: Path, rel: str) -> bool:
+    import subprocess
+
+    try:
+        return (
+            subprocess.run(
+                ["git", "ls-files", "--error-unmatch", rel],
+                cwd=root,
+                capture_output=True,
+                timeout=10,
+            ).returncode
+            == 0
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _exclude_file(root: Path) -> Path | None:
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--git-path", "info/exclude"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not out:
+        return None
+    path = Path(out) if Path(out).is_absolute() else Path(root) / out
+    return path
+
+
+def add_ignored(root: Path, lines: list[str] | tuple[str, ...]) -> None:
+    """Make git ignore `lines` in `root`. A product that already versions its .gitignore gets
+    them in `.git/info/exclude`, which git reads and never commits: written into the .gitignore,
+    they were a change nobody saved, and the merge of an approved story stopped on it, with the
+    Deployer guarding them as the founder's work (tamagotchi SF-016, 15/10). A repository with
+    no versioned .gitignore yet gets the file, as before (the bootstrap commits it)."""
     gi = root / ".gitignore"
     existing = gi.read_text(encoding="utf-8") if gi.is_file() else ""
-    missing = [ln for ln in GITIGNORE_LINES if ln not in existing.splitlines()]
+    target = _exclude_file(root) if existing and _tracked(root, ".gitignore") else None
+    if target is not None:
+        held = target.read_text(encoding="utf-8") if target.is_file() else ""
+        have = set(existing.splitlines()) | set(held.splitlines())
+        missing = [ln for ln in lines if ln not in have]
+        if missing:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            sep = "" if not held or held.endswith("\n") else "\n"
+            target.write_text(
+                held + sep + "# Loompa LTDA runtime state\n" + "\n".join(missing) + "\n",
+                encoding="utf-8",
+            )
+        return
+    missing = [ln for ln in lines if ln not in existing.splitlines()]
     if not missing:
         return
     block = "\n".join(missing) + "\n"
