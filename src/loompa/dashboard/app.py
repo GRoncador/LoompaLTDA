@@ -128,6 +128,14 @@ class ConsultBody(BaseModel):
     question: str
 
 
+class CallPmBody(BaseModel):
+    idea: str = ""
+
+
+class PmDecideBody(BaseModel):
+    send: bool
+
+
 class CommitBody(BaseModel):
     start_sprint: bool = False
     plan_next: bool = False  # assemble the next sprint to wait for the running one (ADR-0018)
@@ -981,7 +989,7 @@ def create_app(
             with _chat_errors():
                 try:
                     if conv.kind == ConversationKind.MEETING:
-                        await chats.brief(conv.id)  # the Master opens with where things stand
+                        await chats.brief(conv.id)  # the PM's product status, the PO's summary
                     if body.text.strip():
                         turn = await chats.say(conv.id, body.text)
                 except Exception:
@@ -1093,6 +1101,42 @@ def create_app(
             rt.detached.discard(conversation_id)
             chats.conversation_ready(conversation_id, failed=failed or turn.failed)
         return _payload(chats.board.require(conversation_id), turn=asdict(turn))
+
+    async def _meeting_step(slug: str, conversation_id: str, step: Any) -> dict[str, Any]:
+        """A meeting step that calls a model, with the same lock and closed-window note as a
+        message: `step(chats)` returns its turn."""
+        rt, chats = _chat(slug)
+        turn = None
+        failed = False
+        async with rt.chat_lock(conversation_id):
+            with _chat_errors():
+                try:
+                    turn = await step(chats)
+                except Exception:
+                    failed = True
+                    if conversation_id in rt.detached:
+                        rt.detached.discard(conversation_id)
+                        chats.conversation_ready(conversation_id, failed=True)
+                    raise
+        if conversation_id in rt.detached:
+            rt.detached.discard(conversation_id)
+            chats.conversation_ready(conversation_id, failed=failed or turn.failed)
+        return _payload(chats.board.require(conversation_id), turn=asdict(turn))
+
+    @app.post("/api/factories/{slug}/conversations/{conversation_id}/pm")
+    async def call_pm(slug: str, conversation_id: str, body: CallPmBody) -> dict[str, Any]:
+        """A Sprint Meeting: the founder calls the Product Manager in for a new idea (ADR-0062)."""
+        return await _meeting_step(
+            slug, conversation_id, lambda chats: chats.call_pm(conversation_id, body.idea)
+        )
+
+    @app.post("/api/factories/{slug}/conversations/{conversation_id}/pm/decide")
+    async def pm_decide(slug: str, conversation_id: str, body: PmDecideBody) -> dict[str, Any]:
+        """The founder ends the Product Manager's part: the idea is discarded, or sent to the
+        Product Owner, which files what it admits; then the Product Owner takes the meeting back."""
+        return await _meeting_step(
+            slug, conversation_id, lambda chats: chats.pm_decide(conversation_id, send=body.send)
+        )
 
     @app.post("/api/factories/{slug}/conversations/{conversation_id}/discover")
     async def discover_product(slug: str, conversation_id: str) -> dict[str, Any]:

@@ -28,21 +28,35 @@ def test_a_sprint_meeting_over_the_api(client: TestClient):
     assert r.status_code == 200
     body = r.json()
     cid = body["conversation"]["id"]
-    assert cid == "C-001" and body["turn"]["reply"] and len(body["turn"]["changes"]) == 2
-    assert [i["key"] for i in body["conversation"]["draft"]["items"]] == ["D1", "D2"]
-    # the Master opened the meeting with where the project stands (plan 10.2)
-    opening = body["conversation"]["turns"][0]
-    assert opening["who"] == "agent" and "No backlog: 0 cards" in opening["text"]
+    assert cid == "C-001" and body["turn"]["reply"] and body["turn"]["changes"] == []
+    # nothing in the backlog yet: a new idea, offered to the Product Manager (ADR-0062)
+    assert body["conversation"]["draft"]["items"] == []
+    assert body["conversation"]["draft"]["pm_offer"] == "Tela de login; Exportar CSV"
+    # the PM opened with the product's status, the PO with where the work stands
+    pm, po = body["conversation"]["turns"][:2]
+    assert pm["name"] == "Product Manager Loompa" and pm["text"].startswith("Status do produto")
+    assert po["name"] == "Product Owner Loompa" and "No backlog: 0 cards" in po["text"]
 
-    ov = client.get(f"{BASE}/overview").json()  # the drafts live in the session, not the board
-    assert all(c["stories"] == [] for c in ov["columns"]) and ov["sprint"] is None
+    r = client.post(f"{BASE}/conversations/{cid}/pm", json={})
+    ideas = r.json()["conversation"]["draft"]["pm"]["ideas"]
+    assert r.status_code == 200 and [i["title"] for i in ideas] == ["Tela de login", "Exportar CSV"]
+    r = client.post(f"{BASE}/conversations/{cid}/pm/decide", json={"send": True})
+    assert r.status_code == 200 and r.json()["conversation"]["draft"]["pm"] is None
+    assert "SF-002 · Exportar CSV" in r.json()["turn"]["reply"]
+    r = client.post(f"{BASE}/conversations/{cid}/pm/decide", json={"send": True})
+    assert r.status_code == 409  # the PM already left the meeting
+
+    r = client.post(f"{BASE}/conversations/{cid}/messages", json={"text": "SF-001 e SF-002"})
+    assert len(r.json()["conversation"]["draft"]["items"]) == 2
+    ov = client.get(f"{BASE}/overview").json()  # the sprint lives in the session until saved
+    assert ov["sprint"] is None and len(column(ov, "BACKLOG")) == 2
     assert [c["id"] for c in ov["conversations"]] == [cid] and ov["conversations"][0]["cards"] == 2
 
     r = client.post(
         f"{BASE}/conversations/{cid}/draft",
         json={
             "ops": [
-                {"op": "update", "ref": "D2", "in_sprint": False},
+                {"op": "update", "ref": "SF-002", "in_sprint": False},
                 {"op": "goal", "text": "Meta"},
             ]
         },
@@ -51,22 +65,12 @@ def test_a_sprint_meeting_over_the_api(client: TestClient):
     assert r.json()["report"]["changes"] and draft["goal"] == "Meta"
     assert [i["in_sprint"] for i in draft["items"]] == [True, False]
 
-    r = client.post(f"{BASE}/conversations/{cid}/messages", json={"text": "Relatório mensal"})
-    assert r.status_code == 200 and len(r.json()["conversation"]["draft"]["items"]) == 3
-    assert [t["who"] for t in r.json()["conversation"]["turns"]] == ["agent"] + [
-        "founder",
-        "agent",
-    ] * 2
-
     # the sprint starts only after the Product Owner's proposal
     r = client.post(f"{BASE}/conversations/{cid}/commit", json={"start_sprint": True, "run": False})
     assert r.status_code == 409 and "proposta do Product Owner" in r.json()["detail"]
     r = client.post(f"{BASE}/conversations/{cid}/propose")
-    assert r.status_code == 200 and r.json()["conversation"]["draft"]["proposal"]["keys"] == [
-        "D1",
-        "D2",
-        "D3",
-    ]
+    assert r.status_code == 200
+    assert r.json()["conversation"]["draft"]["proposal"]["keys"] == ["SF-001", "SF-002"]
     assert r.json()["conversation"]["turns"][-1]["name"] == "Product Owner Loompa"
     # `run` defaults to true, but a panel opened with --no-engine never starts an engine by itself
     # (contas Sprint 2: the sprint ran inside the panel and `loompa run` found the factory busy)
@@ -74,17 +78,17 @@ def test_a_sprint_meeting_over_the_api(client: TestClient):
     assert r.status_code == 200
     assert client.get(f"{BASE}/overview").json()["factory"]["engine"] is False
     result = r.json()["result"]
-    assert result["created"] == ["SF-001", "SF-002", "SF-003"] and result["sprint_id"] == "S-001"
+    assert result["existing"] == ["SF-001", "SF-002"] and result["sprint_id"] == "S-001"
     assert r.json()["conversation"]["status"] == "committed"
     ov = client.get(f"{BASE}/overview").json()
     assert ov["sprint"]["id"] == "S-001" and ov["sprint"]["goal"] == "Meta"
-    assert ov["sprint"]["story_ids"] == ["SF-001", "SF-003"]  # D2 stayed out of the sprint
+    assert ov["sprint"]["story_ids"] == ["SF-001"]  # SF-002 stayed out of the sprint
     assert [s["id"] for s in column(ov, "BACKLOG")] == ["SF-002"] and ov["conversations"] == []
 
     assert (
         client.post(f"{BASE}/conversations/{cid}/messages", json={"text": "x"}).status_code == 409
     )
-    assert client.get(f"{BASE}/conversations/{cid}").json()["conversation"]["result"]["created"]
+    assert client.get(f"{BASE}/conversations/{cid}").json()["conversation"]["result"]["existing"]
     assert client.get(f"{BASE}/conversations?status=open").json() == []
     assert [c["id"] for c in client.get(f"{BASE}/conversations").json()] == [cid]
 
@@ -176,19 +180,21 @@ def test_chat_meeting_starts_a_sprint_from_the_terminal(git_repo: Path, hub, mon
     r = runner.invoke(
         app,
         ["chat", "meeting", "Cadastro de clientes; Relatório mensal", "--dry-run"],
-        input="/tirar D2\n/meta Primeira entrega\n/rascunho\n/sprint\n/proposta\n/sprint\n",
+        input="/pm\n/pm-mandar\nSF-001 e SF-002\n/tirar SF-002\n/meta Primeira entrega\n"
+        "/rascunho\n/sprint\n/proposta\n/sprint\n",
     )
     assert r.exit_code == 0, r.stdout
-    assert "Master Loompa" in r.stdout and "Cadastro de clientes" in r.stdout
-    assert "No backlog: 0 cards" in r.stdout  # the Master opened with where things stand
-    assert "tirei “Relatório mensal” do rascunho" in r.stdout
+    assert "Product Owner Loompa" in r.stdout and "Cadastro de clientes" in r.stdout
+    assert "Status do produto" in r.stdout and "No backlog: 0 cards" in r.stdout
+    assert "Product Manager Loompa" in r.stdout and "SF-001 · Cadastro de clientes" in r.stdout
+    assert "tirei “Relatório mensal” do rascunho (continua no backlog)" in r.stdout
     # the sprint waits for the Product Owner's proposal (ADR-0017)
     assert "peça a proposta do Product Owner" in r.stdout
     assert "Product Owner Loompa" in r.stdout and "Simulação: mantive o rascunho" in r.stdout
     assert "S-001 iniciado" in r.stdout and "loompa run" in r.stdout
     r = runner.invoke(app, ["sprint", "status"])
     assert "S-001" in r.stdout and "Primeira entrega" in r.stdout and "SF-001" in r.stdout
-    assert "SF-002" not in r.stdout  # the dropped card never became a story
+    assert "SF-002" not in r.stdout  # the dropped card stayed in the backlog
     r = runner.invoke(app, ["chat", "list", "--all"])
     assert "salva" in r.stdout and "C-001" in r.stdout
 
@@ -200,11 +206,13 @@ def test_a_chat_can_be_left_and_resumed(git_repo: Path, hub, monkeypatch):
     r = runner.invoke(app, ["chat", "list"])
     assert "C-001" in r.stdout and "aberta" in r.stdout
     r = runner.invoke(
-        app, ["chat", "resume", "C-001", "--dry-run"], input="/incluir D1\n/xyz\n/backlog\n"
+        app,
+        ["chat", "resume", "C-001", "--dry-run"],
+        input="/pm\n/pm-mandar\n/incluir SF-001\n/xyz\n/backlog\n",
     )
     assert r.exit_code == 0, r.stdout
     assert "Login" in r.stdout and "Comando desconhecido" in r.stdout
-    assert "backlog atualizado (SF-001, SF-002)" in r.stdout
+    assert "backlog atualizado (nenhuma nova)" in r.stdout
     r = runner.invoke(app, ["chat", "resume", "C-001", "--dry-run"])
     assert r.exit_code == 1 and "já foi encerrada" in r.stdout
     r = runner.invoke(app, ["chat", "list"])

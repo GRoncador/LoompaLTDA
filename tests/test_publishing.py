@@ -72,12 +72,18 @@ def test_the_publish_op_records_the_catalogue_and_studies_the_rest():
     assert draft.publish == {}
 
 
-async def test_a_meeting_decides_and_the_po_files_the_environment_story(factory: Factory):
+async def test_a_brainstorm_decides_and_the_po_files_the_environment_story(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     chats = Conversations(ctx)
-    conv = chats.open(ConversationKind.MEETING)
-    chats.edit(conv.id, [{"op": "publish", "platform": "cloudflare", "budget": 10}])
+    publish = {"op": "publish", "platform": "cloudflare", "budget": 10}
+    meeting = chats.open(ConversationKind.MEETING)
+    report = chats.edit(meeting.id, [publish])  # a new idea: not the Sprint Meeting's (ADR-0062)
+    assert report.changes == [] and "Product Manager" in report.ignored[0]
+    chats.discard(meeting.id)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    chats.edit(conv.id, [{"op": "add", "title": "Colocar no ar"}, publish])
     assert ctx.config.publish.platform == "local"  # nothing happens in the turn
+    await chats.approve(conv.id)
     await chats.commit(conv.id)
     assert ctx.config.publish.platform == "cloudflare" and ctx.config.publish.budget_usd_month == 10
     pub = Publisher(ctx)

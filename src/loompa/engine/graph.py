@@ -39,6 +39,7 @@ from loompa.agents.architect import (
     FULL_PLAN_KEY,
     GRANTED_KEY,
     LEAN_KEY,
+    PREREQ_KEY,
     REPLANNED_KEY,
     TASKS_WITHDRAWN_KEY,
     task_line,
@@ -751,6 +752,16 @@ async def node_plan(ctx: EngineContext, state: StoryState) -> StoryState:
                 (revised.data or {}).get("changes") or []
             )
     res = await ArchitectAgent(ctx).run(state, at=at)
+    prereq = state.extra.get(PREREQ_KEY)
+    if not res.ok and isinstance(prereq, dict) and prereq.get("status") == "proposed":
+        return await block(
+            ctx,
+            state,
+            BlockedReason.PREREQUISITE,
+            f"plan found a prerequisite: {prereq['title']} ({prereq.get('why', '')})",
+            resume="plan",
+            message=prerequisite_message(ctx, state, prereq),
+        )
     if not res.ok and state.handoff.get("plan"):
         state.spec_review_rounds = 0  # the rewritten spec gets its own review
         state.spec_check_rounds = 0
@@ -2609,6 +2620,45 @@ def back_to_backlog(
     state.resume_phase = None
 
 
+def prerequisite_message(
+    ctx: EngineContext, state: StoryState, prereq: dict[str, Any]
+) -> FounderMessage:
+    """The founder decides what a prerequisite the plan found becomes (ADR-0062 §3)."""
+    rows = rows_by_id(ctx.store, ctx.slug)
+    what = sanitize_for_founder(str(prereq.get("title") or ""), max_chars=160)
+    why = sanitize_for_founder(str(prereq.get("why") or ""), max_chars=500)
+    shared = [
+        f"{sid} (“{(rows.get(sid) or {}).get('title', sid)}”)"
+        for sid in prereq.get("shared_with") or []
+    ]
+    body = f"Ao planejar, o Arquiteto viu que ela precisa antes de: {what}."
+    if why:
+        body += f"\n\n{why}"
+    if shared:
+        body += "\n\nOutros cards também vão precisar disso:\n" + "\n".join(
+            f"• {s}" for s in shared
+        )
+    return FounderMessage(
+        factory=ctx.slug,
+        story_id=state.story_id,
+        kind=MessageKind.BLOCKED,
+        sender="Architect Loompa",
+        title="Esta história precisa de uma base antes",
+        context=with_subject(state.title, body),
+        impact="A história fica parada até você decidir; as demais seguem normalmente.",
+        options=[
+            Option(
+                key="unfold",
+                label="Criar um card para isso; esta história espera por ele",
+                recommended=True,
+            ),
+            Option(key="inside", label="Fazer dentro desta história"),
+            Option(key="skip", label="Deixar para depois (volta ao backlog)"),
+            Option(key="drop", label="Cancelar esta entrega"),
+        ],
+    )
+
+
 def _drop_gone_dependencies(ctx: EngineContext, state: StoryState) -> list[tuple[str, str]]:
     """Forget the dependencies that were cancelled or went back to the backlog; returns them
     as `(id, title)`. The relation is the Product Owner's to write (ADR-0021)."""
@@ -2823,6 +2873,24 @@ def apply_founder_answer(
             # what the founder wrote may withdraw part of the plan: the Architect amends the
             # tasks, or the Worker's self-check keeps asking for it (`contas` S-030)
             state.extra[AMEND_KEY] = note
+    elif reason == BlockedReason.PREREQUISITE:  # ADR-0062 §3
+        prereq = state.extra.get(PREREQ_KEY) or {}
+        said = (answer.text or "").strip()
+        if key == "unfold" and prereq:
+            card = ProductOwnerAgent(ctx).unfold_prerequisite(state, prereq, said)
+            prereq.update(status="unfolded", card=card)
+            state.note(
+                f"O pré-requisito “{prereq.get('title', '')}” virou a história {card}; esta "
+                "história espera por ela e não o constrói."
+            )
+        else:
+            prereq["status"] = "inside"
+            state.note(
+                f"O pré-requisito “{prereq.get('title', '')}” faz parte desta história: "
+                "planeje-o como as primeiras tarefas." + (f" {said}" if said else "")
+            )
+        state.extra[PREREQ_KEY] = prereq
+        goto(state, "plan")
     elif reason in (BlockedReason.COST_CAP, BlockedReason.STACK):
         # the decision itself is the answer; only what the founder wrote is guidance
         if answer.text and answer.text.strip():

@@ -75,6 +75,11 @@ export const api = {
     req<ChatReply>(`/api/factories/${slug}/conversations/${id}/mode`, { method: "POST", body: JSON.stringify({ mode }) }),
   /** The Product Owner's sprint proposal: "Começar Sprint" waits for one (ADR-0017). */
   propose: (slug: string, id: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}/propose`, { method: "POST" }),
+  /** ADR-0062: call the Product Manager in for a new idea; end its part (send to the PO, or discard). */
+  callPm: (slug: string, id: string, idea = "") =>
+    req<ChatReply>(`/api/factories/${slug}/conversations/${id}/pm`, { method: "POST", body: JSON.stringify({ idea }) }),
+  pmDecide: (slug: string, id: string, send: boolean) =>
+    req<ChatReply>(`/api/factories/${slug}/conversations/${id}/pm/decide`, { method: "POST", body: JSON.stringify({ send }) }),
   detach: (slug: string, id: string) => req<{ ok: boolean }>(`/api/factories/${slug}/conversations/${id}/detach`, { method: "POST" }),
   discard: (slug: string, id: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}/discard`, { method: "POST" }),
   story: (slug: string, id: string) => req<any>(`/api/factories/${slug}/stories/${id}`),

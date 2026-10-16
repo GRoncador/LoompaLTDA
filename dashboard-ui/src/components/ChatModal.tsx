@@ -7,16 +7,16 @@ import { loompaName, ROLE_NAME } from "../names";
 
 const COPY: Record<ConversationKind, { title: React.ReactNode; hint: string; placeholder: string; agent: string }> = {
   meeting: {
-    title: <><Icon name="calendar" /> Reunião de Sprint com o Diretor</>,
-    hint: "O Diretor abre com o estado do projeto. Conte o que você quer fazer; quando o rascunho estiver bom, o Product Owner propõe o sprint e você aprova ou ajusta antes de começar.",
-    placeholder: "Ex.: Hoje quero a recuperação de senha pronta; refatorar o webhook de cobrança; e um relatório mensal em CSV.",
-    agent: "Master Loompa",
+    title: <><Icon name="calendar" /> Reunião de Sprint com o Product Owner</>,
+    hint: "O sprint sai do que já está no backlog. O Gerente de Produto abre com o status do produto e o Product Owner com o do trabalho; peça a sugestão do Product Owner ou converse sobre os cards. Uma ideia nova vai ao Gerente de Produto, que discute e, se você quiser, manda ao Product Owner.",
+    placeholder: "Ex.: Quais cards do backlog estão prontos para este sprint? O S-004 pode vir antes do S-007?",
+    agent: "Product Owner Loompa",
   },
   brainstorm: {
-    title: <><Icon name="lightbulb" /> Brainstorm com o Diretor</>,
-    hint: "Pense em voz alta. O Diretor chama o Analista de Negócio ou o Arquiteto quando a ideia pede, e os pareceres voltam preliminares. Aprove o rumo (1º OK), o Product Owner propõe os cards e você grava (2º OK).",
+    title: <><Icon name="lightbulb" /> Brainstorm com o Gerente de Produto</>,
+    hint: "Pense em voz alta. O Gerente de Produto chama o Analista de Negócio ou o Arquiteto quando a ideia pede, e os pareceres voltam preliminares. Aprove o rumo (1º OK), o Product Owner propõe os cards e você grava (2º OK).",
     placeholder: "Ex.: Como podemos tornar o primeiro acesso dos clientes mais simples?",
-    agent: "Master Loompa",
+    agent: "Product Manager Loompa",
   },
   review: {
     title: <><Icon name="clipboard" /> Revisão do pedido com o Product Owner</>,
@@ -101,6 +101,11 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
   const reviewingPlanned = isMeeting && !isCurrent && !running && !!planned && conv?.draft.sprint_id === planned.id;
   const founderTurns = conv?.turns.filter((t) => t.who === "founder").length ?? 0;
   const review = conv?.draft.review ?? null;
+  // ADR-0062: a new idea goes to the Product Manager, who takes the turns until the founder ends it
+  const pm = conv?.draft.pm ?? null;
+  const pmOpen = isMeeting && pm?.status === "open";
+  const pmOffer = isMeeting ? conv?.draft.pm_offer ?? "" : "";
+  const speaker = pmOpen ? "Product Manager Loompa" : copy.agent;
 
   useEffect(() => {
     if (kind === "brainstorm") {
@@ -114,7 +119,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
     if (resumeId) {
       api.conversation(slug, resumeId).then((r) => { setConv(r.conversation); setRemote(!!r.proposing); if (r.sprints) setSprints(r.sprints); if (r.consultants) setConsultants(r.consultants); }).catch((e) => setErr(detail(e)));
     } else if (kind === "meeting" && !opening.current) {
-      // the Master opens the meeting with where the project stands (plan 10.2)
+      // opened in code: the PM's product status, then the PO's summary of the work (ADR-0062)
       opening.current = true;
       setBusy(true); setWaitingFor("Abrindo a reunião");
       api.openConversation(slug, "meeting", "").then((r) => { setConv(r.conversation); setRemote(!!r.proposing); if (r.sprints) setSprints(r.sprints); }).catch((e) => setErr(detail(e))).finally(() => { setBusy(false); setWaitingFor(null); });
@@ -122,7 +127,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
       if (initialText && initialText.trim()) {
         opening.current = true;
         setPending(initialText.trim());
-        run(() => api.openConversation(slug, "brainstorm", initialText.trim()), "O Diretor está pensando").then(() => {
+        run(() => api.openConversation(slug, "brainstorm", initialText.trim()), "O Gerente de Produto está pensando").then(() => {
           setPending(null);
         });
       } else if (kickoff) {
@@ -160,7 +165,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
     const t = customText.trim();
     if (!t || busy) return;
     setText(""); setPending(t);
-    const ok = await run(() => (conv ? api.say(slug, conv.id, t) : api.openConversation(slug, kind, t)), `${loompaName(copy.agent)} está pensando`);
+    const ok = await run(() => (conv ? api.say(slug, conv.id, t) : api.openConversation(slug, kind, t)), `${loompaName(speaker)} está pensando`);
     setPending(null);
     if (!ok) setText(t);
   };
@@ -192,6 +197,8 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
   };
   const commit = (start: boolean, force = false, planNext = false) => conv && run(() => api.commit(slug, conv.id, { start_sprint: start, plan_next: planNext, goal, run: true, force }), start ? "Começando o sprint" : isCurrent ? "Aplicando as mudanças no sprint" : null);
   const choose = (mode: MeetingMode) => conv && run(() => api.chooseMode(slug, conv.id, mode));
+  const callPm = () => conv && run(() => api.callPm(slug, conv.id), "O Gerente de Produto está chegando à reunião");
+  const pmDecide = (send: boolean) => conv && run(() => api.pmDecide(slug, conv.id, send), send ? "O Product Owner está lendo a ideia para o backlog" : null);
   const discard = async () => {
     if (!conv || !window.confirm(isReview ? "Desistir deste pedido? Nada será gravado." : "Descartar esta conversa? Nada do rascunho será salvo.")) return;
     // not through `run`: it must work while the Product Owner is still proposing (it cancels it)
@@ -280,7 +287,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
                   <div className="rounded-md border border-brand/40 bg-brand/10 p-2.5 text-xs">
                     <div className="flex items-center gap-1.5 font-semibold text-brand"><Icon name="lightbulb" className="h-3.5 w-3.5" />Brainstorm focado em um Épico ativo</div>
                     <p className="mt-0.5 text-slate-300">
-                      Selecione um épico para iniciar o brainstorm com o Diretor propondo a direção e as ideias que faltam para concluí-lo:
+                      Selecione um épico para iniciar o brainstorm com o Gerente de Produto propondo a direção e as ideias que faltam para concluí-lo:
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {activeEpics.map((ep) => (
@@ -311,8 +318,27 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
           {notes.length > 0 && <div className="border-t border-line px-3 py-1 text-[11px] text-amber-300">{notes.map((n, i) => <div key={i}>! {n}</div>)}</div>}
           {open ? (
             <div className="border-t border-line p-2">
+              {pmOpen && pm && (
+                <div className="mb-2 space-y-1.5 rounded-md border border-violet-700/60 bg-violet-950/30 p-2 text-xs">
+                  <div className="text-[10px] uppercase tracking-wide text-violet-300">O Gerente de Produto está na reunião · o sprint espera</div>
+                  {pm.ideas.length > 0 ? (
+                    <ul className="space-y-0.5 text-slate-300">{pm.ideas.map((i) => <li key={i.key}>• {i.title}</li>)}</ul>
+                  ) : <p className="text-slate-400">{pm.idea || "Conte a ideia nova na conversa."}</p>}
+                  {pm.recommend && <p className="text-slate-400">Recomendação dele: {pm.recommend === "send" ? "mandar ao Product Owner" : "descartar"}.</p>}
+                  <div className="flex gap-2">
+                    <button className="btn-primary flex-1" disabled={busy || (!pm.ideas.length && !pm.idea)} title="O Product Owner lê cada card (repetido, vago, grande demais) e grava o que aprovar no backlog" onClick={() => pmDecide(true)}>Mandar ao Product Owner</button>
+                    <button className="btn-ghost flex-1" disabled={busy} title="Nada entra no backlog; o Product Owner retoma a reunião" onClick={() => pmDecide(false)}>Descartar a ideia</button>
+                  </div>
+                </div>
+              )}
+              {isMeeting && conv?.mode && !pmOpen && pmOffer && (
+                <div className="mb-2 rounded-md border border-violet-700/60 bg-violet-950/30 p-2 text-xs text-slate-300">
+                  Ideia nova para o Gerente de Produto: “{pmOffer}”
+                  <button className="btn-ghost ml-2 px-1.5 py-0 text-[11px]" disabled={busy} onClick={callPm}>Chamar o Gerente de Produto</button>
+                </div>
+              )}
               {/* always at hand: the Product Owner's proposal reads the conversation so far */}
-              {isMeeting && conv?.mode === "next" && (
+              {isMeeting && conv?.mode === "next" && !pmOpen && (
                 <button className="btn-primary mb-2 w-full text-left" disabled={busy || remote} title="O Product Owner propõe o que entra no próximo sprint, a partir do backlog, do rascunho e do que já foi dito nesta conversa" onClick={propose}>
                   <Icon name="clipboard" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{reviewingPlanned && planned && !proposal ? `Revisar o ${planned.id} com o Product Owner` : proposal ? "Pedir nova sugestão ao Product Owner (considera a conversa)" : "Pedir a sugestão do Product Owner para o próximo sprint"}
                 </button>
@@ -384,7 +410,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
               />
             )}
             <ul className="scroll-thin flex-1 space-y-1.5 overflow-y-auto p-3">
-              {items.length === 0 && <li className="text-xs text-slate-500">O rascunho está vazio. Conte suas ideias na conversa.</li>}
+              {items.length === 0 && <li className="text-xs text-slate-500">{isMeeting ? "Nenhum card ainda. Peça a sugestão do Product Owner ou cite cards do backlog na conversa." : "O rascunho está vazio. Conte suas ideias na conversa."}</li>}
               {items.map((i) => <Item key={i.key} item={i} sprint={isMeeting} member={isCurrent && !!i.story_id && members.includes(i.story_id)} editable={open && !busy && !conv?.draft.cancel_sprint} onEdit={edit} />)}
               {isMeeting && (conv?.draft.grooming ?? []).some((g) => g.accepted === null) && (
                 <li className="space-y-1.5 rounded-md border border-amber-800/60 bg-amber-950/20 p-2 text-xs">
@@ -434,10 +460,17 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
                 <button className="w-full text-[11px] text-slate-500 hover:text-red-300" onClick={discard}>Descartar conversa (nada muda)</button>
               </div>
             )}
+            {open && conv && isMeeting && conv.mode && !pmOpen && !pmOffer && (
+              <div className="border-t border-line px-2 pt-2">
+                <button className="btn-ghost w-full text-[11px]" disabled={busy} title="Uma ideia nova não entra pela reunião de sprint: o Gerente de Produto discute e, se você quiser, manda ao Product Owner" onClick={callPm}>
+                  <Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Tenho uma ideia nova: chamar o Gerente de Produto
+                </button>
+              </div>
+            )}
             {open && conv && !isCurrent && (
               <div className="space-y-1 border-t border-line p-2">
                 {isMeeting && (
-                  <button className="btn-ghost w-full" disabled={busy} title="O Product Owner propõe o que entra no sprint, em que ordem e como os cards se relacionam" onClick={propose}>
+                  <button className="btn-ghost w-full" disabled={busy || pmOpen} title="O Product Owner propõe o que entra no sprint, em que ordem e como os cards se relacionam" onClick={propose}>
                     <Icon name="clipboard" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{reviewingPlanned && planned ? `Revisar o ${planned.id} com o Product Owner` : proposal ? "Pedir nova proposta ao Product Owner" : "Pedir a proposta do Product Owner"}
                   </button>
                 )}

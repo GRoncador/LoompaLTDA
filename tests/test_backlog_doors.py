@@ -33,6 +33,9 @@ def events(ctx, type_: str) -> list[dict]:
     return [e for e in ctx.store.events_since(0, limit=5000) if e["type"] == type_]
 
 
+MEETING = "hosting a Sprint Meeting with the founder"  # the Product Owner's turn (ADR-0062)
+
+
 def po_answers(**by_marker: Any):
     """A provider script: the Product Owner's calls whose system prompt holds a marker get the
     JSON (or the callable's result, or raise when it is an exception); the rest as in dry-run."""
@@ -121,7 +124,7 @@ async def test_a_meeting_can_release_a_pinned_card_and_closes_with_a_ranking(fac
         return {"order": ["SF-003", "SF-002", "SF-001"], "notes": "ok"}
 
     def turn(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and "Sprint Meeting" in messages[0].content:
+        if role_of(messages) == "product_owner" and MEETING in messages[0].content:
             return json.dumps(
                 {"reply": "Soltei.", "ops": [{"op": "update", "ref": "SF-002", "pinned": False}]}
             )
@@ -438,7 +441,10 @@ async def test_a_meeting_opens_with_the_state_of_the_project(factory: Factory):
     text = await chats.brief(conv.id)
     assert "1 história em andamento" in text and "1 card, 1 achados pela própria fábrica" in text
     conv = chats.board.require(conv.id)
-    assert [t.who for t in conv.turns] == ["agent"] and conv.turns[0].name == "Master Loompa"
+    # ADR-0062: the Product Manager opens with the product, the Product Owner with the work
+    assert [t.name for t in conv.turns] == ["Product Manager Loompa", "Product Owner Loompa"]
+    assert conv.turns[0].text.startswith("Status do produto")
+    assert "1 achado da fábrica espera um sprint" in conv.turns[0].text
     assert events(ctx, "meeting.briefed")
     await ctx.aclose()
 
@@ -453,17 +459,17 @@ async def test_the_briefing_calls_no_model(factory: Factory):
     conv = chats.open(ConversationKind.MEETING)
     text = await chats.brief(conv.id)
     assert "Primeiros da fila:\n• SF-001 · Relatório" in text
-    assert "peça a proposta do Product Owner" in text
+    assert "peça a minha proposta para o próximo sprint" in text
     await ctx.aclose()
 
 
 async def test_the_product_owner_proposes_from_the_backlog_with_an_empty_draft(factory: Factory):
-    """tamagotchi: the founder asked for the proposal right after the briefing and the Master
+    """tamagotchi: the founder asked for the proposal right after the briefing and the host
     said it would call the Product Owner, but an empty draft never reached it."""
 
     def master(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and "Sprint Meeting" in messages[0].content:
-            return json.dumps({"reply": "Vou pedir a proposta.", "ops": [], "consult_po": True})
+        if role_of(messages) == "product_owner" and MEETING in messages[0].content:
+            return json.dumps({"reply": "Vou preparar a proposta.", "ops": [], "propose": True})
         return script(model, messages, tools)
 
     script = po_answers(
@@ -486,17 +492,17 @@ async def test_the_product_owner_proposes_from_the_backlog_with_an_empty_draft(f
     await ctx.aclose()
 
 
-async def test_the_master_hands_the_sprint_to_the_product_owner(factory: Factory):
+async def test_the_meeting_hands_the_sprint_to_the_product_owners_proposal(factory: Factory):
     def master(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and "Sprint Meeting" in messages[0].content:
+        if role_of(messages) == "product_owner" and MEETING in messages[0].content:
             return json.dumps(
                 {
-                    "reply": "Vou pedir a proposta ao Product Owner.",
+                    "reply": "Vou preparar a proposta.",
                     "ops": [
-                        {"op": "add", "title": "Login", "in_sprint": True},
-                        {"op": "add", "title": "Tema escuro", "in_sprint": True},
+                        {"op": "update", "ref": "SF-002", "in_sprint": True},
+                        {"op": "update", "ref": "SF-003", "in_sprint": True},
                     ],
-                    "consult_po": True,
+                    "propose": True,
                 }
             )
         return script(model, messages, tools)
@@ -506,8 +512,8 @@ async def test_the_master_hands_the_sprint_to_the_product_owner(factory: Factory
             "Propose the sprint": {
                 "reply": "Proponho o login e o relatório antigo; o tema escuro fica para depois.",
                 "picks": [
-                    {"ref": "D1", "in_sprint": True, "priority": 1, "note": "Vem primeiro."},
-                    {"ref": "D2", "in_sprint": False, "note": "Não serve à meta."},
+                    {"ref": "SF-002", "in_sprint": True, "priority": 1, "note": "Vem primeiro."},
+                    {"ref": "SF-003", "in_sprint": False, "note": "Não serve à meta."},
                     {"ref": "SF-001", "in_sprint": True, "priority": 2, "note": "Usa o login."},
                     {"ref": "S-404", "in_sprint": True},
                 ],
@@ -515,27 +521,33 @@ async def test_the_master_hands_the_sprint_to_the_product_owner(factory: Factory
         }
     )
     ctx = make_ctx(factory, master)
-    ProductOwnerAgent(ctx).add_item("Relatório antigo")
+    po = ProductOwnerAgent(ctx)
+    for title in ("Relatório antigo", "Login", "Tema escuro"):
+        po.add_item(title)
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
     await chats.say(conv.id, "Quero login e tema escuro; pode montar o sprint")
     conv = chats.board.require(conv.id)
-    assert [t.name for t in conv.turns[-2:]] == ["Master Loompa", "Product Owner Loompa"]
+    assert [t.name for t in conv.turns[-2:]] == ["Product Owner Loompa", "Product Owner Loompa"]
     assert [(i.key, i.in_sprint, i.priority) for i in conv.draft.items] == [
-        ("D1", True, 1),
-        ("D2", False, 3),
+        ("SF-002", True, 1),
+        ("SF-003", False, 3),
         ("SF-001", True, 2),
     ]
     assert conv.draft.items[2].note == "Usa o login."
-    assert conv.draft.proposal.keys == ["D1", "D2", "SF-001"] and conv.draft.proposal.reviewed
+    assert conv.draft.proposal.keys == ["SF-002", "SF-003", "SF-001"]
+    assert conv.draft.proposal.reviewed
     proposal_messages = script.seen["Propose the sprint"][0][-1].content
     assert "## Current draft" in proposal_messages and "Quero login" in proposal_messages
     # the founder adjusts: fine. A card the proposal never saw: a new proposal first
-    chats.edit(conv.id, [{"op": "update", "ref": "D2", "in_sprint": True}])
-    chats.edit(conv.id, [{"op": "add", "title": "Card de última hora", "in_sprint": True}])
-    with pytest.raises(ConversationError, match="D3 entrou no rascunho depois da proposta"):
+    chats.edit(conv.id, [{"op": "update", "ref": "SF-003", "in_sprint": True}])
+    chats.edit(
+        conv.id,
+        [{"op": "add", "title": "Card de última hora", "parent": "SF-001", "why": "base"}],
+    )
+    with pytest.raises(ConversationError, match="D1 entrou no rascunho depois da proposta"):
         await chats.commit(conv.id, start_sprint=True)
-    chats.edit(conv.id, [{"op": "drop", "ref": "D3"}])
+    chats.edit(conv.id, [{"op": "drop", "ref": "D1"}])
     result = await chats.commit(conv.id, start_sprint=True)
     sprint = SprintBoard(ctx.store, ctx.slug).get(result.sprint_id)
     assert sorted(sprint.story_ids) == ["SF-001", "SF-002", "SF-003"]
@@ -548,7 +560,7 @@ async def test_a_proposal_that_fails_leaves_the_draft_and_says_so(factory: Facto
     conv = chats.open(ConversationKind.MEETING)
     with pytest.raises(ConversationError, match="vazio"):
         await chats.propose(conv.id)
-    await chats.say(conv.id, "Login")
+    ProductOwnerAgent(ctx).add_item("Login")
     turn = await chats.propose(conv.id)
     assert turn.failed and "Não consegui revisar" in turn.reply
     conv = chats.board.require(conv.id)
@@ -588,7 +600,7 @@ async def test_a_meeting_sees_what_was_delivered_and_the_po_refuses_it_again(fac
     seen: list[str] = []
 
     def master(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and "Sprint Meeting" in messages[0].content:
+        if role_of(messages) == "product_owner" and MEETING in messages[0].content:
             seen.append(messages[-1].content)
             return json.dumps({"reply": "Isso já foi entregue no SF-001.", "ops": []})
         return script(model, messages, tools)

@@ -694,15 +694,6 @@ class MasterAgent(LoompaAgent):
         self.ctx.emit("kickoff.stack_proposed", conversation_id=conv.id, options=len(options))
         return options
 
-    async def brief(self, conv: Conversation) -> str:
-        """Open a Sprint Meeting with where the project stands and a suggested next step (plan
-        10.2). Counted and worded in code: the facts are all known, so no model is called."""
-        facts = project_facts(self.ctx)
-        text = "\n\n".join(t for t in (facts_text(facts), meeting_question(self.ctx)) if t)
-        conv.turns.append(Turn(who="agent", name=self.name, text=text))
-        self.ctx.emit("meeting.briefed", agent=self.name, conversation_id=conv.id)
-        return text
-
     async def confirm_grooming(self, proposals: list[Any]) -> dict[str, tuple[bool, str]]:
         """The Master's check of the Product Owner's changes to factory-filed cards (ADR-0038):
         {ref: (confirmed, reason)}. Anything it could not judge is held, so it goes to the
@@ -1055,7 +1046,17 @@ class MasterAgent(LoompaAgent):
             # The model answered but drafted nothing (seen live: it replied "I prepared the story"
             # and sent only the sprint goal). In a chat the founder would say so; here nobody is at
             # the keyboard, so the goals are split deterministically, as when the model is down.
-            report = convs.edit(conv.id, [{"op": "add", **g} for g in self._split_goals(goals)])
+            # straight to the draft, not through `edit`: the panel's meeting takes new cards only
+            # as unfoldings (ADR-0062), and this door files the day's goals by design
+            from loompa.conversations import apply_ops
+
+            conv = convs.board.require(conv.id)
+            report = apply_ops(
+                conv.draft,
+                [{"op": "add", **g} for g in self._split_goals(goals)],
+                convs.board.cards(),
+            )
+            convs.board.save(conv)
             self.ctx.emit(
                 "meeting.recovered",
                 agent=self.name,
@@ -1380,9 +1381,12 @@ def facts_text(f: dict[str, Any]) -> str:
     elif f["stuck"]:
         blocks.append("Sugestão: responda às histórias paradas; elas destravam o sprint.")
     elif f["backlog"]:
-        blocks.append("Sugestão: peça a proposta do Product Owner para o próximo sprint.")
+        # said by the Product Owner, which hosts the meeting (ADR-0062)
+        blocks.append("Sugestão: peça a minha proposta para o próximo sprint.")
     else:
-        blocks.append("Conte o que você quer construir e eu monto o rascunho.")
+        blocks.append(
+            "O backlog está vazio: as ideias novas entram por um brainstorm com o Product Manager."
+        )
     return "\n\n".join(blocks)
 
 

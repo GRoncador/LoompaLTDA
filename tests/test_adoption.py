@@ -79,22 +79,18 @@ def test_an_unknown_platform_becomes_a_study_not_a_refusal():
     assert [a["technology"] for a in draft.adopt] == ["Supabase"]
 
 
-async def test_a_meeting_opens_the_epic_and_the_viability_study(factory: Factory):
+async def test_a_brainstorm_opens_the_epic_and_the_viability_study(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     learn("Supabase", "incidentes", "- a cota gratuita pausa o banco após 7 dias", factory="outra")
     chats = Conversations(ctx)
-    conv = chats.open(ConversationKind.MEETING)
-    chats.edit(
-        conv.id,
-        [
-            {
-                "op": "adopt",
-                "technology": "Supabase",
-                "area": "database",
-                "why": "login e banco juntos",
-            }
-        ],
-    )
+    adopt = {"op": "adopt", "technology": "Supabase", "area": "database", "why": "login e banco"}
+    meeting = chats.open(ConversationKind.MEETING)
+    report = chats.edit(meeting.id, [adopt])  # a new idea: not the Sprint Meeting's (ADR-0062)
+    assert report.changes == [] and "Product Manager" in report.ignored[0]
+    chats.discard(meeting.id)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    chats.edit(conv.id, [{"op": "add", "title": "Login com banco"}, adopt])
+    await chats.approve(conv.id)
     await chats.commit(conv.id)
     (item,) = Adopter(ctx).all()
     story = ctx.store.get_story(item["viability_story"])

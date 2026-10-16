@@ -1,9 +1,12 @@
 """`loompa chat`: conversations with the Loompas (ADR-0010).
 
-`chat meeting` is a Sprint Meeting with the Master, `chat brainstorm` a brainstorm led by the
-Master, who calls in the Analyst or the Architect when the idea needs them (ADR-0020). Both keep a
-draft inside the session; nothing reaches the backlog until `/sprint` or `/backlog` (in a
-brainstorm, `/aprovar` first: the Product Owner proposes the cards, `/backlog` files them). A session survives the terminal: `chat resume C-001`.
+`chat meeting` is a Sprint Meeting hosted by the Product Owner, which plans only from the backlog
+(ADR-0062): a new idea goes to the Product Manager (`/pm`), who discusses it until the founder
+discards it or sends it to the Product Owner. `chat brainstorm` is led by the Product Manager,
+who calls in the Analyst or the Architect when the idea needs them (ADR-0020). Both keep a draft
+inside the session; nothing reaches the backlog until `/sprint` or `/backlog` (in a brainstorm,
+`/aprovar` first: the Product Owner proposes the cards, `/backlog` files them). A session
+survives the terminal: `chat resume C-001`.
 A review with the Product Owner (ADR-0017) is born from `loompa story add` when the Product
 Owner does not file the request, and is resumed the same way.
 """
@@ -33,14 +36,15 @@ from loompa.sprints import SprintBoard, SprintError
 
 console = Console()
 chat_app = typer.Typer(
-    help="Conversas: reunião de sprint com o Master, brainstorm com o Product Manager."
+    help="Conversas: reunião de sprint com o Product Owner, brainstorm com o Product Manager."
 )
 app.add_typer(chat_app, name="chat")
 
 INTRO = {
     ConversationKind.MEETING: (
-        "Reunião de sprint com o Master Loompa",
-        "Conte o que você quer fazer; o rascunho do backlog e do sprint muda a cada mensagem.",
+        "Reunião de sprint com o Product Owner Loompa",
+        "O sprint sai do que já está no backlog. Converse sobre os cards; uma ideia nova vai ao "
+        "Product Manager (/pm), que discute e, se você quiser, manda ao Product Owner.",
     ),
     ConversationKind.BRAINSTORM: (
         "Brainstorm com o Product Manager Loompa",
@@ -87,6 +91,9 @@ HELP = {
         "/manter S-017      desfaz uma aposentadoria do rascunho, ou recusa a proposta do PO\n"
         "/aceitar S-017     aceita a proposta do Product Owner para o card (limpeza do backlog)\n"
         "/proposta          o Product Owner propõe o sprint (vem antes de /sprint)\n"
+        "/pm [ideia]        chama o Product Manager para uma ideia nova\n"
+        "/pm-mandar         o PM manda a ideia ao Product Owner, que grava no backlog\n"
+        "/pm-descartar      a ideia fica de fora; o Product Owner retoma\n"
         "/sprint [meta]     salva no backlog e começa o sprint\n"
         "/montar [meta]     salva e deixa o sprint montado, esperando o atual terminar\n"
         "/backlog           só salva no backlog\n" + HELP_COMMON
@@ -190,6 +197,16 @@ def print_draft(conv: Conversation) -> None:
     if conv.kind == ConversationKind.MEETING and conv.mode is None:
         console.print(MODE_HELP)
         return
+    if draft.pm_open():
+        console.print("[bold]Com o Product Manager[/bold] (o sprint espera):")
+        for i in draft.pm.ideas:
+            console.print(f"  {i.key} · {i.title}")
+        rec = {"send": "mandar ao Product Owner", "discard": "descartar"}.get(draft.pm.recommend)
+        if rec:
+            console.print(f"  [dim]O Product Manager recomenda: {rec}.[/dim]")
+        console.print("  /pm-mandar ou /pm-descartar")
+    elif draft.pm_offer:
+        console.print(f"[yellow]Ideia nova para o Product Manager:[/yellow] {draft.pm_offer} (/pm)")
     if draft.goal:
         console.print(f"[bold]Meta do sprint:[/bold] {draft.goal}")
     if draft.cancel_sprint:
@@ -372,6 +389,12 @@ async def handle(
         _show(convs.edit(conv.id, ops))
     elif command == "/aceitar" and args and meeting:
         _show(convs.edit(conv.id, [{"op": "groom", "ref": a, "accept": True} for a in args]))
+    elif command == "/pm" and meeting:
+        await convs.call_pm(conv.id, rest)
+        say_aloud(convs, convs.board.require(conv.id))
+    elif command in ("/pm-mandar", "/pm-descartar") and meeting:
+        await convs.pm_decide(conv.id, send=command == "/pm-mandar")
+        say_aloud(convs, convs.board.require(conv.id))
     elif command == "/proposta" and meeting:
         await convs.propose(conv.id)
         say_aloud(convs, convs.board.require(conv.id))
@@ -450,7 +473,7 @@ def _start(
             console.print(f"[yellow]{exc}[/yellow] Use [bold]loompa chat brainstorm[/bold].")
             return
         if kind == ConversationKind.MEETING:
-            await convs.brief(conv.id)  # the Master opens with where the project stands
+            await convs.brief(conv.id)  # the PM's product status, then the PO's summary
             conv = convs.board.require(conv.id)
         await session(ctx, conv, " ".join(text or []).strip() or None, run_after=run)
 
@@ -468,7 +491,7 @@ def chat_meeting(
     dry_run: bool = typer.Option(False, "--dry-run", help="Sem chamadas de IA (simulação)."),
     run: bool = typer.Option(False, "--run", help="Executa o sprint assim que ele começar."),
 ) -> None:
-    """Reunião de sprint com o Master: monta o backlog e o sprint conversando."""
+    """Reunião de sprint com o Product Owner: monta o sprint a partir do backlog."""
     _start(ConversationKind.MEETING, text, factory, dry_run, run)
 
 

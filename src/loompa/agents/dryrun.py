@@ -121,6 +121,28 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
         return _ux(messages, title)
     if role == "designer":
         return _designer(messages)
+    if role == "product_manager" and "raised a new idea in a Sprint Meeting" in messages[0].content:
+        said = _founder_message(messages)
+        drafted = re.findall(
+            r"^- (.+?): ",
+            messages[-1]
+            .content.split("## Cards you drafted so far\n", 1)[-1]
+            .split("\n\n## ", 1)[0],
+            re.M,
+        )
+        if said.startswith("Ideia nova:") or not drafted:
+            said = said.removeprefix("Ideia nova:").strip()
+            parts = [p.strip(" -•*") for p in re.split(r"[;\n]+", said) if p.strip(" -•*")]
+        else:  # a later turn: the cards drafted so far stand
+            parts = drafted
+        return json.dumps(
+            {
+                "reply": f"Simulação: a ideia vira {len(parts)} card(s) para o Product Owner.",
+                "ideas": [{"title": p[:80], "description": p} for p in parts],
+                "recommend": "send",
+                "questions": [],
+            }
+        )
     if role == "product_manager":
         return _product_manager(messages)
     if role == "storyteller" and "Storyteller Loompa of an autonomous" in messages[0].content:
@@ -369,6 +391,40 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                     }
                     for k in keys
                 ]
+            }
+        )
+    if role == "product_owner" and "review of the running sprint" in messages[0].content:
+        return json.dumps(
+            {
+                "reply": "Simulação: anotei. Nada muda no sprint até você aplicar.",
+                "ops": [],
+                "questions": [],
+            }
+        )
+    if (
+        role == "product_owner"
+        and "hosting a Sprint Meeting with the founder" in messages[0].content
+    ):
+        # ADR-0062: the meeting plans from the backlog; a card named by id goes into the sprint,
+        # anything else is a new idea for the Product Manager
+        said = _founder_message(messages)
+        refs = list(dict.fromkeys(re.findall(r"\b[A-Z]{1,3}-\d+[A-Z]?\b", said)))
+        wants = not refs and bool(re.search(r"propo|começ|comec|inici", said, re.I))
+        return json.dumps(
+            {
+                "reply": (
+                    f"Simulação: marquei {', '.join(refs)} para o sprint."
+                    if refs
+                    else "Simulação: isso é uma ideia nova; o Product Manager pode levá-la, se "
+                    "você quiser."
+                    if not wants
+                    else "Simulação: vou preparar a proposta do sprint."
+                ),
+                "ops": [{"op": "update", "ref": r, "in_sprint": True} for r in refs],
+                "questions": [],
+                "call_pm": not refs and not wants,
+                "idea": "" if refs or wants else said[:200],
+                "propose": wants,
             }
         )
     if role == "product_owner" and "Propose the sprint" in messages[0].content:

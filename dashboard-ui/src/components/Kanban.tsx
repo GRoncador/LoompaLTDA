@@ -178,7 +178,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
           <button className={`${tone("meeting")} text-xs`} disabled={kickoff || backlogEmpty}
             title={kickoff ? "Comece pelo brainstorm de abertura: ele decide a visão, a primeira versão e a stack"
               : backlogEmpty ? "O Backlog está vazio: comece por um brainstorm ou uma história rápida"
-              : "O Diretor abre com o estado do projeto; o Product Owner propõe o sprint"}
+              : "O Gerente de Produto abre com o status do produto; o Product Owner conduz e propõe o sprint a partir do backlog"}
             onClick={() => onChat("meeting")}><Icon name="calendar" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Reunião de Sprint</button>
         </div>
       </div>

@@ -40,7 +40,11 @@ def master_says(*answers: dict[str, Any]):
     queue = list(answers)
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and "Sprint Meeting" in messages[0].content:
+        # the Product Owner hosts the meeting, the running sprint's too (ADR-0062)
+        if role_of(messages) == "product_owner" and (
+            "hosting a Sprint Meeting with the founder" in messages[0].content
+            or "review of the running sprint" in messages[0].content
+        ):
             return json.dumps(queue.pop(0))
         return dry_run_script(model, messages, tools)
 
@@ -120,7 +124,10 @@ async def test_adjusting_the_running_sprint(factory: Factory):
     seen: list[str] = []
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and "review of the running sprint" in messages[0].content:
+        if (
+            role_of(messages) == "product_owner"
+            and "review of the running sprint" in messages[0].content
+        ):
             seen.append(messages[-1].content)
             return json.dumps(
                 {
@@ -217,7 +224,10 @@ async def test_the_next_sprint_is_assembled_then_reviewed_and_started(factory: F
     conv = chats.open(ConversationKind.MEETING)
     conv = chats.choose(conv.id, MeetingMode.NEXT)
     assert "fica esperando o S-001 terminar" in conv.turns[-1].text
-    await chats.say(conv.id, "Relatório; Exportar CSV")
+    po = ProductOwnerAgent(ctx)
+    po.add_item("Relatório")
+    po.add_item("Exportar CSV")
+    await chats.say(conv.id, "SF-002 e SF-003")
     with pytest.raises(ConversationError, match="só um sprint roda por vez"):
         await chats.commit(conv.id, start_sprint=True)
     with pytest.raises(ConversationError, match="proposta do Product Owner"):

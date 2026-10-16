@@ -153,23 +153,26 @@ async def test_the_proposal_brings_a_dependency_into_the_sprint_and_the_commit_s
 ):
     proposal = {
         "reply": "O orçamento depende dos centavos.",
-        "picks": [{"ref": "D2", "in_sprint": True, "priority": 2, "depends_on": ["D1"]}],
+        "picks": [{"ref": "SF-002", "in_sprint": True, "priority": 2, "depends_on": ["SF-001"]}],
     }
     ctx = make_ctx(factory, meeting_script([proposal]))
+    po = ProductOwnerAgent(ctx)
+    po.add_item("Guardar valores em centavos")
+    po.add_item("Orçamento por categoria")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "Guardar valores em centavos\nOrçamento por categoria")
-    chats.edit(conv.id, [{"op": "update", "ref": "D1", "in_sprint": False}])
+    await chats.say(conv.id, "SF-001 e SF-002")
+    chats.edit(conv.id, [{"op": "update", "ref": "SF-001", "in_sprint": False}])
     turn = await chats.propose(conv.id)
     conv = chats.board.require(conv.id)
-    assert conv.draft.find("D2").depends_on == ["D1"]
-    assert conv.draft.find("D1").in_sprint  # it came along with the card that needs it
-    assert any("D1 entrou junto" in c for c in turn.changes)
+    assert conv.draft.find("SF-002").depends_on == ["SF-001"]
+    assert conv.draft.find("SF-001").in_sprint  # it came along with the card that needs it
+    assert any("SF-001 entrou junto" in c for c in turn.changes)
 
-    chats.edit(conv.id, [{"op": "update", "ref": "D1", "in_sprint": False}])
-    with pytest.raises(ConversationError, match="D2 depende de D1"):
+    chats.edit(conv.id, [{"op": "update", "ref": "SF-001", "in_sprint": False}])
+    with pytest.raises(ConversationError, match="SF-002 depende de SF-001"):
         await chats.commit(conv.id, start_sprint=True)
-    chats.edit(conv.id, [{"op": "update", "ref": "D1", "in_sprint": True}])
+    chats.edit(conv.id, [{"op": "update", "ref": "SF-001", "in_sprint": True}])
     result = await chats.commit(conv.id, start_sprint=True)
     assert result.sprint_id == "S-001"
     assert ctx.store.get_story("SF-002")["depends_on"] == ["SF-001"]
@@ -181,22 +184,26 @@ async def test_a_proposal_that_closes_a_cycle_is_asked_again(factory: Factory):
     cyclic = {
         "reply": "x",
         "picks": [
-            {"ref": "D1", "in_sprint": True, "depends_on": ["D2"]},
-            {"ref": "D2", "in_sprint": True, "depends_on": ["D1"]},
+            {"ref": "SF-001", "in_sprint": True, "depends_on": ["SF-002"]},
+            {"ref": "SF-002", "in_sprint": True, "depends_on": ["SF-001"]},
         ],
     }
     fixed = {
         "reply": "Corrigido.",
-        "picks": [{"ref": "D2", "in_sprint": True, "depends_on": ["D1"]}],
+        "picks": [{"ref": "SF-002", "in_sprint": True, "depends_on": ["SF-001"]}],
     }
     ctx = make_ctx(factory, meeting_script([cyclic, fixed], seen))
+    po = ProductOwnerAgent(ctx)
+    po.add_item("Centavos")
+    po.add_item("Orçamento")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "Centavos\nOrçamento")
+    await chats.say(conv.id, "SF-001 e SF-002")
     await chats.propose(conv.id)
     conv = chats.board.require(conv.id)
     assert len(seen) == 2 and "Relations refused" in seen[1] and "Relations refused" not in seen[0]
-    assert conv.draft.find("D2").depends_on == ["D1"] and conv.draft.find("D1").depends_on == []
+    assert conv.draft.find("SF-002").depends_on == ["SF-001"]
+    assert conv.draft.find("SF-001").depends_on == []
     await ctx.aclose()
 
 
@@ -700,22 +707,25 @@ async def test_a_proposal_that_leaves_the_sprint_empty_is_asked_again(factory: F
     """tamagotchi C-049 (13/10): "Sprint proposto com 4 cartas" over an empty draft."""
     seen: list[str] = []
     wrong = {"reply": "Sprint com 2 cartas.", "picks": [{"ref": "X9", "in_sprint": True}]}
-    right = {"reply": "Sprint com 2 cartas.", "picks": [{"id": "D1", "in_sprint": True}]}
+    right = {"reply": "Sprint com 2 cartas.", "picks": [{"id": "SF-001", "in_sprint": True}]}
     ctx = make_ctx(factory, meeting_script([wrong, right], seen))
+    po = ProductOwnerAgent(ctx)
+    po.add_item("Centavos")
+    po.add_item("Orçamento")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "Centavos\nOrçamento")
+    await chats.say(conv.id, "SF-001 e SF-002")
     chats.edit(
         conv.id,
         [
-            {"op": "update", "ref": "D1", "in_sprint": False},
-            {"op": "update", "ref": "D2", "in_sprint": False},
+            {"op": "update", "ref": "SF-001", "in_sprint": False},
+            {"op": "update", "ref": "SF-002", "in_sprint": False},
         ],
     )
     await chats.propose(conv.id)
     conv = chats.board.require(conv.id)
     assert len(seen) == 2 and "changed nothing in the draft" in seen[1]
-    assert conv.draft.find("D1").in_sprint  # and `id` is read as the card's key
+    assert conv.draft.find("SF-001").in_sprint  # and `id` is read as the card's key
     await ctx.aclose()
 
 

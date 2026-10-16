@@ -102,7 +102,8 @@ async def test_the_brainstorm_consults_the_analyst_in_the_open_not_through_the_t
     factory: Factory,  # noqa: F811
 ):
     """In a brainstorm the founder sees the Analyst's opinion (`consult`); the hidden tool would
-    bypass that. A Sprint Meeting has no consultations, so the Master keeps the tool there."""
+    bypass that. A Sprint Meeting has no consultations, so its host (the Product Owner, ADR-0062)
+    keeps the tool there."""
     from loompa.agents.conversation import Conversations
     from loompa.agents.dryrun import dry_run_script, role_of
     from loompa.conversations import ConversationKind
@@ -110,7 +111,7 @@ async def test_the_brainstorm_consults_the_analyst_in_the_open_not_through_the_t
     offered: dict[str, set[str]] = {}
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) in ("master", "product_manager") and tools:
+        if role_of(messages) in ("product_owner", "product_manager") and tools:
             kind = "brainstorm" if "Brainstorming session" in messages[0].content else "meeting"
             offered.setdefault(kind, set()).update(t["name"] for t in tools)
         return dry_run_script(model, messages, tools)
@@ -136,7 +137,7 @@ async def test_a_meeting_reply_says_the_analyst_was_asked_and_its_sources(factor
         role = role_of(messages)
         if role == "analyst":
             return analyst(model, messages)
-        if role == "master" and tools and not tool_results(messages):
+        if role == "product_owner" and tools and not tool_results(messages):
             return [ToolCall("m1", ASK_TOOL, {"question": "Is Node 24 the active LTS?"})]
         return dry_run_script(model, messages, tools)
 

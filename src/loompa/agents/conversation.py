@@ -155,6 +155,7 @@ async def run_turn(
     contract: str = TURN_CONTRACT,
     task: str | None = None,
     cost_source: str = "meetings",
+    unfold_only: bool = False,
 ) -> TurnResult:
     text = text.strip()
     if not text:
@@ -221,6 +222,7 @@ async def run_turn(
         current=conv.mode == MeetingMode.CURRENT,
         brainstorm=brainstorm,
         docs_chat=docs_chat,
+        unfold_only=unfold_only,
     )
     reply = founder_text(polish(reply) if polish else reply) or (
         "Atualizei o rascunho." if report.changes else "Certo. O que mais você quer ajustar?"
@@ -276,12 +278,13 @@ class Conversations:
         self.board = ConversationBoard(ctx.store, ctx.slug)
 
     def agent_for(self, kind: ConversationKind) -> Any:
-        """Who answers the founder: the Product Owner in a review, the Master otherwise (in a
-        brainstorm it calls in the other roles, ADR-0020)."""
+        """Who answers the founder: the Product Owner in a review and in a Sprint Meeting
+        (ADR-0062), the Product Manager in a brainstorm (it calls in the other roles, ADR-0020),
+        the Master in the documents chat."""
         from loompa.agents.master import MasterAgent
         from loompa.agents.product_owner import ProductOwnerAgent
 
-        if kind == ConversationKind.REVIEW:
+        if kind in (ConversationKind.REVIEW, ConversationKind.MEETING):
             return ProductOwnerAgent(self.ctx)
         if kind == ConversationKind.BRAINSTORM:
             from loompa.agents.master import BrainstormHost
@@ -393,13 +396,19 @@ class Conversations:
         return conv
 
     async def brief(self, conversation_id: str) -> str:
-        """The Master's opening of a Sprint Meeting: where the project stands (plan 10.2)."""
+        """A Sprint Meeting's opening (ADR-0062), counted in code: the Product Manager's status
+        of the product (phase, epics, challenges, numbers), then the Product Owner's summary of
+        the sprint and the work, which hosts the meeting from here."""
+        from loompa.agents.product_manager import ProductManagerAgent
+
         conv = self.board.require(conversation_id)
         if conv.kind != ConversationKind.MEETING:
             raise ConversationError("só a reunião de sprint abre com um parecer")
-        text = await self.agent_for(conv.kind).brief(conv)
+        status = ProductManagerAgent(self.ctx).status(conv)
+        text = self.agent_for(conv.kind).brief(conv)
         self.board.save(conv)
-        return text
+        self.ctx.emit("meeting.briefed", conversation_id=conv.id)
+        return f"{status}\n\n{text}"
 
     async def say(self, conversation_id: str, text: str) -> TurnResult:
         conv = self.board.require(conversation_id)
@@ -411,8 +420,14 @@ class Conversations:
             if self._answers_the_split(conv):
                 return await self._answer_split(conv, text)
             self._reopen(conv)  # talking again reopens the direction the founder approved
+        if conv.kind == ConversationKind.MEETING and conv.draft.pm_open():
+            from loompa.agents.product_manager import ProductManagerAgent
+
+            return await ProductManagerAgent(self.ctx).meeting_turn(conv, text)
         if self._po_hosts(conv, text):
             return await self._po_turn(conv, text)
+        if conv.kind == ConversationKind.MEETING:
+            return await self.agent_for(conv.kind).meeting_turn(conv, text)
         turn = await self.agent_for(conv.kind).converse(conv, text)
         if conv.kind == ConversationKind.REVIEW and not turn.failed:
             conv = self.board.require(conversation_id)
@@ -428,24 +443,17 @@ class Conversations:
         return conv
 
     def _po_hosts(self, conv: Conversation, text: str) -> bool:
-        """In a meeting about the next sprint, the founder's answer to the Product Owner's
-        question goes straight back to the Product Owner, who proposes again: the Master's turn
-        in between only relayed it, one call and minutes each (tamagotchi C-053, 15/10). The
-        Master still takes the turns that bring new goals: it turns them into draft cards."""
-        from loompa.agents.product_owner import ProductOwnerAgent
+        """In a meeting about the next sprint, the founder's answer to the question the Product
+        Owner's proposal ended on goes straight to a new proposal: a chat turn in between only
+        relayed it, one call and minutes each (tamagotchi C-053, 15/10)."""
         from loompa.conversations import MeetingMode
 
         if conv.kind != ConversationKind.MEETING or conv.mode == MeetingMode.CURRENT:
             return False
-        if not text.strip():
+        proposal = conv.draft.proposal
+        if not text.strip() or proposal is None or proposal.turn != len(conv.turns) - 1:
             return False
-        last = conv.turns[-1] if conv.turns else None
-        return (
-            last is not None
-            and last.who == "agent"
-            and last.name == ProductOwnerAgent.display
-            and last.text.rstrip().endswith("?")
-        )
+        return conv.turns[-1].text.rstrip().endswith("?")
 
     async def _po_turn(self, conv: Conversation, text: str) -> TurnResult:
         from loompa.agents.product_owner import ProductOwnerAgent
@@ -627,6 +635,105 @@ class Conversations:
         self.board.save(conv)
         return turn
 
+    # ----------------------------------------------- a new idea in a Sprint Meeting (ADR-0062)
+    def _meeting(self, conversation_id: str) -> Conversation:
+        conv = self.board.require(conversation_id)
+        if conv.kind != ConversationKind.MEETING:
+            raise ConversationError("isso só vale na reunião de sprint")
+        if conv.mode is None:
+            raise ConversationError(
+                "escolha primeiro: ajustar o sprint em andamento ou pré-montar o próximo"
+            )
+        return conv
+
+    async def call_pm(self, conversation_id: str, idea: str = "") -> TurnResult:
+        """The founder calls the Product Manager into the meeting for a new idea (the Product
+        Owner offers it, `draft.pm_offer`; the founder's button decides). From here the PM takes
+        the turns until the founder discards the idea or sends it to the Product Owner."""
+        from loompa.agents.product_manager import ProductManagerAgent
+        from loompa.conversations import PmTalk
+
+        conv = self._meeting(conversation_id)
+        if conv.draft.pm_open():
+            raise ConversationError("o Product Manager já está na reunião")
+        idea = idea.strip() or conv.draft.pm_offer
+        conv.draft.pm = PmTalk(idea=clip(idea, 300), at_turn=len(conv.turns))
+        conv.draft.pm_offer = ""
+        self.board.save(conv)
+        self.ctx.emit("meeting.pm_called", conversation_id=conv.id)
+        pm = ProductManagerAgent(self.ctx)
+        if idea:
+            return await pm.meeting_turn(conv, f"Ideia nova: {idea}")
+        text = (
+            "Sou o Product Manager. Conte a ideia nova: vemos juntos se ela serve ao produto "
+            "agora. No fim, você decide se ela vai ao Product Owner para o backlog ou fica de "
+            "fora; o sprint espera aqui enquanto isso."
+        )
+        conv.turns.append(Turn(who="agent", name=pm.name, text=text))
+        self.board.save(conv)
+        return TurnResult(text)
+
+    async def pm_decide(self, conversation_id: str, *, send: bool) -> TurnResult:
+        """The founder ends the Product Manager's part: the idea is discarded, or its cards go to
+        the Product Owner, which reads each one like a quick story (duplicates, vague, too big)
+        and files what it admits. Then the Product Owner takes the meeting back; a card filed now
+        enters this sprint only through a new proposal."""
+        from loompa.agents.product_manager import ProductManagerAgent
+        from loompa.agents.product_owner import ProductOwnerAgent
+        from loompa.conversations import DraftItem
+
+        conv = self._meeting(conversation_id)
+        pm = conv.draft.pm
+        if pm is None or pm.status != "open":
+            raise ConversationError("o Product Manager não está na reunião")
+        po = ProductOwnerAgent(self.ctx)
+        pm_name = ProductManagerAgent(self.ctx).name
+        if not send:
+            pm.status = "discarded"
+            conv.turns.append(
+                Turn(who="agent", name=pm_name, text="Certo: a ideia fica de fora do backlog.")
+            )
+            back = "Voltamos ao sprint, com o backlog como estava."
+        else:
+            ideas = pm.ideas or (
+                [DraftItem(key="P1", title=clip(pm.idea, 100), description=pm.idea)]
+                if pm.idea
+                else []
+            )
+            if not ideas:
+                raise ConversationError("ainda não há ideia para mandar ao Product Owner")
+            said_before = [t.text for t in conv.turns[pm.at_turn :] if t.who == "founder"]
+            conv.turns.append(Turn(who="founder", text="Mandar ao Product Owner"))
+            self.board.save(conv)
+            for item in ideas:
+                verdict = await po.triage_request(
+                    item.title,
+                    item.description,
+                    conversation=render_transcript(conv, limit=12),
+                )
+                if verdict.admit:
+                    added = po.file_request(verdict, said_before or [item.title])
+                    if added.created:
+                        pm.filed.append(added.story_id)
+                        continue
+                    pm.held.append(f"“{item.title}”: {added.story_id} já tem esse título")
+                    continue
+                pm.held.append(f"“{item.title}”: {clip(verdict.reason, 200)}")
+            pm.status = "sent"
+            back = _filed_summary(self.ctx, pm.filed, pm.held)
+        conv.draft.pm_talks.append(pm)
+        conv.draft.pm = None
+        conv.turns.append(Turn(who="agent", name=po.name, text=founder_text(back)))
+        self.board.save(conv)
+        self.ctx.emit(
+            "meeting.pm_done",
+            conversation_id=conv.id,
+            sent=send,
+            filed=pm.filed,
+            held=len(pm.held),
+        )
+        return TurnResult(back, changes=[f"no backlog: {sid}" for sid in pm.filed])
+
     async def quick_story(self, title: str, description: str = "", priority: int = 3) -> QuickStory:
         """The founder's quick story (plan 10.6): the Product Owner reads it first. Approved, it
         is filed as the Product Owner wrote it (the founder's words stay on the card); refused,
@@ -699,6 +806,7 @@ class Conversations:
             self.board.cards(),
             current=conv.mode == MeetingMode.CURRENT,
             docs_chat=conv.kind == ConversationKind.DOCS,
+            unfold_only=conv.kind == ConversationKind.MEETING,  # ADR-0062 §1
         )
         self.board.save(conv)
         self.ctx.emit("conversation.edited", conversation_id=conv.id, changes=len(report.changes))
@@ -786,12 +894,21 @@ class Conversations:
                 "não há sugestões de alteração no rascunho para enviar ao Product Owner"
             )
         try:
+            if conv.kind == ConversationKind.MEETING and conv.draft.pm_open():
+                raise ConversationError(
+                    "o Product Manager ainda está na reunião: descarte a ideia ou mande ao "
+                    "Product Owner antes de aplicar"
+                )
             if conv.kind == ConversationKind.MEETING and conv.mode == MeetingMode.CURRENT:
-                master = self.agent_for(conv.kind)
+                from loompa.agents.master import MasterAgent
+
+                master = MasterAgent(self.ctx)
                 result = await master.commit_sprint_changes(conv)
                 closing = master.name, _changes_summary(result, conv)
             elif conv.kind == ConversationKind.MEETING:
-                master = self.agent_for(conv.kind)
+                from loompa.agents.master import MasterAgent
+
+                master = MasterAgent(self.ctx)  # the sprint starts only through the Master
                 result = await master.commit_meeting(
                     conv,
                     start_sprint=start_sprint,
@@ -933,6 +1050,25 @@ class Conversations:
 
 def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
+
+
+def _filed_summary(ctx: Any, filed: list[str], held: list[str]) -> str:
+    """The Product Owner taking the meeting back after the Product Manager's part."""
+    lines = []
+    if filed:
+        lines.append("Voltamos ao sprint. Entraram no backlog:")
+        for sid in filed:
+            row = ctx.store.get_story(sid) or {}
+            lines.append(f"• {sid} · {row.get('title', '')}")
+        lines.append("")
+        lines.append("Para levar algum deles a este sprint, marque o card e peça uma nova proposta.")
+    else:
+        lines.append("Voltamos ao sprint. Nada novo entrou no backlog.")
+    if held:
+        lines.append("")
+        lines.append("Não gravei:")
+        lines += [f"• {h}" for h in held]
+    return "\n".join(lines)
 
 
 def _current_intro(sprint_id: str) -> str:

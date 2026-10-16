@@ -96,6 +96,21 @@ class DraftItem(BaseModel):
     depends_on: list[str] = Field(
         default_factory=list
     )  # keys of the cards it needs first (ADR-0021)
+    parent: str = ""  # a Sprint Meeting's unfolding: the backlog card it is a prerequisite of
+
+
+class PmTalk(BaseModel):
+    """The Product Manager called into a Sprint Meeting for a new idea (ADR-0062 §2). While it is
+    open the PM takes the founder's turns; it ends discarded, or sent to the Product Owner, who
+    files what it admits in the backlog. Then the Product Owner takes the meeting back."""
+
+    idea: str = ""  # what the founder brought, in a sentence
+    ideas: list[DraftItem] = Field(default_factory=list)  # the PM's cards for the Product Owner
+    status: Literal["open", "discarded", "sent"] = "open"
+    recommend: Literal["", "send", "discard"] = ""  # the PM's own view; the founder decides
+    filed: list[str] = Field(default_factory=list)  # backlog ids the Product Owner filed
+    held: list[str] = Field(default_factory=list)  # ideas it did not file, and why
+    at_turn: int = 0  # where in the meeting it was called
 
 
 class Proposal(BaseModel):
@@ -105,6 +120,7 @@ class Proposal(BaseModel):
     keys: list[str] = Field(default_factory=list)  # the draft's cards when it was made
     reviewed: bool = True  # False: the model could not be asked, the draft went as it was
     at: str = Field(default_factory=now_iso)
+    turn: int = -1  # the index of the proposal's own turn in the meeting
 
 
 class Opinion(BaseModel):
@@ -225,6 +241,14 @@ class Draft(BaseModel):
     # technologies the founder wants studied for adoption (plan 19.1, ADR-0046):
     # [{"technology", "area", "why"}]; each opens an adoption epic when the conversation is saved
     adopt: list[dict[str, Any]] = Field(default_factory=list)
+    # a Sprint Meeting (ADR-0062): the Product Owner thinks what the founder said is a new idea
+    # for the Product Manager (`pm_offer`), and the PM's part of the meeting once called (`pm`)
+    pm_offer: str = ""
+    pm: PmTalk | None = None
+    pm_talks: list[PmTalk] = Field(default_factory=list)  # the ones that ended, for the record
+
+    def pm_open(self) -> bool:
+        return self.pm is not None and self.pm.status == "open"
 
     def opinions(self) -> list[Opinion]:
         """The opinions still in play (not set aside by the founder, not failed)."""
@@ -376,12 +400,15 @@ def apply_ops(
     current: bool = False,
     brainstorm: bool = False,
     docs_chat: bool = False,
+    unfold_only: bool = False,
 ) -> OpsReport:
     """Validate and apply edits to `draft`. Nothing here raises for bad input from a model: a
     malformed or unknown operation is reported in `ignored` and skipped. `current` is a meeting
     about the running sprint, the only draft where a card restarts or the sprint is cancelled.
     In a `brainstorm` nothing goes into a sprint, the goal is the direction of the idea, and an
-    opinion can be set aside (ADR-0020)."""
+    opinion can be set aside (ADR-0020). With `unfold_only` (a Sprint Meeting, ADR-0062) a new
+    card comes in only as the prerequisite of a backlog card, and publishing or adopting a
+    technology is a new idea, for the Product Manager."""
     report = OpsReport()
     is_docs = docs_chat or origin == "docs_chat"
     by_title = {normalize_title(c.title): c for c in cards.values()}
@@ -404,6 +431,12 @@ def apply_ops(
             continue
         if op == "choose_stack":
             _choose_stack(draft, raw, report)
+            continue
+        if unfold_only and op in ("publish", "adopt"):
+            report.ignored.append(NEW_IDEA_NOTE)
+            continue
+        if unfold_only and op == "add":
+            _unfold(draft, raw, by_title, origin, report, cards)
             continue
         if op == "publish":
             _publish(draft, raw, report)
@@ -775,6 +808,76 @@ def _add(
         + (" no sprint" if in_sprint else "")
     )
     _set_deps(draft, item, raw.get("depends_on"), cards, report)
+
+
+NEW_IDEA_NOTE = (
+    "ideia nova não entra pela reunião de sprint: chame o Product Manager, que discute e, se for "
+    "o caso, manda ao Product Owner"
+)
+
+
+def _unfold(
+    draft: Draft,
+    raw: dict[str, Any],
+    by_title: Mapping[str, OpenCard],
+    origin: str,
+    report: OpsReport,
+    cards: Mapping[str, OpenCard],
+) -> None:
+    """A Sprint Meeting's only new card (ADR-0062 §1): a prerequisite of a card already in the
+    backlog, without which that card cannot be built. It names its `parent`, the parent comes
+    into the draft and depends on it, and it goes into the sprint whenever the parent does (a
+    dependency runs in the same sprint, ADR-0021). Anything else new is the Product Manager's."""
+    ref = str(raw.get("parent") or "").strip()
+    target = draft.find(ref) if ref else None
+    sid = target.story_id if target is not None else ref.upper()
+    card = cards.get(sid or "")
+    if card is None:  # no parent, or a card the backlog does not hold
+        report.ignored.append(NEW_IDEA_NOTE)
+        return
+    if not card.waiting:
+        report.ignored.append(
+            f"{card.id} já está em andamento: o que faltar a ele aparece no plano dele"
+        )
+        return
+    title = (_text(raw, "title", MAX_TITLE) or "").strip()
+    if not title:
+        report.ignored.append("uma história precisa de título")
+        return
+    if target is None and len(draft.items) >= MAX_ITEMS:
+        report.ignored.append(f"o rascunho comporta no máximo {MAX_ITEMS} histórias")
+        return
+    parent = target or _pull(draft, card)
+    before = {i.key for i in draft.items}
+    why = (_text(raw, "why", 300) or "").strip()
+    desc = (_text(raw, "description", 4000) or "").strip()
+    lead = f"Desdobramento de {parent.key} (“{parent.title}”): pré-requisito dele."
+    _add(
+        draft,
+        {
+            **raw,
+            "description": "\n\n".join(p for p in (lead, why, desc) if p),
+            "in_sprint": parent.in_sprint or _bool(raw.get("in_sprint")) is True,
+            "depends_on": None,
+        },
+        by_title,
+        origin,
+        report,
+        cards=cards,
+    )
+    item = next((i for i in draft.items if i.key not in before), None)
+    if item is None:
+        return  # the same title: refined or pulled, as any add
+    item.parent = parent.key
+    item.note = clip_note(f"desdobramento de {parent.key}" + (f": {why}" if why else ""))
+    _set_deps(draft, parent, [*parent.depends_on, item.key], cards, report)
+    if item.key not in parent.depends_on:  # refused (a cycle): the unfolding goes too
+        draft.items.remove(item)
+        report.changes.append(f"“{item.title}” não entrou")
+
+
+def clip_note(text: str) -> str:
+    return text if len(text) <= 240 else text[:239].rsplit(" ", 1)[0] + "…"
 
 
 def _apply_fields(item: DraftItem, raw: Mapping[str, Any]) -> list[str]:

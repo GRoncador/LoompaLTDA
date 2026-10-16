@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import httpx
@@ -42,17 +43,24 @@ def turn_script(*answers: dict[str, Any], seen: list[list[Message]] | None = Non
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         role = role_of(messages)
         system = messages[0].content
-        if role == "master" and (
-            "Sprint Meeting" in system
-            or "Brainstorming session" in system
-            or "documents consultation session" in system
-        ):
+        if (
+            role == "master"
+            and (
+                "Sprint Meeting" in system
+                or "Brainstorming session" in system
+                or "documents consultation session" in system
+            )
+        ) or (role == "product_owner" and MEETING_MARKERS.search(system)):
             if seen is not None:
                 seen.append(messages)
             return json.dumps(queue.pop(0))
         return dry_run_script(model, messages, tools)
 
     return script
+
+
+# the Product Owner hosts the Sprint Meeting, about the next sprint or the running one (ADR-0062)
+MEETING_MARKERS = re.compile(r"hosting a Sprint Meeting with the founder|review of the running sprint")
 
 
 def add(title: str, **fields: Any) -> dict[str, Any]:
@@ -175,17 +183,25 @@ def test_sessions_are_persisted_and_listed(factory: Factory):
 # --------------------------------------------------------------------- sprint meeting
 
 
-async def test_a_meeting_builds_a_draft_and_leaves_the_backlog_untouched(factory: Factory):
+async def test_a_meeting_plans_from_the_backlog_and_a_new_idea_goes_to_the_pm(factory: Factory):
+    """ADR-0062: the Product Owner hosts the meeting, which works only with what the backlog
+    holds; a new idea is offered to the Product Manager and drafts no card."""
     ctx = make_ctx(factory, dry_run=True)
+    po = ProductOwnerAgent(ctx)
+    po.add_item("Página de login")
+    po.add_item("Exportar CSV")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    turn = await chats.say(conv.id, "Página de login; Exportar CSV")
+    turn = await chats.say(conv.id, "Quero SF-001 e SF-002 no sprint")
     assert not turn.failed and len(turn.changes) == 2
     conv = chats.board.require(conv.id)
-    assert [i.title for i in conv.draft.items] == ["Página de login", "Exportar CSV"]
-    assert [t.who for t in conv.turns] == ["founder", "agent"] and conv.turns[1].changes
-    assert conv.title == "Página de login; Exportar CSV"
-    assert ctx.store.list_stories(factory.slug) == []  # nothing in the backlog yet
+    assert [(i.key, i.in_sprint) for i in conv.draft.items] == [("SF-001", True), ("SF-002", True)]
+    assert [t.who for t in conv.turns] == ["founder", "agent"]
+    assert conv.turns[1].name == "Product Owner Loompa"
+    turn = await chats.say(conv.id, "Que tal um modo escuro?")
+    conv = chats.board.require(conv.id)
+    assert len(conv.draft.items) == 2 and conv.draft.pm_offer == "Que tal um modo escuro?"
+    assert [s["id"] for s in ctx.store.list_stories(factory.slug)] == ["SF-001", "SF-002"]
     assert SprintBoard(ctx.store, factory.slug).sprints() == []
     assert events(ctx, "conversation.turn") and events(ctx, "conversation.opened")
     await ctx.aclose()
@@ -196,11 +212,12 @@ async def test_a_reply_never_claims_an_edit_that_was_refused(factory: Factory):
     ("não encontrei S-010 no rascunho"): the reply now says what did not go in."""
     script = turn_script(
         {
-            "reply": "Montei o login e removi o card S-010.",
-            "ops": [add("Login"), {"op": "drop", "ref": "S-010"}],
+            "reply": "Puxei o login e removi o card S-010.",
+            "ops": [{"op": "update", "ref": "SF-001"}, {"op": "drop", "ref": "S-010"}],
         }
     )
     ctx = make_ctx(factory, script)
+    ProductOwnerAgent(ctx).add_item("Login")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
     turn = await chats.say(conv.id, "Quero login; o S-010 está obsoleto")
@@ -217,31 +234,37 @@ async def test_the_draft_evolves_over_turns_and_committing_starts_the_sprint(fac
     script = turn_script(
         {
             "reply": "Montei dois cards.",
-            "ops": [add("Login", in_sprint=True), add("Exportar CSV", in_sprint=True, priority=4)],
+            "ops": [
+                {"op": "update", "ref": "SF-001", "in_sprint": True},
+                {"op": "update", "ref": "SF-002", "in_sprint": True, "priority": 4},
+            ],
         },
         {
             "reply": "Tirei o CSV e defini a meta.",
-            "ops": [{"op": "drop", "ref": "D2"}, {"op": "goal", "text": "Entrar no sistema"}],
+            "ops": [{"op": "drop", "ref": "SF-002"}, {"op": "goal", "text": "Entrar no sistema"}],
             "questions": [],
         },
         seen=seen,
     )
     ctx = make_ctx(factory, script)
+    po = ProductOwnerAgent(ctx)
+    po.add_item("Login")
+    po.add_item("Exportar CSV")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
     await chats.say(conv.id, "Quero login e CSV hoje")
     await chats.say(conv.id, "O CSV fica para depois")
     # the second call saw the draft and the earlier turns
     second = seen[1][-1].content
-    assert 'D2 · P4 · IN SPRINT · "Exportar CSV"' in second
+    assert 'SF-002 · P4 · IN SPRINT · existing backlog card · "Exportar CSV"' in second
     assert "Founder: Quero login e CSV hoje" in second and "Montei dois cards." in second
-    assert ctx.store.list_stories(factory.slug) == []
+    assert {s["stage"] for s in ctx.store.list_stories(factory.slug)} == {Stage.BACKLOG}
 
     with pytest.raises(ConversationError, match="proposta do Product Owner"):
         await chats.commit(conv.id, start_sprint=True)  # never the first act of a meeting
     await chats.propose(conv.id)
     result = await chats.commit(conv.id, start_sprint=True)
-    assert result.created == ["SF-001"] and result.sprint_id == "S-001"
+    assert result.existing == ["SF-001"] and result.sprint_id == "S-001"
     story = ctx.store.get_story("SF-001")
     assert story["stage"] == Stage.SPEC and story["origin"] == "founder"  # admitted by the PO
     sprint = SprintBoard(ctx.store, factory.slug).get("S-001")
@@ -256,16 +279,36 @@ async def test_the_draft_evolves_over_turns_and_committing_starts_the_sprint(fac
     await ctx.aclose()
 
 
-async def test_saving_without_a_sprint_only_fills_the_backlog(factory: Factory):
+async def test_a_new_idea_reaches_the_backlog_only_through_the_pm_and_the_po(factory: Factory):
+    """ADR-0062 §2: called in, the Product Manager takes the turns; the founder ends its part,
+    discarding the idea or sending it to the Product Owner, who files what it admits. Then the
+    Product Owner takes the meeting back, and nothing runs without a sprint."""
     ctx = make_ctx(factory, dry_run=True)
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "Login; CSV")
-    result = await chats.commit(conv.id)
-    assert result.created == ["SF-001", "SF-002"] and result.sprint_id is None
+    await chats.say(conv.id, "Login; CSV")  # not in the backlog: offered to the PM
+    assert chats.board.require(conv.id).draft.pm_offer == "Login; CSV"
+    turn = await chats.call_pm(conv.id)  # the offer is the idea
+    conv = chats.board.require(conv.id)
+    assert conv.draft.pm_open() and conv.draft.pm_offer == ""
+    assert [i.title for i in conv.draft.pm.ideas] == ["Login", "CSV"] and conv.draft.items == []
+    assert conv.turns[-1].name == "Product Manager Loompa" and not turn.failed
+    with pytest.raises(ConversationError, match="Product Manager ainda está na reunião"):
+        await chats.commit(conv.id)
+    await chats.say(conv.id, "Só isso mesmo")  # still the PM's turn
+    assert chats.board.require(conv.id).turns[-1].name == "Product Manager Loompa"
+    turn = await chats.pm_decide(conv.id, send=True)
+    conv = chats.board.require(conv.id)
+    assert conv.draft.pm is None and conv.draft.pm_talks[0].filed == ["SF-001", "SF-002"]
+    assert conv.turns[-1].name == "Product Owner Loompa" and "SF-001 · Login" in turn.reply
     assert {s["stage"] for s in ctx.store.list_stories(factory.slug)} == {Stage.BACKLOG}
     assert Scheduler(ctx).runnable() == []
-    assert SprintBoard(ctx.store, factory.slug).sprints() == []
+    with pytest.raises(ConversationError, match="não está na reunião"):
+        await chats.pm_decide(conv.id, send=False)
+    await chats.call_pm(conv.id, "Um modo escuro")
+    turn = await chats.pm_decide(conv.id, send=False)  # discarded: nothing filed
+    assert "Nada novo" not in turn.reply and len(ctx.store.list_stories(factory.slug)) == 2
+    assert chats.board.require(conv.id).draft.pm_talks[-1].status == "discarded"
     await ctx.aclose()
 
 
@@ -277,7 +320,7 @@ async def test_existing_cards_join_the_sprint_and_change_priority_through_the_po
             "reply": "Puxei o card e criei outro.",
             "ops": [
                 {"op": "update", "ref": "SF-001", "in_sprint": True, "priority": 1},
-                add("Login", in_sprint=True),
+                add("Login", in_sprint=True),  # a new idea: refused in a Sprint Meeting
             ],
         }
     )
@@ -287,13 +330,14 @@ async def test_existing_cards_join_the_sprint_and_change_priority_through_the_po
     po.add_item("Nota antiga", priority=500)
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "Quero o relatório e um login")
+    turn = await chats.say(conv.id, "Quero o relatório e um login")
+    assert any("Product Manager" in n for n in turn.ignored)
     await chats.propose(conv.id)
     result = await chats.commit(conv.id, start_sprint=True, goal="Meta")
-    assert result.existing == ["SF-001"] and result.created == ["SF-003"]
+    assert result.existing == ["SF-001"] and result.created == []
     assert ctx.store.get_story("SF-001")["priority"] == 100  # re-ranked by the Product Owner
     board = SprintBoard(ctx.store, factory.slug)
-    assert board.get("S-001").story_ids == ["SF-001", "SF-003"]
+    assert board.get("S-001").story_ids == ["SF-001"]
     assert ctx.store.get_story("SF-002")["stage"] == Stage.BACKLOG  # untouched card stays put
     await ctx.aclose()
 
@@ -301,38 +345,46 @@ async def test_existing_cards_join_the_sprint_and_change_priority_through_the_po
 async def test_commit_checks_everything_before_it_writes(factory: Factory):
     script = turn_script(
         {"reply": "ok", "ops": [{"op": "update", "ref": "SF-001", "in_sprint": True}]},
-        {"reply": "ok", "ops": [add("Nova", in_sprint=True)]},
+        {"reply": "ok", "ops": [add("Nova", parent="SF-002", why="base dele")]},
+        {"reply": "ok", "ops": [{"op": "update", "ref": r, "in_sprint": True} for r in ("SF-003", "SF-004")]},
     )
     ctx = make_ctx(factory, script)
     ProductOwnerAgent(ctx).add_item("Card antigo")
+    ProductOwnerAgent(ctx).add_item("Outro card")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
     with pytest.raises(ConversationError, match="rascunho está vazio"):
         await chats.commit(conv.id)
     await chats.say(conv.id, "puxe o SF-001")
-    await chats.say(conv.id, "e crie uma nova")
+    await chats.say(conv.id, "o SF-002 precisa de uma base nova")
     await chats.propose(conv.id)
     ProductOwnerAgent(ctx).admit("SF-001")  # someone else started it in the meantime
     with pytest.raises(ConversationError, match="SF-001 não está mais esperando"):
         await chats.commit(conv.id, start_sprint=True)
-    assert [s["id"] for s in ctx.store.list_stories(factory.slug)] == ["SF-001"]  # no half-commit
+    # no half-commit: the unfolding was not filed
+    assert [s["id"] for s in ctx.store.list_stories(factory.slug)] == ["SF-001", "SF-002"]
     assert chats.board.require(conv.id).open
+    ProductOwnerAgent(ctx).add_item("Login")
+    ProductOwnerAgent(ctx).add_item("CSV")
+    chats.discard(conv.id)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "Login; CSV")  # dry-run marks them for the sprint
-    chats.edit(conv.id, [{"op": "update", "ref": "D1", "in_sprint": False}])
-    chats.edit(conv.id, [{"op": "update", "ref": "D2", "in_sprint": False}])
+    await chats.say(conv.id, "SF-003 e SF-004")
+    chats.edit(conv.id, [{"op": "update", "ref": "SF-003", "in_sprint": False}])
+    chats.edit(conv.id, [{"op": "update", "ref": "SF-004", "in_sprint": False}])
     with pytest.raises(ConversationError, match="marque ao menos uma"):
         await chats.commit(conv.id, start_sprint=True)
     await ctx.aclose()
 
 
 async def test_a_sprint_never_sweeps_in_the_backlog_when_every_pick_was_taken(factory: Factory):
-    ctx = make_ctx(factory, turn_script({"reply": "ok", "ops": [add("Login", in_sprint=True)]}))
+    ctx = make_ctx(factory, dry_run=True)
     po = ProductOwnerAgent(ctx)
     po.add_item("Outro card")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "quero o login")
+    # a draft card no backlog card holds yet (an unfolding, or a draft saved before ADR-0062)
+    apply_ops(conv.draft, [add("Login", in_sprint=True)], chats.board.cards())
+    chats.board.save(conv)
     await chats.propose(conv.id)
     po.admit(po.add_item("Login").story_id)  # the same work started elsewhere meanwhile
     with pytest.raises(ConversationError, match="nenhuma das histórias do sprint"):
@@ -354,20 +406,25 @@ async def test_a_message_that_sanitizes_to_nothing_still_gets_a_turn(factory: Fa
 
 async def test_the_founder_edits_the_same_draft_the_model_does(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
+    po = ProductOwnerAgent(ctx)
+    po.add_item("Login")
+    po.add_item("CSV")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "Login; CSV")
+    await chats.say(conv.id, "SF-001 e SF-002")
     report = chats.edit(
         conv.id,
         [
-            {"op": "drop", "ref": "D1"},
-            {"op": "update", "ref": "D2", "priority": 5},
+            {"op": "drop", "ref": "SF-001"},
+            {"op": "update", "ref": "SF-002", "priority": 5},
             {"op": "goal", "text": "M"},
+            add("Uma ideia nova"),  # the meeting's rule holds for the founder's edits too
         ],
     )
-    assert len(report.changes) == 3
+    assert len(report.changes) == 3 and any("Product Manager" in n for n in report.ignored)
     conv = chats.board.require(conv.id)
-    assert [(i.key, i.priority) for i in conv.draft.items] == [("D2", 5)] and conv.draft.goal == "M"
+    assert [(i.key, i.priority) for i in conv.draft.items] == [("SF-002", 5)]
+    assert conv.draft.goal == "M"
     await ctx.aclose()
 
 
@@ -481,13 +538,18 @@ async def test_a_chat_turn_records_what_it_refused(factory: Factory):
     script = turn_script(
         {
             "reply": "Anotei.",
-            "ops": [add("Login"), {"op": "add", "description": "sem título"}, {"op": "explodir"}],
+            "ops": [
+                {"op": "update", "ref": "SF-001", "in_sprint": True},
+                {"op": "add", "parent": "SF-001", "description": "sem título"},
+                {"op": "explodir"},
+            ],
         }
     )
     ctx = make_ctx(factory, script)
+    ProductOwnerAgent(ctx).add_item("Login")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    turn = await chats.say(conv.id, "quero um login")
+    turn = await chats.say(conv.id, "quero o login")
     assert len(turn.ignored) == 2
     saved = chats.board.require(conv.id).turns[-1]
     assert saved.ignored == turn.ignored and saved.changes == turn.changes
@@ -934,7 +996,7 @@ async def test_the_product_owner_reviews_old_cards_against_the_code_and_drafts_r
     from test_backlog_doors import po_answers
 
     def master(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and "Sprint Meeting" in messages[0].content:
+        if role_of(messages) == "product_owner" and MEETING_MARKERS.search(messages[0].content):
             return json.dumps(
                 {
                     "reply": "O Product Owner vai revisar os cards antigos.",

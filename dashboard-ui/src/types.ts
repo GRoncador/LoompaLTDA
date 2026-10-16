@@ -207,6 +207,13 @@ export interface DraftItem {
   stage?: string; restart?: boolean; restart_reason?: string; // a card of the running sprint
   kind?: string; ideas?: string[]; amend?: string; // a brainstorm's split (ADR-0020)
   depends_on?: string[]; // keys of the cards it needs delivered first (ADR-0021)
+  parent?: string; // a Sprint Meeting's unfolding: the backlog card it is a prerequisite of (ADR-0062)
+}
+
+/** The Product Manager called into a Sprint Meeting for a new idea (ADR-0062). */
+export interface PmTalk {
+  idea: string; ideas: DraftItem[]; status: "open" | "discarded" | "sent";
+  recommend: "" | "send" | "discard"; filed: string[]; held: string[]; at_turn: number;
 }
 
 /** A role's preliminary opinion in a brainstorm (ADR-0020). */
@@ -276,6 +283,9 @@ export interface Conversation {
     grooming?: GroomProposal[];
     /** plan 10.10: the opening brainstorm of a greenfield factory with no code */
     kickoff?: Kickoff | null;
+    /** ADR-0062: a new idea the Product Owner offers to the PM, and the PM's part once called */
+    pm_offer?: string;
+    pm?: PmTalk | null;
   };
   limits: string[];
   result: Partial<CommitResult>;

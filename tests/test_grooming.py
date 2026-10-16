@@ -132,7 +132,7 @@ async def test_the_meeting_grooms_the_backlog_before_the_proposal(factory: Facto
     await chats.propose(conv.id)
     conv = chats.board.require(conv.id)
     assert len(seen["groom"]) == 1 and k1 in seen["confirm"][0] and f2 not in seen["confirm"][0]
-    groom_turn = next(t for t in conv.turns if t.name == "Product Owner Loompa")
+    groom_turn = next(t for t in conv.turns if any("confirmado pelo Master" in c for c in t.changes))
     assert any("confirmado pelo Master" in c and k1 in c for c in groom_turn.changes)
     assert any(c.startswith(f"Para você confirmar: {k2}") for c in groom_turn.changes)
     assert conv.draft.retire == {k1: "Pede o oposto de um card mais novo."}  # only the confirmed
