@@ -43,6 +43,13 @@ Vale para FAIL do Inspector e para uma tarefa que o Worker não conseguiu termin
 | 4ª | tier 1 | última |
 | depois | **sua caixa** | bloqueio `persistent_failure`; sua resposta zera os contadores e volta ao tier 2 |
 
+Desde a ADR-0059, a tarefa que o Worker não termina sobe de tier **sozinha**, sem replanejar a
+história, e a tarefa seguinte volta ao tier 2. Desde a ADR-0061:
+- **queda de rede não conta:** com o computador sem internet, a história espera a conexão voltar,
+  sem gastar tentativa, sem subir de modelo e sem perguntar a você;
+- **falha de rede nunca sobe de tier,** porque modelo mais forte não conserta conexão;
+- **o texto ao fundador só cita o "especialista sênior"** quando o tier 1 de fato tentou.
+
 ## 4. Tudo que pode chegar à sua caixa de entrada
 
 | Motivo | Quando | Suas opções | Efeito na fila |
@@ -57,7 +64,15 @@ Vale para FAIL do Inspector e para uma tarefa que o Worker não conseguiu termin
 | `dependency` | a história de que ela dependia foi cancelada ou voltou ao backlog | refazer sem ela / devolver ao backlog | idem |
 
 Nenhum bloqueio para a esteira: as outras histórias do sprint continuam. Quem espera é só quem
-depende daquela história — e, desde 11.5, só pelo merge (seção 6).
+depende daquela história — e, desde 11.5, só pelo merge (seção 6). Quando há dependentes, a
+mensagem diz quais esperam pela sua resposta e não diz mais que "as demais seguem normalmente"
+(ADR-0061).
+
+Perguntas que **não** chegam mais a você (ADR-0061):
+- permissão para mexer num arquivo que a história já precisava: o Architect revê cada arquivo novo
+  antes, e o seu "sim" libera exatamente os arquivos da pergunta;
+- ordem de tarefas que não funciona: vai ao Architect, que reordena uma vez;
+- uma segunda aprovação de história que só entrega telas que você já aprovou.
 
 ## 5. Sua resposta à entrega
 
@@ -116,6 +131,11 @@ branch dela** — e o plano é escrito dentro desse worktree, então o Architect
 **Portão do merge** — antes de entregar, a história precisa que o branch de onde ela partiu já
 esteja na base. É isso que mantém o seu aceite valendo: sem esse portão, o merge dela levaria junto
 uma entrega que você não aceitou.
+
+**Sobreposição de arquivos (ADR-0061)** — quando o plano de uma história escreve arquivos que outras
+histórias do sprint, já em construção, também escrevem, ela passa a depender de **todas** elas de
+uma vez (antes era uma por vez, e ela replanejava depois de cada entrega). Quando elas entram na
+base, o novo plano parte do plano que já passou nas conferências e só ajusta o que a base mudou.
 
 Enquanto espera em qualquer um dos dois portões, **nada vai para a sua caixa**: esperar é tempo,
 não decisão. No painel ela aparece em "Decisão" quando está pronta e só o seu aceite da

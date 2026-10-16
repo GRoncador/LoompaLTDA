@@ -868,6 +868,35 @@ Achados:
 | visão: compara construída × aprovada | ✅ | SF-010, 2 telas, desvios como aviso, mas os 2 eram de tempo da animação |
 | aviso "sem visão" | ✅ | sumiu ao reiniciar o motor |
 
+## 7. Numeração de ADR (observação do Gustavo, 16/10)
+
+`ArchitectAgent.write_adr` (architect.py ~1102) numera com `len(glob("*.md")) + 1`:
+- **conta arquivos, não pega o maior número.** Se um arquivo some ou a pasta tem buracos, o
+  número repete um que já existe;
+- **conta na pasta de quem chama.** O espaço de trabalho da SF-016 tinha 0001-0003, 0006 e 0007
+  (por isso a mensagem dizia "próximo livre 0008"), enquanto o checkout principal tinha 0001-0008;
+- **duas histórias em paralelo** contam a mesma coisa e gravam o mesmo número com nomes
+  diferentes.
+
+Correção: número dado num lugar só (checkout principal), maior + 1, com criação exclusiva (trava
+de arquivo), e a spec citando a decisão pelo título, nunca pelo número.
+
+## 8. Correções aplicadas (16/10, ADR-0061)
+
+| Bloco | Commit | O que mudou |
+| --- | --- | --- |
+| Regras automáticas | c32df24 | Regras que leem texto reprovam uma vez e aceitam contestação; o acerto de cada regra é registrado e a regra que erra demais passa a só avisar. Consertados os 13 falsos positivos do sprint |
+| Palavras do fundador | 24bfc39 | O pedido do cartão do brainstorm guarda só o escopo dele; notas da tela viram critério antes do plano; responder ao PO não desfaz a aprovação; critério envelhecido é reescrito |
+| Planos | 512e7c6 | Espera todas as sobreposições de uma vez e replaneja a partir do plano aprovado; "um arquivo de teste" dito antes; listas que um arquivo novo precisa entram no plano |
+| Menos perguntas | 8813d13 | "Sim" a uma pergunta de cerca libera os arquivos em código; ordem de tarefas vai ao Architect; o juiz vê o tempo e os testes pulados; número de ADR com trava |
+| Execução | 309de54 | Instala dependências quando o manifesto muda; reprodutor só com os testes da história; vermelho esperado avisado; aviso de falha fora da área e de tarefa longa; proteção nova é recurso + segurança |
+| Telas e visão | 2eb479b | UX pergunta menos e copia o produto; pixel art no HTML; estilo do produto embutido; foto no instante da animação; herança de telas aprovadas; fonte conferida; aviso de problema aberto; cancelar na tela; nota da visão não vira cartão |
+| Infraestrutura | 0c3b71c | Sem internet: espera sem gastar tentativa; rede não sobe de modelo; .gitignore da fábrica vai para `.git/info/exclude`; Deployer lê o fundador; fechamento do sprint no motor |
+| Textos e anfitriões | 1e0064b | Parecer reescrito sem nome de arquivo; meta cortada em palavra; concordância; "especialista sênior" só quando tentou; PM conduz o brainstorm; resposta ao PO na reunião vai direto ao PO |
+| Fatos técnicos | 63f8cb9 | Regra compartilhada de spec: afirmação técnica como a plataforma realmente funciona |
+
+Suíte completa: 1.209 passaram (antes da última regra, que tem teste próprio).
+
 ## 5. Pergunta do Gustavo: para onde vai o tempo? (10:50)
 
 Medido nos rastros (`.loompa/traces/<story>.jsonl`, spans de node/task/llm/tool) das 10 histórias,
