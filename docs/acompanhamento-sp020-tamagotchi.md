@@ -148,3 +148,19 @@ caixa de entrada), rastros em `.loompa/traces/` e o git do produto.
 2. 1.1 (fechamento retomável) + chave do SP-020.
 3. 1.3: as checagens de cor e de tela aprovada; a volta do produto é decisão do Gustavo.
 4. Um sprint no motor novo para ver a ADR-0061 ao vivo (seção 2).
+
+## 5. Correções aplicadas (16/10)
+
+| Falha | Commit | O que mudou |
+| --- | --- | --- |
+| 1.1 fechamento sem relatório | 817d702 | O relatório fica pendente junto com o fechamento; o lote do Kaizen roda na parte retomável |
+| 1.2 saída cortada e seletor | 8dd0e13 | O resumidor lê a saída inteira; o seletor troca a pasta do `node --test`/pytest pelos arquivos; falhas sem nome deixam o reprodutor "não verificado", sem rodada extra |
+| 1.3 tela aprovada | 822bbd0 | A spec e a revisão do PO recebem as regras de estilo das telas aprovadas citadas; o Inspector recusa cor literal onde havia variável, e a mudança que tira o produto de uma tela aprovada (problema se a história cita a tela, achado se não cita) |
+
+- `sprint_report_pending:SP-020 = 1` gravado: o motor escreveu `reports/SP-020.md` e a nota do inbox
+  às 11:14. O lote do Kaizen não rodou (o motor ainda estava no código anterior), e os achados
+  seguem na fila para o próximo fechamento.
+- No histórico de `estilo.css` da tamagotchi, a checagem de tela aprovada só pega a mudança da
+  SB-005.
+- O motor (pid 60950, das 09:06) roda o código anterior a estas correções: precisa ser reiniciado.
+- Suíte: 1.215 passaram.
