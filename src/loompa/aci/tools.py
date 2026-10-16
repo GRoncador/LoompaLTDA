@@ -12,6 +12,7 @@ import json
 import re
 import shlex
 import subprocess
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -19,8 +20,24 @@ from typing import Any
 
 from loompa.aci.filters import summarize_lint, summarize_tests, summarize_typecheck
 from loompa.aci.runner import run_command
-from loompa.hygiene import RESIDUE_NOTE, is_test_path, new_files, run_residue
+from loompa.hygiene import RESIDUE_NOTE, covered, is_test_path, new_files, run_residue
 from loompa.memory.lexical import CodeSearch, SymbolIndex, file_symbols
+
+OUTSIDE_NOTE = (
+    "[outside your files] These failing tests are in files this task cannot change: {files}. "
+    "If your own work is done, stop re-running and report them in `blocked`, naming the files, "
+    "instead of chasing them."
+)
+LONG_TASK_MIN = 20
+LONG_TASK_NOTE = (
+    "[time] This task has run {minutes} minutes. If what still fails is not this task's work, "
+    "or you keep re-reading the same files, stop and report what blocks you in `blocked`."
+)
+EXPECTED_RED_NOTE = (
+    "[expected red] Only the bug's reproducer fails ({names}): it is red on purpose until the "
+    "task that fixes the bug. Unless this task is that fix, do not chase it: the task is done "
+    "when its own work is in and nothing else fails."
+)
 
 SHRINK_MIN_LINES = 100  # a whole-file rewrite of a file this long may not drop below a fifth
 HEAD_LINES = 80  # what a large file read without a range shows after its outline
@@ -301,6 +318,10 @@ class ACI:
         self.test_residue: set[str] = set()
         # writes the plan's fence refused: the engine may ask the Architect to widen it once
         self.fence_refused: list[str] = []
+        # a bugfix's reproducer, red on purpose until the fix task: named so a task in between
+        # does not chase it (tamagotchi SB-003 looped 1h40, tier 1 included, on a finished task)
+        self.expected_red: set[str] = set()
+        self.task_started: float | None = None  # time.monotonic() when the Worker's task began
 
     # ------------------------------------------------------------------ helpers
     def _resolve(self, path: str, *, for_write: bool = False) -> Path:
@@ -614,6 +635,9 @@ class ACI:
         if not command:
             return "[tests] no test command configured (quality.test_command) and no tests found"
         cmd = f"{command} {selector}".strip() if selector else command
+        from loompa.run_contract import ensure_installed
+
+        installed = await ensure_installed(self.root)
         before = new_files(self.root)
         res = await run_command(cmd, self.root, timeout=900)
         created = [p for p in run_residue(before, new_files(self.root)) if p not in self.touched]
@@ -623,6 +647,32 @@ class ACI:
             return "[tests] FAIL: timed out (900s)" + note
         summary = summarize_tests(res.output, res.returncode)
         text = summary.compact()
+        if installed:
+            note += f"\n\n[install] the run contract's install failed: {installed}"
+        outside = sorted(
+            {
+                where
+                for f in summary.failures
+                if (where := (f.nodeid or f.location).split("::")[0].split(":")[0])
+                and self.allowed_paths
+                and not covered(where, self.allowed_paths)
+            }
+        )
+        if outside:
+            # tamagotchi SF-010 (15/10): a task ran the suite 7 times in 28 minutes over failures
+            # in files it could not change, until the call limit
+            note += "\n\n" + OUTSIDE_NOTE.format(files=", ".join(outside[:5]))
+        if self.task_started is not None:
+            minutes = int((time.monotonic() - self.task_started) // 60)
+            if minutes >= LONG_TASK_MIN:
+                note += "\n\n" + LONG_TASK_NOTE.format(minutes=minutes)
+        if (
+            self.expected_red
+            and summary.failures
+            and all(f.name in self.expected_red for f in summary.failures)
+        ):
+            names = "; ".join(sorted(self.expected_red)[:6])
+            note += "\n\n" + EXPECTED_RED_NOTE.format(names=names)
         if not selector:
             if summary.ok and not created:
                 # the review takes this run instead of repeating it on the same files

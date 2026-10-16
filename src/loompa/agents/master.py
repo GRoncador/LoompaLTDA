@@ -234,7 +234,9 @@ You are the Master Loompa. Classify the story below for the factory pipeline: th
 decides which phases it goes through and how strong the models working on it are.
 - kind: what the story delivers, one of """ + KIND_RULE + """. Answer `code` for `feature`.
 - markers: list of risk/nature flags that apply: "schema" (touches database schema, tables, migrations),
-  "security" (touches authentication, authorization, payment, personal data, credentials),
+  "security" (touches authentication, authorization, payment, personal data, credentials, or
+  protects the product against injected or third-party code: a content security policy, input
+  sanitizing, sandboxing),
   "infra" (touches deployment, CI/CD, build tools, server environment; not the product's own code
   that runs in the browser or the app, such as a cache or a service worker),
   "debt" (technical cleanup, refactoring without behavioural change),

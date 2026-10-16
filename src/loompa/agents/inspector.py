@@ -45,6 +45,7 @@ from loompa.origin import request_block
 from loompa.prompt_ab import finding_prefixes
 from loompa.quality import CODE_QUALITY_PROMPT
 from loompa.run_contract import MISSING, ContractError, RunContract, resolve
+from loompa.run_contract import ensure_installed as install_deps_for
 from loompa.run_contract import install as install_deps
 from loompa.smoke import smoke
 from loompa.speckit import story_dir
@@ -264,6 +265,7 @@ class InspectorAgent(LoompaAgent):
             parts.append(reused + "\n  (the Worker's full run on these same files)")
             self.ctx.emit("inspector.tests", story_id=state.story_id, agent=self.name, ok=True, reused=True)
         elif tests:
+            await install_deps_for(wt.path)
             before = new_files(wt.path)
             res = await run_command(tests, wt.path, timeout=900)
             residue = run_residue(before, new_files(wt.path))

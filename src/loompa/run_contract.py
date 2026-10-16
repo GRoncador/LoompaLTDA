@@ -161,9 +161,17 @@ def _stamp_path(root: Path) -> Path:
     return hub_home() / "run-stamps" / tag
 
 
+# The manifests count too: a story that adds a dependency to package.json without a lockfile
+# changed nothing the stamp looked at, and its tests ran without the tool (tamagotchi SF-016).
+INSTALL_MANIFESTS = (
+    "package.json", "pyproject.toml", "Pipfile", "Gemfile", "go.mod", "Cargo.toml",
+    "composer.json",
+)  # fmt: skip
+
+
 def _fingerprint(root: Path, contract: RunContract) -> str:
     h = hashlib.sha1(" ".join(contract.install).encode())
-    for name in LOCKFILES:
+    for name in (*LOCKFILES, *INSTALL_MANIFESTS):
         p = Path(root) / name
         if p.is_file():
             h.update(name.encode())
@@ -192,6 +200,21 @@ async def install(root: Path, contract: RunContract) -> str:
         for rel in _root_untracked(root) - before:
             with contextlib.suppress(OSError):
                 (Path(root) / rel).unlink()
+
+
+async def ensure_installed(root: Path) -> str:
+    """The tree's dependencies installed as its run contract says, before its tests run: once
+    per tree and again whenever a manifest or a lockfile changes. "" when done or nothing to do
+    (no contract, no install, a broken contract: the review reports those); otherwise why not.
+    tamagotchi SF-016 (15/10): the accessibility tool entered package.json, the tests ran for two
+    hours without it (skipped, then an impossible task), and only the review's smoke installed it."""
+    try:
+        contract = load(root)
+    except ContractError:
+        return ""
+    if contract is None or not contract.install:
+        return ""
+    return await install(root, contract)
 
 
 def _root_untracked(root: Path) -> set[str]:

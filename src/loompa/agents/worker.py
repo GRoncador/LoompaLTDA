@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -491,6 +492,9 @@ class WorkerAgent(LoompaAgent):
         if reproducer:  # 7.7: tests only, and the code proves them red before the fix
             fence = writable_tests(state.allowed_paths) or ["tests/"]
             task_aci = self.ctx.aci_for(wt.path, allowed_paths=fence, diff_base=wt.base)
+        elif repro.get("status") == "red":
+            # red on purpose until the fix: the tasks in between are told so by the test tool
+            task_aci.expected_red = set(repro.get("failing") or [])
         result = await self._run_task(
             state,
             task_aci,
@@ -653,7 +657,7 @@ class WorkerAgent(LoompaAgent):
         if not self.ctx.worktrees.diff_working(wt, max_chars=2000).strip():
             return result
         tests = await aci.tool_run_tests()
-        if not re.match(r"^\[[^\]]+\] PASS", tests.strip()):
+        if not re.match(r"^\[[^\]]+\] PASS", tests.strip()) and "[expected red]" not in tests:
             return result
         if await self._dod_check(state, wt, text, result.summary):
             return result
@@ -755,7 +759,15 @@ class WorkerAgent(LoompaAgent):
         command = test_command_for(self.ctx.config.quality.test_command, wt.path)
         if not command or self.ctx.dry_run:
             return None
-        res = await run_command(command, wt.path, timeout=900)
+        from loompa.run_contract import ensure_installed
+
+        await ensure_installed(wt.path)
+        # the reproducer's own test files: a failure elsewhere does not prove the bug, and the
+        # whole suite named a suite-in-suite test as the reproducer of SB-002 (15/10)
+        own = self._story_test_files(wt)
+        res = await run_command(
+            f"{command} {' '.join(shlex.quote(f) for f in own)}".strip(), wt.path, timeout=900
+        )
         summary = summarize_tests(res.output, res.returncode)
         baseline = set((state.extra.get("baseline") or {}).get("failing") or [])
         return [
@@ -764,6 +776,19 @@ class WorkerAgent(LoompaAgent):
             if f.name not in baseline
             and not any(b in f"{f.message} {' '.join(f.frames)}" for b in _BROKEN_TEST)
         ]
+
+    def _story_test_files(self, wt: Worktree) -> list[str]:
+        """The test files this story changed or added, that exist now."""
+        from loompa.hygiene import is_test_path
+
+        diff = self._story_diff(wt)
+        return sorted(
+            {
+                rel
+                for rel in re.findall(r"^diff --git a/(\S+) b/", diff, re.M)
+                if is_test_path(rel) and (wt.path / rel).is_file()
+            }
+        )
 
     async def _fix_pass(self, state: StoryState, wt: Worktree) -> AgentResult:
         paths = story_dir(self.ctx.root, state.story_id)
@@ -983,6 +1008,7 @@ class WorkerAgent(LoompaAgent):
         task_item: TaskItem | None = None,
     ) -> AgentResult:
         started = time.monotonic()
+        aci.task_started = started  # the test tool says how long the task has been running
         task_complexity = (task_item.complexity if task_item else "STANDARD").upper()
         task_attempts = state.extra.get("task_attempts") or {}
         task_attempt = int(task_attempts.get(str(number), 1))

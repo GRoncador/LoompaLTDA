@@ -86,8 +86,9 @@ class StoryMarker(StrEnum):
 # research only at intake, with the wrong prefix for good (SF-003, SF-006, SF-007, SF-009, 14/10).
 KIND_RULE = (
     "`feature` (also written `code`): application code, including a page, help text or README that "
-    "ships in the product; `bugfix`: repairs behaviour that already exists (never a cleanup, a "
-    "refactor or test rework, which are `feature`); `design`: only when the pictures or screen "
+    "ships in the product; `bugfix`: repairs behaviour that already exists and is wrong (never a "
+    "cleanup, a refactor, test rework or a new protection the product never had, such as a "
+    "content security policy, which are `feature`); `design`: only when the pictures or screen "
     "drawings themselves are the delivery (a logo, a mockup to decide on), with no code; a screen "
     "or animation the product will show is `feature`, and its screens are drawn and approved "
     "before the code anyway; `docs`: the company's own documents (manuals, briefs, runbooks, "
