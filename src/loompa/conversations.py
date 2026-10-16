@@ -446,7 +446,11 @@ def apply_ops(
         elif op == "groom":
             _groom(draft, raw, cards, report)
         elif op == "goal":
-            goal = (_text(raw, "text", 200) or _text(raw, "goal", 200) or "").strip()
+            # cut at a word with "…", and with room: at 200 characters mid-word the meeting showed
+            # "…segurança da página e manute" (tamagotchi C-053, 15/10)
+            from loompa.comms.executive import clip
+
+            goal = clip(_text(raw, "text", 2000) or _text(raw, "goal", 2000) or "", 400)
             draft.goal = goal
             report.changes.append(f"meta do sprint: {goal}" if goal else "meta do sprint removida")
         else:

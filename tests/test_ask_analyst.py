@@ -110,7 +110,7 @@ async def test_the_brainstorm_consults_the_analyst_in_the_open_not_through_the_t
     offered: dict[str, set[str]] = {}
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and tools:
+        if role_of(messages) in ("master", "product_manager") and tools:
             kind = "brainstorm" if "Brainstorming session" in messages[0].content else "meeting"
             offered.setdefault(kind, set()).update(t["name"] for t in tools)
         return dry_run_script(model, messages, tools)

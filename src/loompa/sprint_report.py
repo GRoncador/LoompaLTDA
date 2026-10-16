@@ -66,6 +66,11 @@ TIMELINE_POINTS = 48
 NOT_MEASURED = "não medido"
 
 
+
+def _n(count: int, one: str, many: str) -> str:
+    """"1 cancelada", "2 canceladas": the report said "1 canceladas" (SP-019)."""
+    return f"{count} {one if count == 1 else many}"
+
 def _ts(iso: str) -> datetime:
     dt = datetime.fromisoformat(iso)
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
@@ -707,9 +712,13 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
     compare = f" Comparação com o {prev['id']}." if prev else ""
     lines.append(
         f"{t['delivered']} de {t['stories']} histórias entregues"
-        + (f", {t['cancelled']} canceladas" if t["cancelled"] else "")
-        + (f", {t['withdrawn']} devolvidas ao backlog" if t["withdrawn"] else "")
-        + (f", {t['retired']} aposentadas" if t.get("retired") else "")
+        + (f", {_n(t['cancelled'], 'cancelada', 'canceladas')}" if t["cancelled"] else "")
+        + (
+            f", {_n(t['withdrawn'], 'devolvida', 'devolvidas')} ao backlog"
+            if t["withdrawn"]
+            else ""
+        )
+        + (f", {_n(t['retired'], 'aposentada', 'aposentadas')}" if t.get("retired") else "")
         + (f", {t['waiting']} aguardando decisão" if t["waiting"] else "")
         + (f", {t['working']} em andamento" if t["working"] else "")
         + "."

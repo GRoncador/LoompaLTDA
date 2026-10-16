@@ -26,7 +26,9 @@ def master(*answers: dict[str, Any]):
     queue = list(answers)
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and "Brainstorming session" in messages[0].content:
+        if role_of(messages) in ("master", "product_manager") and (
+            "Brainstorming session" in messages[0].content
+        ):
             return json.dumps(queue.pop(0))
         if role_of(messages) == "product_owner" and "Split the direction" in messages[0].content:
             return json.dumps(

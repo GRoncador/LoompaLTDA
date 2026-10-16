@@ -520,7 +520,7 @@ def brainstorm_script(master: list[dict], *, consult=None, split=None, seen=None
         role, system = role_of(messages), messages[0].content
         if seen is not None:
             seen.append((role, messages))
-        if role == "master" and "Brainstorming session" in system:
+        if role in ("master", "product_manager") and "Brainstorming session" in system:
             return json.dumps(queue.pop(0))
         if "preliminary opinion" in system and consult is not None:
             return json.dumps(consult(role, messages))
@@ -545,7 +545,7 @@ async def test_a_brainstorm_is_led_by_the_master_and_files_only_after_two_oks(fa
     conv = chats.open(ConversationKind.BRAINSTORM)
     turn = await chats.say(conv.id, "Como melhorar o onboarding?")
     conv = chats.board.require(conv.id)
-    assert conv.turns[1].name == "Master Loompa" and turn.changes
+    assert conv.turns[1].name == "Product Manager Loompa" and turn.changes
     assert [(i.origin, i.in_sprint) for i in conv.draft.items] == [("brainstorm", False)]
     assert conv.draft.direction and conv.draft.ready
     with pytest.raises(ConversationError, match="aprove o rumo"):
@@ -601,7 +601,7 @@ async def test_the_master_calls_in_only_the_roles_the_idea_needs(factory: Factor
     assert [r for r, _ in seen].count("architect") == 0
     (op,) = conv.draft.consults
     assert op.key == "O1" and op.asked_by == "master" and op.counterpoints
-    assert [t.name for t in conv.turns] == ["", "Master Loompa", "Analyst Loompa"]
+    assert [t.name for t in conv.turns] == ["", "Product Manager Loompa", "Analyst Loompa"]
     assert conv.turns[-1].text.startswith("Parecer preliminar (O1)")
     assert "Contrapontos" in conv.turns[-1].text
     assert conv.limits and "busca na web" in conv.limits[0]  # declared by code, not the model

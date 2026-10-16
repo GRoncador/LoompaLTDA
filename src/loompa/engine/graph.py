@@ -1734,6 +1734,20 @@ def _fresh_branch(ctx: EngineContext, state: StoryState, label: str) -> str:
     return kept
 
 
+_SENIOR = re.compile(
+    r",?\s*(?:nem|mesmo|inclusive) com o especialista sênior,?", re.I
+)
+
+
+def _honest(executive: str, state: StoryState) -> str:
+    """The founder's text says the senior model tried only when it did: tamagotchi SF-010's T10
+    went to the founder after two tries on tier 2 with "not even the senior specialist could"
+    (15/10)."""
+    if state.current_tier == "tier1" or state.attempts_tier1:
+        return executive
+    return _SENIOR.sub("", executive).replace(" ,", ",")
+
+
 async def climb(
     ctx: EngineContext,
     state: StoryState,
@@ -1763,7 +1777,7 @@ async def climb(
             BlockedReason.PERSISTENT_FAILURE,
             failure,
             resume="dev",
-            executive=executive,
+            executive=_honest(executive, state),
         )
     sched = ctx.config.schedule
     if state.current_tier == "tier2":

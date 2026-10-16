@@ -1472,3 +1472,12 @@ def render_running(ctx: Any, sprint_id: str) -> str:
 
 def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
+
+
+class BrainstormHost(MasterAgent):
+    """The brainstorm's host: the Product Manager, who weighs product and market, with the
+    Master's brainstorm prompt and tools (the founder, 16/10). The Master keeps the meeting's
+    other turns, the classification and the founder's messages."""
+
+    role = "product_manager"
+    display = "Product Manager Loompa"

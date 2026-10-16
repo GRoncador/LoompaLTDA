@@ -63,7 +63,7 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                 "sources": [],
             }
         )
-    if role == "master" and "Brainstorming session" in messages[0].content:
+    if role in ("master", "product_manager") and "Brainstorming session" in messages[0].content:
         said = _founder_message(messages)
         return json.dumps(
             {

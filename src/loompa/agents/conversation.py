@@ -283,6 +283,10 @@ class Conversations:
 
         if kind == ConversationKind.REVIEW:
             return ProductOwnerAgent(self.ctx)
+        if kind == ConversationKind.BRAINSTORM:
+            from loompa.agents.master import BrainstormHost
+
+            return BrainstormHost(self.ctx)
         return MasterAgent(self.ctx)
 
     def open(self, kind: ConversationKind, title: str = "") -> Conversation:
@@ -407,6 +411,8 @@ class Conversations:
             if self._answers_the_split(conv):
                 return await self._answer_split(conv, text)
             self._reopen(conv)  # talking again reopens the direction the founder approved
+        if self._po_hosts(conv, text):
+            return await self._po_turn(conv, text)
         turn = await self.agent_for(conv.kind).converse(conv, text)
         if conv.kind == ConversationKind.REVIEW and not turn.failed:
             conv = self.board.require(conversation_id)
@@ -420,6 +426,35 @@ class Conversations:
         if conv.kind != ConversationKind.BRAINSTORM:
             raise ConversationError("isso só vale num brainstorm")
         return conv
+
+    def _po_hosts(self, conv: Conversation, text: str) -> bool:
+        """In a meeting about the next sprint, the founder's answer to the Product Owner's
+        question goes straight back to the Product Owner, who proposes again: the Master's turn
+        in between only relayed it, one call and minutes each (tamagotchi C-053, 15/10). The
+        Master still takes the turns that bring new goals: it turns them into draft cards."""
+        from loompa.agents.product_owner import ProductOwnerAgent
+        from loompa.conversations import MeetingMode
+
+        if conv.kind != ConversationKind.MEETING or conv.mode == MeetingMode.CURRENT:
+            return False
+        if not text.strip():
+            return False
+        last = conv.turns[-1] if conv.turns else None
+        return (
+            last is not None
+            and last.who == "agent"
+            and last.name == ProductOwnerAgent.display
+            and last.text.rstrip().endswith("?")
+        )
+
+    async def _po_turn(self, conv: Conversation, text: str) -> TurnResult:
+        from loompa.agents.product_owner import ProductOwnerAgent
+
+        conv.turns.append(Turn(who="founder", text=text))
+        self.board.save(conv)
+        turn = await ProductOwnerAgent(self.ctx).propose_sprint(conv)
+        self.board.save(conv)
+        return turn
 
     def _answers_the_split(self, conv: Conversation) -> bool:
         """The Product Owner's proposal ended on a question, and the founder is answering it."""

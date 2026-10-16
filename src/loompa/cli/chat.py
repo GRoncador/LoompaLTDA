@@ -32,7 +32,9 @@ from loompa.engine import EngineContext
 from loompa.sprints import SprintBoard, SprintError
 
 console = Console()
-chat_app = typer.Typer(help="Conversas: reunião de sprint e brainstorm, com o Master Loompa.")
+chat_app = typer.Typer(
+    help="Conversas: reunião de sprint com o Master, brainstorm com o Product Manager."
+)
 app.add_typer(chat_app, name="chat")
 
 INTRO = {
@@ -41,7 +43,7 @@ INTRO = {
         "Conte o que você quer fazer; o rascunho do backlog e do sprint muda a cada mensagem.",
     ),
     ConversationKind.BRAINSTORM: (
-        "Brainstorm com o Master Loompa",
+        "Brainstorm com o Product Manager Loompa",
         "Pense em voz alta. O Master chama o Analyst ou o Architect quando a ideia pede; os "
         "pareceres são preliminares. Aprove o rumo (1º OK), o Product Owner propõe os cards e "
         "você grava (2º OK).",
@@ -476,7 +478,7 @@ def chat_brainstorm(
     factory: str | None = typer.Option(None, "--factory", "-f"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Sem chamadas de IA (simulação)."),
 ) -> None:
-    """Brainstorm com o Master, que chama o Analyst ou o Architect; o PO propõe os cards."""
+    """Brainstorm com o Product Manager, que chama o Analyst ou o Architect; o PO propõe os cards."""
     _start(ConversationKind.BRAINSTORM, text, factory, dry_run, False)
 
 

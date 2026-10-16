@@ -95,7 +95,7 @@ def test_a_brainstorm_over_the_api_ends_in_the_backlog(client: TestClient):
     )
     body = r.json()
     conv = body["conversation"]
-    assert conv["kind"] == "brainstorm" and conv["turns"][1]["name"] == "Master Loompa"
+    assert conv["kind"] == "brainstorm" and conv["turns"][1]["name"] == "Product Manager Loompa"
     assert {"analyst", "architect", "ux", "product_manager"} <= {
         c["role"] for c in body["consultants"]
     }
@@ -226,7 +226,7 @@ def test_chat_brainstorm_sends_ideas_through_the_product_owner(git_repo: Path, h
         input="/sprint\n/backlog\n/consultar analyst quem faz isso bem?\n/aprovar\n/backlog\n",
     )
     assert r.exit_code == 0, r.stdout
-    assert "Master Loompa" in r.stdout and "Analyst Loompa" in r.stdout
+    assert "Product Manager Loompa" in r.stdout and "Analyst Loompa" in r.stdout
     assert "simulação" in r.stdout  # the missing web is declared
     assert "Comando desconhecido" in r.stdout  # a brainstorm has no /sprint
     assert "aprove o rumo" in r.stdout  # no second OK before the first
