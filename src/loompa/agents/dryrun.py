@@ -65,18 +65,16 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
         )
     if role in ("master", "product_manager") and "Brainstorming session" in messages[0].content:
         said = _founder_message(messages)
+        # one idea per goal the founder listed (";" or a line each), as `loompa meeting` sends them
+        parts = [p.strip(" -•*") for p in re.split(r"[;\n]+", said) if p.strip(" -•*")] or [said]
         return json.dumps(
             {
                 "reply": "Simulação: anotei a ideia no rascunho. Quando o rumo estiver bom, "
                 "aprove e o Product Owner propõe os cards.",
                 "direction": f"Explorar: {said[:200]}",
                 "ops": [
-                    {
-                        "op": "add",
-                        "title": f"Ideia: {said[:70]}",
-                        "description": said,
-                        "priority": 3,
-                    }
+                    {"op": "add", "title": p[:80], "description": p, "priority": 3}
+                    for p in parts
                 ],
                 "consult": [],
                 "questions": [],
@@ -189,34 +187,6 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                     "markers": [],
                     "screen": bool(screen) and kind == "feature",
                     "reason": "simulação",
-                }
-            )
-        if "review of the running sprint" in messages[0].content:
-            return json.dumps(
-                {
-                    "reply": "Simulação: anotei. Nada muda no sprint até você aplicar.",
-                    "ops": [],
-                    "questions": [],
-                }
-            )
-        if "Sprint Meeting" in messages[0].content:
-            said = _founder_message(messages)
-            parts = [p.strip(" -•*") for p in re.split(r"[;\n]+", said) if p.strip(" -•*")]
-            return json.dumps(
-                {
-                    "reply": f"Simulação: anotei {len(parts)} história(s) no rascunho do sprint.",
-                    "ops": [
-                        {
-                            "op": "add",
-                            "title": p[:80],
-                            "description": p,
-                            "epic": "dia",
-                            "priority": 3,
-                            "in_sprint": True,
-                        }
-                        for p in parts
-                    ],
-                    "questions": [],
                 }
             )
         user = messages[-1].content

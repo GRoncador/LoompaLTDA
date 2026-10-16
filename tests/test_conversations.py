@@ -50,7 +50,10 @@ def turn_script(*answers: dict[str, Any], seen: list[list[Message]] | None = Non
                 or "Brainstorming session" in system
                 or "documents consultation session" in system
             )
-        ) or (role == "product_owner" and MEETING_MARKERS.search(system)):
+        ) or (role == "product_owner" and MEETING_MARKERS.search(system)) or (
+            # `loompa meeting` is a one-turn brainstorm the Product Manager hosts (ADR-0062)
+            role == "product_manager" and "Brainstorming session" in system
+        ):
             if seen is not None:
                 seen.append(messages)
             return json.dumps(queue.pop(0))
@@ -860,7 +863,7 @@ async def test_the_split_falls_back_to_one_card_per_idea_when_the_po_is_down(fac
 
 async def test_a_repeated_idea_points_at_the_existing_card(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
-    ProductOwnerAgent(ctx).add_item("Ideia: onboarding melhor")
+    ProductOwnerAgent(ctx).add_item("Onboarding melhor")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.BRAINSTORM)
     await chats.say(conv.id, "onboarding melhor")

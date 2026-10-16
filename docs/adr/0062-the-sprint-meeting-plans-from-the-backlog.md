@@ -100,11 +100,19 @@ needs something else first".
      - skip, drop.
    - Asked once per story; after the answer the plan never proposes another.
 
+7. **The one-turn goals door goes through the brainstorm** (the founder, 16/10).
+   `loompa meeting "goals"` and the panel's `/meeting` route (`MasterAgent.meeting`) are a
+   brainstorm of one turn:
+   - the Product Manager hosts the turn;
+   - when it drafts nothing and asks nothing, the goals become ideas deterministically;
+   - the Product Owner's split files the cards, through the same first and second OK;
+   - ideas it held back keep the brainstorm open for another round;
+   - questions go to the inbox, from the Product Manager.
+
+   The Master's own meeting prompts and turn are gone.
+
 ## Not done, on purpose
 
-- **`loompa meeting "goals"`** (the one-turn morning meeting of the terminal and the panel's
-  `/meeting` route) still turns goals into backlog cards through the Master: it is an automation
-  door, not the Sprint Meeting. Moving it to a brainstorm is the founder's call.
 - **The founder's words for a phase** (goal, exit criterion, facts) are still written in the
   product panel; the opening only shows them.
 
@@ -118,4 +126,5 @@ needs something else first".
   run.
 - The dry-run answers the Product Owner's and the Product Manager's meeting turns: a card named
   by id goes into the sprint, anything else is offered to the Product Manager, and the Product
-  Manager's ideas are the founder's message split by line.
+  Manager's ideas are the founder's message split by line. A simulated brainstorm drafts one
+  idea per goal (";" or a line each), with no "Ideia:" prefix.

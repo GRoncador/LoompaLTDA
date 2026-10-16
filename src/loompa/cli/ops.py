@@ -86,7 +86,7 @@ def meeting(
     dry_run: bool = typer.Option(False, "--dry-run", help="Sem chamadas de IA (simulação)."),
     run_after: bool = typer.Option(False, "--run", help="Já inicia a execução após a reunião."),
 ) -> None:
-    """Reunião matinal: transforma metas em histórias no Kanban."""
+    """Metas do dia: um brainstorm de um turno; o Product Owner grava os cards no backlog."""
     f = resolve_factory(factory)
     text = file.read_text(encoding="utf-8") if file else " ".join(goals or [])
     if not text.strip():

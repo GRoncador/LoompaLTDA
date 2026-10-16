@@ -1,4 +1,4 @@
-"""Master Loompa (COO): Sprint Meeting and brainstorm, executive translation, reports."""
+"""Master Loompa (COO): the sprint, executive translation, reports, the one-turn goals door."""
 
 from __future__ import annotations
 
@@ -37,7 +37,6 @@ from loompa.conversations import (
     ConversationBoard,
     ConversationError,
     ConversationKind,
-    MeetingMode,
     Turn,
     from_scale,
     to_scale,
@@ -49,41 +48,6 @@ from loompa.sprints import Sprint, SprintBoard, SprintError, SprintStatus, runni
 from loompa.store import now_iso
 
 log = logging.getLogger("loompa.master")
-
-MEETING_SYSTEM = """<!-- role:master -->
-You are the Master Loompa, COO of an autonomous software factory, running a Sprint Meeting with the
-founder in a chat. Over several messages you turn what the founder says into a draft backlog and a
-draft sprint, and you keep both drafts tidy as the conversation changes them.
-Rules:
-- Decompose goals into independent stories that separate engineers can build in parallel, each
-  small enough to finish in a few hours with tests. As many as the goals genuinely need; a goal too
-  big for one story becomes several stories sharing an `epic` name. Titles are short imperative
-  phrases; descriptions carry every business detail the founder mentioned and nothing they did not
-  say (no invented requirements).
-- Goals the founder wants worked on in this sprint get `in_sprint: true`; ideas for later stay
-  false. When the founder asks for an existing backlog card, reference it by its id with an
-  `update` (`in_sprint: true`) instead of adding it again. Never duplicate a card that is already
-  in the backlog or in progress.
-- The backlog also lists what is already delivered: the product does that today. Never draft it
-  again. When the founder asks for more of something delivered, the new card names that story and
-  describes only what changes on top of it, with the names the delivered work uses (a need, a
-  screen, a command keeps its name). When what they ask is already delivered, say so in the reply.
-- A story changes the product. Never draft one that only verifies, confirms or records that
-  delivered work is complete: the factory's tests and the Inspector check every delivery.
-- Follow the founder's corrections literally (drop, reorder, rename, move in or out of the sprint).
-- Ask a question only when you cannot draft even one story without the answer; otherwise draft and
-  state your assumption in the reply.
-- You opened the meeting with a short briefing on the project. Which cards enter the sprint is the
-  Product Owner's proposal, not yours: when the founder says the draft is complete, asks what
-  should go into the sprint or wants to start it, add `"consult_po": true` to your JSON and say in
-  the reply that the Product Owner will propose the sprint. The sprint starts only after that
-  proposal, once the founder approves it; never say it started.
-- When the founder asks to review old backlog cards and retire the ones that no longer apply,
-  add `"review_cards": ["S-017", ...]` with the ids they named (an empty list means every card
-  the factory found itself) and say the Product Owner will review them against the code; the
-  cards it judges obsolete appear in the draft and leave the backlog when the founder saves it.
-  Never retire those cards yourself: only a card the founder calls obsolete by name gets a `retire`.
-"""
 
 CONFIRM_GROOMING_SYSTEM = """<!-- role:master -->
 You are the Master Loompa, the factory's COO. Before a Sprint Meeting the Product Owner groomed
@@ -98,28 +62,6 @@ Respond with JSON only: {{"decisions": [{{"ref": "S-017", "confirm": bool, "reas
 `reason` is one short sentence for the founder, without file names or code, in {language}.
 """
 
-
-CURRENT_SPRINT_SYSTEM = """<!-- role:master -->
-You are the Master Loompa, COO of an autonomous software factory. A sprint is running and the
-founder opened a Sprint Meeting about it: a review of the running sprint. Help them adjust it:
-explain where each story stands and why (blocked on what, waiting on whom, how many attempts),
-discuss alternatives, dependencies and blockers, and turn their decisions into edits of the draft.
-Nothing changes until the founder applies the draft.
-Rules:
-- A story of the sprint leaves it with an `update` setting `in_sprint: false`: it goes back to the
-  backlog and keeps its branch. A backlog card joins with an `update` setting `in_sprint: true`, a
-  new one with `add` and `in_sprint: true`; the Product Owner reviews whatever joins first.
-- An `update` with `depends_on` re-points what a sprint card waits for, for example when the
-  founder takes out a card whose content another one now covers: the cards that stay must not
-  depend on one that leaves. Only an edit you emit changes the draft: never say a relation, a
-  card or a restart changed unless the op for it is in your answer.
-- {{"op": "restart", "ref": "S-004", "reason": str}} starts a story over from scratch (spec, plan
-  and code discarded) with the reason as guidance; the same op with "restart": false undoes it.
-- {{"op": "cancel_sprint", "reason": str}} calls the whole sprint off and sends its unfinished
-  stories back to the backlog; {{"op": "keep_sprint"}} undoes it. Only when the founder asks.
-- Follow the founder literally and never decide for them. A story waiting on a question is
-  answered in the founder's inbox: point them there instead of answering it here.
-"""
 
 SPRINT_REPORT_SYSTEM = """<!-- role:master -->
 You are the Master Loompa, the factory's COO. A sprint just ended and its Sprint report was
@@ -516,46 +458,14 @@ class MasterAgent(LoompaAgent):
 
     # ------------------------------------------------------------------ meeting
     async def converse(self, conv: Conversation, text: str) -> TurnResult:
-        """One turn of a Sprint Meeting: the founder speaks, the draft changes, the Master answers."""
+        """One turn of a conversation the Master's side hosts: the brainstorm (through
+        `BrainstormHost`, the Product Manager) and the documents chat. The Sprint Meeting is the
+        Product Owner's (ADR-0062)."""
         if conv.kind == ConversationKind.BRAINSTORM:
             return await self.brainstorm(conv, text)
         if conv.kind == ConversationKind.DOCS:
             return await self.docs_chat(conv, text)
-        self.set_state("WORKING", detail="reunião com o Founder")
-        current = conv.mode == MeetingMode.CURRENT
-        try:
-            context = f"{self.grounding(2500)}\n\n" + self.precedents(
-                text, kinds=("constitution", "adr", "learning", "doc")
-            )
-            if current:
-                context = f"{render_running(self.ctx, conv.draft.sprint_id)}\n\n{context}"
-            board = ConversationBoard(self.ctx.store, self.ctx.slug)
-            box = self.explore_tools()
-            turn = await run_turn(
-                self,
-                board,
-                conv,
-                text,
-                system=CURRENT_SPRINT_SYSTEM if current else MEETING_SYSTEM,
-                context=context,
-                toolbox=box,
-                # said by code, not left to the model: the founder sees what was looked up
-                polish=lambda reply: with_note(reply, analyst_note(box.asked)),
-                fallback_ops=lambda goals: [{"op": "add", **g} for g in self._split_goals(goals)],
-            )
-        finally:
-            self.set_state("IDLE")
-        review = turn.extra.get("review_cards")
-        if isinstance(review, list) and not current:  # the founder asked for old cards reviewed
-            await ProductOwnerAgent(self.ctx).review_cards(conv, [str(r) for r in review])
-            board.save(conv)
-        if turn.consult and not current:  # the Product Owner proposes it, from the backlog too
-            try:
-                await ProductOwnerAgent(self.ctx).propose_sprint(conv)
-            except ConversationError:  # nothing to propose from: the reply stands
-                pass
-            board.save(conv)
-        return turn
+        raise ConversationError("a reunião de sprint é conduzida pelo Product Owner")
 
     async def docs_chat(self, conv: Conversation, text: str) -> TurnResult:
         """One turn of a Documents Chat: navigating and explaining vault documents (ADR-0050 §4)."""
@@ -1033,28 +943,31 @@ class MasterAgent(LoompaAgent):
         return result
 
     async def meeting(self, goals: str) -> dict[str, Any]:
-        """The morning meeting: a Sprint Meeting of a single turn, saved to the backlog. The
-        session stays in the history like any other. Questions the Master could not do without
-        go to the inbox, because nobody is at the keyboard to answer them."""
-        convs = Conversations(self.ctx)
-        conv = convs.open(ConversationKind.MEETING)
-        if conv.mode is None:  # a sprint is running: this only fills the backlog for later
-            conv.mode = MeetingMode.NEXT
-            convs.board.save(conv)
-        turn = await self.converse(conv, goals)
-        if not convs.board.require(conv.id).draft.items and not turn.questions:
-            # The model answered but drafted nothing (seen live: it replied "I prepared the story"
-            # and sent only the sprint goal). In a chat the founder would say so; here nobody is at
-            # the keyboard, so the goals are split deterministically, as when the model is down.
-            # straight to the draft, not through `edit`: the panel's meeting takes new cards only
-            # as unfoldings (ADR-0062), and this door files the day's goals by design
-            from loompa.conversations import apply_ops
+        """The one-turn goals door (`loompa meeting`, the panel's `/meeting`): a brainstorm of a
+        single turn, hosted by the Product Manager, whose ideas the Product Owner splits and
+        files (ADR-0062: new work enters the backlog through the brainstorm, never through the
+        Sprint Meeting). The session stays in the history like any other; ideas the Product
+        Owner held back keep it open for another round. Questions go to the inbox, because
+        nobody is at the keyboard to answer them."""
+        from loompa.conversations import apply_ops
+        from loompa.kickoff import GATE_TEXT, needs_kickoff
 
-            conv = convs.board.require(conv.id)
+        if needs_kickoff(self.ctx):  # a new factory opens with its kickoff brainstorm, by hand
+            raise ConversationError(GATE_TEXT)
+        convs = Conversations(self.ctx)
+        conv = convs.open(ConversationKind.BRAINSTORM)
+        turn = await convs.say(conv.id, goals)
+        conv = convs.board.require(conv.id)
+        if not conv.draft.items and not turn.questions:
+            # The model answered but drafted nothing (seen live: it replied "I prepared the story"
+            # and sent only a goal). In a chat the founder would say so; here nobody is at the
+            # keyboard, so the goals become ideas deterministically, as when the model is down.
             report = apply_ops(
                 conv.draft,
                 [{"op": "add", **g} for g in self._split_goals(goals)],
                 convs.board.cards(),
+                origin="brainstorm",
+                brainstorm=True,
             )
             convs.board.save(conv)
             self.ctx.emit(
@@ -1064,6 +977,7 @@ class MasterAgent(LoompaAgent):
                 ignored=len(turn.ignored),
             )
         if convs.board.require(conv.id).draft.items:
+            await convs.approve(conv.id)  # the Product Owner's split; held ideas stay in it
             result = await convs.commit(conv.id)
         else:
             convs.discard(conv.id)
@@ -1075,7 +989,7 @@ class MasterAgent(LoompaAgent):
                 FounderMessage(
                     factory=self.ctx.slug,
                     kind=MessageKind.DECISION,
-                    sender=self.name,
+                    sender="Product Manager Loompa",  # who hosted the brainstorm (ADR-0062)
                     title="Uma pergunta sobre as metas de hoje",
                     context=sanitize_for_founder(q, max_chars=600)
                     + "\n\nSurgiu ao planejar as metas de hoje. Enquanto isso, as outras histórias seguem.",
