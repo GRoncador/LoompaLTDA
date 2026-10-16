@@ -72,6 +72,11 @@ cannot tell.
    cannot tell without running something, decide on the tests and say so in `reason`.
    Why: reconstructing a library's behaviour from memory has cost over 100k tokens a call and
    still guessed wrong.
+   A test the checks list as skipped did not run: a criterion only it covers is not verified by
+   this run, and fails with that reason. The run's time printed by the checks ("in 1.8 s") is
+   the measurement for a criterion about how long the tests take.
+   Why: the accessibility checks were skipped for a missing dependency and the run still read
+   PASS; a criterion about the suite's time failed for lack of a number the run had printed.
 
 2. Findings: defects the checks cannot catch. Report ONLY what you can anchor in the diff: `file`
    is a path in the diff and `evidence` a short verbatim quote of the added or changed line.

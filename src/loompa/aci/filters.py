@@ -56,6 +56,11 @@ class CommandSummary:
     issues: list[str] = field(default_factory=list)  # lint/typecheck issues, already compact
     notes: list[str] = field(default_factory=list)
     truncated: bool = False
+    # how long the run took, as the runner printed it, and which tests it skipped: a criterion
+    # about speed had no evidence for the judge ("1129 passed", no time; tamagotchi SF-013), and
+    # the accessibility checks skipped for a missing dependency read as a plain PASS (SF-016)
+    seconds: float | None = None
+    skipped_names: list[str] = field(default_factory=list)
 
     def compact(self, max_failures: int = 8, max_frames: int = 3) -> str:
         """The only text an agent ever sees about this run."""
@@ -69,7 +74,12 @@ class CommandSummary:
             counts.append(f"{self.errors} errors")
         if self.skipped:
             counts.append(f"{self.skipped} skipped")
-        lines = [head + (f" ({', '.join(counts)})" if counts else "")]
+        took = f" in {self.seconds:.1f} s" if self.seconds is not None else ""
+        lines = [head + (f" ({', '.join(counts)}){took}" if counts else took)]
+        if self.skipped_names:
+            lines.append(
+                "skipped (not verified by this run): " + "; ".join(self.skipped_names[:8])
+            )
         for f in self.failures[:max_failures]:
             lines.append(f"- {f.name}" + (f" @ {f.location}" if f.location else ""))
             if f.message:
@@ -86,18 +96,36 @@ class CommandSummary:
         return "\n".join(lines)
 
 
+_TAP_TOTAL_MS = re.compile(r"^# duration_ms ([\d.]+)\s*$", re.M)
+_PYTEST_TOTAL_S = re.compile(r"\b(?:passed|failed|errors?|skipped)\b[^\n]* in ([\d.]+)s\b")
+_JEST_TIME = re.compile(r"^(?:Time|Duration):\s+([\d.]+)\s*(m?s)\b", re.M)
+_TAP_SKIP = re.compile(r"^\s*ok \d+ - (.+?) # SKIP\b", re.M)
+_PYTEST_SKIP = re.compile(r"^SKIPPED \[\d+\] (\S+?):?\d*:? ", re.M)
+
+
+def _timing(text: str, s: CommandSummary) -> CommandSummary:
+    if m := _TAP_TOTAL_MS.search(text):
+        s.seconds = float(m.group(1)) / 1000
+    elif found := _PYTEST_TOTAL_S.findall(text):
+        s.seconds = float(found[-1])
+    elif m := _JEST_TIME.search(text):
+        s.seconds = float(m.group(1)) / (1000 if m.group(2) == "ms" else 1)
+    s.skipped_names = list(dict.fromkeys(_TAP_SKIP.findall(text) + _PYTEST_SKIP.findall(text)))
+    return s
+
+
 def summarize_tests(output: str, returncode: int, *, cwd_prefix: str = "") -> CommandSummary:
     text = _strip_ansi(output)
     if "TAP version" in text or _TAP_COUNT.search(text):
-        return _summarize_tap(text, returncode, cwd_prefix=cwd_prefix)
+        return _timing(text, _summarize_tap(text, returncode, cwd_prefix=cwd_prefix))
     if "Tests:" in text or "●" in text or "✕" in text or "Test Files" in text:
-        return _summarize_js(text, returncode)
+        return _timing(text, _summarize_js(text, returncode))
     if (
         "test session starts" in text
         or "ERROR collecting" in text
         or re.search(r"\d+ (passed|failed|error)", text)
     ):
-        return _summarize_pytest(text, returncode)
+        return _timing(text, _summarize_pytest(text, returncode))
     summary = CommandSummary(tool="tests", ok=returncode == 0)
     if returncode != 0:
         tail = [line for line in text.splitlines() if line.strip()][-15:]

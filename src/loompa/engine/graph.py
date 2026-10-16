@@ -37,6 +37,7 @@ from loompa.agents import (
 )
 from loompa.agents.architect import (
     FULL_PLAN_KEY,
+    GRANTED_KEY,
     LEAN_KEY,
     REPLANNED_KEY,
     TASKS_WITHDRAWN_KEY,
@@ -1277,6 +1278,39 @@ async def _drop_records_task(ctx: EngineContext, state: StoryState, res: AgentRe
     return True
 
 
+REORDER_KEY = "tasks_reordered"
+_ORDER = re.compile(
+    r"\b(?:ordem|order|antes d[ae]|before (?:task|the)|depois d[ae]|after (?:task|the)|"
+    r"etapa seguinte|next (?:task|step)|ainda não (?:está|foi) instalad|not installed yet|"
+    r"só entra n[ao]|only comes in)",
+    re.I,
+)
+
+
+async def _reorder_tasks(ctx: EngineContext, state: StoryState, res: AgentResult) -> bool:
+    """The Worker stopped because a task needs what a later task builds: the order is the
+    Architect's to fix, once, not the founder's. tamagotchi SF-016 (15/10) asked the founder to
+    run a baseline audit before the task that installed the tool, then spent 72 minutes on the
+    impossible task the founder's "invert it" created."""
+    reason = res.blocked_reason or ""
+    if not reason or state.extra.get(REORDER_KEY) or not _ORDER.search(reason):
+        return False
+    state.extra[REORDER_KEY] = True
+    guidance = (
+        "The Worker stopped because the order of the tasks does not work: a task needs what a "
+        "later task builds (a tool installed, a file created). Reorder or merge the open tasks so "
+        "each one can be done with what the earlier ones leave; drop a task that cannot be done "
+        f"in this repository at all. Never move a finished task. The Worker said: {reason[:1500]}"
+    )
+    try:
+        await ArchitectAgent(ctx).amend(state, guidance, source="worker")
+    except LLMError as exc:
+        ctx.emit("plan.amend_failed", story_id=state.story_id, error=str(exc)[:200])
+        return False
+    ctx.emit("plan.reordered", story_id=state.story_id)
+    return True
+
+
 _PATHISH = re.compile(r"[\w./-]+\.\w{1,5}")
 
 
@@ -1311,13 +1345,12 @@ async def _widen_fence(ctx: EngineContext, state: StoryState, res: AgentResult) 
         if f not in state.allowed_paths and not _records([f])  # never opened: _drop_records_task
     ]
     refused = list(dict.fromkeys(refused))
-    if (
-        not refused
-        or not (res.blocked_reason or unfinished(res))
-        or state.extra.get(FENCE_AMEND_KEY)
-    ):
+    # once per file, not once per story: a second file needed later went straight to the founder
+    # (tamagotchi SB-002 asked twice, SF-014 twice, 15/10)
+    reviewed = set(state.extra.get(FENCE_AMEND_KEY) or [])
+    if not refused or not (res.blocked_reason or unfinished(res)) or set(refused) <= reviewed:
         return False
-    state.extra[FENCE_AMEND_KEY] = refused
+    state.extra[FENCE_AMEND_KEY] = sorted(reviewed | set(refused))
     reason = res.blocked_reason or res.summary or ""
     guidance = (
         f"The plan's paths refused these files: {', '.join(refused)}. "
@@ -1440,13 +1473,24 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
     )
     worker = worker_cls(ctx, name=label)
     res = await worker.run(state, wt)
-    if await _widen_fence(ctx, state, res) or await _drop_records_task(ctx, state, res):
+    if (
+        await _widen_fence(ctx, state, res)
+        or await _drop_records_task(ctx, state, res)
+        or await _reorder_tasks(ctx, state, res)
+    ):
         res = await worker.run(state, wt)
     await KaizenAgent(ctx).capture(state)
     if (res.data or {}).get("cost_cap"):
         return await cost_cap_block(ctx, state, float(res.data["cost_cap"]))
     if res.blocked_reason:
         refused = sorted((res.data or {}).get("fence_refused") or [])
+        asked = [
+            f
+            for f in dict.fromkeys([*refused, *_tests_named_in(ctx, state, res.blocked_reason)])
+            if f not in state.allowed_paths and not _records([f])
+        ]
+        if asked:
+            state.extra[FENCE_ASKED_KEY] = asked
         # what is not saved yet, measured: S-106's question called a change to the copy the
         # suite ran in "three lines of comments", and the founder chose to undo it
         unsaved = unsaved_changes(ctx.worktrees.diff_working(wt, max_chars=200_000))
@@ -2570,6 +2614,38 @@ def _back_to_spec(ctx: EngineContext, state: StoryState) -> None:
     goto(state, "spec")
 
 
+FENCE_ASKED_KEY = "fence_asked"  # the files a fence question was about, granted on a yes
+_REFUSES = re.compile(
+    r"\b(?:desfaz|adi[ae]r?|deixar?\b.*\bfora|manter?\b.*\bsem|n[ãa]o\s+liber|outra hist[óo]ria"
+    r"|undo|postpone|leave .* out|keep .* without|do not allow|don't allow)",
+    re.I,
+)
+_ALLOWS = re.compile(
+    r"\b(?:liber|autoriz|permit|corrig|atualiz|ajust|pode\b|incluir|allow|update|fix|go ahead)",
+    re.I,
+)
+
+
+def _grant_asked_files(
+    ctx: EngineContext, state: StoryState, msg: FounderMessage, key: str, guidance: str
+) -> None:
+    """A yes to a fence question opens exactly the files it was about, in code. The Architect
+    inferred them from the founder's words, and "fix the two lines" opened nothing: tamagotchi
+    SB-002 stopped at the same place twice (15/10)."""
+    asked = state.extra.pop(FENCE_ASKED_KEY, None)
+    if not asked:
+        return
+    chosen = next((o for o in msg.options if o.key.lower() == key), None)
+    yes = (chosen is not None and chosen.recommended) or bool(_ALLOWS.search(guidance))
+    if not yes or _REFUSES.search(guidance):
+        return
+    granted = [f for f in asked if f not in state.allowed_paths]
+    state.allowed_paths = [*state.allowed_paths, *granted]
+    kept = state.extra.setdefault(GRANTED_KEY, [])
+    kept.extend(f for f in granted if f not in kept)
+    ctx.emit("plan.fence_granted", story_id=state.story_id, files=granted, by="founder")
+
+
 def apply_founder_answer(
     ctx: EngineContext, state: StoryState, msg: FounderMessage, answer: FounderAnswer
 ) -> StoryState:
@@ -2726,6 +2802,7 @@ def apply_founder_answer(
     else:  # QUESTION
         if guidance:
             state.note(guidance)
+        _grant_asked_files(ctx, state, msg, key, guidance)
         if resume == "intake" and key in {k.value for k in StoryKind}:
             state.kind = StoryKind(key)
             state.extra.setdefault(TRIAGE_KEY, {})["kind"] = key

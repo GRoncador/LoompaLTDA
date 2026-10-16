@@ -114,6 +114,9 @@ _CONSOLE_LOG = re.compile(r"\bconsole\.(log|debug)\(")
 # the assertion that the pattern is gone, and failed twice the story that deleted these tests
 # (tamagotchi SF-013, 15/10); the Worker then hid the literal in a constant to get past it.
 _RUNS_SUITE = re.compile(
+    # an argument list that starts the runner, on the line after the call ("['--test', '--test-
+    # reporter=tap', ARQUIVO]"), counts too; a lone constant `'--test'` does not
+    r"""\[\s*['"]--test['"]\s*,|"""
     r"""(?:\bspawn|\bexec|execFile|execSync|spawnSync|execFileSync|Popen|subprocess\.\w+|"""
     r"""run_command)\W.*(?:['"]--test['"]|\bnode\s+--test\b|\bnpm\s+(?:run\s+)?test\b|"""
     r"""['"](?:-m['"]\s*,\s*['"])?pytest['"]|\bpytest\b|\bjest\b|\bvitest\b)"""

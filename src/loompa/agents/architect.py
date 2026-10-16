@@ -342,6 +342,39 @@ Write `tasks` and `reason` in {language}; paths as they are.
 """
 
 
+def _claim_number(decisions: Path, slug: str, text: str) -> tuple[Path, int]:
+    """The next decision number, taken once: the highest number in the folder plus one, written
+    with an exclusive create under a lock. Counting the files repeated a number whenever one was
+    missing, and two stories planning at the same time counted the same (tamagotchi SF-016,
+    15/10: the story's worktree saw 0001-0003, 0006, 0007 and said "next is 0008" while the base
+    had 0008 already)."""
+    import fcntl
+    import hashlib
+    import tempfile
+
+    # outside the records, so the lock never lands in a commit
+    key = hashlib.sha1(str(decisions.resolve()).encode()).hexdigest()[:12]
+    with open(Path(tempfile.gettempdir()) / f"loompa-decisions-{key}.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            taken = [
+                int(m.group(1))
+                for f in decisions.glob("*.md")
+                if (m := re.match(r"(\d{4})-", f.name))
+            ]
+            n = max(taken, default=0) + 1
+            while True:
+                path = decisions / f"{n:04d}-{slug}.md"
+                try:
+                    with open(path, "x", encoding="utf-8") as out:
+                        out.write(text.replace("{n:04d}", f"{n:04d}"))
+                    return path, n
+                except FileExistsError:
+                    n += 1
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 def _proposal_of(decisions: Path, story_id: str) -> Path | None:
     """The decision record a story already proposed, if it is still a proposal."""
     key = f"-{story_id.lower()}-"
@@ -1101,15 +1134,16 @@ class ArchitectAgent(LoompaAgent):
         decisions.mkdir(parents=True, exist_ok=True)
         slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:50]
         path = _proposal_of(decisions, story_id) if status == "proposed" and story_id else None
+        text = (
+            "# ADR-{n:04d}: "
+            + f"{title}\n\n**Status:** {status} · **Date:** {date.today().isoformat()}\n\n"
+            + f"{body.strip()}\n"
+        )
         if path is not None:
             n = int(path.name[:4])
+            path.write_text(text.replace("{n:04d}", f"{n:04d}"), encoding="utf-8")
         else:
-            n = len(list(decisions.glob("*.md"))) + 1
-            path = decisions / f"{n:04d}-{slug}.md"
-        path.write_text(
-            f"# ADR-{n:04d}: {title}\n\n**Status:** {status} · **Date:** {date.today().isoformat()}\n\n{body.strip()}\n",
-            encoding="utf-8",
-        )
+            path, n = _claim_number(decisions, slug, text)
         self.ctx.memory.index_file(path, kind="adr", doc_id=f"decisions/{path.name}")
         return str(path)
 

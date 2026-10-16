@@ -41,7 +41,7 @@ def test_pytest_summary_is_surgical():
     text = s.compact()
     assert "noise" not in text and len(text) < 400 and "[pytest] FAIL (2 passed, 1 failed)" in text
     ok = summarize_tests("============ 3 passed in 0.1s ============", 0)
-    assert ok.ok and ok.passed == 3 and ok.compact() == "[pytest] PASS (3 passed)"
+    assert ok.ok and ok.passed == 3 and ok.compact() == "[pytest] PASS (3 passed) in 0.1 s"
 
 
 def test_jest_and_unknown_summaries():

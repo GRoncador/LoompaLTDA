@@ -197,3 +197,29 @@ def test_a_new_module_brings_the_files_that_list_its_siblings_into_the_plan(tmp_
     assert any("sw.js" in p for p in problems) and any("sw_pwa.test.js" in p for p in problems)
     files = ["src/abertura.js", "sw.js", "tests/sw_pwa.test.js"]
     assert registries_left_out(tmp_path, [task], files) == []
+
+
+def test_decision_numbers_follow_the_highest_and_never_repeat(tmp_path: Path):
+    from loompa.agents.architect import _claim_number
+
+    for name in ("0001-a.md", "0002-b.md", "0006-c.md", "0007-d.md"):
+        (tmp_path / name).write_text("x")
+    path, n = _claim_number(tmp_path, "sf-016-acessibilidade", "# ADR-{n:04d}: t\n")
+    assert n == 8 and path.name == "0008-sf-016-acessibilidade.md"
+    assert path.read_text().startswith("# ADR-0008: t")
+    _, again = _claim_number(tmp_path, "sf-014-privacidade", "# ADR-{n:04d}: t\n")
+    assert again == 9
+
+
+def test_the_test_summary_carries_the_runs_time_and_what_it_skipped():
+    from loompa.aci.filters import summarize_tests
+
+    tap = (
+        "TAP version 13\nok 1 - AC6 — zero violação do axe # SKIP dependência ausente\n"
+        "ok 2 - outro\n1..2\n# tests 2\n# pass 1\n# fail 0\n# skipped 1\n"
+        "# duration_ms 1791.26\n"
+    )
+    s = summarize_tests(tap, 0)
+    assert s.seconds is not None and abs(s.seconds - 1.79) < 0.01
+    text = s.compact()
+    assert "in 1.8 s" in text and "not verified" in text and "AC6" in text
