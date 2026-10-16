@@ -78,7 +78,10 @@ async def run_command(
     cwd: Path,
     *,
     timeout: int = 600,
-    max_output: int = 200_000,
+    # every reader cuts what it shows; the summarizers need the whole thing. At 200 KB the tail
+    # of a 424 KB TAP run kept the counts and lost every failing test's name (tamagotchi SB-004,
+    # 16/10). The cap is only a guard against a runaway log
+    max_output: int = 20_000_000,
     env: dict[str, str] | None = None,
 ) -> CommandResult:
     loop = asyncio.get_running_loop()

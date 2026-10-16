@@ -627,14 +627,14 @@ class ACI:
         return "patch applied to: " + ", ".join(applied)
 
     async def tool_run_tests(self, selector: str | None = None) -> str:
-        from loompa.onboarding.greenfield import test_command_for
+        from loompa.onboarding.greenfield import test_command_for, with_selector
 
         # none configured (a `custom` greenfield): the tests this checkout has decide, instead of
         # a Worker asking the founder to edit the config (tamagotchi-retro S-006, twice)
         command = test_command_for(self.test_command, self.root)
         if not command:
             return "[tests] no test command configured (quality.test_command) and no tests found"
-        cmd = f"{command} {selector}".strip() if selector else command
+        cmd = with_selector(command, selector or "", self.root)
         from loompa.run_contract import ensure_installed
 
         installed = await ensure_installed(self.root)

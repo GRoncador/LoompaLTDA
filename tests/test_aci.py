@@ -431,6 +431,41 @@ def test_node_test_tap_output_is_summarised():
     assert (summarize_tests(green, 0).passed, summarize_tests(green, 0).ok) == (87, True)
 
 
+async def test_a_failure_early_in_a_long_run_keeps_its_name(tmp_path: Path):
+    """tamagotchi SB-004 (16/10): the TAP run was 424 KB and only its last 200 KB were kept; the
+    footer said "6 failed" and no failing test was named, because the failing file came first."""
+    sample = (Path(__file__).parent / "node_tap_sample.txt").read_text()
+    filler = "".join(f"ok {i} - passa {i}\n  ---\n  duration_ms: 1\n  ...\n" for i in range(9000))
+    (tmp_path / "tap.txt").write_text(sample + filler)  # the failures first, then 300 KB of passes
+    show = "print(open('tap.txt').read())"
+    res = await run_command(f'{shlex.quote(sys.executable)} -c "{show}"', tmp_path)
+    assert len(res.output) > 300_000
+    s = summarize_tests(res.output, 1)
+    assert [f.name for f in s.failures] == ["soma", "solto falha"]
+
+
+def test_a_selector_narrows_a_command_that_names_a_folder(tmp_path: Path):
+    """tamagotchi SP-020: `npm test` is `node --test tests/`, so `npm test tests/x.test.js` ran the
+    whole suite every time."""
+    from loompa.onboarding.greenfield import with_selector
+
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "node --test tests/"}}')
+    assert with_selector("npm test", "tests/x.test.js", tmp_path) == "node --test tests/x.test.js"
+    assert with_selector("npm test --silent", "'tests/a b.test.js'", tmp_path) == (
+        "node --test 'tests/a b.test.js'"
+    )
+    assert with_selector("npm test", "", tmp_path) == "npm test"  # the whole suite stays as is
+    assert with_selector("uv run pytest -q tests", "tests/test_a.py::test_b", tmp_path) == (
+        "uv run pytest -q tests/test_a.py::test_b"
+    )
+    # a chain or a script that is more than one runner call: appended, as before
+    assert with_selector("make test", "tests/x", tmp_path) == "make test tests/x"
+    chain = '{"scripts": {"test": "eslint . && node --test tests/"}}'
+    (tmp_path / "package.json").write_text(chain)
+    assert with_selector("npm test", "tests/x.test.js", tmp_path) == "npm test tests/x.test.js"
+
+
 async def test_write_file_never_wipes_or_guts_an_existing_file(tmp_path: Path):
     """contas S-041: `write_file tests/test_cli.py ""` erased 1448 lines the Worker could not
     get back."""

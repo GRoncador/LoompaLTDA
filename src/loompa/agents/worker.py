@@ -695,7 +695,8 @@ class WorkerAgent(LoompaAgent):
         for attempt in range(retries + 1):
             failing = await self._new_failures(state, wt)
             if failing is None:
-                repro["status"] = "unverified"  # no test command, or dry-run
+                # no test command, dry-run, or failures with no names
+                repro["status"] = "unverified"
                 break
             if failing:
                 repro.update(status="red", failing=failing[:10])
@@ -752,9 +753,9 @@ class WorkerAgent(LoompaAgent):
         return result
 
     async def _new_failures(self, state: StoryState, wt: Worktree) -> list[str] | None:
-        """Tests failing now that were not failing on the base; None when that cannot be run.
+        """Tests failing now that were not failing on the base; None when that cannot be told.
         A test that breaks on an import or a typo does not reproduce anything."""
-        from loompa.onboarding.greenfield import test_command_for
+        from loompa.onboarding.greenfield import test_command_for, with_selector
 
         command = test_command_for(self.ctx.config.quality.test_command, wt.path)
         if not command or self.ctx.dry_run:
@@ -766,9 +767,16 @@ class WorkerAgent(LoompaAgent):
         # whole suite named a suite-in-suite test as the reproducer of SB-002 (15/10)
         own = self._story_test_files(wt)
         res = await run_command(
-            f"{command} {' '.join(shlex.quote(f) for f in own)}".strip(), wt.path, timeout=900
+            with_selector(command, " ".join(shlex.quote(f) for f in own), wt.path),
+            wt.path,
+            timeout=900,
         )
         summary = summarize_tests(res.output, res.returncode)
+        if summary.failed and not summary.failures:
+            # failures counted but none named: whether the reproducer is among them cannot be
+            # told, and three more rounds on a stronger model would not tell it either
+            # (tamagotchi SB-004, 16/10: red all along, recorded as "not reproduced")
+            return None
         baseline = set((state.extra.get("baseline") or {}).get("failing") or [])
         return [
             f.name

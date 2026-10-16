@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -242,3 +243,56 @@ def test_command_for(configured: str, root: Path) -> str:
     """The configured test command, or the one the checkout's own tests call for when none is
     configured yet (before the first merge teaches the factory one)."""
     return configured or detect_test_command(root)
+
+
+_SHELL_OPS = ("&&", "||", "|", ";", ">", "<", "$(", "`")
+
+
+def with_selector(command: str, selector: str, root: Path) -> str:
+    """The test command narrowed to `selector` (test files or names).
+
+    Appending the files is not enough when the command already names a folder: tamagotchi's
+    `npm test` is `node --test tests/`, so `npm test tests/x.test.js` ran `node --test tests/
+    tests/x.test.js`, the whole suite every time (SP-020, 16/10: a 424 KB output for one file).
+    For node's runner and pytest, the folders the command names give way to the selector, and an
+    npm `test` script that is one plain runner call is run directly. Anything else (a chain, a
+    custom script) gets the selector appended, as before."""
+    selector = (selector or "").strip()
+    if not selector:
+        return command
+    if any(op in command for op in _SHELL_OPS):
+        return f"{command} {selector}"
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return f"{command} {selector}"
+    if argv[:2] in (["npm", "test"], ["npm", "t"]) or argv[:3] == ["npm", "run", "test"]:
+        script = _npm_test_script(root)
+        if not script or any(op in script for op in _SHELL_OPS):
+            return f"{command} {selector}"
+        try:
+            argv = shlex.split(script)
+        except ValueError:
+            return f"{command} {selector}"
+    runner = (argv[:1] == ["node"] and "--test" in argv) or any(
+        Path(a).name in ("pytest", "py.test") or a == "pytest" for a in argv
+    )
+    if not runner:
+        return f"{command} {selector}"
+    kept = [a for a in argv if a.startswith("-") or not (Path(root) / a).is_dir()]
+    try:
+        return shlex.join([*kept, *shlex.split(selector)])
+    except ValueError:
+        return f"{command} {selector}"
+
+
+def _npm_test_script(root: Path) -> str:
+    import json
+
+    try:
+        scripts = json.loads((Path(root) / "package.json").read_text(encoding="utf-8")).get(
+            "scripts"
+        )
+    except (OSError, ValueError):
+        return ""
+    return str((scripts or {}).get("test") or "")

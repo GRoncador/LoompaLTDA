@@ -149,6 +149,36 @@ async def test_a_reproducer_that_never_fails_is_recorded_not_blocking(factory: F
     await ctx.aclose()
 
 
+async def test_failures_with_no_names_leave_the_reproducer_unverified(factory: Factory):
+    """tamagotchi SB-004 (16/10): the run said "6 failed" but its output had been cut to the tail,
+    with no failing test named; the reproducer was red all along and got three more rounds, two
+    on a stronger model, then a false "not reproduced" finding."""
+    from unittest import mock
+
+    from loompa.aci.filters import CommandSummary
+
+    rounds: list[str] = []
+
+    def worker(messages: list[Message]) -> Any:
+        task = next(m.content for m in messages if m.role == "user")
+        if tool_results(messages):
+            return [ToolCall("d", "done", {"summary": "ok"})]
+        rounds.append("green" if "PASSES on the current code" in task else "task")
+        return [ToolCall("t", "write_file", {"path": "tests/test_bug.py", "content": REPRO})]
+
+    unnamed = CommandSummary(tool="node:test", ok=False, passed=1327, failed=6)
+    ctx = make_ctx(factory, _script(worker))
+    sid = seed_story(ctx, "Bug com saída cortada")
+    with mock.patch("loompa.agents.worker.summarize_tests", return_value=unnamed):
+        await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    assert "green" not in rounds  # no retry round
+    assert state.extra["reproducer"]["status"] == "unverified"
+    queued = [r["title"] for r in ctx.store.list_learnings() if r["lane"] == "batch"]
+    assert not any("reprodução" in t for t in queued)
+    await ctx.aclose()
+
+
 async def test_a_replanned_bugfix_whose_branch_has_the_fix_needs_no_reproducer(factory: Factory):
     """contas S-049: re-planned after its fix was already on the branch, the plan opened with a
     reproducer again; it could only pass, and the Worker blocked asking whether to undo the fix."""
