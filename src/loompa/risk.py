@@ -77,8 +77,20 @@ _SECURITY_PATTERN = re.compile(
     r"(^|/)(auth|oauth|login|payment|stripe|billing|password|token|secret|credential|session|crypto|lgpd|privacy)[^/]*\.(py|ts|tsx|js|go|rs|rb)$|(^|/)(auth|payment|credentials?)/",
     re.I,
 )
+# Whole names only: "ci" as a prefix made `tests/ciclo_imports.test.js` infrastructure and sent a
+# test cleanup through a pre-flight (tamagotchi SF-013, 15/10), while the files that do change how
+# the product is built and published (its dependency manifest, its publication settings, the run
+# contract) were not seen at all (SF-016 dropped `infra` with package.json and publicacao.json).
 _INFRA_PATTERN = re.compile(
-    r"(^|/)(docker|k8s|kubernetes|terraform|cloudformation|helm|deploy|ci|cd)[^/]*|\.github/workflows/|(wrangler|firebase)\.json$",
+    r"(^|/)(?:dockerfile|docker-compose[^/]*|\.dockerignore|jenkinsfile|procfile|\.gitlab-ci\.ya?ml"
+    r"|ci\.ya?ml)$"
+    r"|(^|/)(?:docker|k8s|kubernetes|terraform|helm|cloudformation|deploy|ci|cd|\.circleci|infra)/"
+    r"|\.github/workflows/|\.tf$"
+    r"|(^|/)(?:wrangler|firebase|vercel|netlify|publicacao|publish|deploy)\.(?:json|toml|ya?ml)$"
+    r"|(^|/)loompa\.run\.ya?ml$"
+    r"|(^|/)(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock"
+    r"|pyproject\.toml|uv\.lock|poetry\.lock|requirements[^/]*\.txt|go\.mod|go\.sum|cargo\.toml"
+    r"|cargo\.lock|gemfile|gemfile\.lock|composer\.json)$",
     re.I,
 )
 

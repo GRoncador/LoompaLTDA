@@ -19,6 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from loompa import gates
 from loompa.agents import (
     AnalystAgent,
     ArchitectAgent,
@@ -612,6 +613,8 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
     return goto(state, state.next_phase("intake") or "spec")
 
 
+SPEC_CHECK_KEY = "spec_check_problems"  # the problems the code gate sent back, to score them
+PLAN_CHECK_KEY = "plan_check_problems"
 SPEC_RECORDS_KEY = "spec_records"  # the criteria naming the factory's records, sent back once
 PLAN_RECORDS_KEY = "plan_records"  # a re-plan still writing them: the spec was sent back once
 RECORDS_RULE = (
@@ -670,13 +673,21 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
     # with no criterion, a cited library nobody declares
     spec_file = story_dir(ctx.root, state.story_id).spec
     problems = spec_problems(ctx.root, spec_file.read_text(encoding="utf-8")) if spec_file.is_file() else []
+    before = state.extra.pop(SPEC_CHECK_KEY, None)
+    if before is not None:
+        gates.record_outcomes(ctx, state.story_id, "spec", before, problems)
+    problems, notes = gates.split(ctx.store, ctx.slug, "spec", problems)
+    if notes:
+        ctx.emit("spec.check_notes", story_id=state.story_id, notes=notes[:6])
     if problems and state.spec_check_rounds < 1:
         # its own counter: sharing the Product Owner's let one false alarm of the code gate
         # spend the review round, and a spec the Product Owner refused went on (S-103, 13/10)
         state.spec_check_rounds += 1
+        state.extra[SPEC_CHECK_KEY] = problems[:6]
         state.hand_off(
             "The spec was refused by the automatic checks. Fix exactly these, keeping the rest: "
-            + "; ".join(problems[:6]),
+            + "; ".join(problems[:6])
+            + gates.CONTEST,
             phase="spec_review",
         )
         ctx.emit("spec.checked", story_id=state.story_id, problems=problems[:6])
@@ -888,6 +899,13 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
         reuse=state.extra.get(REUSE_KEY) or [],  # the names the plan says exist (20.2)
     )
     state.plan_review_rounds += 1
+    before = state.extra.pop(PLAN_CHECK_KEY, None)
+    if before is not None:
+        gates.record_outcomes(ctx, state.story_id, "plan", before, report.problems)
+    refusing, notes = gates.split(ctx.store, ctx.slug, "plan", report.problems)
+    if notes:
+        report.problems = refusing
+        report.warnings += notes
     ctx.emit(
         "plan.checked",
         story_id=state.story_id,
@@ -896,9 +914,10 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
         rounds=state.plan_review_rounds,
     )
     if report.problems and state.plan_review_rounds < 2:
+        state.extra[PLAN_CHECK_KEY] = report.problems[:8]
         state.hand_off(
             "The plan was refused by the automatic checks. Fix exactly these, keeping the rest of "
-            "the plan: " + "; ".join(report.problems[:8]),
+            "the plan: " + "; ".join(report.problems[:8]) + gates.CONTEST,
             phase="plan_review",
         )
         return goto(state, "plan")

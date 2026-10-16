@@ -912,6 +912,17 @@ class Store:
         )
         return rows
 
+    def events_of_type(self, factory: str, type_: str, limit: int = 2000) -> list[dict[str, Any]]:
+        """A factory's latest events of one type, oldest first."""
+        rows = self._q(
+            "SELECT * FROM (SELECT id, story_id, type, payload_json, created_at FROM events "
+            "WHERE factory = ? AND type = ? ORDER BY id DESC LIMIT ?) ORDER BY id",
+            (factory, type_, limit),
+        )
+        for r in rows:
+            r["payload"] = json.loads(r.pop("payload_json") or "{}")
+        return rows
+
     def story_ids_with_event(self, factory: str, type_: str) -> set[str]:
         rows = self._q(
             "SELECT DISTINCT story_id FROM events WHERE factory = ? AND type = ? "

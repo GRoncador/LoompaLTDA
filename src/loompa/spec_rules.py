@@ -19,7 +19,15 @@ REGRESSION_RULE = (
     "already has (in the code, or delivered by a story this one builds on) is the founder's "
     "decision: a spec that does it as an assumption or by putting it out of scope, without the "
     "founder's notes asking for it, is invented scope. Why: listed as an assumption, the removal "
-    "reaches the builder as a default, and the founder loses what they approved without being asked."
+    "reaches the builder as a default, and the founder loses what they approved without being asked.\n"
+    "- What stays is written as \"this story does not change X\", never with X's current value "
+    "(a version name, a list, a count). Why: another story in the same sprint may change that "
+    "value first, and the criterion then fails a story that did nothing wrong (tamagotchi SB-003: "
+    "\"the cache stays 'tama-retro-v2'\" failed three times after SB-002 moved it to v3).\n"
+    "- A criterion never asks for a file under `.loompa/` nor cites a decision record by number: "
+    "the factory writes and numbers its own records, which the builder cannot touch. State the "
+    "decision's content instead. Why: tamagotchi SF-016 asked for \"ADR 0008\"; the factory "
+    "wrote 0009 and the story failed for a number."
 )
 SIZE_RULE = (
     "- Size: the spec is ONE story, a few hours of one engineer. A spec that bundles several "
@@ -82,10 +90,14 @@ _STOP = {"para", "quando", "dado", "então", "dada", "com", "uma", "que", "não"
 
 def _cut_mid_sentence(item: str) -> bool:
     """A sentence that ends on a connector, or has an open bracket or quote: what a cut leaves.
-    A missing full stop alone is not a cut: many criteria are written without one."""
-    words = re.findall(r"[\wÀ-ú]+", item.lower())
-    if not words or words[-1] in _CONNECTORS:
-        return bool(words)
+    A missing full stop alone is not a cut: many criteria are written without one. A capital
+    letter on its own is a name, not the article: "seguido de 19 letras A)" (tamagotchi SB-002)."""
+    words = re.findall(r"[\wÀ-ú]+", item)
+    if not words:
+        return False
+    last = words[-1]
+    if last.lower() in _CONNECTORS and not (len(last) == 1 and last.isupper()):
+        return True
     return item.count("(") != item.count(")") or item.count('"') % 2 == 1
 
 
@@ -119,13 +131,24 @@ _CREATES = re.compile(
     r"\b(?:cri[ao]|criar|criad[oa]|nov[oa]s?|adicion\w*|acrescent\w*|introduz\w*|passa a|"
     r"create[sd]?|add(?:s|ed)?|new|introduc\w*|renomead[oa]|renamed?|"
     # a criterion about a name going away cites a name that may be gone already
-    r"remov\w*|apag\w*|exclu\w*|não existe|nao existe|não aparece|delet\w*|no longer|absent)\b",
+    r"remov\w*|apag\w*|exclu\w*|não existe|nao existe|não aparece|delet\w*|no longer|absent|"
+    # ...and one about a name that must stay out cites a name that is not there on purpose: "a
+    # política sem 'unsafe-inline'" (tamagotchi SB-003, 15/10)
+    r"sem|nunca|never|without|não cont[eé]m|nao contem|não inclui|does not contain|not contain|"
+    # a value the story starts sending: "a página passa a enviar o cabeçalho"
+    r"envia\w*|send(?:s|ing)?)\b",
     re.I,
 )
-_PRODUCT_SKIP = ("tests/", "test/", "spec/", "specs/", ".loompa/", "node_modules/", "docs/")
+_RECORDS = (".loompa/", "node_modules/")
+# A standard name nobody defines in the product: an HTTP header (`Content-Security-Policy`).
+_HEADER = re.compile(r"^[A-Z][a-z]+(?:-[A-Z][a-z]+)+$")
+# A quoted value given to a call is test data, not a name the product must have:
+# "quando um teste chama setItem('chave-x', 'valor-y')" (tamagotchi SF-002, 15/10).
+_CALL_ARGS = re.compile(r"\w\(([^()]*)\)")
+_RECORD_CRITERION = re.compile(r"\.loompa/|\bADR[- ]?\d{2,4}\b|\bdocumento (?:numerado|n[ºo°]\.?) ?\d", re.I)
 
 
-def _product_files(root: Path) -> list[Path]:
+def _tracked(root: Path) -> list[str]:
     import subprocess
 
     try:
@@ -134,27 +157,45 @@ def _product_files(root: Path) -> list[Path]:
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return []
+    return [p for p in out.splitlines() if p and not p.startswith(_RECORDS)]
+
+
+_NOT_PRODUCT = ("tests/", "test/", "spec/", "specs/", "docs/")
+
+
+def _product_files(tracked: list[str], root: Path) -> list[Path]:
+    """The product's own files: an id an old test still mentions is gone from the product
+    (S-103's `retorno-acoes`). File names are checked against every tracked path instead: a story
+    about the tests cites test files, and the product-only list read each one as a name that had
+    gone (tamagotchi SF-013, 15/10)."""
     return [
-        root / p
-        for p in out.splitlines()
-        if p and not p.startswith(_PRODUCT_SKIP) and (root / p).is_file()
+        root / p for p in tracked if not p.startswith(_NOT_PRODUCT) and (root / p).is_file()
     ]
+
+
+def _call_values(item: str) -> set[str]:
+    return {v for args in _CALL_ARGS.findall(item) for v in _QUOTED.findall(args)}
 
 
 def stale_references(root: Path, criteria: list[str]) -> list[str]:
     """Quoted ids and paths in the criteria that the product nowhere has, in criteria that do not
     say the story creates them. Only names shaped like an identifier (with `-`, `_`, `.` or `/`)
     are checked: a quoted word is prose."""
-    files = _product_files(root)
-    if not files:  # greenfield, or not a repository: nothing to check against
+    tracked = _tracked(root)
+    if not tracked:  # greenfield, or not a repository: nothing to check against
         return []
+    files = _product_files(tracked, root)
+    known = set(tracked) | {p.rsplit("/", 1)[-1] for p in tracked}
     corpus: str | None = None
     out: list[str] = []
     for n, item in enumerate(criteria, 1):
         if _CREATES.search(item):
             continue
+        values = _call_values(item)
         for name in dict.fromkeys(_QUOTED.findall(item)):
             if not re.search(r"[-_./]", name) or name.startswith(("http", "www.")):
+                continue
+            if name in known or name in values or _HEADER.match(name):
                 continue
             if "/" in name and re.search(r"\.\w{1,5}$", name):
                 if not (root / name).exists():
@@ -169,7 +210,11 @@ def stale_references(root: Path, criteria: list[str]) -> list[str]:
                     for f in files
                     if f.stat().st_size < 400_000
                 )
-            if name not in corpus:
+            if name not in corpus and not (
+                # a key path ("scripts.test") names keys that exist, one by one
+                "." in name and "/" not in name
+                and all(f'"{part}"' in corpus or f"{part}:" in corpus for part in name.split("."))
+            ):
                 out.append(
                     f"criterion {n} cites `{name}`, which the product's code nowhere has (removed "
                     "or renamed?); read the current code and cite what is there, or say the story "
@@ -226,6 +271,13 @@ def spec_problems(root: Path, text: str) -> list[str]:
                 )
 
     problems.extend(stale_references(root, criteria))
+    for n, item in enumerate(criteria, 1):
+        if _RECORD_CRITERION.search(item):
+            problems.append(
+                f"criterion {n} asks for a factory record (a file under .loompa/ or a decision "
+                "record by number); the factory writes and numbers its records and the builder "
+                "cannot touch them: state the decision's content instead"
+            )
     problems.extend(off_palette(root, criteria))
 
     manifests = "".join(

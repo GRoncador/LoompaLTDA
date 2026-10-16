@@ -1,0 +1,178 @@
+"""The automatic checks that refused right work in tamagotchi SP-019 (15/10), and the bookkeeping
+that lets a check that is mostly wrong stop refusing. No network: real git in tmp folders."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+from loompa import gates
+from loompa.hygiene import scan_diff, weak_tests
+from loompa.hygiene import tests_to_trim as trim_note
+from loompa.plan_check import edits_of_missing_files
+from loompa.reuse import reuse_problems
+from loompa.risk import touches_infra
+from loompa.spec_rules import spec_problems
+
+
+def _repo(root: Path, files: dict[str, str]) -> Path:
+    for rel, body in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(body)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    return root
+
+
+def _spec(*criteria: str) -> str:
+    return "# Spec\n\n## Critérios de aceitação (BDD)\n" + "".join(f"- {c}\n" for c in criteria)
+
+
+def _diff(path: str, added: list[str], *, new: bool = True, removed: list[str] = ()) -> str:
+    head = f"diff --git a/{path} b/{path}\n" + ("new file mode 100644\n" if new else "")
+    body = "".join(f"-{r}\n" for r in removed) + "".join(f"+{a}\n" for a in added)
+    return head + f"--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n" + body
+
+
+# ------------------------------------------------------------------------------ spec checks
+def test_a_capital_letter_ending_a_sentence_is_a_name_not_a_cut_article(tmp_path: Path):
+    text = _spec(
+        "Dado o apelido '👨‍👩‍👧‍👦AAAA', quando normalizado, então o resultado é "
+        "'👨‍👩‍👧‍👦AAA' (o emoji inteiro seguido de 19 letras A)."
+    )
+    assert spec_problems(tmp_path, text) == []
+    assert spec_problems(tmp_path, _spec("Dado um saldo, quando sacar, então o saldo é de"))
+
+
+def test_names_the_repository_has_test_data_and_standard_names_are_not_stale(tmp_path: Path):
+    _repo(
+        tmp_path,
+        {
+            "index.html": "<p id='saudacao'></p>",
+            "package.json": '{"scripts": {"test": "node --test tests/"}}',
+            "tests/suite_sem_registros.test.js": "// a test file",
+        },
+    )
+    text = _spec(
+        # a test file the story deletes, cited by its bare name (SF-013)
+        "Dado que tests/corte.test.js lista 'suite_sem_registros.test.js', quando a história é "
+        "aplicada, então o nome sai da lista",
+        # test data handed to a call (SF-002)
+        "Dado o fake compartilhado, quando um teste chama setItem('chave-x', 'valor-y'), então "
+        "getItem devolve o valor",
+        # a standard header and a key path (SB-003, SF-016)
+        "Dado o servidor, quando GET / responde, então traz `Content-Security-Policy` e "
+        "`scripts.test` continua igual",
+    )
+    assert spec_problems(tmp_path, text) == []
+
+
+def test_a_name_the_story_keeps_out_is_not_stale_and_a_gone_id_still_is(tmp_path: Path):
+    _repo(tmp_path, {"index.html": "<p id='saudacao'></p>"})
+    absent = _spec("Dado a política, quando lida, então é script-src 'self', sem 'unsafe-inline'")
+    assert spec_problems(tmp_path, absent) == []
+    gone = _spec("Dado o index.html, quando carregado, então o id 'retorno-acoes' é encontrado")
+    assert any("retorno-acoes" in p for p in spec_problems(tmp_path, gone))
+
+
+def test_a_criterion_asking_for_a_factory_record_is_refused(tmp_path: Path):
+    text = _spec("Dado o fim da história, quando lido, então .loompa/decisions/ tem o ADR-0008")
+    assert any("factory record" in p for p in spec_problems(tmp_path, text))
+
+
+# ------------------------------------------------------------------------------ plan checks
+def test_an_import_path_relative_to_the_tests_is_not_a_missing_file(tmp_path: Path):
+    _repo(tmp_path, {"tests/helpers/falsos.js": "export {}", "tests/a.test.js": ""})
+    task = "Em tests/a.test.js, ajustar o import de ./helpers/falsos.js para a nova função"
+    assert edits_of_missing_files(tmp_path, [task]) == []
+    assert edits_of_missing_files(tmp_path, ["Ajustar src/nada.js para a nova função"])
+
+
+def test_a_reuse_entry_naming_several_symbols_is_checked_one_by_one(tmp_path: Path):
+    (tmp_path / "servidor.js").write_text(
+        "export function criarServidor() {}\nexport function iniciarServidor() {}\n"
+    )
+    ok = [{"symbol": "criarServidor/iniciarServidor", "path": "servidor.js", "use": ""}]
+    assert reuse_problems(tmp_path, ok) == []
+    bad = [{"symbol": "criarServidor, pararServidor", "path": "servidor.js", "use": ""}]
+    [problem] = reuse_problems(tmp_path, bad)
+    assert "pararServidor" in problem
+
+
+def test_infra_is_whole_names_and_includes_manifests_and_publication():
+    assert not touches_infra(["tests/ciclo_imports.test.js", "src/deployer.py", "cdn.js"])
+    for path in ("publicacao.json", "package.json", "loompa.run.yaml", "ci/run.sh", "Dockerfile"):
+        assert touches_infra([path]), path
+
+
+# ------------------------------------------------------------------------------ hygiene
+def test_the_runner_quoted_in_a_comment_or_an_absence_check_is_not_running_the_suite():
+    lines = [
+        "// nem sub-suíte ['--test', 'tests/'] aqui",
+        "const ARG_RUNNER = '--test';",
+        "assert.doesNotMatch(texto, /spawnSync\\(process.execPath, \\['--test'/);",
+    ]
+    assert not [i for i in scan_diff(_diff("tests/corte.test.js", lines)) if i.rule == "runs_suite"]
+    spawn = ["const r = spawnSync(process.execPath, ['--test', 'tests/']);"]
+    assert [i for i in scan_diff(_diff("tests/x.test.js", spawn)) if i.rule == "runs_suite"]
+
+
+def test_test_size_is_net_of_the_tests_the_story_removes():
+    removed = _diff("tests/velho.test.js", [], new=False, removed=["x"] * 700)
+    added = _diff("tests/helpers/codigo.js", ["y"] * 174)
+    assert trim_note(removed + added) == ""
+    assert not [f for f in weak_tests(removed + added) if "lines of tests" in f["text"]]
+
+
+def test_a_guard_that_sweeps_other_tests_for_names_is_a_finding():
+    lines = [
+        "const nomes = readdirSync(DIR_TESTS).filter((n) => n.endsWith('.test.js'));",
+        "assert.ok(!texto.includes('higiene_suite.test.js'));",
+        "assert.ok(!texto.includes('suite_sem_registros.test.js'));",
+        "it('x', () => {});",
+    ]
+    found = weak_tests(_diff("tests/corte_sf013.test.js", lines))
+    assert any("other test files' source" in f["text"] for f in found)
+
+
+# ------------------------------------------------------------------------------ bookkeeping
+class _Store:
+    def __init__(self):
+        self.events: list[dict] = []
+
+    def events_of_type(self, factory, type_, limit=2000):
+        return [e for e in self.events if e["type"] == type_]
+
+
+def test_a_prose_rule_mostly_contested_stops_refusing_and_facts_never_do():
+    store = _Store()
+
+    def emit(type_, **payload):
+        store.events.append({"type": type_, "payload": payload})
+
+    ctx = SimpleNamespace(emit=emit)
+    cut = "sentence cut off in the spec: “…letras A).”; write it whole"
+    records = "criterion 2 asks for a factory record (a file under .loompa/ …)"
+    for _ in range(4):
+        gates.record_outcomes(ctx, "S-1", "spec", [cut, records], [cut, records])
+    assert gates.demoted(store, "f", "spec") == {"cut"}
+    refuse, notes = gates.split(store, "f", "spec", [cut, records])
+    assert refuse == [records] and notes == [cut]
+    assert gates.precision(store, "f")[("spec", "cut")] == {"fired": 4, "kept": 4}
+
+
+def test_factory_health_names_a_check_whose_alarms_are_mostly_kept():
+    from loompa.factory_health import gate_precision
+
+    events = [
+        {
+            "id": i,
+            "story_id": "S-1",
+            "payload": {"gate": "spec", "rule": "stale_name", "kept": i < 3},
+        }
+        for i in range(4)
+    ]
+    window = SimpleNamespace(of=lambda *types: events if "gate.outcome" in types else [])
+    [finding] = gate_precision(window)
+    assert finding.key == "spec:stale_name" and "3 de 4" in finding.detail

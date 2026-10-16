@@ -110,11 +110,16 @@ _CONSOLE_LOG = re.compile(r"\bconsole\.(log|debug)\(")
 # A test that starts the project's test runner runs the suite inside the suite: in tamagotchi
 # (14/10) four such files held 22 of 1128 tests and 98% of the time (100 s against 2 s without
 # them), repeated in every run of every task. That the suite runs clean is the factory's check.
+# Only a call that starts a process counts: the bare literal `'--test'` alone matched a comment and
+# the assertion that the pattern is gone, and failed twice the story that deleted these tests
+# (tamagotchi SF-013, 15/10); the Worker then hid the literal in a constant to get past it.
 _RUNS_SUITE = re.compile(
-    r"""['"]--test['"]|['"](?:-m['"]\s*,\s*['"])?pytest['"]|"""
-    r"""(?:spawn|exec|execFile|execSync|spawnSync|Popen|subprocess\.\w+|run_command)\W.*"""
-    r"""(?:\bnode\s+--test\b|\bnpm\s+(?:run\s+)?test\b|\bpytest\b|\bjest\b|\bvitest\b)"""
+    r"""(?:\bspawn|\bexec|execFile|execSync|spawnSync|execFileSync|Popen|subprocess\.\w+|"""
+    r"""run_command)\W.*(?:['"]--test['"]|\bnode\s+--test\b|\bnpm\s+(?:run\s+)?test\b|"""
+    r"""['"](?:-m['"]\s*,\s*['"])?pytest['"]|\bpytest\b|\bjest\b|\bvitest\b)"""
 )
+# a line that asserts the pattern is absent quotes it on purpose
+_ABSENT_ASSERT = re.compile(r"doesNotMatch|not\.toMatch|assertNotIn|assertNotRegex|\bnot in\b|!\s*\w+\.includes\(")
 
 
 @dataclass(frozen=True)
@@ -339,7 +344,12 @@ def scan_diff(diff: str, allowed: list[str] | None = None) -> list[HygieneIssue]
                     "base with the story: it passes here and fails after the merge. Test what the "
                     f"product does instead: `{text.strip()[:80]}`",
                 )
-            if test and _RUNS_SUITE.search(text):
+            if (
+                test
+                and _RUNS_SUITE.search(text)
+                and not _COMMENT_LINE.match(text)
+                and not _ABSENT_ASSERT.search(text)
+            ):
                 add(
                     "runs_suite",
                     True,
@@ -545,6 +555,16 @@ def weak_tests(diff: str) -> list[dict[str, str]]:
                     "no bug: test what the page does (the DOM, the behaviour) instead",
                 }
             )
+        elif any(_READS_TESTS.search(a) for a in added) and text_checks >= 2:
+            findings.append(
+                {
+                    "severity": "medium",
+                    "file": f.path,
+                    "text": f"{f.path} reads other test files' source to check names in them: "
+                    "a removal or a move is proven by the diff, and such a guard stops every "
+                    "later story that touches those names; delete it",
+                }
+            )
     return findings
 
 
@@ -552,6 +572,14 @@ def weak_tests(diff: str) -> list[dict[str, str]]:
 # tamagotchi's suite most (S-102's inventory found them across the suite, 12/10).
 _READS_SOURCE = re.compile(
     r"(?:readFileSync|readFile|read_text|open)\s*\([^)]*\.(?:html?|css|scss)\b", re.I
+)
+# ...or other test files, to prove that something was removed or moved: a guard that sweeps the
+# tests for names. Removal and extraction are proven by the diff; these guards stopped later
+# stories that touched the same names (tamagotchi SF-013, SF-002 and SB-001's cache-name guard).
+_READS_TESTS = re.compile(
+    r"(?:readFileSync|readFile|readdirSync|read_text|open|glob|rglob)\s*\([^)]*"
+    r"(?:\.test\.\w+|_test\.py|test_\w+\.py|\btests?\b|DIR_TESTS|TESTS_DIR)",
+    re.I,
 )
 _TEXT_ASSERT = re.compile(r"assert\.(?:match|doesNotMatch)|\.match\(|\.includes\(|toContain\(|assertIn\(")
 SOURCE_CHECKS_MIN = 5
@@ -574,7 +602,12 @@ TEST_TRIM_ABSOLUTE = 800
 
 
 def _sizes(files: list[_FileDiff]) -> tuple[int, int]:
-    tests = sum(len(f.added or []) for f in files if is_test_path(f.path))
+    """(test lines the story adds net of the ones it removes, product lines it adds). Net: a
+    story that cut 697 test lines and moved 174 into a shared helper was told it added "174 lines
+    of tests for 0 of product" (tamagotchi SF-013, 15/10)."""
+    added = sum(len(f.added or []) for f in files if is_test_path(f.path))
+    removed = sum(len(f.removed or []) for f in files if is_test_path(f.path))
+    tests = max(added - removed, 0)
     product = sum(
         len([a for a in f.added or [] if a.strip()])
         for f in files

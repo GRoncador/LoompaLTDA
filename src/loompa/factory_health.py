@@ -80,6 +80,7 @@ PROCESS_TASK = re.compile(
     r"commit|verify|ensure)\b",
     re.I,
 )
+GATE_MIN_FIRES = 3  # alarms of one check rule before its precision means anything
 FILE_TOKEN = re.compile(r"[\w\-/]+\.[a-z]{1,5}\b", re.I)
 
 
@@ -679,6 +680,35 @@ def spec_and_kaizen(w: Window) -> list[Finding]:
     return out
 
 
+def gate_precision(w: Window) -> list[Finding]:
+    """An automatic check whose alarms were mostly kept by the writer: likely wrong, and it cost
+    a rewrite each time (tamagotchi SP-019: the spec check fired 7 times and was right none)."""
+    rows: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for e in w.of("gate.outcome"):
+        p = e["payload"]
+        rows.setdefault((str(p.get("gate")), str(p.get("rule"))), []).append(e)
+    out = []
+    for (gate, rule), events in sorted(rows.items()):
+        kept = [e for e in events if e["payload"].get("kept")]
+        if len(events) < GATE_MIN_FIRES or len(kept) / len(events) <= 0.5:
+            continue
+        out.append(
+            Finding(
+                signal="gates.contested",
+                key=f"{gate}:{rule}",
+                title=f"Checagem automática ({gate}, {rule}) com alarmes quase sempre mantidos",
+                detail=f"{len(kept)} de {len(events)} alarmes ficaram como estavam na versão "
+                "seguinte: a regra provavelmente erra e custa uma volta de reescrita a cada vez.",
+                area="gates",
+                severity="medium",
+                impact={"rounds": len(kept)},
+                evidence=[{"story": e["story_id"], "event": e["id"]} for e in kept[:6]],
+                stories=sorted({e["story_id"] for e in kept if e["story_id"]}),
+            )
+        )
+    return out
+
+
 def flow_observed(w: Window) -> list[Finding]:
     """What the agents noticed about the factory's flow (process findings, plan 20.14): the
     records, the specs cut short, the commands a story asked for. Not measured in code, so each
@@ -1029,6 +1059,7 @@ SIGNALS: tuple[Callable[[Window], list[Finding]], ...] = (
     fallthroughs,
     plans,
     spec_and_kaizen,
+    gate_precision,
     flow_observed,
     hygiene,
     cost_concentration,

@@ -15,6 +15,7 @@ the gap, and all of them are checked in code:
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -63,12 +64,16 @@ def reuse_problems(root: Path, entries: list[dict[str, str]]) -> list[str]:
             continue
         text = target.read_text(encoding="utf-8", errors="ignore")
         defined = {s.name for s in file_symbols(text, entry["path"])}
-        name = _bare_name(entry["symbol"])
-        if name not in defined:
-            problems.append(
-                f"reuse: `{name}` is not defined in `{entry['path']}`; look it up with find_symbol "
-                "and name where it really is, or drop the entry"
-            )
+        # one entry may name several symbols of the same file: "criarServidor/iniciarServidor",
+        # "gravarApelido / lerApelido / removerApelido" (tamagotchi SB-003, SF-014, 15/10)
+        for name in dict.fromkeys(
+            _bare_name(part) for part in re.split(r"\s*(?:/|,|\be\b|\band\b|\+)\s*", entry["symbol"])
+        ):
+            if name and name not in defined:
+                problems.append(
+                    f"reuse: `{name}` is not defined in `{entry['path']}`; look it up with "
+                    "find_symbol and name where it really is, or drop the entry"
+                )
     return problems
 
 

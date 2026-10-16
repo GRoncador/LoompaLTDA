@@ -46,6 +46,7 @@ MAX_FILES = 8
 class PlanReport:
     problems: list[str] = field(default_factory=list)
     signals: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)  # demoted checks: shown, never refuse
 
     @property
     def ok(self) -> bool:
@@ -194,10 +195,28 @@ def edits_of_missing_files(root: Path, tasks: list[str]) -> list[str]:
             if _ADD.search(clause):
                 continue
             for rel in PATH_REF.findall(clause):
-                if rel.startswith(".loompa/") or rel in created or (root / rel).exists():
+                if rel.startswith(".loompa/") or rel in created or _exists(root, rel, task):
                     continue
                 out.append(f"task {i} changes {rel}, which is not in the repository")
     return list(dict.fromkeys(out))
+
+
+def _exists(root: Path, rel: str, task: str) -> bool:
+    """`rel` as the task means it. An import path ("./helpers/falsos.js") is relative to the file
+    that imports it, not to the root: read from the root it was "not in the repository" three
+    plans in a row (tamagotchi SF-002, 15/10). So a path is there when it resolves from the root,
+    from the folder of any file the task names, or as the end of a path the repository has."""
+    if (root / rel).exists():
+        return True
+    bare = re.sub(r"^(?:\./|\.\./)+", "", rel)
+    folders = {str(Path(p).parent) for p in PATH_REF.findall(task)} | {"tests", "test", "src"}
+    if any((root / folder / rel).exists() or (root / folder / bare).exists() for folder in folders):
+        return True
+    return bare != rel and any(
+        str(f.relative_to(root)).endswith(bare)
+        for f in root.rglob(Path(bare).name)
+        if "node_modules" not in f.parts and ".git" not in f.parts
+    )
 
 
 # a path the task marks as new: "tests/x.test.js (criado)", "os dois testes novos", "arquivo novo"
