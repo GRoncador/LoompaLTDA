@@ -41,6 +41,14 @@ NFR_RULE = (
     "rather than invent one. Why: a requirement the spec never states is a requirement nobody tests."
 )
 
+FACT_RULE = (
+    "- Technical facts: a sentence the product will show about how the platform works (who can "
+    "read data kept in the browser, what leaves the device, what a browser isolates) states how "
+    "it really works, as the code and the platform's documentation say; when unsure, say less. "
+    "Why: a privacy page said other browser profiles could read the game's data, a criterion "
+    "required it, and the founder had to correct it three rounds in a row (tamagotchi SF-014)."
+)
+
 # Requirements a spec may cite as a library, without the project declaring them (checked in code).
 # In Portuguese the adjective follows the noun: "sem dependência nova", "dependência alguma" read
 # as the libraries `nova` and `alguma` and cost a review round on every spec that repeats the

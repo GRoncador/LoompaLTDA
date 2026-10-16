@@ -7,7 +7,7 @@ from pathlib import Path
 
 from loompa.agents.product import SYSTEM as WRITER
 from loompa.agents.product_owner import REVIEW_SYSTEM
-from loompa.spec_rules import NFR_RULE, REGRESSION_RULE, SIZE_RULE, spec_problems
+from loompa.spec_rules import FACT_RULE, NFR_RULE, REGRESSION_RULE, SIZE_RULE, spec_problems
 from test_engine import factory  # noqa: F401
 
 
@@ -22,7 +22,7 @@ def spec(criteria: list[str], edges: list[str] = (), extra: str = "") -> str:
 
 
 def test_writer_and_reviewer_quote_the_same_rules():
-    for rule in (REGRESSION_RULE, SIZE_RULE, NFR_RULE):
+    for rule in (REGRESSION_RULE, SIZE_RULE, NFR_RULE, FACT_RULE):
         assert rule in WRITER
         assert rule in REVIEW_SYSTEM
     # the rules carry no braces: both prompts are formatted with the language
