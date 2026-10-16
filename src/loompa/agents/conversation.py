@@ -404,6 +404,8 @@ class Conversations:
                 "escolha primeiro: ajustar o sprint em andamento ou pré-montar o próximo"
             )
         if conv.kind == ConversationKind.BRAINSTORM and text.strip():
+            if self._answers_the_split(conv):
+                return await self._answer_split(conv, text)
             self._reopen(conv)  # talking again reopens the direction the founder approved
         turn = await self.agent_for(conv.kind).converse(conv, text)
         if conv.kind == ConversationKind.REVIEW and not turn.failed:
@@ -418,6 +420,36 @@ class Conversations:
         if conv.kind != ConversationKind.BRAINSTORM:
             raise ConversationError("isso só vale num brainstorm")
         return conv
+
+    def _answers_the_split(self, conv: Conversation) -> bool:
+        """The Product Owner's proposal ended on a question, and the founder is answering it."""
+        from loompa.agents.product_owner import ProductOwnerAgent
+
+        last = conv.turns[-1] if conv.turns else None
+        return (
+            conv.draft.split is not None
+            and conv.draft.approved is not None
+            and last is not None
+            and last.who == "agent"
+            and last.name == ProductOwnerAgent.display
+            and last.text.rstrip().endswith("?")
+        )
+
+    async def _answer_split(self, conv: Conversation, text: str) -> TurnResult:
+        """The answer to the Product Owner's question goes to the Product Owner, who proposes
+        again; the first OK stands. tamagotchi C-052 (15/10): answering "dash or zeros?" reopened
+        the direction, dropped the proposal and the approval, and the founder had to say it
+        again, approve again and save again (about ten minutes)."""
+        from loompa.agents.product_owner import ProductOwnerAgent
+
+        conv.turns.append(Turn(who="founder", text=text))
+        answer = f"Founder's answer to the Product Owner: {text.strip()}"
+        conv.draft.direction = f"{conv.draft.direction}\n{answer}".strip()
+        conv.draft.approved.direction = conv.draft.direction
+        self.board.save(conv)
+        turn = await ProductOwnerAgent(self.ctx).propose_split(conv)
+        self.board.save(conv)
+        return turn
 
     def _reopen(self, conv: Conversation) -> bool:
         """The founder went back to the conversation after the first OK: the approval and the

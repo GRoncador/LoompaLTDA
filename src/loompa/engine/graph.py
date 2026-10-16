@@ -741,6 +741,14 @@ async def node_plan(ctx: EngineContext, state: StoryState) -> StoryState:
     # repository without the code the story depends on (11.5)
     on = base_branch_for(rows_by_id(ctx.store, ctx.slug), state.story_id)
     at = _ensure_worktree(ctx, state).path if on else None
+    if (align := state.extra.pop(ALIGN_KEY, None)) and state.acceptance:
+        # what the founder wrote at the screens reaches the criteria before the plan, so the
+        # Worker builds what the judge will check (tamagotchi SF-014, 15/10)
+        revised = await _align_once(ctx, state, align)
+        if revised.ok:
+            state.extra.setdefault(CRITERIA_ALIGNED_KEY, []).extend(
+                (revised.data or {}).get("changes") or []
+            )
     res = await ArchitectAgent(ctx).run(state, at=at)
     if not res.ok and state.handoff.get("plan"):
         state.spec_review_rounds = 0  # the rewritten spec gets its own review

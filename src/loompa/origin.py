@@ -21,7 +21,8 @@ TRIAGE_KEY = "po_triage"  # backlog.TRIAGE_KEY (imported there from here would l
 STALE_DAYS = 14
 _LABEL = {
     "founder": "the founder's words",
-    "brainstorm": "the ideas and direction the founder approved in a brainstorm",
+    "brainstorm": "the ideas the founder approved in a brainstorm for this card; the other "
+    "cards and the direction listed with them are context, not this card's scope",
     "kaizen": "the finding that raised it",
 }
 

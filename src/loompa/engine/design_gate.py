@@ -30,7 +30,15 @@ from pathlib import Path
 from typing import Any
 
 from loompa.agents.ux import UXAgent
-from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option, Question, with_subject
+from loompa.comms import (
+    FounderAnswer,
+    FounderMessage,
+    MessageKind,
+    Option,
+    Question,
+    sanitize_for_founder,
+    with_subject,
+)
 from loompa.dependencies import WAIT_KEY
 from loompa.design import (
     DesignPaths,
@@ -502,14 +510,20 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
             f"Esta é a rodada {n}. Se preferir, aprove esta versão e os detalhes viram outra "
             "história."
         )
+    if left:
+        # first, and with what was seen: after eight assumptions the message was cut before this
+        # line, and the founder approved SF-003's broken picture and nearly SF-010's checkerboard
+        # LCD without being told the review saw them (14-15/10)
+        parts.append(
+            f"Atenção: a revisão das telas viu {len(left)} problema(s) que não consegui resolver: "
+            + _sentences([sanitize_for_founder(p, max_chars=160) for p in left[:3]])
+            + " Recomendo pedir ajuste."
+        )
     if assumptions:
         parts.append("O que eu decidi sozinho: " + _sentences(assumptions[:8]))
-    if left:
-        parts.append(
-            f"A conferência automática ainda aponta {len(left)} ponto(s) que não consegui "
-            "resolver em três tentativas; veja nas telas antes de aprovar."
-        )
-    options = [Option(key="approve", label="Aprovar as telas", recommended=not alts)]
+    options = [
+        Option(key="approve", label="Aprovar as telas", recommended=not alts and not left)
+    ]
     options += [
         Option(key=f"alt_{a}", label=f"Aprovar com a alternativa {a}", recommended=i == 0)
         for i, a in enumerate(alts)
@@ -528,8 +542,12 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
             key="adjust",
             label="Pedir ajustes",
             description="Escreva o que mudar em cada tela; volto com uma nova rodada.",
+            recommended=bool(left),
         )
     )
+    # the founder could not cancel a story parked on its screens: tamagotchi SF-015 (15/10)
+    # duplicated another and was dropped only through the terminal
+    options.append(Option(key="drop", label="Cancelar esta entrega"))
     msg = FounderMessage(
         factory=ctx.slug,
         story_id=state.story_id,
@@ -585,6 +603,8 @@ def apply_design_answer(
         return
     if reason == BlockedReason.DESIGN_QUESTIONS:
         d["answers"] = _answers(msg, answer, use_defaults=key == "defaults")
+        if text:
+            _align_later(state, text)
         goto(state, "design")
         return
     # BlockedReason.DESIGN: the approval
@@ -596,12 +616,15 @@ def apply_design_answer(
             use_figma_frame(ctx, state.story_id, approved, key.removeprefix("figma_"))
         if text:
             state.note(f"Ao aprovar as telas: {text}")
+            _align_later(state, text)
         d["approved"] = n
         ctx.emit("design.approved", story_id=state.story_id, round=n, alternative=alt)
         goto(state, state.next_phase("design_review") or "plan")
         return
     # every adjustment the founder asked still holds: replaced round by round, round 3 of
     # SF-003 forgot round 2's "the buttons are not greyed" and drew them greyed again (14/10)
+    if text or guidance:
+        _align_later(state, text or guidance)
     asked = [*(d.get("adjustments") or []), f"Round {n}: {text or guidance}"]
     d["adjustments"] = asked
     d["feedback"] = (
@@ -612,6 +635,18 @@ def apply_design_answer(
     d["tries"] = 0
     d["redo_pieces"] = True  # the adjustment may be about a picture: the listed ones are redone
     goto(state, "design")
+
+
+ALIGN_KEY = "align_criteria"  # graph.ALIGN_KEY: the Product Owner revises the criteria first
+
+
+def _align_later(state: StoryState, text: str) -> None:
+    """What the founder wrote at the screens also goes to the criteria, before the plan. It went
+    only to the UX and, as a note, to the judge: tamagotchi SF-014 (15/10) kept a false sentence
+    and a criterion for a button the founder had moved to another story, the Worker built the
+    spec and the judge failed it for not following the founder's notes."""
+    held = str(state.extra.get(ALIGN_KEY) or "").strip()
+    state.extra[ALIGN_KEY] = f"{held}\n{text}".strip() if held else text
 
 
 def use_figma_frame(ctx: EngineContext, story_id: str, approved: Path, ref_id: str) -> None:
