@@ -400,11 +400,10 @@ class MasterAgent(LoompaAgent):
                 continue
             counts = board.progress(sprint)
             sprint = board.close(sprint.id)
-            # the queued findings of the sprint are judged against the code as it stands now
-            # (plan 20.13): before the report, so the report can count what the close decided
-            await KaizenAgent(self.ctx).close_batch(sprint.id)
-            # set before the report: a close that a pause or a crash cuts short is finished on
-            # the next pass instead of leaving a sprint closed with no report (SP-010, 06/10)
+            # set with the close, before anything that calls a model: a close that a pause or a
+            # crash cuts short is finished on the next pass instead of leaving a sprint closed
+            # with no report (SP-010, 06/10). tamagotchi SP-020 (16/10): set after the Kaizen
+            # batch, the engine's restart during the batch left the sprint with nothing owed
             self.ctx.store.set(REPORT_PENDING + sprint.id, "1")
             self.ctx.emit(
                 "sprint.done",
@@ -433,6 +432,14 @@ class MasterAgent(LoompaAgent):
             return
         summary = ""
         health = None
+        try:
+            # the queued findings of the sprint are judged against the code as it stands now
+            # (plan 20.13): before the report, so the report can count what the close decided.
+            # Here, inside the claimed part, a batch cut short is run again by the next pass; the
+            # findings it did not judge are still queued
+            await KaizenAgent(self.ctx).close_batch(sprint.id)
+        except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
+            log.exception("could not judge the Kaizen batch of %s", sprint.id)
         try:  # the factory's self-diagnosis over the sprint's window (8.3), into the hub
             from loompa import factory_health
 

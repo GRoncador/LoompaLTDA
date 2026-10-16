@@ -288,6 +288,46 @@ async def test_a_close_cut_short_is_reported_on_the_next_pass(factory: Factory):
     await ctx.aclose()
 
 
+async def test_a_close_killed_during_the_kaizen_batch_still_owes_its_report(factory: Factory):
+    """tamagotchi SP-020 (16/10): the engine was restarted while the close's Kaizen batch was
+    judging; the sprint stayed closed with no report, no health scan and no inbox note, because
+    the report was marked owed only after the batch."""
+    import asyncio
+
+    from loompa.agents import master as master_mod
+    from loompa.agents.kaizen import KaizenAgent
+
+    ctx = make_ctx(factory, dry_run=True)
+    sprint_with_history(ctx)
+
+    async def killed(self, sprint_id=""):
+        raise asyncio.CancelledError  # the process going away, past every `except`
+
+    with mock.patch.object(KaizenAgent, "close_batch", killed):
+        try:
+            await MasterAgent(ctx).close_finished_sprints()
+        except asyncio.CancelledError:
+            pass
+    assert SprintBoard(ctx.store, ctx.slug).get("S-001").status == "closed"
+    assert ctx.store.get(master_mod.REPORT_PENDING + "S-001")  # still owed
+    batches: list[str] = []
+
+    async def judged(self, sprint_id=""):
+        batches.append(sprint_id)
+        return {}
+
+    with (
+        mock.patch.object(master_mod, "REPORT_STALE_S", -1.0),  # the dead pass's claim is stale
+        mock.patch.object(KaizenAgent, "close_batch", judged),
+    ):
+        await MasterAgent(ctx).close_finished_sprints()
+    assert batches == ["S-001"]  # the next pass judges the batch again
+    assert sprint_report.load(factory.paths.reports, "S-001") is not None
+    notes = [m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint S-001 concluído"]
+    assert len(notes) == 1
+    await ctx.aclose()
+
+
 async def test_a_summary_that_denies_a_measured_fact_is_replaced(factory: Factory):
     """SP-010: 'nenhum retrabalho nem espera pelo fundador' over 1h32 of founder wait."""
     ctx = make_ctx(factory, summary_says("Tudo certo, sem bloqueios nem espera pelo fundador."))
