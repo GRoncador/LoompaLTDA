@@ -850,18 +850,21 @@ async def node_plan(ctx: EngineContext, state: StoryState) -> StoryState:
 _BUILT = (Stage.DEV, Stage.TEST, Stage.REVIEW, Stage.AWAITING_FOUNDER)
 
 
-def _sprint_overlap(ctx: EngineContext, state: StoryState) -> tuple[str, list[str]] | None:
-    """Another story of the open sprint, already past its plan and not merged, whose plan writes
-    files this plan writes too: (its id, the shared files). Folders do not count (two stories may
-    each add a file to tests/), only the same file; nor a story already linked to this one."""
+def _sprint_overlap(ctx: EngineContext, state: StoryState) -> list[tuple[str, list[str]]]:
+    """Every other story of the open sprint, already past its plan and not merged, whose plan
+    writes files this plan writes too: [(its id, the shared files)]. Folders do not count (two
+    stories may each add a file to tests/), only the same file; nor a story already linked to
+    this one. All of them, not the first: waiting for one at a time, tamagotchi SF-014 re-planned
+    after each merge ahead of it, four plans before a line of code (15/10)."""
     sprint = SprintBoard(ctx.store, ctx.slug).sprint_of(state.story_id)
     if sprint is None:
-        return None
+        return []
     mine = {p for p in state.allowed_paths if "." in Path(p).name and not p.startswith(".loompa/")}
     if not mine:
-        return None
+        return []
     rows = rows_by_id(ctx.store, ctx.slug)
     linked = set(deps_of(rows.get(state.story_id))) | set(dependents(rows, state.story_id))
+    found = []
     for sid in sprint.story_ids:
         row = rows.get(sid)
         if sid == state.story_id or sid in linked or row is None:
@@ -871,8 +874,17 @@ def _sprint_overlap(ctx: EngineContext, state: StoryState) -> tuple[str, list[st
         theirs = set((row.get("state") or {}).get("allowed_paths") or [])
         shared = sorted(mine & theirs)
         if shared:
-            return sid, shared
-    return None
+            found.append((sid, shared))
+    return found
+
+
+def _previous_plan(ctx: EngineContext, state: StoryState) -> str:
+    """The plan that passed its checks, for a re-plan on top of another story's delivery: kept
+    and adjusted where the base changed, not written again. Written again, it brought back what
+    the checks had fixed (two new test files, in SF-014, SB-003 and SF-010; 15/10)."""
+    paths = story_dir(ctx.root, state.story_id)
+    tasks = paths.tasks.read_text(encoding="utf-8") if paths.tasks.is_file() else ""
+    return tasks.strip()[:4000]
 
 
 async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
@@ -984,26 +996,32 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
                     "detail": "; ".join(kept[:8])[:500],
                 }
             )
-    if (overlap := _sprint_overlap(ctx, state)) is not None:
-        other, files = overlap
+    if overlaps := _sprint_overlap(ctx, state):
         # Two stories of a sprint writing the same files: tamagotchi SB-001 created a helper by
         # moving a function out of a test file whose same function S-103 was deleting (13/10),
-        # and no gate crossed their fences. This one waits for the other and plans on top of
-        # its delivery; the Product Owner records the dependency (ADR-0021).
+        # and no gate crossed their fences. This one waits for all of them and plans once on top
+        # of their deliveries; the Product Owner records the dependencies (ADR-0021).
+        others = [sid for sid, _ in overlaps]
+        files = sorted({f for _, shared in overlaps for f in shared})
         try:
             ProductOwnerAgent(ctx).set_dependencies(
-                state.story_id, [*deps_of(ctx.store.get_story(state.story_id)), other]
+                state.story_id, [*deps_of(ctx.store.get_story(state.story_id)), *others]
             )
         except Exception:  # noqa: BLE001 - a cycle or a closed card: the merge sorts it out
-            overlap = None
+            overlaps = []
         else:
-            ctx.emit("plan.overlap", story_id=state.story_id, other=other, files=files[:5])
+            for sid, shared in overlaps:
+                ctx.emit("plan.overlap", story_id=state.story_id, other=sid, files=shared[:5])
             state.plan_ready = False
             state.plan_review_rounds = 0
+            previous = _previous_plan(ctx, state)
             state.hand_off(
-                f"Story {other} of this sprint already plans to change {', '.join(files[:5])}. "
-                "This story waited for it: plan on top of its delivery, which is in your "
-                "worktree now.",
+                f"Stories {', '.join(others)} of this sprint already plan to change "
+                f"{', '.join(files[:6])}. This story waited for them: their deliveries are in "
+                "your worktree now. Your plan below passed the automatic checks: keep it, and "
+                "change only what their deliveries changed in those files (a name, a line, a "
+                "list that grew); do not write a new plan."
+                + (f"\n\nYour plan that passed:\n{previous}" if previous else ""),
                 phase="plan_review",
             )
             return goto(state, "plan")

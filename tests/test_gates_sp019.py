@@ -176,3 +176,24 @@ def test_factory_health_names_a_check_whose_alarms_are_mostly_kept():
     window = SimpleNamespace(of=lambda *types: events if "gate.outcome" in types else [])
     [finding] = gate_precision(window)
     assert finding.key == "spec:stale_name" and "3 de 4" in finding.detail
+
+
+def test_a_new_module_brings_the_files_that_list_its_siblings_into_the_plan(tmp_path: Path):
+    from loompa.plan_check import registries_left_out
+
+    mods = ["apelido", "casca", "idade"]
+    _repo(
+        tmp_path,
+        {
+            **{f"src/{m}.js": "export {}" for m in mods},
+            "sw.js": "const ARQUIVOS = [" + ",".join(f"'./src/{m}.js'" for m in mods) + "];",
+            "tests/sw_pwa.test.js": "const ESPERADOS = ["
+            + ",".join(f"'./src/{m}.js'" for m in mods)
+            + "];",
+        },
+    )
+    task = "Criar src/abertura.js com os quadros da abertura e o teste tests/abertura.test.js"
+    problems = registries_left_out(tmp_path, [task], ["src/abertura.js", "tests/abertura.test.js"])
+    assert any("sw.js" in p for p in problems) and any("sw_pwa.test.js" in p for p in problems)
+    files = ["src/abertura.js", "sw.js", "tests/sw_pwa.test.js"]
+    assert registries_left_out(tmp_path, [task], files) == []

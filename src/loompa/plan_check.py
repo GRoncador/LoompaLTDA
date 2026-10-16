@@ -488,6 +488,69 @@ def size_signals(tasks: list[str], files: list[str]) -> list[str]:
     return out
 
 
+_LISTED = (".js", ".mjs", ".ts", ".tsx", ".jsx", ".py", ".html", ".css", ".svg", ".png", ".json")
+REGISTRY_MIN_SIBLINGS = 3
+
+
+def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[str]:
+    """A plan that creates a file in a folder whose files some other file lists one by one (the
+    pages a service worker keeps offline, a bundle's entries, an index of modules) and leaves
+    that list, or the test that pins it, out of `files`. tamagotchi SP-019 (15/10): three stories
+    added a module or a page, never planned the offline list nor its exact-list test, and each
+    stopped at the fence to ask the founder for them."""
+    fence = set(files)
+    new = sorted(
+        {
+            rel
+            for t in tasks
+            if _ADD.search(t) or _CREATED.search(t)
+            for rel in PATH_REF.findall(t)
+            if rel.endswith(_LISTED) and not is_test_path(rel) and not (root / rel).exists()
+        }
+    )
+    if not new:
+        return []
+    import subprocess
+
+    try:
+        tracked = subprocess.run(
+            ["git", "ls-files"], cwd=root, capture_output=True, text=True, timeout=20
+        ).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+    texts: dict[str, str] = {}
+    out = []
+    for rel in new:
+        folder = str(Path(rel).parent)
+        siblings = [
+            t
+            for t in tracked
+            if str(Path(t).parent) == folder and Path(t).suffix == Path(rel).suffix
+        ]
+        if len(siblings) < REGISTRY_MIN_SIBLINGS:
+            continue
+        for path in tracked:
+            if path in fence or path.startswith((".loompa/", "node_modules/")) or path in siblings:
+                continue
+            if path not in texts:
+                f = root / path
+                try:
+                    texts[path] = (
+                        f.read_text(encoding="utf-8", errors="ignore")
+                        if f.stat().st_size < 400_000
+                        else ""
+                    )
+                except OSError:
+                    texts[path] = ""
+            listed = sum(1 for sib in siblings if sib in texts[path])
+            if listed >= REGISTRY_MIN_SIBLINGS:
+                out.append(
+                    f"the plan creates {rel}, and {path} lists its siblings one by one ({listed} "
+                    f"of them): add {path} to `files` and plan the new file into its list"
+                )
+    return list(dict.fromkeys(out))[:4]
+
+
 def check_plan(
     root: Path,
     *,
@@ -508,6 +571,7 @@ def check_plan(
             *new_test_files(root, tasks),
             *screenshot_tasks(tasks),
             *reuse_problems(root, reuse or []),
+            *registries_left_out(root, tasks, files),
         ],
         signals=size_signals(tasks, files),
     )

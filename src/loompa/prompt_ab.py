@@ -61,14 +61,14 @@ TEST_SEAMS = (
     "   the code computes it. Leave out the same path",
 )
 TRACER = (
-    "   Tests: new tests for this story go in a new test file of its own",
+    "   Tests: new tests for this story go in exactly ONE new test file of its own",
     "   Order the tasks as a tracer bullet when the story crosses layers (data, logic, what the user\n"
     "   sees): the first task builds one thin path through all of them for one case of the main\n"
     "   criterion, with its test, and the next tasks widen it case by case. A change of one name or\n"
     "   unit across many modules keeps the one-module-at-a-time order above. Why: a path that works\n"
     "   end to end shows a wrong assumption at the first task; a layer built alone is proven only when\n"
     "   the last task joins it.\n"
-    "   Tests: new tests for this story go in a new test file of its own",
+    "   Tests: new tests for this story go in exactly ONE new test file of its own",
 )
 
 VARIANTS: dict[tuple[str, str], PromptVariant] = {

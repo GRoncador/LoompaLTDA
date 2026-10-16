@@ -81,7 +81,10 @@ How to work:
    implementation detail pinned (an exact pixel, the stylesheet's text) and the current code's
    data pasted in as the expected value: they break on the next legitimate change and catch no
    bug. How the page looks is checked by the factory in a browser, and that the whole suite runs
-   clean is checked by the factory too: a test never starts the project's test runner.
+   clean is checked by the factory too: a test never starts the project's test runner. A removal
+   or a move is proven by the diff: never write a test that reads other test files' or the
+   product's source to check that names are gone, and when a check refuses such a test, delete
+   it rather than hide the text it looks for.
    `loompa.run.yaml` at the repository root says how the product installs and starts; the
    factory opens the product with it before every delivery. When your task changes how the
    product installs or starts (a new dependency manager, server, framework or dev command),

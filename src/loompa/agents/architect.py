@@ -71,8 +71,9 @@ Plan in this order:
    last task drops the old one) so each still leaves the suite green; never one task that
    rewrites everything. When the modules outnumber the tasks, each task migrates one batch of
    them (a package, a directory), so the plan still fits in 8 tasks.
-   Tests: new tests for this story go in a new test file of its own, next to the existing ones,
-   named after what it tests and so the test runner finds it,
+   Tests: new tests for this story go in exactly ONE new test file of its own (never two: the
+   plan check refuses a second one, and five of six plans in one sprint lost a round to it),
+   next to the existing ones, named after what it tests and so the test runner finds it,
    never appended to an existing test file; an existing one changes only where its own tests
    change, and a test that pins a closed list the story adds to (the files kept offline, the
    storage keys, the page's elements) is one: put it in `files` (search the tests for the
@@ -80,7 +81,10 @@ Plan in this order:
    Worker re-reads a long file on every task. Setup that more than one test file needs (a fake, a
    fixture, a builder) lives once, in the project's shared test helpers (`conftest.py` or a helpers
    module, named in `files` when the plan creates it); a new test file imports it and never copies
-   it. Why: the same fake copied into nineteen files is the cost the reviewer measures. Test
+   it. Why: the same fake copied into nineteen files is the cost the reviewer measures. A removal
+   or a move is proven by the diff: never a test that reads other test files' or the product's
+   source to check that names are gone. Why: such guards stopped every later story that touched
+   those names. Test
    behaviour, by risk: each acceptance criterion,
    plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
    one past it, invalid input) — that is where bugs live (an external code read with the wrong
@@ -141,8 +145,9 @@ Plan in this order:
 3. Tasks. 1-3 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str, "complexity": str}}: the task names the exact files it
    touches, `verify` the check that proves it done (the task's own test file run alone: the factory runs the whole suite at review, and no test may start the test runner itself), and `complexity` is "SIMPLE", "STANDARD" or "COMPLEX" (ADR-0053 §3).
-   Tests: new tests for this story go in a new test file of its own, next to the existing ones,
-   named after what it tests and so the test runner finds it,
+   Tests: new tests for this story go in exactly ONE new test file of its own (never two: the
+   plan check refuses a second one, and five of six plans in one sprint lost a round to it),
+   next to the existing ones, named after what it tests and so the test runner finds it,
    never appended to an existing test file; an existing one changes only where its own tests
    change, and a test that pins a closed list the story adds to (the files kept offline, the
    storage keys, the page's elements) is one: put it in `files` (search the tests for the

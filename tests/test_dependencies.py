@@ -690,10 +690,10 @@ def test_two_sprint_stories_writing_the_same_file_are_chained(factory):  # noqa:
     st_a.allowed_paths = ["sw.js", shared, "tests/helpers/"]
     ctx.store.upsert_story({**row, "state": st_a.model_dump(mode="json")})
     b_state = StoryState(story_id=b, title="Trocar testes", allowed_paths=[shared, "tests/"])
-    assert _sprint_overlap(ctx, b_state) == (a, [shared])
+    assert _sprint_overlap(ctx, b_state) == [(a, [shared])]
     # a folder in common is not a shared file
     c_state = StoryState(story_id=c, title="Outra", allowed_paths=["tests/", "src/outra.js"])
-    assert _sprint_overlap(ctx, c_state) is None
+    assert _sprint_overlap(ctx, c_state) == []
 
 
 async def test_a_proposal_that_leaves_the_sprint_empty_is_asked_again(factory: Factory):
