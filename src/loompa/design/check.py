@@ -113,6 +113,43 @@ def undefined_variables(diff: str, worktree: Path) -> list[tuple[str, str]]:
     return list(dict.fromkeys((p, n) for p, n in used if n not in defined))
 
 
+_VAR_VALUE = re.compile(r"(--[\w-]+)\s*:\s*([^;}]+)")
+_DECL = re.compile(r"(?:^|[{;])\s*([a-zA-Z][\w-]*)\s*:\s*([^;{}]+)")
+
+
+def token_literals(diff: str, worktree: Path) -> list[tuple[str, str, list[str]]]:
+    """Colours the diff writes as literals where a CSS variable belongs: the variable the same
+    property used in the lines it replaced, or one the product defines with that very colour.
+    `stray_colours` lets them through when the value is a token, and the element no longer
+    follows the tokens (tamagotchi SB-005: `#FFFFFF` over `var(--color-surface)`)."""
+    by_value: dict[str, list[str]] = {}
+    for path in _product_style_files(worktree):
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for name, value in _VAR_VALUE.findall(text):
+            for colour in colours_in(value):
+                by_value.setdefault(colour, [])
+                if name not in by_value[colour]:
+                    by_value[colour].append(name)
+    out: dict[tuple[str, str], list[str]] = {}
+    for f in _style_files(diff):
+        replaced: dict[str, list[str]] = {}  # property -> the variables its removed lines used
+        for line in f.removed or []:
+            for m in _DECL.finditer(line):
+                if names := _VAR_USE.findall(m.group(2)):
+                    replaced.setdefault(m.group(1).lower(), []).extend(names)
+        # a custom property's own definition (`--x: #fff`) is no declaration here
+        for m in (m for line in f.added or [] for m in _DECL.finditer(line)):
+            value = re.sub(r"var\([^)]*\)", "", m.group(2))  # a fallback inside var() is fine
+            for colour in sorted(colours_in(value)):
+                names = replaced.get(m.group(1).lower()) or by_value.get(colour)
+                if names:
+                    out.setdefault((f.path, colour), list(dict.fromkeys(names)))
+    return [(p, c, n) for (p, c), n in out.items()]
+
+
 def _product_style_files(worktree: Path) -> list[Path]:
     import subprocess
 
@@ -172,6 +209,13 @@ async def check_design(
                 "browser drops the property: declare the design tokens once in the product's "
                 f"stylesheet (`:root {{ --name: value; }}` with the tokens' values: {names})"
             )
+        for path, colour, variables in token_literals(diff, worktree)[:8]:
+            used = " or ".join(f"var({v})" for v in variables[:3])
+            out.problems.append(
+                f"{path} writes the colour {colour} as a literal, but the product keeps it in "
+                f"{used}: use the variable, so the element follows the design tokens"
+            )
+    _approved_look(root, worktree, state, diff, out)
     data = approved_manifest(root, state.story_id)
     if not data or not smoke_cmd:
         return out
@@ -255,6 +299,31 @@ async def check_design(
                 }
             )
     return out
+
+
+def _approved_look(
+    root: Path, worktree: Path, state: StoryState, diff: str, out: DesignCheck
+) -> None:
+    """A declaration this story moves away from an approved screen: a problem when the story
+    cites that screen's story (it claims to follow it), a finding for the founder otherwise (a
+    later change the founder may have asked for in words)."""
+    from loompa.design.approved import off_approved, story_text
+
+    text = story_text(state)
+    paths = [f.path for f in _style_files(diff)]
+    for hit in off_approved(root, worktree, paths, text, state.story_id)[:8]:
+        what = (
+            f"{hit['path']}: `{hit['selector']} {{ {hit['property']}: {hit['now']} }}` leaves the "
+            f"screen approved in {hit['story']}, which has `{hit['property']}: {hit['approved']}` "
+            "and which the product followed before this story"
+        )
+        if hit["cited"]:
+            out.problems.append(
+                what + ": keep the approved value. If the founder asked for a new look, it is "
+                "approved on a screen first, not changed in code"
+            )
+        else:
+            out.findings.append({"severity": "medium", "prefix": "UX", "text": what})
 
 
 def _front_diff(diff: str, limit: int = 12_000) -> str:

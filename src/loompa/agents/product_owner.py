@@ -51,6 +51,7 @@ from loompa.conversations import (
     to_scale,
 )
 from loompa.dependencies import delivered_brief
+from loompa.design.approved import cited_screens_brief, story_text
 from loompa.engine.state import KIND_RULE, Stage, StoryKind, StoryState
 from loompa.origin import REQUEST_KEY, request_block, request_record
 from loompa.risk import declared_dependencies
@@ -1414,6 +1415,7 @@ class ProductOwnerAgent(LoompaAgent):
                 else ""
             )
             + delivered_brief(self.ctx.store, state.story_id)
+            + cited_screens_brief(self.ctx.root, state.story_id, story_text(state))
             + f"## Spec under review\n{fit_sections(spec, 16000, SPEC_FOR_REVIEW)}\n\n"
             + f"## Declared dependencies\n{declared_dependencies(self.ctx.root) or '(none)'}\n\n"
             + f"{self.grounding(3000)}"

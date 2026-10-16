@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from loompa.agents.base import EXPLORE_HINT, AgentResult, LoompaAgent
 from loompa.dependencies import delivered_brief
+from loompa.design.approved import cited_screens_brief, story_text
 from loompa.engine.state import StoryState
 from loompa.origin import request_block
 from loompa.spec_rules import FACT_RULE, NFR_RULE, REGRESSION_RULE, SIZE_RULE
@@ -160,6 +161,7 @@ class ProductAgent(LoompaAgent):
                 else ""
             )
             + self._builds_on(state)
+            + cited_screens_brief(self.ctx.root, state.story_id, story_text(state))
             + delivered_brief(self.ctx.store, state.story_id)
             + f"{self.grounding(4000)}\n\n{precedents}"
         )

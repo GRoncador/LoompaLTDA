@@ -193,6 +193,65 @@ def test_a_variable_no_stylesheet_defines_is_a_problem(tmp_path: Path):
     assert undefined_variables(diff, tmp_path) == [("estilo.css", "--color-surface")]
 
 
+SB005_DIFF = (
+    "diff --git a/estilo.css b/estilo.css\n--- a/estilo.css\n+++ b/estilo.css\n"
+    "-  background-color: var(--color-surface);\n"
+    "+  background-color: #FFFFFF;\n"
+    "+  border-color: var(--color-border, #000);\n"
+)
+
+
+def test_a_literal_over_a_variable_is_a_problem(tmp_path: Path):
+    """tamagotchi SB-005 (16/10): `#FFFFFF` replaced `var(--color-surface)`; the colour is a token
+    (`on-primary`), so the token check let it through."""
+    from loompa.design.check import token_literals
+
+    git("init", "-q", cwd=tmp_path)
+    (tmp_path / "estilo.css").write_text(":root { --color-surface: #D7CCB4; --x-white: #fff; }\n")
+    assert token_literals(SB005_DIFF, tmp_path) == [("estilo.css", "#ffffff", ["--color-surface"])]
+    fresh = "diff --git a/a.css b/a.css\n+++ b/a.css\n+.novo { color: #FFF; }\n"
+    assert token_literals(fresh, tmp_path) == [("a.css", "#ffffff", ["--x-white"])]
+    defines = "diff --git a/a.css b/a.css\n+++ b/a.css\n+  --y: #fff;\n"
+    assert token_literals(defines, tmp_path) == []
+
+
+def _approved_screen(root: Path, sid: str, css: str) -> None:
+    folder = root / ".loompa" / "design" / sid / "approved"
+    (folder / "s").mkdir(parents=True)
+    screen = {"id": "s", "dir": "s", "title": "Abertura", "states": ["main"]}
+    (folder / "manifest.json").write_text(json.dumps({"story_id": sid, "screens": [screen]}))
+    (folder / "s" / "main.html").write_text(f"<html><head><style>{css}</style></head></html>")
+
+
+def test_a_story_that_leaves_an_approved_screen_is_caught(tmp_path: Path):
+    """tamagotchi SB-005: a card citing SF-010 painted the buttons white, off the approved screen
+    the product had followed, and rewrote the test that guarded it."""
+    from loompa.design.approved import cited_screens_brief, off_approved
+
+    root, wt = tmp_path / "root", tmp_path / "wt"
+    wt.mkdir(parents=True)
+    approved = ".botao { background-color: var(--color-surface); color: #222 }"
+    _approved_screen(root, "SF-010", approved)
+    (root / "estilo.css").write_text(approved)
+    (wt / "estilo.css").write_text(".botao { background-color: #FFFFFF; color: #222 }")
+    hits = off_approved(root, wt, ["estilo.css"], "Corrigir desvios da SF-010", "SB-005")
+    assert [(h["selector"], h["now"], h["story"], h["cited"]) for h in hits] == [
+        (".botao", "#ffffff", "SF-010", True)
+    ]
+    # not cited: still reported, as a finding for the founder
+    assert not off_approved(root, wt, ["estilo.css"], "Pintar os botões", "SB-006")[0]["cited"]
+    # the product did not follow the screen before: not this story's doing
+    (root / "estilo.css").write_text(".botao { background-color: #eee }")
+    assert off_approved(root, wt, ["estilo.css"], "SF-010", "SB-005") == []
+    # a newer approved screen with the new look makes it right
+    (root / "estilo.css").write_text(".botao { background-color: var(--color-surface) }")
+    _approved_screen(root, "SX-002", ".botao { background-color: #ffffff }")
+    assert off_approved(root, wt, ["estilo.css"], "SF-010", "SB-005") == []
+    brief = cited_screens_brief(root, "SB-005", "Corrigir desvios da SF-010")
+    assert ".botao { background-color: var(--color-surface)" in brief and "SF-010" in brief
+    assert cited_screens_brief(root, "SB-005", "nenhuma citação") == ""
+
+
 def test_approved_screens_tell_the_plan_their_saved_data_and_the_tokens(git_repo: Path, hub):
     """tamagotchi SF-008: the screen was opened with `consentimento`, the product stored
     `consentimento_em`, and the comparison showed an empty page nobody could explain."""
