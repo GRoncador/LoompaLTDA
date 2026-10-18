@@ -428,12 +428,14 @@ def sync_refs(rows: Mapping[str, Mapping[str, Any]], story_id: str, base: str) -
     """The branches to merge into a story's branch before it goes back to work: the deliveries it
     was written on top of that are not in the base yet — their own fixes must reach this story,
     and the branch it started from is a snapshot of the moment it was created — and then the base.
-    Once a parent is merged, its code arrives with the base and its branch drops off this list."""
+    Once a parent is merged, its code arrives with the base and its branch drops off this list;
+    a parent cancelled or sent back to the backlog is no delivery, and its branch never comes in
+    (tamagotchi SP-022: SF-022 merged 546 lines of SF-021, cancelled as a duplicate)."""
     out = []
     for dep in parents(rows.get(story_id)):
         row = rows.get(dep)
         branch = str((row or {}).get("branch") or "")
-        if row is not None and row["stage"] != Stage.DONE and branch and branch != base:
+        if row is not None and active(row) and branch and branch != base:
             out.append(branch)
     return [*out, base]
 

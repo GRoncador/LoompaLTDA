@@ -94,6 +94,9 @@ def test_a_story_keeps_up_with_the_delivery_it_was_written_on_top_of():
     # once the delivery is accepted and merged, its code comes with the base
     rows["S-001"]["stage"] = Stage.DONE
     assert sync_refs(rows, "S-003", "main") == ["main"]
+    # a cancelled parent is no delivery: its branch never comes in (tamagotchi SP-022, SF-021)
+    rows["S-001"]["stage"] = Stage.CANCELLED
+    assert sync_refs(rows, "S-003", "main") == ["main"]
     # with an integration, every parent's branch is followed
     rows["S-001"]["stage"] = Stage.AWAITING_FOUNDER
     rows["S-003"]["state"]["extra"] = {
