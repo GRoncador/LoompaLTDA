@@ -227,3 +227,25 @@ def test_the_test_summary_carries_the_runs_time_and_what_it_skipped():
     assert s.seconds is not None and abs(s.seconds - 1.79) < 0.01
     text = s.compact()
     assert "in 1.8 s" in text and "not verified" in text and "AC6" in text
+
+
+def test_a_test_pinning_a_files_whole_list_is_planned_when_the_plan_adds_to_it(tmp_path: Path):
+    """ADR-0063 §5 (tamagotchi SP-021): a new storage key and a new card id broke 17 tests that
+    compare every key or id at once; SF-023 asked the founder three times. The plan now names them."""
+    from loompa.plan_check import closed_sets_left_out
+
+    _repo(
+        tmp_path,
+        {
+            "index.html": '<p id="resumo-volta"></p><p id="saudacao"></p><p id="aviso"></p>',
+            "tests/estrutura.test.js": "assert.deepEqual(ids, ['aviso', 'resumo-volta', 'saudacao']);",
+            "tests/outro.test.js": "assert.equal(ids.length > 0, true);",
+        },
+    )
+    task = 'index.html: acrescentar <section id="cartao-diario"> antes dos botões'
+    problems = closed_sets_left_out(tmp_path, [task], ["index.html"])
+    assert len(problems) == 1 and problems[0].startswith("tests/estrutura.test.js pins")
+    assert "cartao-diario" in problems[0]
+    assert closed_sets_left_out(tmp_path, [task], ["index.html", "tests/estrutura.test.js"]) == []
+    # nothing new: no warning
+    assert closed_sets_left_out(tmp_path, ['index.html: mudar o texto de id="aviso"'], []) == []

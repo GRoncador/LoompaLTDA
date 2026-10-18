@@ -36,6 +36,7 @@ _PLAN_RULES = (
     ("records", re.compile(r"factory's records|\.loompa/")),
     ("long_test_file", re.compile(r"adds tests to .* already")),
     ("registry", re.compile(r"lists its siblings")),
+    ("closed_set", re.compile(r"pins the whole list")),
 )
 # rules that read prose, and so may be demoted; the rest check facts
 PROSE_RULES = {"cut", "edge_uncovered", "stale_name", "library", "missing_file", "reuse"}

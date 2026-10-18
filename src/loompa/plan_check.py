@@ -556,6 +556,93 @@ def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[
     return list(dict.fromkeys(out))[:4]
 
 
+_QUOTED = re.compile(r"""(?:id=["']|['"`])([A-Za-z][\w-]{2,60})["'`]""")
+_LIST = re.compile(r"\[([^\[\]]{10,4000})\]")
+_ITEM = re.compile(r"""['"]([^'"\n]{2,80})['"]""")
+
+
+def _tracked(root: Path) -> list[str]:
+    import subprocess
+
+    try:
+        return subprocess.run(
+            ["git", "ls-files"], cwd=root, capture_output=True, text=True, timeout=20
+        ).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def closed_sets_left_out(root: Path, tasks: list[str], files: list[str]) -> list[str]:
+    """A plan that adds a value (an element id, a storage key) to a product file while some test
+    pins that file's whole list of them (`deepEqual` of every id, a Set of every key) and is not in
+    `files`. tamagotchi SP-021 (17/10): one new key and one new card broke 17 such tests; SF-023
+    stopped three times for the founder and needed three extra "deliberate edit" tasks. Planned up
+    front, the edit is a task like any other (ADR-0063 §5)."""
+    text = "\n".join(tasks)
+    tracked = _tracked(root)
+    if not tracked:
+        return []
+
+    cache: dict[str, str] = {}
+
+    def read(rel: str) -> str:
+        if rel not in cache:
+            cache[rel] = _read(rel)
+        return cache[rel]
+
+    def _read(rel: str) -> str:
+        try:
+            f = root / rel
+            return f.read_text(encoding="utf-8", errors="ignore") if f.stat().st_size < 400_000 else ""
+        except OSError:
+            return ""
+
+    product = [
+        rel
+        for rel in dict.fromkeys([*files, *PATH_REF.findall(text)])
+        if not is_test_path(rel) and not rel.startswith(".loompa/") and (root / rel).is_file()
+    ]
+    if not product:
+        return []
+    texts = {rel: read(rel) for rel in product}
+    candidates = set(_QUOTED.findall(text))
+    if not candidates:
+        return []
+    # a value is new when no tracked file has it yet
+    fresh = {
+        c
+        for c in candidates
+        if not any(c in texts[r] for r in product)
+        and not any(c in read(t) for t in tracked if is_test_path(t))
+    }
+    if not fresh:
+        return []
+    fence = set(files)
+    out = []
+    for test in tracked:
+        if not is_test_path(test) or test in fence or test.startswith(".loompa/"):
+            continue
+        body = read(test)
+        for block in _LIST.findall(body):
+            items = list(dict.fromkeys(_ITEM.findall(block)))
+            if len(items) < 3:
+                continue
+            for rel in product:
+                inside = sum(1 for i in items if i in texts[rel])
+                if inside >= 3 and inside >= 0.8 * len(items):
+                    out.append(
+                        f"{test} pins the whole list of what {rel} has ({len(items)} values "
+                        f"compared at once), and the plan adds {', '.join(sorted(fresh)[:3])}: "
+                        f"add {test} to `files` and plan the new value into that list as a "
+                        "deliberate edit, so the old test is not found broken mid-build"
+                    )
+                    break
+            else:
+                continue
+            break
+    return list(dict.fromkeys(out))[:4]
+
+
 def check_plan(
     root: Path,
     *,
@@ -577,6 +664,7 @@ def check_plan(
             *screenshot_tasks(tasks),
             *reuse_problems(root, reuse or []),
             *registries_left_out(root, tasks, files),
+            *closed_sets_left_out(root, tasks, files),
         ],
         signals=size_signals(tasks, files),
     )
