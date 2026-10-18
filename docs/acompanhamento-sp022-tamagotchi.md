@@ -1,0 +1,46 @@
+# Acompanhamento do SP-022 — Tamagotchi retrô (18/10/2026)
+
+Sprint de validação das correções da ADR-0063 (SP-021), acompanhado no papel de fundador pelo
+painel e pelo terminal, sem editar a fábrica à mão. Painel reiniciado às 00:45 de 18/10 no código
+`8728bbd` (log `~/.loompa/dashboard-1018.log`); `config.yaml` da tamagotchi ainda na revisão 7 no
+disco, mas carregado com a 8 (tiers por tarefa vazios → `architect.plan`, `plan_review`,
+`spec_review`, `amend` em tier 1 nas histórias COMPLEX, conferido).
+
+## O que este sprint precisa mostrar
+
+| Correção (ADR-0063) | Como conferir no SP-022 |
+| --- | --- |
+| §1 tiers em COMPLEX | `llm.call` por papel × tier das histórias COMPLEX: Architect/PO em tier 1 |
+| §2 portão e desdobramento | nenhuma história planeja sobre branch vazia; nenhum card duplicado |
+| §3 herança de tela | card de código cita a `SX-002` aprovada e herda; o card de design desenha |
+| §4 correção de rota | aposentar `SF-021` e incluir `SF-022` (base `SF-023`) pela reunião |
+| §5 regras do plano | sem idas e voltas de "irmãos listados"; testes de lista inteira já no plano |
+| §7 cadeia | a dependente só escreve a spec depois da spec aprovada da base |
+| §8 métricas | 2ª rodada lê a crítica; sem "busca na web indisponível"; remetente certo |
+| §9 compliance | sem base legal para contadores anônimos; FACT_RULE |
+| §10 textos | PM não se consulta; sem "fontes descartadas" falsas; épicos nos cards; contagem certa |
+
+## 1. Brainstorm C-058 (18/10, ~00:50–01:05) — pausado antes do 2º OK
+
+Sete ideias, uma por rota: (1) bug do som no iPhone, `interrupted` (bugfix); (2) construir o
+Álbum conforme a `SX-002` aprovada (código com tela aprovada, COMPLEX esperado); (3) contador do
+Álbum no Diário (cadeia); (4) desenhar a tela de ajustes de som (design); (5) guia do testador
+beta (docs); (6) Play Store como TWA (pesquisa web); (7) quantos pets chegam a adulto (métricas).
+
+- **[acerto, §10]** O anfitrião (PM) consultou PO, UX e Metrics, não a si mesmo; nenhuma
+  "fonte descartada" falsa.
+- **[acerto]** O PO achou duplicatas reais: ideia 1 = `SB-008`, ideia 2 = `S-073` (backlog), e
+  6/7 sobrepostas a `SR-001`/`SR-003`. O fundador mandou reusar os cards e estreitar os relatórios.
+- **[falha 30 — baixa]** O PO achava que o cartão do Diário "ainda não foi construído", porque a
+  `SF-021` (duplicata) ainda está aberta no backlog com o título do cartão. Some quando ela for
+  aposentada na reunião.
+- **[falha 31 — baixa, recorrente]** "um arquivo do projeto" ainda aparece no parecer do UX
+  (a reescrita em linguagem simples não pegou esse caso).
+- Proposta do PO (aguardando o 2º OK, `/backlog`, em `loompa chat resume C-058`): C1 desenho da
+  tela de som (P1), C2 contador do Álbum no Diário (P2, depende da `S-073`), C3 guia do testador,
+  C4 relatório do delta TWA, C5 relatório de pets adultos. Pergunta aberta do PO: o guia entra
+  antes dos relatórios?
+
+**Pausado a pedido do Gustavo antes de gravar os cards e começar o SP-022.**
+Para retomar: `/backlog` na C-058; reunião com `/aposentar SF-021`, incluir `SF-022`, `SB-008`,
+`S-073`, C1–C5 e dois Kaizen (contraste UX-1, PERF-1 do boot); `/sprint`; acompanhar.
