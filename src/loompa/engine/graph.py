@@ -2266,15 +2266,58 @@ async def node_report(ctx: EngineContext, state: StoryState) -> StoryState:
     return advance(state)
 
 
+FIRST_REPORT_KEY = "research_first"  # the report the first review refused, with its flags
+
+
+def _research_feedback(review: AgentResult) -> str:
+    """Every point the review flagged, for the rewrite: the summary keeps five of each."""
+    data = review.data or {}
+    parts = [
+        f"{label}:\n" + "\n".join(f"- {x}" for x in items)
+        for label, items in (
+            ("Claims no cited source supports (support each one or remove it)", data.get("unsupported")),
+            ("Missing (add it, or say under limitations why it cannot be answered)", data.get("missing")),
+        )
+        if items
+    ]
+    if data.get("notes"):
+        parts.append(f"Notes: {data['notes']}")
+    return "\n\n".join(parts) or review.summary
+
+
 async def node_research_review(ctx: EngineContext, state: StoryState) -> StoryState:
     """The Product Owner reviews the report (sources, honesty); one rewrite round at most, then
     the concerns travel with the delivery. The founder reads the result: no code, no merge."""
     review = await ProductOwnerAgent(ctx).review_research(state)
     state.research_review_rounds += 1
+    found = review.data or {}
+    flagged = len(found.get("unsupported") or []) + len(found.get("missing") or [])
+    research_md = story_dir(ctx.root, state.story_id).research
     if not review.ok and state.research_review_rounds < 2:
-        state.hand_off(review.summary, phase="research_review")
+        # the first version is kept: a rewrite that comes back worse is not the one delivered
+        state.extra[FIRST_REPORT_KEY] = {
+            "text": research_md.read_text(encoding="utf-8") if research_md.is_file() else "",
+            "report": dict(state.extra.get("research") or {}),
+            "flagged": flagged,
+            "summary": review.summary,
+        }
+        state.hand_off(_research_feedback(review), phase="research_review")
         ctx.emit("research.rejected", story_id=state.story_id, issues=review.summary[:500])
         return goto(state, "research")
+    first = state.extra.pop(FIRST_REPORT_KEY, None)
+    if not review.ok and isinstance(first, dict) and flagged > int(first.get("flagged") or 0):
+        # tamagotchi SR-005 (SP-022, finding 42): the rewrite had 7 claims with no support where
+        # the first had 2, and the worse one reached the founder
+        if first.get("text"):
+            research_md.write_text(first["text"], encoding="utf-8")
+        state.extra["research"] = first.get("report") or {}
+        review = AgentResult(ok=False, summary=str(first.get("summary") or review.summary))
+        ctx.emit(
+            "research.kept_first",
+            story_id=state.story_id,
+            first=int(first.get("flagged") or 0),
+            second=flagged,
+        )
     report = state.extra.setdefault("research", {})
     if not review.ok:
         report["review_concerns"] = review.summary
@@ -2829,6 +2872,7 @@ def apply_founder_answer(
         elif state.kind == StoryKind.RESEARCH:
             state.note(guidance or "Founder pediu mais aprofundamento na pesquisa.")
             state.research_review_rounds = 0  # the new report gets its own review rounds
+            state.extra.pop(FIRST_REPORT_KEY, None)
             goto(state, "research")
         elif state.kind == StoryKind.DESIGN:
             state.note(guidance or "Founder pediu ajustes no design.")

@@ -331,3 +331,39 @@ def test_a_sprint_restart_runs_while_the_panel_has_the_engine_paused(factory: Fa
     finally:
         lock.release()
         ctx.close()
+
+
+async def test_a_rewrite_of_a_report_that_comes_back_worse_delivers_the_first(
+    factory: Factory,  # noqa: F811
+):
+    """Finding 42 (SR-005): both reviews refused the metrics report, and the second version was
+    worse (2 claims with no support became 7); the worse one reached the founder."""
+    from test_pipeline import scripted
+    from test_research import classify_as_research, report, story_of
+
+    briefs: list[str] = []
+    versions = iter(["PRIMEIRA versão", "SEGUNDA versão"])
+    verdicts = iter([[f"afirmação {i}" for i in range(2)], [f"outra {i}" for i in range(7)]])
+
+    def analyst(model: str, messages: list[Message]) -> Any:
+        if "## Report under review" not in messages[-1].content:
+            briefs.append(messages[-1].content)
+        return report(summary=next(versions), findings=[{"text": "x", "sources": ["app/"]}])
+
+    def po(model: str, messages: list[Message]) -> Any:
+        if "## Report under review" in messages[-1].content:
+            claims = next(verdicts)
+            return json.dumps({"approved": False, "unsupported": claims, "missing": [], "notes": ""})
+        return dry_run_script(model, messages, None)
+
+    ctx = make_ctx(
+        factory,
+        scripted({"master": classify_as_research, "analyst": analyst, "product_owner": po}),
+    )
+    sid = await story_of(ctx)
+    text = (factory.paths.specs / sid / "research.md").read_text(encoding="utf-8")
+    assert "PRIMEIRA versão" in text and "SEGUNDA" not in text
+    assert "- afirmação 0" in briefs[-1] and "- afirmação 1" in briefs[-1]  # the 2nd read the 1st
+    types = [e["type"] for e in ctx.store.events_since(0, limit=10_000) if e["story_id"] == sid]
+    assert "research.kept_first" in types
+    await ctx.aclose()
