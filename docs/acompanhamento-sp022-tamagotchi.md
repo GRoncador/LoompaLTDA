@@ -63,3 +63,15 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   `SD-002`, `SR-004`, `SR-005` e `SF-022`, tirou `SB-007`. `/sprint`: **SP-022 rodando com 11
   histórias** (bugfix, código com tela aprovada, cadeia, design, docs, pesquisa web, métricas,
   Kaizen e débito).
+
+## 3. Primeiras respostas (18/10, ~04:35)
+
+- `SB-008` (bug do som no iPhone): entrega a US$ 0,01, aprovada pelo fundador → DONE.
+- **[falha 36 — média]** O UX mandou 5 perguntas para desenhar o Álbum (`S-073`), mas a `SX-002`
+  (o desenho do Álbum) já está aprovada. A spec da `S-073` não cita a `SX-002`: o brainstorm
+  reusou o card antigo (ideia 2 → `S-073`) e o "conforme a SX-002 aprovada" do fundador não
+  chegou ao card. Resposta do fundador: "siga a SX-002; no resto, a opção marcada".
+- **[falha 37 — média]** `SF-017` (domínio) pediu uma escolha entre 5 opções. `loompa inbox list`
+  mostra os rótulos sem as chaves de `-o`, então o fundador respondeu em texto ("deixar para
+  depois"). A história voltou a SPEC em vez de voltar ao backlog. Acompanhar o que o Analyst faz
+  com isso.
