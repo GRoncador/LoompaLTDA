@@ -167,7 +167,10 @@ Plan in this order:
    meaning, a number written in another locale's format). Leave out what costs and protects nothing: the same path repeated with other values, an
    implementation detail pinned (an exact pixel, the stylesheet's text) and a copy of the current
    code's data as the expected value. Such tests multiply the lines to maintain many times over the
-   code they cover, and the ones pinning pixels break on the next legitimate change. How the page looks (layout, size, position) is checked by the factory's browser
+   code they cover, and the ones pinning pixels break on the next legitimate change. This is a
+   small story: plan at most two tests per acceptance criterion, and no test that compares the
+   whole page before and after; the plan check refuses more. Why: a one-colour change came with
+   seven times its size in tests. How the page looks (layout, size, position) is checked by the factory's browser
    smoke, which renders it at desktop width and at 390 px, flags sideways scrolling, elements
    sticking out of their box and drawings cut at a canvas edge, and sends the founder the
    screenshots: trace such a criterion to that check plus at most one test of the markup or style

@@ -29,6 +29,8 @@ from loompa.design.check import DesignCheck, check_design
 from loompa.duplication import duplication_issues
 from loompa.engine.state import StoryState
 from loompa.hygiene import (
+    PAGE_TEXT_EVENT,
+    SOURCE_CHECKS_BLOCK,
     HygieneIssue,
     blocking,
     is_test_path,
@@ -434,7 +436,8 @@ class InspectorAgent(LoompaAgent):
                 if suite_slower
                 else []
             )
-            findings = _numbered([*weak_tests(full_diff), *design.findings, *slow])
+            weak = self._page_text_repeats(state, weak_tests(full_diff))
+            findings = _numbered([*weak, *design.findings, *slow])
         if ok and judge and state.acceptance and not self.ctx.dry_run:
             judge = await self._judge(state, wt, "\n".join(parts), full_diff)
             failed = [c for c in judge.get("criteria", []) if not c.get("pass")]
@@ -496,6 +499,32 @@ class InspectorAgent(LoompaAgent):
                 ],
             },
         )
+
+    def _page_text_repeats(
+        self, state: StoryState, weak: list[dict[str, str]]
+    ) -> list[dict[str, str]]:
+        """A test that checks a page's text more than `SOURCE_CHECKS_BLOCK` times: a note the
+        first time in a factory, a blocking finding from the second story on. As a note it was
+        pointed at three times in one sprint and the next story wrote more of them."""
+        heavy = [
+            f for f in weak if int(f.get("page_text_checks") or 0) > SOURCE_CHECKS_BLOCK
+        ]
+        if not heavy:
+            return weak
+        before = {
+            e["story_id"]
+            for e in self.ctx.store.events_of_type(self.ctx.slug, PAGE_TEXT_EVENT)
+            if e["story_id"] and e["story_id"] != state.story_id
+        }
+        self.ctx.emit(PAGE_TEXT_EVENT, story_id=state.story_id, files=[f["file"] for f in heavy])
+        if before:
+            for f in heavy:
+                f["severity"] = "high"
+                f["text"] += (
+                    "; this factory already shipped such a test in another story, so it now "
+                    "fails the review: keep at most a few checks of the markup a criterion needs"
+                )
+        return weak
 
     async def _design_check(
         self, state: StoryState, wt: Worktree, diff: str, smoke_cmd: str

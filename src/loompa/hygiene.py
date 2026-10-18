@@ -556,6 +556,7 @@ def weak_tests(diff: str) -> list[dict[str, str]]:
                     "text": f"{f.path} reads the text of a page or stylesheet and checks it "
                     f"{text_checks} times; such tests break on every legitimate edit and catch "
                     "no bug: test what the page does (the DOM, the behaviour) instead",
+                    "page_text_checks": str(text_checks),
                 }
             )
         elif any(_READS_TESTS.search(a) for a in added) and text_checks >= 2:
@@ -586,6 +587,10 @@ _READS_TESTS = re.compile(
 )
 _TEXT_ASSERT = re.compile(r"assert\.(?:match|doesNotMatch)|\.match\(|\.includes\(|toContain\(|assertIn\(")
 SOURCE_CHECKS_MIN = 5
+# Past this many checks of a page's text, the second story of a factory that does it fails the
+# review (ADR-0064 §8): tamagotchi S-073 had 18 and then 25, SB-009 and SF-026 the same family.
+SOURCE_CHECKS_BLOCK = 10
+PAGE_TEXT_EVENT = "inspector.page_text_tests"
 
 
 # What a product change can be written in besides code: a page and its styles are the whole

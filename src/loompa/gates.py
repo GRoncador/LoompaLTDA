@@ -50,9 +50,13 @@ _PLAN_RULES = (
     ("long_test_file", re.compile(r"adds tests to .* already")),
     ("registry", re.compile(r"lists its siblings")),
     ("closed_set", re.compile(r"pins the whole list")),
+    ("test_ceiling", re.compile(r"tests planned: a SIMPLE story")),
+    ("whole_page", re.compile(r"compares the whole page")),
 )
 # rules that read prose, and so may be demoted; the rest check facts
-PROSE_RULES = {"cut", "edge_uncovered", "stale_name", "library", "missing_file", "reuse"}
+PROSE_RULES = {
+    "cut", "edge_uncovered", "stale_name", "library", "missing_file", "reuse", "whole_page",
+}  # fmt: skip
 
 
 def rule_of(gate: str, problem: str) -> str:

@@ -367,3 +367,51 @@ async def test_a_rewrite_of_a_report_that_comes_back_worse_delivers_the_first(
     types = [e["type"] for e in ctx.store.events_since(0, limit=10_000) if e["story_id"] == sid]
     assert "research.kept_first" in types
     await ctx.aclose()
+
+
+def test_a_simple_plan_with_a_whole_page_test_is_refused(tmp_path):
+    """Finding 47 (SB-009): one colour, 385 lines of tests, a test comparing the page before and
+    after; the proportion (ADR-0030) only spoke after the fact."""
+    from loompa.plan_check import check_plan
+
+    plan = "## Rastreabilidade\n- Critério 1 → a; b; c\n- Critério 2 → d\n"
+    tasks = [
+        "Trocar --color-accent em src/estilo.css",
+        "Criar tests/cor.test.js comparando a página inteira antes e depois",
+    ]
+    simple = check_plan(
+        tmp_path, acceptance=["um", "dois"], files=[], tasks=tasks, plan_md=plan, simple=True
+    )
+    assert any("criterion 1 has 3 tests planned" in p for p in simple.problems)
+    assert any(p.startswith("task 2 compares the whole page") for p in simple.problems)
+    assert not any("task 1 compares" in p for p in simple.problems)
+    standard = check_plan(tmp_path, acceptance=["um", "dois"], files=[], tasks=tasks, plan_md=plan)
+    assert not any("whole page" in p or "tests planned" in p for p in standard.problems)
+    rules = {gates.rule_of("plan", p) for p in simple.problems}
+    assert {"whole_page", "test_ceiling"} <= rules
+
+
+async def test_a_test_reading_the_page_text_blocks_the_second_time_in_a_factory(
+    factory: Factory,  # noqa: F811
+):
+    """Finding 47 (S-073, SF-026): TEST-1 pointed at 18 and then 25 reads of the page's text,
+    as a note; the next story wrote more of them."""
+    from loompa.agents.inspector import InspectorAgent
+    from loompa.engine.state import StoryState
+    from loompa.hygiene import weak_tests
+
+    checks = "\n".join(f"+assert.match(html, /item{i}/);" for i in range(12))
+    diff = (
+        "diff --git a/tests/album.test.js b/tests/album.test.js\nnew file mode 100644\n"
+        "--- /dev/null\n+++ b/tests/album.test.js\n@@ -0,0 +1,13 @@\n"
+        "+const html = fs.readFileSync('index.html', 'utf8');\n" + checks + "\n"
+    )
+    ctx = make_ctx(factory)
+    inspector = InspectorAgent(ctx)
+    first = inspector._page_text_repeats(StoryState(story_id="S-073", title="a"), weak_tests(diff))
+    assert [f["severity"] for f in first if f.get("page_text_checks")] == ["medium"]
+    again = inspector._page_text_repeats(StoryState(story_id="S-073", title="a"), weak_tests(diff))
+    assert [f["severity"] for f in again if f.get("page_text_checks")] == ["medium"]  # same story
+    second = inspector._page_text_repeats(StoryState(story_id="SF-026", title="b"), weak_tests(diff))
+    assert [f["severity"] for f in second if f.get("page_text_checks")] == ["high"]
+    await ctx.aclose()

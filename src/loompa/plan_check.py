@@ -151,6 +151,42 @@ def criteria_without_test(
     return out
 
 
+SIMPLE_TESTS_PER_CRITERION = 2
+_WHOLE_PAGE = re.compile(
+    r"(?:p[áa]gina|tela|page|screen|html|dom)\s+(?:inteir[ao]|tod[ao]|whole|entire|full)"
+    r"|(?:whole|entire|full)\s+(?:page|screen|html|dom)"
+    r"|(?:snapshot|instantâneo)\s+(?:d[ao]\s+)?(?:p[áa]gina|page|html)",
+    re.I,
+)
+
+
+_TEST_WORDS = re.compile(r"\btest|\bteste|compar|snapshot|antes e depois|before and after", re.I)
+
+
+def simple_test_ceiling(plan_md: str, tasks: list[str], *, simple: bool) -> list[str]:
+    """The test proportion (ADR-0030) as a ceiling on a SIMPLE plan: at most two tests per
+    criterion, and no test that compares the whole page before and after. tamagotchi SB-009
+    (SP-022, finding 47) changed one colour with 385 lines of tests; the Inspector pointed at it
+    after the fact, which stopped nothing."""
+    if not simple:
+        return []
+    out = []
+    for n, body in _TRACE_LINE.findall(plan_md):
+        planned = [t for t in body.split(";") if t.strip() and NO_TEST_MARK not in t]
+        if len(planned) > SIMPLE_TESTS_PER_CRITERION:
+            out.append(
+                f"acceptance criterion {n} has {len(planned)} tests planned: a SIMPLE story "
+                f"plans at most {SIMPLE_TESTS_PER_CRITERION} per criterion"
+            )
+    for i, t in enumerate(tasks, 1):
+        if _WHOLE_PAGE.search(t) and _TEST_WORDS.search(t):
+            out.append(
+                f"task {i} compares the whole page: a SIMPLE story tests what its criteria "
+                f"change, not a copy of the page before and after ({t[:80]})"
+            )
+    return out
+
+
 def tasks_without_file(tasks: list[str]) -> list[str]:
     """The plan prompt: "the task names the exact files it touches". A task that names none is
     either a process step the engine already does or a task nobody can bound."""
@@ -662,10 +698,12 @@ def check_plan(
     tasks: list[str],
     plan_md: str,
     reuse: list[dict[str, str]] | None = None,
+    simple: bool = False,
 ) -> PlanReport:
     return PlanReport(
         problems=[
             *criteria_without_test(plan_md, acceptance, files),
+            *simple_test_ceiling(plan_md, tasks, simple=simple),
             *tasks_without_file(tasks),
             *edits_of_missing_files(root, tasks),
             *tests_appended_to_long_files(root, tasks),
