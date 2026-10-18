@@ -42,16 +42,17 @@ SF-023: the meeting only allowed taking both out.
 (or role's) *default*, the one a STANDARD story runs on, not a fixed tier. Escalation never picks
 a tier: it takes the default (or the current tier, once escalated) and climbs one, and tier 1
 stays tier 1.
-- A complex story (from intake, or promoted mid-way) makes every story call not yet made climb one
-  tier from its default: spec, spec review, plan, plan review, amend, preflight, Worker tasks and
-  self-check, Inspector, UX/Designer, Compliance, Metrics, Storyteller. A complex task does the same
-  for itself. Tier 3 default → tier 2; tier 2 → tier 1.
+- A complex story (from intake, or promoted mid-way) makes the calls that specify, plan and
+  review it, not yet made, climb one tier from their default: spec, spec review, plan, plan
+  review, amend, preflight, Inspector, UX/Designer, Compliance, Metrics, Storyteller. Why: a story
+  with many or hard tasks deserves stronger models for its plan and its reviews.
+- Worker tasks never climb for the story: each task follows its own complexity tag. A `[SIMPLE]`
+  task of a complex story stays on the Worker's default; a `[COMPLEX]` task climbs one tier.
 - Failed tries climb from wherever the call is (the Worker ladder: twice at its base, then +1,
   then +2; a retried step goes one above).
 - Built: `task_tier` climbs from the saved value (a value is no longer a fixed tier);
-  `LIFT_ON_COMPLEX` covers every role that works on a story; the Worker's base climbs on a COMPLEX
-  story too, not only on a `[COMPLEX]` task; `worker.self_check` has the complexity rule. Planning
-  and review calls already made before a promotion are not redone.
+  `LIFT_ON_COMPLEX` covers every role that specifies, plans or reviews a story. Calls made
+  before a promotion are not redone.
 
 ### §2 A chain waits for real deliveries; a prerequisite is never a copy (findings 21, 29) — built, `bd1e8dd`
 

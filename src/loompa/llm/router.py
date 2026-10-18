@@ -324,8 +324,9 @@ class ModelRouter:
             if (c.provider, c.model) not in seen and not seen.add((c.provider, c.model))
         ]
 
-    # The roles that work on a story: on a COMPLEX one, each climbs one tier from its default
-    # (ADR-0063 §1). The Worker climbs per task in its own ladder (worker._task_tier).
+    # The roles that specify, plan and review a story: on a COMPLEX one, each climbs one tier from
+    # its default (ADR-0063 §1). The Worker never climbs for the story: each task follows its own
+    # complexity (worker._task_tier).
     LIFT_ON_COMPLEX = (
         "product",
         "product_owner",

@@ -373,16 +373,16 @@ def test_two_tries_failing_different_checks_are_named_as_a_conflict():
     assert checks_in_conflict([b]) == ""
 
 
-def test_every_task_of_a_complex_story_climbs_one_tier_from_the_default():
-    """Gustavo, 18/10 (ADR-0063 §1): a complex story or a complex task climbs one tier from the
-    default the founder set, then failed tries climb from there; tier 1 stays tier 1."""
+def test_a_workers_task_follows_its_own_complexity_not_the_storys():
+    """Gustavo, 18/10 (ADR-0063 §1): a complex story climbs its spec, plan and reviews; each Worker
+    task follows its own complexity from the default, then failed tries climb from there."""
     cfg = LoompaConfig()
     cfg.models.roles["worker"] = "tier3"
     agent = WorkerAgent(SimpleNamespace(config=cfg, language="en"))
     state = StoryState(story_id="S-001", title="Test", complexity="COMPLEX")
-    task = TaskItem(number=1, text="Standard task", complexity="STANDARD")
-    assert agent._task_tier(state, task) == "tier2"
-    state.extra["task_attempts"] = {"1": 3}
-    assert agent._task_tier(state, task) == "tier1"
-    state.extra["task_attempts"] = {"1": 4}
-    assert agent._task_tier(state, task) == "tier1"
+    simple = TaskItem(number=1, text="Simple task", complexity="SIMPLE")
+    hard = TaskItem(number=2, text="Complex task", complexity="COMPLEX")
+    assert agent._task_tier(state, simple) == "tier3"
+    assert agent._task_tier(state, hard) == "tier2"
+    state.extra["task_attempts"] = {"1": 3, "2": 4}
+    assert agent._task_tier(state, simple) == "tier2" and agent._task_tier(state, hard) == "tier1"

@@ -339,7 +339,6 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         label="Autoconferência do Worker",
         hint="um falso 'faltando' custa uma rodada inteira do Worker; e lê código do produto",
         default_tier="tier2",
-        step_on_complex=True,
     ),
     RoleTask(
         key="deployer.summary",
