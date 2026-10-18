@@ -192,3 +192,14 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   com 1245 testes verdes. O plano da S-073 já existia; não recomecei a história para não perder as
   três rodadas de telas aprovadas. Se ela travar, a resposta do fundador será "faça o T1 depois do
   T3".
+- **[falha 50 — alta, corrigida em `e11e8c7`]** Com o T1 pulado, a `S-073` travou no T2. A tarefa
+  mandava "somar src/album.js às listas de irmãos" de quatro testes que só *importam* módulos
+  (`import … from '../src/casca.js'`). O Worker gastou 30 buscas por "irmãos" e foi parado pelo
+  limite. Causa: `registries_left_out` contava qualquer menção ao caminho, inclusive linhas de
+  import. Agora ignora `import`/`from … import`/`export … from`/`require(` (com o fecho de import
+  em várias linhas). Teste novo em `test_sp022.py` (falha sem a correção); suíte com 1246 testes
+  verdes. Fundador: "tentar de novo", com a orientação de não mexer nesses testes.
+  Leitura: a regra `registry` (SP-019) e a `closed_set` (ADR-0063 §5) agora pesam mais que o
+  trabalho na S-073: das 6 tarefas, a 1ª (closed_set, ordem) e parte da 2ª (registry, falso
+  positivo) eram ruído das regras. Vale medir a precisão das duas na revisão
+  (`gates.precision`).
