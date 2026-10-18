@@ -75,3 +75,12 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   mostra os rótulos sem as chaves de `-o`, então o fundador respondeu em texto ("deixar para
   depois"). A história voltou a SPEC em vez de voltar ao backlog. Acompanhar o que o Analyst faz
   com isso.
+- `SX-003`: o UX fez 4 perguntas pertinentes, sem repetir o brainstorm. Respondidas.
+- `SF-026`: perguntou o que o contador conta. Fundador: "só espécie e carcaça atuais". **[acerto,
+  §7]** A spec da `SF-026` começou às 04:33, depois da spec da `S-073` aprovada às 04:30.
+- **[observação, §1]** Nenhuma história do sprint é COMPLEX: a `S-073` também saiu STANDARD. Todas
+  rodam no tier 2, o padrão, o que está certo. A subida só pode ser conferida se o plano promover
+  alguma.
+- `SF-025` (leitura única no boot): entrega aprovada. **[falha 38 — baixa, mesma família da 31]**
+  O título no inbox virou "Ler a chave 'um valor do código'": a reescrita para o fundador trocou o
+  nome da chave `contagens_diario` por um rótulo genérico, até no título da história.
