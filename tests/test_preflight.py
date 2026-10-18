@@ -247,6 +247,19 @@ async def test_a_plan_touching_a_migration_gets_a_preflight(factory: Factory):
     await ctx.aclose()
 
 
+async def test_a_task_adapting_a_use_outside_the_plan_runs_after_the_change(factory: Factory):
+    """Tamagotchi S-073 (18/10): "add the album section's labels to the pinned lists" became T1,
+    before the task that drew the section, and the Worker looped on it for 1h37."""
+    after = {"after_tasks": ["Somar as etiquetas novas em tests/test_lista.py"]}
+    ctx = make_ctx(factory, _script({"architect": _schema_plan(after)}))
+    sid = seed_story(ctx, "Nova coluna")
+    await Scheduler(ctx).run()
+    tasks = (factory.paths.specs / sid / "tasks.md").read_text()
+    lines = [ln for ln in tasks.splitlines() if ln.startswith("- [")]
+    assert "caracterização" in lines[0] and "Somar as etiquetas" in lines[-1]
+    await ctx.aclose()
+
+
 async def test_a_preflight_task_that_writes_no_file_is_left_out(factory: Factory):
     """`contas` S-031: "run the full suite and record a green baseline before the first commit"
     became a Worker task, twice. The engine measures the baseline and runs the suite itself."""
