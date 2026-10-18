@@ -44,8 +44,10 @@ a tier: it takes the default (or the current tier, once escalated) and climbs on
 stays tier 1.
 - A complex story (from intake, or promoted mid-way) makes the calls that specify, plan and
   review it, not yet made, climb one tier from their default: spec, spec review, plan, plan
-  review, amend, preflight, Inspector, UX/Designer, Compliance, Metrics, Storyteller. Why: a story
+  review, amend, preflight, Inspector, UX, Compliance, Metrics, Storyteller. Why: a story
   with many or hard tasks deserves stronger models for its plan and its reviews.
+- The Designer never climbs: it follows its image slots (Rascunho, Final, Leitura on the panel),
+  which have no ladder; its one text call, writing the pictures' prompts, stays on its default.
 - Worker tasks never climb for the story: each task follows its own complexity tag. A `[SIMPLE]`
   task of a complex story stays on the Worker's default; a `[COMPLEX]` task climbs one tier.
 - Failed tries climb from wherever the call is (the Worker ladder: twice at its base, then +1,
