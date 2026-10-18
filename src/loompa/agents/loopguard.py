@@ -10,6 +10,9 @@ the whole history). The guard answers those in code, never by asking the model t
   its previous result without running the command again;
 * a long streak of reads with no change gets a note appended to the tool result, asking for the
   diagnosis and the edit (or `blocked`) instead of more exploring;
+* lookups with no write since the task began, or since its last write, past `write_budget`
+  (runs in between do not count as progress) get a note to write now with what was read
+  (ADR-0064 §3: tamagotchi S-073, SP-022, ran 62 + 35 minutes and 30 reads without one edit);
 * a write tool that keeps failing gets a hint to switch to another way of editing;
 * with `repeat_limit`, the task stops once that many lookups were answered from memory since the
   tree last changed (Fase 8.5): the model is going in circles, and `contas` S-031 T5 went on for
@@ -46,6 +49,12 @@ EXPLORE_NUDGE = (
     "make the change now; if you lack information only a person can give, call `blocked`."
 )
 
+WRITE_NOW = (
+    "[guidance] {n} lookups in this task and no change written yet. Write the change now with "
+    "what you have read: edit the smallest part you are sure of. If something is missing, call "
+    "`blocked` and say what."
+)
+
 WRITE_FAIL_HINT = {
     "apply_patch": (
         "[guidance] apply_patch failed {n} times in a row. Read the current lines with read_file "
@@ -80,9 +89,20 @@ def short_call(name: str, args: dict[str, Any]) -> str:
 
 
 class LoopGuard:
-    def __init__(self, aci: ACI | None, *, explore_nudge: int = 0, repeat_limit: int = 0):
+    def __init__(
+        self,
+        aci: ACI | None,
+        *,
+        explore_nudge: int = 0,
+        repeat_limit: int = 0,
+        write_budget: int = 0,
+    ):
         self.aci = aci
         self.explore_nudge = explore_nudge
+        self.write_budget = write_budget  # 0 = no note
+        self.since_write = 0  # lookups since the task began or last wrote
+        self.writes = 0  # writes that succeeded
+        self.read_paths: list[str] = []  # what it read, for the next attempt's diagnosis
         self.repeat_limit = repeat_limit  # 0 = never stop the task
         self.calls = 0
         self.repeats = 0
@@ -180,6 +200,13 @@ class LoopGuard:
         if name in LOOKUP_TOOLS and self._rereads.get(call_key(name, args), 0) >= REREAD_LIMIT:
             notes.append(REREAD_NOTE.format(n=self._rereads[call_key(name, args)] + 1))
         if name in LOOKUP_TOOLS:
+            path = str(args.get("path") or "")
+            if path and path not in self.read_paths:
+                self.read_paths.append(path)
+            self.since_write += 1
+            if self.write_budget and self.since_write % self.write_budget == 0:
+                self.nudges += 1
+                notes.append(WRITE_NOW.format(n=self.since_write))
             self.reads_in_a_row += 1
             if self.explore_nudge and self.reads_in_a_row % self.explore_nudge == 0:
                 self.nudges += 1
@@ -187,6 +214,9 @@ class LoopGuard:
         elif name in WRITE_TOOLS or name in RUN_TOOLS:
             self.reads_in_a_row = 0
         if name in WRITE_TOOLS:
+            if result.ok:
+                self.writes += 1
+                self.since_write = 0
             streak = 0 if result.ok else self._fails.get(name, 0) + 1
             self._fails[name] = streak
             if streak and streak % 3 == 0:

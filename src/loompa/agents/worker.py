@@ -1120,6 +1120,7 @@ class WorkerAgent(LoompaAgent):
             aci,
             explore_nudge=sched.worker_explore_nudge,
             repeat_limit=sched.worker_repeat_limit,
+            write_budget=sched.worker_write_budget,
         )
         loop = await self.tool_loop(
             messages,
@@ -1146,6 +1147,7 @@ class WorkerAgent(LoompaAgent):
             tool_calls=loop.tool_calls,
             repeats=guard.repeats,
             nudges=guard.nudges,
+            writes=guard.writes,
             diagnosis=toolbox.diagnosis[:300],
             duration_s=round(time.monotonic() - started, 1),
             effort="low" if light else "default",
@@ -1186,6 +1188,13 @@ class WorkerAgent(LoompaAgent):
             f"Task T{number} was stopped before `done`: {why}."
             + (f" Calls it kept repeating: {repeated}." if repeated else "")
             + (f" Cause it stated: {toolbox.diagnosis[:300]}." if toolbox.diagnosis else "")
+            + (
+                # the next attempt starts from what this one read, not from zero (ADR-0064 §3)
+                f" It wrote nothing; it had already read: {', '.join(guard.read_paths[:15])}."
+                " Do not read those again unless you need one exact line: write the change."
+                if not guard.writes and guard.read_paths
+                else ""
+            )
             + " Its partial changes are still in the files: read them, decide what blocks the "
             "task and finish it; call `blocked` if only a person can decide."
         )

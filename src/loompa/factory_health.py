@@ -288,6 +288,37 @@ def task_limits(w: Window) -> list[Finding]:
                 stories=sorted({e["story_id"] for e in looping if e["story_id"]}),
             )
         )
+    blank = [
+        e
+        for e in w.of("worker.task")
+        if e["payload"].get("writes") == 0 and e["payload"].get("ended_by") in ("limit", "loop")
+    ]
+    if blank:
+        out.append(
+            Finding(
+                signal="worker.no_writes",
+                key="no_writes",
+                title="O Worker encerrou tarefas sem escrever nada",
+                detail=(
+                    f"{len(blank)} tarefas pararam sem uma escrita (a maior: "
+                    f"{max(int(e['payload'].get('tool_calls') or 0) for e in blank)} chamadas)."
+                ),
+                area="loopguard",
+                severity="medium",
+                impact={"calls": sum(int(e["payload"].get("tool_calls") or 0) for e in blank)},
+                evidence=[
+                    {
+                        "story": e["story_id"],
+                        "event": e["id"],
+                        "task": e["payload"].get("task"),
+                        "tool_calls": e["payload"].get("tool_calls"),
+                        "command": _trace_cmd(e["story_id"], e["payload"].get("task")),
+                    }
+                    for e in blank[:8]
+                ],
+                stories=sorted({e["story_id"] for e in blank if e["story_id"]}),
+            )
+        )
     return out
 
 

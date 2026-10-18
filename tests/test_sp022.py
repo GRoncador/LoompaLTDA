@@ -189,3 +189,34 @@ async def test_a_screen_approved_with_problems_reaches_the_ux_as_a_reference(
     assert "known defects to fix" in prompt and "contraste insuficiente" in prompt
     assert 'id="obtidos"> Obtidos: 2 de 9' in prompt
     await ctx.aclose()
+
+
+def test_a_worker_that_only_reads_is_told_to_write_after_the_budget():
+    """Finding 48 (S-073): T1 ran 62 + 35 minutes, 30 reads and no edit; the test runs between
+    them reset the "in a row" streak, so the explore nudges said little and late."""
+    from loompa.aci.tools import ToolResult
+    from loompa.agents.loopguard import LoopGuard
+
+    guard = LoopGuard(None, explore_nudge=10, write_budget=4)
+    ok = ToolResult(True, "x")
+    notes = []
+    for i in range(4):
+        notes.append(guard.after("read_file", {"path": f"src/m{i}.js"}, ok, None))
+        guard.after("run_tests", {}, ok, None)  # a run is not a change
+    assert notes[:3] == ["", "", ""] and "Write the change now" in notes[3]
+    assert guard.writes == 0 and guard.read_paths == [f"src/m{i}.js" for i in range(4)]
+    guard.after("edit_file", {"path": "src/m0.js"}, ok, None)
+    assert guard.writes == 1 and guard.since_write == 0
+
+
+def test_a_task_stopped_without_one_write_is_a_health_finding(tmp_path):
+    from loompa.factory_health import task_limits
+    from test_factory_health import ev, window
+
+    events = [
+        ev(1, "worker.task", "S-073", task=1, ended_by="loop", tool_calls=30, writes=0),
+        ev(2, "worker.task", "S-073", task=9, ended_by="done", tool_calls=12, writes=3),
+        ev(3, "worker.task", "S-010", task=1, ended_by="loop", tool_calls=20),  # before writes
+    ]
+    (found,) = [f for f in task_limits(window(tmp_path, events)) if f.signal == "worker.no_writes"]
+    assert found.stories == ["S-073"] and found.impact == {"calls": 30}

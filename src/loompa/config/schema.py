@@ -85,6 +85,9 @@ class ScheduleConfig(BaseModel):
     context_compact_chars: int = Field(200_000, ge=0)
     # The streak of reads without a change after which the Worker is told to stop exploring.
     worker_explore_nudge: int = Field(10, ge=0)  # 0 = never
+    # Lookups with no write in a task, runs in between included, after which the Worker is told
+    # to write now with what it read (ADR-0064 §3); 0 = never.
+    worker_write_budget: int = Field(12, ge=0)
     # Lookups answered from memory (nothing changed since the same call) after which the task
     # stops with a diagnosis instead of running to the tool-call limit (Fase 8.5); 0 = never.
     worker_repeat_limit: int = Field(6, ge=0)
