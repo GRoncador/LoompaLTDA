@@ -722,6 +722,9 @@ async def node_compliance_review(ctx: EngineContext, state: StoryState) -> Story
     if not review.ok and state.compliance_review_rounds < 2:
         state.hand_off(review.summary, phase="compliance_review")
         ctx.emit("compliance.rejected", story_id=state.story_id, issues=review.summary[:500])
+        # the rewrite Compliance asked for gets its own Product Owner review: counted as the PO's
+        # second round, SF-022's rewrite hit the cap and went on with concerns (ADR-0063 §9)
+        state.spec_review_rounds = 0
         return goto(state, "spec")
     if not review.ok:
         state.review_notes = (state.review_notes + "\n" + review.summary).strip()

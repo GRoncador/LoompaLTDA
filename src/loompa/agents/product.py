@@ -14,7 +14,7 @@ from loompa.dependencies import delivered_brief
 from loompa.design.approved import cited_screens_brief, story_text
 from loompa.engine.state import StoryState
 from loompa.origin import request_block
-from loompa.spec_rules import FACT_RULE, NFR_RULE, REGRESSION_RULE, SIZE_RULE
+from loompa.spec_rules import FACT_RULE, NFR_RULE, OBSERVABLE_RULE, REGRESSION_RULE, SIZE_RULE
 from loompa.speckit import SpecArtifacts, story_dir
 from loompa.speckit.artifacts import DEPENDENCY_ROOM, SPEC_FOR_DEPENDENTS, fit_sections
 
@@ -36,6 +36,7 @@ Rules:
 """ + FACT_RULE + """
 """ + REGRESSION_RULE + """
 """ + SIZE_RULE + """
+""" + OBSERVABLE_RULE + """
 - `edge_cases`: invalid input, empty and limit values, failure or concurrency paths; every edge
   case you list is also covered by an acceptance criterion.
 - `entities`: only when the story involves data: each entity, what it represents and its key

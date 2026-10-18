@@ -34,3 +34,25 @@ def test_the_research_message_is_signed_by_its_author():
         sender="Metrics Loompa",
     )
     assert msg.sender == "Metrics Loompa"
+
+
+def test_a_criterion_citing_a_browser_api_is_not_a_stale_name(tmp_path: Path):
+    import subprocess
+
+    from loompa.spec_rules import stale_references
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "casca.js").write_text("export function iniciar() {}")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    crit = ["Quando o botão é tocado, `navigator.clipboard.writeText` recebe o resumo"]
+    assert stale_references(tmp_path, crit) == []
+    assert stale_references(tmp_path, ["usa `contagens_velhas` em casca.js"])
+
+
+def test_compliance_is_told_what_is_not_personal_data_and_the_fact_rule():
+    from loompa.agents.compliance import SPEC_REVIEW_SYSTEM
+
+    text = SPEC_REVIEW_SYSTEM.format(language="pt-BR")
+    assert "is not personal data" in text and "only deletes" in text
+    assert "Technical facts" in text and text.rstrip().endswith("Write the text values in pt-BR.")

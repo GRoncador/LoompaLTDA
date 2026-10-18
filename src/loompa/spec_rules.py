@@ -34,6 +34,13 @@ SIZE_RULE = (
     "deliverables is missing its split: say which. Why: a story too big for one run is built in "
     "pieces that no single review sees whole."
 )
+OBSERVABLE_RULE = (
+    "- Observable criteria: each criterion is something the product does or shows, or a value a "
+    "test can read from running code. Never a criterion about code comments, commit messages, "
+    "test titles or how a test file is written. Why: tamagotchi SB-006 had criteria on a CSS "
+    "comment and on the titles of its own tests; the plan had to add a test that reads source "
+    "text, and the Inspector failed that test twice (SP-021)."
+)
 NFR_RULE = (
     "- Non-functional requirements: when the story handles user input, money, personal data or "
     "security, its non-functional requirements and its edge cases are stated, and each edge case "
@@ -185,6 +192,16 @@ def _call_values(item: str) -> set[str]:
     return {v for args in _CALL_ARGS.findall(item) for v in _QUOTED.findall(args)}
 
 
+# The platform's own objects: a spec that calls `navigator.clipboard.writeText` cites the browser,
+# not a name the product must already have (tamagotchi SF-011, SP-021, ADR-0063 §9).
+_PLATFORM = re.compile(
+    r"^(?:navigator|window|document|globalThis|self|localStorage|sessionStorage|indexedDB|caches|"
+    r"performance|crypto|location|history|console|Intl|Math|JSON|Promise|Object|Array|Number|"
+    r"String|Date|URL|Notification|AudioContext|Element|HTMLElement|Event|process|require|"
+    r"module|import\.meta|fetch|structuredClone)\."
+)
+
+
 def stale_references(root: Path, criteria: list[str]) -> list[str]:
     """Quoted ids and paths in the criteria that the product nowhere has, in criteria that do not
     say the story creates them. Only names shaped like an identifier (with `-`, `_`, `.` or `/`)
@@ -203,7 +220,7 @@ def stale_references(root: Path, criteria: list[str]) -> list[str]:
         for name in dict.fromkeys(_QUOTED.findall(item)):
             if not re.search(r"[-_./]", name) or name.startswith(("http", "www.")):
                 continue
-            if name in known or name in values or _HEADER.match(name):
+            if name in known or name in values or _HEADER.match(name) or _PLATFORM.match(name):
                 continue
             if "/" in name and re.search(r"\.\w{1,5}$", name):
                 if not (root / name).exists():
