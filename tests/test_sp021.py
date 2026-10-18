@@ -75,3 +75,33 @@ def test_the_readers_own_turns_say_so():
     ]
     text = render_transcript(conv, me="Product Owner Loompa")
     assert text.startswith("You (Product Owner Loompa): Duas perguntas") and "Founder: sigam" in text
+
+
+def test_a_ux_question_reaches_the_founder_without_code_names():
+    from loompa.engine.design_gate import _plain
+
+    q = "Onde fica o aviso em #resumo-volta (--color-accent)?"
+    assert _plain(q, 400) == "Onde fica o aviso em?" or "#" not in _plain(q, 400)
+    assert "--" not in _plain("Fundo claro (--color-surface + --color-border)", 200)
+    assert _plain("Botão `Copiar` em destaque", 200) == "Botão Copiar em destaque"
+
+
+def test_the_cited_screens_brief_shows_the_approved_elements_and_their_words(tmp_path: Path):
+    import json
+
+    from loompa.design import DesignPaths
+    from loompa.design.approved import cited_screens_brief
+
+    folder = DesignPaths.of(tmp_path).approved("SX-001")
+    (folder / "diario").mkdir(parents=True)
+    (folder / "diario" / "main.html").write_text(
+        "<html><head><style>#titulo-diario { color: #222; }</style></head>"
+        '<body><h2 id="titulo-diario">Diário do pet</h2><p id="linha-comeu">Comeu: 0</p></body></html>'
+    )
+    (folder / "manifest.json").write_text(
+        json.dumps(
+            {"screens": [{"id": "diario", "dir": "diario", "states": ["main"]}], "review": {}}
+        )
+    )
+    brief = cited_screens_brief(tmp_path, "SF-021", "Construir o Diário conforme a SX-001")
+    assert '<h2 id="titulo-diario"> Diário do pet' in brief and "#titulo-diario {" in brief

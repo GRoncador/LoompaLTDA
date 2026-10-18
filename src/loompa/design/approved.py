@@ -67,6 +67,32 @@ def _approved_css(root: Path, story_id: str) -> str:
     )
 
 
+_TAGGED = re.compile(
+    r"<(?P<tag>[a-z][a-z0-9]*)\b(?P<attrs>[^>]*\bid=[\"'](?P<id>[\w-]+)[\"'][^>]*)>"
+    r"(?P<inner>[^<]{0,120})",
+    re.I,
+)
+
+
+def _approved_elements(root: Path, story_id: str, limit: int = 1500) -> str:
+    """The approved screens' elements that have an id, in order, with the text they show:
+    `#titulo-diario` was styled in the brief but nobody could tell its words (SF-021, SP-021)."""
+    data = approved_manifest(root, story_id)
+    if not data:
+        return ""
+    folder = DesignPaths.of(root).approved(story_id)
+    lines: list[str] = []
+    for f in screen_files(folder, data):
+        if not f["html"].is_file():
+            continue
+        html = f["html"].read_text(encoding="utf-8", errors="ignore")
+        body = html.split("<body", 1)[-1]
+        for m in _TAGGED.finditer(body):
+            words = " ".join(m.group("inner").split())
+            lines.append(f"<{m.group('tag').lower()} id=\"{m.group('id')}\">" + (f" {words}" if words else ""))
+    return "\n".join(dict.fromkeys(lines))[:limit]
+
+
 def _approved_stories(root: Path) -> list[str]:
     """The stories with approved screens, oldest approval first."""
     base = DesignPaths.of(root).root
@@ -114,6 +140,9 @@ def cited_screens_brief(root: Path, story_id: str, text: str, limit: int = 4000)
         for (sel, prop), value in rules.items():
             by_sel.setdefault(sel, []).append(f"{prop}: {value}")
         body = "\n".join(f"{sel} {{ {'; '.join(decls)} }}" for sel, decls in by_sel.items())
+        elements = _approved_elements(root, sid)
+        if elements:
+            body = f"Elements, in order, with their text:\n{elements}\n\nStyle rules:\n{body}"
         chunk = f"### {sid} ({titles})\n{body[:left]}"
         left -= len(chunk)
         parts.append(chunk)

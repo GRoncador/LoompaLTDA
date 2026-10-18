@@ -491,6 +491,19 @@ async def _check_round(
     return problems, shots
 
 
+_CODE_WORDS = re.compile(
+    r"\s*\((?:\s*[-+,]*\s*(?:--[\w-]+|#[\w-]+|\.[a-z][\w-]+))+\s*\)"  # "(--color-surface + --color-border)"
+    r"|`(?:--|#|\.)[^`]*`|--[a-z][\w-]+|#[a-z]\w*-[\w-]+"
+)
+
+
+def _plain(text: str, limit: int) -> str:
+    """A UX question in the founder's words: code names go, the rest goes through the same
+    sanitizer as every founder text (tamagotchi SF-012: `#resumo-volta`, `--color-accent`)."""
+    plain = _CODE_WORDS.sub("", str(text or "")).replace("`", "")
+    return sanitize_for_founder(" ".join(plain.split()), max_chars=limit)
+
+
 def _questions_message(
     ctx: EngineContext, state: StoryState, questions: list[dict[str, Any]]
 ) -> FounderMessage:
@@ -521,10 +534,10 @@ def _questions_message(
         questions=[
             Question(
                 id=q["id"],
-                text=q["text"],
-                why=q["why"],
+                text=_plain(q["text"], 400),
+                why=_plain(q["why"], 400),
                 options=[
-                    Option(key=str(i), label=o, recommended=i == q["recommended"])
+                    Option(key=str(i), label=_plain(o, 200), recommended=i == q["recommended"])
                     for i, o in enumerate(q["options"])
                 ],
             )
