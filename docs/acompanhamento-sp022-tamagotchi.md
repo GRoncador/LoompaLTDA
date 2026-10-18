@@ -253,3 +253,45 @@ Propostas:
   - **[falha 53 — baixa]** O achado UX comparou contra a rota `/desenho-diario-pet.html` da
     `SX-001` herdada, um arquivo de desenho que não existe no produto. É um falso desvio.
   - Foram 405 linhas de teste para 53 de produto (TEST-1, mais de 5x), outra vez a falha 47.
+
+## 4. Fechamento do SP-022 (18/10, 12:27 de Brasília)
+
+**11 de 12 entregues** (SF-022 cancelada e refeita como SF-022B). Duração 11h01 (SP-021: 1d 3h),
+US$ 1,60 (SP-021: US$ 2,84), US$ 0,145 por entrega (−49%), 1.440 consultas (−20%), 16 bloqueios
+e 27 respostas do fundador. A S-073 sozinha custou US$ 0,81 e levou 8h27, com 9 bloqueios.
+Produto +786/−59 linhas; testes +2488/−113.
+
+### As correções do SP-021 seguraram?
+
+| Correção (ADR-0063) | Resultado no SP-022 |
+| --- | --- |
+| §1 tiers em COMPLEX | **Sim.** S-073 promovida: Architect e revisão do plano em tier 1; Worker pela tarefa |
+| §2 portão e desdobramento | **Sim.** Nenhuma duplicata. A SF-026 esperou a base e o retrabalho dela |
+| §3 herança de tela | **Parcial.** Design desenha (SX-003 ok); a S-073 não herdou a SX-002 (falha 46) |
+| §4 correção de rota | **Sim, depois de `7a93da2`.** `/aposentar`, `/depende` e `/recomecar` pela reunião |
+| §5 regras do plano | **Não.** `closed_set` virou tarefa fora de ordem (49) e `registry` contou imports (50) |
+| §7 cadeia | **Sim.** A spec da SF-026 começou depois da spec aprovada da S-073 |
+| §8 métricas | **Parcial.** Remetente certo e sem "web indisponível"; a reescrita piorou (42) |
+| §9 compliance | Sem disparo neste sprint (nenhuma spec com dado pessoal) |
+| §10 textos | **Parcial.** "um arquivo do projeto" segue apagando o sentido (38, 41) |
+
+### Erros graves novos (todos corrigidos no sprint, com teste e suíte verde)
+- 40 `1a9566f`: a revisão do plano quebrava ao rebaixar uma regra (relatório congelado).
+- 43 `7daefbf` + `57ddb14`: a história de volta do backlog usava worktree velha, e a
+  sincronização trouxe código de pai cancelado.
+- 49 `0e73b68`: as tarefas do pré-voo vinham antes da mudança que adaptam.
+- 50 `e11e8c7`: a regra `registry` tratava `import` como lista.
+- 33 `7a93da2`: `/aposentar` ignorava a base trocada com `/depende`.
+
+### Para a revisão do fim do sprint (abertos)
+- **51 (alta)**: o amend anexa tarefas repetidas no fim e o Worker segue o número. O fundador
+  precisou ditar números de tarefa.
+- **52 (média)**: rebaixamento de regra com evidência ruim (`reuse` rebaixada por causa da
+  worktree velha; `registry` "perfeita" porque é obedecida).
+- **46 (alta)**: tela aprovada com problemas não serve nem de referência; a orientação do fundador
+  num ajuste de telas não chega ao UX (3 rodadas de telas na S-073).
+- **48**: o Worker em tier 2 gasta o orçamento de 30 passos lendo sem escrever (T9 da S-073
+  só andou com a instrução concreta do fundador).
+- 36 (brainstorm perde o "conforme a SX-002" ao reusar card), 37 (CLI sem as chaves das opções),
+  42 (reescrita de relatório piora), 44 (`sprint restart` ignora a pausa do painel), 45, 47
+  (testes 5–8x o produto), 53 (comparação com rota de desenho herdada), 32/34/35/38/39/41.
