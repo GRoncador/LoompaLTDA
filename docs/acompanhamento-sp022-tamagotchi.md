@@ -41,6 +41,25 @@ beta (docs); (6) Play Store como TWA (pesquisa web); (7) quantos pets chegam a a
   C4 relatório do delta TWA, C5 relatório de pets adultos. Pergunta aberta do PO: o guia entra
   antes dos relatórios?
 
-**Pausado a pedido do Gustavo antes de gravar os cards e começar o SP-022.**
-Para retomar: `/backlog` na C-058; reunião com `/aposentar SF-021`, incluir `SF-022`, `SB-008`,
-`S-073`, C1–C5 e dois Kaizen (contraste UX-1, PERF-1 do boot); `/sprint`; acompanhar.
+Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reiniciado no código
+`cf7d564` (log `~/.loompa/dashboard-1018b.log`). Resposta ao PO: o guia entra antes dos relatórios;
+`/backlog` gravou `SX-003`, `SF-026`, `SD-002`, `SR-004`, `SR-005`.
+
+## 2. Reunião C-059 — SP-022 iniciado com 11 cards, `SF-021` aposentada
+
+- Proposta do PO: só achados (`SB-008`, `SB-009` contraste = Kaizen UX-1, `SF-025` leitura única
+  da chave no boot = PERF-1, `SF-017`, `SB-007`). Os cards novos ficaram de fora por "não servir
+  ao objetivo de corrigir achados", objetivo que o fundador não deu.
+- **[falha 32 — baixa]** O PO disse que a `S-073` "espera o desenho SX-002 ser aprovado", mas a
+  `SX-002` já está aprovada. A conferir no portão de design.
+- **[falha 33 — média, corrigida em `7a93da2`]** `/depende SF-022` (sem base) respondeu "ajustei",
+  mas `/aposentar SF-021` seguiu recusado: fora de uma reunião do sprint em curso, a checagem só
+  lia as bases do backlog, embora o commit grave as do rascunho em qualquer reunião. Teste novo em
+  `test_sprint_meeting.py`. Painel reiniciado de novo (`dashboard-1018c.log`).
+- **[falha 34 — baixa]** `/depende SF-022 SF-023` recusa "SF-023 não está aberto". Ela está
+  entregue, então ficar sem base é o certo, mas a mensagem devia dizer "já entregue, não precisa".
+- **[falha 35 — baixa]** A coluna "obs" segue "Fora: …" depois de `/incluir`.
+- Fundador: `/aposentar SF-021`, `/depende SF-022` (sem base), incluiu `SX-003`, `S-073`, `SF-026`,
+  `SD-002`, `SR-004`, `SR-005` e `SF-022`, tirou `SB-007`. `/sprint`: **SP-022 rodando com 11
+  histórias** (bugfix, código com tela aprovada, cadeia, design, docs, pesquisa web, métricas,
+  Kaizen e débito).
