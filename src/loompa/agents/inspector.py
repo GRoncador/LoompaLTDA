@@ -470,6 +470,9 @@ class InspectorAgent(LoompaAgent):
             agent=self.name,
             verdict=verdict,
             findings=len(findings),
+            # a FAIL with no findings is criteria or tooling: say which (ADR-0063 §6)
+            failed_criteria=len(failed),
+            tooling_ok=tooling_ok,
             prefixes=finding_prefixes(findings),  # the prompt A/B counts the TEST ones
             # the code-only run after the base was merged in: a CONCERNS then a PASS a second
             # apart read as two contradictory verdicts in the feed (tamagotchi SF-002, 15/10)
