@@ -218,3 +218,8 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
     referencia por número (`tasks_done`). Proposta para a revisão: o amend retira as tarefas
     abertas que as novas substituem (em código, por semelhança de texto) e a execução segue a
     ordem do plano, não o número.
+- `S-073`, falha 51 ao vivo: a 3ª orientação também só anexou (T14–T15), e o Worker voltou à T7
+  pela ordem dos números. Caminho que funcionou: a orientação do fundador listou os *números* a
+  retirar ("retire T7, T11–T15; fiquem T8, T9, T10; não acrescente tarefas"). O amend usou o
+  `drop_tasks` e o Worker começou a T8. O fundador não deveria precisar ler o checklist e ditar
+  números de tarefa; reforça a proposta da falha 51.
