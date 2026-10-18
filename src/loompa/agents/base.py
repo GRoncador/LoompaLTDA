@@ -225,7 +225,8 @@ class LoompaAgent:
                 skip_docs=self._cancelled_records(),
             )
             self._shadow_filter(query, hits)
-            touch_precedents(self.ctx, hits)  # the lessons a prompt got are counted (ADR-0057)
+            # the lessons a prompt got are counted (ADR-0057), with the story that got them
+            touch_precedents(self.ctx, hits, getattr(self, "_story_id", None))
             return self.ctx.memory.render(hits)
         except Exception:  # noqa: BLE001 - memory is best-effort
             return ""
@@ -292,6 +293,8 @@ class LoompaAgent:
     def set_state(
         self, state: str, story: StoryState | None = None, *, model: str = "", detail: str = ""
     ) -> None:
+        if story is not None:
+            self._story_id = story.story_id  # the story its next precedents are for
         self.ctx.agent_state(
             self.name,
             self.role,

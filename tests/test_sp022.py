@@ -487,3 +487,22 @@ async def test_the_meeting_says_what_is_true_about_screens_deliveries_and_founde
     chats.edit(conv.id, [{"op": "update", "ref": album, "in_sprint": True}])
     assert chats.board.require(conv.id).draft.find(album).note == "incluído por você"
     await ctx.aclose()
+
+
+async def test_a_lesson_that_a_story_got_and_then_finished_a_task_with_counts_as_helped(
+    factory: Factory,  # noqa: F811
+):
+    """Phase 20's open counter: the notebook counted how often a lesson was used, never whether
+    it helped (plano pós-SP-022, onda 4)."""
+    from loompa.lessons import Notebook, helped, touch_precedents
+
+    ctx = make_ctx(factory, dry_run=True)
+    hit = SimpleNamespace(chunk=SimpleNamespace(doc_id="lesson/L-001"))
+    touch_precedents(ctx, [hit], "S-1")
+    touch_precedents(ctx, [hit], "S-2")
+    ctx.emit("worker.task_finished", story_id="S-1", task=1, outcome="finished")
+    ctx.emit("worker.task_finished", story_id="S-1", task=2, outcome="finished")
+    ctx.emit("worker.task_finished", story_id="S-2", task=1, outcome="unfinished")
+    assert helped(ctx.store, ctx.slug) == {"L-001": 1}
+    assert Notebook(ctx).facts() == "- (none yet)"  # no active lesson: nothing to show
+    await ctx.aclose()

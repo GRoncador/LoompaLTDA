@@ -307,6 +307,7 @@ class Notebook:
             "fechamento de sprint. O registro do que foi anotado fica em `learnings.md`.",
             "",
         ]
+        helped_by = helped(self.store, self.slug)
         for row in self.active():
             lines += [
                 f"## {row['id']}",
@@ -314,7 +315,8 @@ class Notebook:
                 "",
                 f"- Evidência: {', '.join(row['evidence'])}",
                 f"- Código: {', '.join(row['scope']) or '—'}",
-                f"- Usada em {row['used']} histórias; {len(row['repeat_sprints'])} sprint(s) em que voltou",
+                f"- Usada {row['used']} vezes; ajudou {helped_by.get(row['id'], 0)} história(s) a "
+                f"terminar uma tarefa; {len(row['repeat_sprints'])} sprint(s) em que voltou",
                 "",
             ]
         path = self.ctx.factory.paths.loompa / "lessons.md"
@@ -326,15 +328,44 @@ class Notebook:
         rows = self.active()
         if not rows:
             return "- (none yet)"
+        helped_by = helped(self.store, self.slug)
         return "\n".join(
             f'- {r["id"]}: "{r["text"]}" · evidence {", ".join(r["evidence"])} · scope '
-            f"{', '.join(r['scope']) or '—'} · used {r['used']}x · repeated in "
+            f"{', '.join(r['scope']) or '—'} · used {r['used']}x · helped "
+            f"{helped_by.get(r['id'], 0)} stories finish a task · repeated in "
             f"{len(r['repeat_sprints'])} sprint(s)"
             for r in rows
         )
 
 
-def touch_precedents(ctx: EngineContext, hits: Iterable[Any]) -> None:
-    """Count the lessons a prompt just received (the counter the notebook's sweep reads)."""
+USED = "lesson.used"
+
+
+def touch_precedents(ctx: EngineContext, hits: Iterable[Any], story_id: str | None = None) -> None:
+    """Count the lessons a prompt just received (the counter the notebook's sweep reads), and
+    record which story got them, for `helped`."""
     doc_ids = [getattr(getattr(h, "chunk", None), "doc_id", "") for h in hits]
     Notebook(ctx).touch_hits(doc_ids)
+    lessons = sorted({d.removeprefix("lesson/") for d in doc_ids if d.startswith("lesson/")})
+    if lessons and story_id:
+        ctx.emit(USED, story_id=story_id, lessons=lessons)
+
+
+def helped(store: Any, factory: str) -> dict[str, int]:
+    """Per lesson, the stories that got it as precedent and then finished a task: the lesson
+    was cited and the work went on (the notebook's "ajudou", ADR-0064). Counted from events, so
+    nothing needs migrating: a story counts once per lesson."""
+    used: dict[str, set[str]] = {}  # story -> lessons it got so far
+    out: dict[str, set[str]] = {}
+    events = [
+        *store.events_of_type(factory, USED, limit=20_000),
+        *store.events_of_type(factory, "worker.task_finished", limit=20_000),
+    ]
+    for e in sorted(events, key=lambda e: int(e.get("id") or 0)):
+        story = e.get("story_id") or ""
+        if e["type"] == USED:
+            used.setdefault(story, set()).update(e["payload"].get("lessons") or [])
+        elif e["payload"].get("outcome") == "finished":
+            for lesson in used.get(story, ()):
+                out.setdefault(lesson, set()).add(story)
+    return {lesson: len(stories) for lesson, stories in out.items()}
