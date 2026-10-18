@@ -419,3 +419,19 @@ mão; se não houver caminho, é achado.
 | 26 | **Alta** | Reunião de sprint (`/atual`) não troca dependência nem aposenta card do sprint em andamento: o único caminho para encerrar a duplicata `SF-021` foi tirar também a `SF-022` | `src/loompa/conversations.py`, `src/loompa/agents/conversation.py`, `src/loompa/cli/chat.py` | `/aposentar` também no modo `/atual` (cancela com motivo e repassa os dependentes para outra base informada) e `/depende SF-022 SF-023` para trocar a base. |
 | 27 | **Média** | `loompa chat` no terminal recusa `/aplicar` dizendo que a esteira roda, com a esteira do painel já pausada | `src/loompa/cli/chat.py` (checagem do lock) | Ler o estado `engine.paused` do painel (último evento `engine.paused` sem `engine.started` depois) e permitir o `/aplicar` quando pausado. |
 | 28 | **Média** | Relatório do sprint diz que a SF-021 foi "recomeçada como SF-023" e aponta como mais cara uma história de US$ 0,57 (a SF-021 custou US$ 1,21) | `src/loompa/reports` / texto do Master sobre o sprint | Dar ao modelo a história mais cara já calculada em código e as relações reais (restart × unfold); conferir no código os ids/valores citados. |
+
+## 5. Plano aplicado e próximo passo (18/10)
+
+Todas as correções estão na **ADR-0063** (`docs/adr/0063-what-sp021-taught-about-tiers-chains-and-course-correction.md`),
+commits `3546cac..46e7458` em `dev`; suíte completa 1239 passed. Seção da ADR por achado:
+§1 = 25 · §2 = 21, 29 · §3 = 17 · §4 = 26, 27 · §5 = 22, 23 · §6 = 24 (revisto) · §7 = 10, 11 ·
+§8 = 12, 13, 14 · §9 = 15, 16, 20 · §10 = 1-9, 18, 19, 28. Ficou de fora só o "um arquivo do
+projeto" nas notas do grooming do PO (parte do 9).
+
+- **[falha 29 — CRÍTICA, causa raiz da 21]** `parked_before_review` tratava a nota do portão do
+  plano (que também lista `unmerged`) como "construída e esperando o aceite". A `SF-021`, parada no
+  portão sem ter construído nada, virou base "pronta" para a `SF-022`, que planejou numa branch
+  vazia, não achou o Diário e pediu a "base SF-021" como card novo.
+
+Próximo: SP-022 de validação (documento `docs/acompanhamento-sp022-tamagotchi.md`), com o painel
+reiniciado no código novo. O que conferir em cada rota está listado lá.

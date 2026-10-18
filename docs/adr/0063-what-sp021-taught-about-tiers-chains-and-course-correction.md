@@ -1,6 +1,6 @@
 # ADR-0063: What SP-021 taught — tiers on complex stories, chains, duplicates and course correction
 
-Date: 2026-10-18 · Status: accepted, being built on `dev` (status per section below). Amends
+Date: 2026-10-18 · Status: accepted, built on `dev` (3546cac..46e7458). Amends
 ADR-0053 (task tiers), ADR-0021/0027 (chains and the plan gate), ADR-0061 §6 (inherited screens),
 ADR-0062 §3 (prerequisites from the plan).
 
@@ -52,17 +52,85 @@ SF-023: the meeting only allowed taking both out.
 - `own_request_text` cuts the brainstorm context ("Other cards of the same brainstorm", "The
   whole brainstorm's direction") before any id is read for inheritance or cited screens.
 
-### §4 to §n — the remaining findings
+### §4 Course correction in the running sprint (findings 26, 27) — built, `7db9b06`
 
-Planned in the order below; each section is filled when built (commit next to it). Severity
-from the follow-up table.
+- `/aposentar` works on a card of the running sprint (`/atual`): it leaves the sprint and is
+  cancelled on apply, with its reason as the outcome.
+- `/depende S-003 S-001` changes a card's base (no card: depends on none). The re-pointing already
+  existed for a model turn in `/atual`, but no command or message said so; the refusal now names
+  the way out (*"…ou mude a base com /depende SF-022 <outro card>"*).
+- The terminal applies a running-sprint change when the engine holding the lock is paused (the
+  last `engine.paused` after any `engine.pausing/resumed/started`), as the panel already did.
 
-| § | Findings | What | Status |
-| --- | --- | --- | --- |
-| 4 | 26, 27 | Course correction in the running sprint: `/aposentar` in `/atual` mode, `/depende` to change a story's base; the terminal sees the panel's pause | planned |
-| 5 | 22, 23 | Plan rules that contradict (sibling lists in `specs/` × no copies of factory records); closed-set tests planned as deliberate edits up front | planned |
-| 6 | 24 | Inspector `FAIL` with no findings is not a rework round | planned |
-| 7 | 10, 11 | Chain specs in order (B's spec after A's); a card the PO filed as `code` keeps its kind | planned |
-| 8 | 12, 13, 14 | Metrics research reads the review's feedback; no false "web unavailable"; follow-ups replaced, not added, on round 2; sender is the real author | planned |
-| 9 | 15, 16, 20 | No stale-reference false positive on web platform APIs; Compliance gets FACT/REGRESSION rules, `personal` only for real personal data, and its return does not spend the PO's round; no criteria about code comments | planned |
-| 10 | 1, 2, 3, 4, 5, 6, 7, 8, 9, 18, 19, 28 | Brainstorm/meeting/founder text: host not self-consulted, labels, cut opinions, false "sources dropped", epics in context and linked, phase block, Rich brackets, `/incluir` intent, groom vs. propose turns, counts, CSS names in questions, approved screens' HTML in the brief, the sprint report's facts | planned |
+### §5 Plan rules that fought each other; whole-list tests (findings 22, 23) — built, `09f1e82` + previous commit
+
+- `registries_left_out` ignores `.md`/`.txt` documents and old story records under `specs/`
+  (`_STORY_SEGMENT` now matches `SF-`, `SB-`… too). They are documentation, and the records rule
+  refuses writing them.
+- New `closed_sets_left_out` (rule `closed_set`): a plan that adds a new id or key to a product
+  file while a test outside `files` compares that file's whole list (≥3 values, ≥80% of them in
+  the file) must add the test to `files` and plan the edit. The edit then happens as a planned
+  task, and nobody finds the test broken halfway and stops to ask the founder.
+
+### §6 Inspector FAIL with no findings (finding 24) — revised, `f321b45`
+
+Not a bug: the FAIL came from failing criteria, which `inspector.verdict` did not count. The event
+now carries `failed_criteria` and `tooling_ok`.
+
+### §7 Chains in order; the PO's kind kept (findings 10, 11) — built, `bda12e1`
+
+- `waits_for_base_spec`: a story that has not started its spec waits while a story it depends on
+  has not had its spec approved; the scheduler skips it until then. It costs some parallelism in
+  the spec phase. In exchange, `_built_on` hands the base's contract over before the dependent
+  writes its own.
+- `Backlog.add_item` records the kind the Product Owner filed in `po_triage`, so intake keeps a
+  `code` card as `code` (only `triage` recorded it before).
+
+### §8 Metrics research (findings 12, 13, 14) — built, `908d334`
+
+The Metrics Loompa uses the Analyst's brief, review feedback included. Company documents count
+as sources with or without `.loompa/`. A rewrite replaces the earlier follow-ups. The report no
+longer says "the web was unavailable", the message is signed by its real author, and it has room
+for whole sentences.
+
+### §9 Compliance and spec rules (findings 15, 16, 20) — built, `f1e617c`
+
+- Compliance first decides whether the spec handles personal data at all (anonymous device-only
+  state is not), never asks for a legal basis to delete, and gets `FACT_RULE` and
+  `REGRESSION_RULE`. The rewrite it asks for gets a fresh Product Owner review
+  (`spec_review_rounds` reset).
+- `stale_references` skips the web platform's globals (`navigator.`, `window.`, `Intl.`…).
+- `OBSERVABLE_RULE` for the spec writer and the PO's review: no criterion about code comments,
+  commit messages or test titles.
+
+### §10 Brainstorm, meeting and founder text (findings 1-9, 18, 19, 28) — built, `d673fe0`, `38afd8d`, `521f36f`, `f8ad203`
+
+- The brainstorm host (Product Manager) is left out of its own roster and is named as the host in
+  `CONSULT_SYSTEM`; the CLI says "o Product Manager".
+- Opinion fields lose a repeated label, `cost`/`benefit` go to 1400 chars and the opinion to 4000.
+  Internal ids (`SB-005`, `ADR-0007`) no longer count as "dropped sources".
+- The phase's epics (`Lifecycle.brief`) reach the brainstorm turn and the PO's split, and
+  `SPLIT_SYSTEM` asks for the epic's exact name. A personal product with epics shows the phase
+  block, and epic metrics are cut at 300 chars.
+- Help text is escaped for Rich.
+- `DraftItem.founder_pick`: the founder's `/incluir`/`/excluir` survives the PO's proposal. The
+  PO's own turns render as "You (Product Owner Loompa)". The reply's "Sprint com N cards" is
+  rewritten from the draft.
+- UX questions: a rule in `QUESTIONS_SYSTEM`, plus `_plain` strips CSS variables and selectors
+  before the inbox.
+- `cited_screens_brief` lists the approved screens' elements with ids and their visible words.
+- The sprint summary's facts name the costliest and the longest story and say a cited id is
+  not a restart.
+
+Not done: finding 9's "um arquivo do projeto" in the PO's grooming notes (`_plain_rewrite`
+exists only in the brainstorm). Low severity, left for the next review.
+
+## Consequences
+
+- Complex stories cost more per call (tier 1 for plan, plan review, spec review, amend,
+  preflight), and should need fewer rounds. The next sprint (SP-022) checks it: compare
+  `llm.call` by role × tier and rounds per COMPLEX story against SP-021.
+- A dependent's spec starts later; total sprint time may grow a little in the spec phase.
+- The panel's settings screen no longer pins a task to its default tier; pinning tier 2 against
+  the complexity rule is no longer possible from the screen (choose another tier, or edit the
+  config by hand).
