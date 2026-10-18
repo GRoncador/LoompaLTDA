@@ -107,3 +107,10 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   apaga o sentido quando o arquivo é o assunto. Proposta para a próxima revisão: o prompt de quem
   escreve ao fundador nomeia o arquivo pelo papel ("o arquivo de vínculo do domínio") antes de a
   reescrita genérica entrar.
+- `SR-005` (pets adultos): resposta certa e útil. Dá para calcular por aparelho; não dá para somar
+  os 40 testadores, porque não há backend. Aprovada. **[acerto, §8]** O remetente é o Metrics
+  Loompa e não aparece "busca na web indisponível". **[falha 42 — média]** As duas revisões do
+  relatório o recusaram, e a 2ª veio *pior* que a 1ª (sem apoio 2 → 7, faltando 2 → 4). A
+  reescrita não convergiu, e o relatório chegou ao fundador pelo teto de rodadas. Falta conferir
+  se a 2ª versão leu a crítica da 1ª (o `_brief` deveria levá-la, §8). Fica para a revisão.
+  `#resumo-fundador` (um seletor) passou pelo audit no texto ao fundador.
