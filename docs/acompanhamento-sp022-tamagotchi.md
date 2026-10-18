@@ -164,3 +164,8 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   - Fica para a revisão: uma tela aprovada com problemas deveria entrar como *referência* (cores,
     conteúdo) mesmo sem virar contrato, e a orientação do fundador num ajuste de telas tem de
     chegar ao UX.
+- `SB-009` (contraste, Kaizen UX-1): uma cor (`--color-accent` #8BAC0F → #2C6E31). O token só é
+  usado pelo aviso de fome, e o LCD tem constante própria (conferido na `main`). Aprovada.
+  **[falha 47 — baixa, custo]** Foram 385 linhas de teste para trocar uma cor. A suíte do produto
+  passa de 1559 testes. A proporção de testes (ADR-0030) não freia testes que comparam a página
+  inteira antes e depois.
