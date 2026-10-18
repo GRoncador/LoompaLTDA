@@ -939,8 +939,7 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
         gates.record_outcomes(ctx, state.story_id, "plan", before, report.problems)
     refusing, notes = gates.split(ctx.store, ctx.slug, "plan", report.problems)
     if notes:
-        report.problems = refusing
-        report.warnings += notes
+        report = replace(report, problems=refusing, warnings=[*report.warnings, *notes])
     ctx.emit(
         "plan.checked",
         story_id=state.story_id,

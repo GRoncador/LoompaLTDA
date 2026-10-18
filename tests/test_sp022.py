@@ -1,0 +1,42 @@
+"""Tamagotchi SP-022 (18/10): what the validation sprint of ADR-0063 found in the factory."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from loompa import gates
+from loompa.agents.dryrun import dry_run_script, role_of
+from loompa.engine import Scheduler
+from loompa.factory import Factory
+from loompa.llm import Message
+from test_engine import factory, make_ctx, seed_story  # noqa: F401
+
+
+async def test_a_demoted_plan_rule_turns_into_a_note_without_crashing_the_review(
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """SF-022 stopped in plan_review four times: the report is frozen, and the first plan problem
+    of a demoted rule (ADR-0061) was written onto it."""
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "architect":
+            plan = json.loads(dry_run_script(model, messages, tools))
+            plan["tasks"] = [*plan.get("tasks", []), "Ajustar app/antigo.py"]
+            return json.dumps(plan)
+        return dry_run_script(model, messages, tools)
+
+    monkeypatch.setattr(gates, "demoted", lambda store, factory, gate: {"missing_file"})
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Consertar a versão principal")
+    await Scheduler(ctx).run()
+    events = [e for e in ctx.store.events_since(0, limit=10_000) if e["story_id"] == sid]
+    assert not [e for e in events if e["type"] == "story.error"]
+    checked = [e for e in events if e["type"] == "plan.checked"]
+    assert checked and not any(
+        "not in the repository" in p for e in checked for p in e["payload"]["problems"]
+    )
+    await ctx.aclose()
