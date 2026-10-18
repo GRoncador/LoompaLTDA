@@ -275,3 +275,38 @@ def test_the_panel_lists_demoted_checks_and_puts_one_back(client):  # noqa: F811
     base = "/api/factories/demo-hq"
     assert client.get(f"{base}/gates/demoted").json() == []
     assert client.post(f"{base}/gates/plan/reuse/restore").status_code == 404
+
+
+def test_a_story_back_from_the_backlog_starts_on_the_main_branch(factory: Factory):  # noqa: F811
+    """Finding 43, the rest (SF-022): back in a new sprint, the story kept SF-021's `built_on`,
+    its integration and its clean worktree of two days before; `gone_under` would have refused
+    its delivery at the end."""
+    from loompa.agents.product_owner import ProductOwnerAgent
+    from loompa.dependencies import BUILT_ON_KEY, INTEGRATION_KEY
+    from loompa.engine.graph import _ensure_worktree
+    from loompa.engine.state import Stage, StoryState
+    from test_engine import load_state
+
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    sid = po.add_item("Apagar contagens").story_id
+    old = ctx.worktrees.create(sid)
+    state = StoryState.from_row(ctx.store.get_story(sid))
+    state.extra.update({BUILT_ON_KEY: "SF-021", INTEGRATION_KEY: {"branch": "x", "deps": []}})
+    state.worktree, state.branch = str(old.path), old.branch
+    ctx.store.update_story(sid, state=state.model_dump(mode="json"))
+    assert po.admit(sid)
+    state = load_state(ctx, sid)
+    assert BUILT_ON_KEY not in state.extra and INTEGRATION_KEY not in state.extra
+    assert ctx.worktrees.get(sid) is None and not state.worktree
+    wt = _ensure_worktree(ctx, state)
+    assert wt.base == ctx.worktrees.default_branch()
+    # with commits of its own it starts over as a copy, and the original keeps its history
+    other = po.add_item("Trocar a cor").story_id
+    state = StoryState.from_row(ctx.store.get_story(other))
+    state.commits = ["abc1234"]
+    ctx.store.update_story(other, state=state.model_dump(mode="json"))
+    assert po.admit(other)
+    assert ctx.store.get_story(other)["stage"] == Stage.CANCELLED
+    copy = ctx.store.get_story(f"{other}B")
+    assert copy is not None and copy["stage"] == Stage.SPEC

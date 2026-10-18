@@ -463,6 +463,23 @@ class Backlog:
         if row["stage"] != Stage.BACKLOG:
             return False
         state = StoryState.from_row(row)
+        if state.commits:
+            # work of its own on a base of another day: it starts over as a copy, and the
+            # original keeps what it ran and spent (the founder's rule, ADR-0064 §5)
+            from loompa.sprints import SprintBoard
+
+            new_id = self.restart_as_copy(
+                story_id,
+                "Recomeçada ao voltar a um sprint: o trabalho anterior ficou sobre uma base antiga.",
+            )
+            board = SprintBoard(self.ctx.store, self.ctx.slug)
+            sprint = board.sprint_of(story_id)
+            if sprint is not None and new_id not in sprint.story_ids:
+                # a sprint being started is not active yet: the copy joins it all the same
+                sprint.story_ids.append(new_id)
+                self.ctx.store.put_sprint(sprint.model_dump())
+            return self.admit(new_id)
+        self._forget_old_base(state)
         state.stage = Stage.SPEC  # the kanban leaves the backlog; intake still classifies it
         state.phase = "intake"
         self.ctx.store.update_story(
@@ -474,6 +491,23 @@ class Backlog:
         self.ctx.emit("story.stage", story_id=story_id, stage=state.stage.value, node="admit")
         self.ctx.emit("story.promoted", story_id=story_id, agent=self.agent)
         return True
+
+    def _forget_old_base(self, state: StoryState) -> None:
+        """A card back from the backlog with no work of its own starts on today's base: the
+        delivery it was built on, its integration branch, the gate's wait and its clean worktree
+        are of the sprint it left. tamagotchi SF-022 (SP-022, finding 43) came back with SF-021's
+        `built_on`, a retired duplicate, whose 546 lines a sync then brought into its branch."""
+        from loompa.dependencies import BUILT_ON_KEY, INTEGRATION_KEY, WAIT_KEY
+
+        for key in (BUILT_ON_KEY, INTEGRATION_KEY, WAIT_KEY, "baseline"):
+            state.extra.pop(key, None)
+        worktrees = getattr(self.ctx, "worktrees", None)
+        wt = worktrees.get(state.story_id) if worktrees is not None else None
+        if wt is not None and not worktrees.status(wt):
+            worktrees.remove(state.story_id)
+            state.worktree = ""
+            state.branch = ""
+            self.ctx.emit("worktree.discarded", story_id=state.story_id, reason="readmitted")
 
     @staticmethod
     def _clamp(priority: int) -> int:
