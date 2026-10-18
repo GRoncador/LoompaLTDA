@@ -173,3 +173,7 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   itens), layout de celular legível, "Obtidos: 2 de 9" e "Voltar". Aprovado. Com a orientação
   descrita em texto, o UX acertou. Foram três rodadas de telas onde uma bastaria, se a SX-002
   tivesse servido de referência (falha 46).
+- **[acerto, §1]** A `S-073` foi promovida a COMPLEX no plano. Depois disso: Architect em tier 1
+  (5 chamadas), revisão do plano do PO em tier 1, e as tarefas do Worker em tier 2 (cada uma pela
+  sua complexidade). As chamadas anteriores à promoção ficaram no tier 2, sem refazer. É a regra
+  do fundador funcionando ao vivo.
