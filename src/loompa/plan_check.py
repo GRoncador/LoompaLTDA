@@ -330,7 +330,7 @@ _FACTORY_PATH = re.compile(r"(?<![\w/.-])\.loompa/[\w./-]*")
 _FACTORY_ANY = re.compile(r"(?<![\w/.-])\.loompa(?:/[\w./-]*)?(?![\w-])")
 # a product path named after a story: the factory's records copied into the product
 # (tamagotchi: specs/S-068/tasks.md, specs/S-070/tasks.md, five of them, a Worker task each)
-_STORY_SEGMENT = re.compile(r"(?:^|/)S-\d+[A-Z]?(?:/|$)")
+_STORY_SEGMENT = re.compile(r"(?:^|/)S[FBRXD]?-\d+[A-Z]?(?:/|$)")
 _RECORD_NAMES = ("spec.md", "plan.md", "tasks.md")
 # A clause that names a record without using it: the read being removed ("remover o it que lia
 # .loompa/specs/S-077/plan.md"), the copy that leaves it out ("cópia sem .loompa/", "excluindo
@@ -531,6 +531,11 @@ def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[
             continue
         for path in tracked:
             if path in fence or path.startswith((".loompa/", "node_modules/")) or path in siblings:
+                continue
+            # a document that lists modules is not a registry the code reads, and the copies of
+            # old stories' records under specs/ are refused by `factory_records_in_tasks`: asking
+            # for them made SP-021's plans bounce between the two rules (ADR-0063 §5)
+            if path.endswith((".md", ".txt")) or _STORY_SEGMENT.search(path):
                 continue
             if path not in texts:
                 f = root / path

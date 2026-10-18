@@ -190,11 +190,15 @@ def test_a_new_module_brings_the_files_that_list_its_siblings_into_the_plan(tmp_
             "tests/sw_pwa.test.js": "const ESPERADOS = ["
             + ",".join(f"'./src/{m}.js'" for m in mods)
             + "];",
+            # documents that list the modules are not registries (ADR-0063 §5, SP-021)
+            "specs/S-068/baseline_metricas.md": "\n".join(f"- src/{m}.js" for m in mods),
+            "docs/modulos.md": "\n".join(f"- src/{m}.js" for m in mods),
         },
     )
     task = "Criar src/abertura.js com os quadros da abertura e o teste tests/abertura.test.js"
     problems = registries_left_out(tmp_path, [task], ["src/abertura.js", "tests/abertura.test.js"])
     assert any("sw.js" in p for p in problems) and any("sw_pwa.test.js" in p for p in problems)
+    assert not any(".md" in p for p in problems)
     files = ["src/abertura.js", "sw.js", "tests/sw_pwa.test.js"]
     assert registries_left_out(tmp_path, [task], files) == []
 
