@@ -310,3 +310,24 @@ def test_a_story_back_from_the_backlog_starts_on_the_main_branch(factory: Factor
     assert ctx.store.get_story(other)["stage"] == Stage.CANCELLED
     copy = ctx.store.get_story(f"{other}B")
     assert copy is not None and copy["stage"] == Stage.SPEC
+
+
+def test_a_sprint_restart_runs_while_the_panel_has_the_engine_paused(factory: Factory):  # noqa: F811
+    """Finding 44: `loompa sprint restart` refused with "the engine is running" with the panel
+    paused; the meeting already let it through (ADR-0063 §4)."""
+    from loompa.cli.ops import running_engine
+    from loompa.engine.lock import EngineLock
+
+    ctx = make_ctx(factory)
+    lock = EngineLock(factory.paths.loompa / "engine.lock")
+    lock.acquire()
+    try:
+        ctx.emit("engine.started")
+        assert running_engine(factory)
+        ctx.emit("engine.paused")
+        assert running_engine(factory) is None
+        ctx.emit("engine.resumed")
+        assert running_engine(factory)
+    finally:
+        lock.release()
+        ctx.close()

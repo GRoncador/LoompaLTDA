@@ -307,6 +307,21 @@ def sprint_add(
     store.close()
 
 
+def running_engine(f: Factory) -> str | None:
+    """The process of an engine that holds the lock and is not paused: a restart would race it.
+    Paused from the panel, the restart may run, as the meeting does (SP-022, finding 44)."""
+    from loompa.agents.master import engine_paused
+
+    holder = EngineLock(f.paths.loompa / "engine.lock").holder()
+    if not holder or not f.paths.state_db.is_file():
+        return holder
+    store = Store(f.paths.state_db)
+    try:
+        return None if engine_paused(store, f.slug) else holder
+    finally:
+        store.close()
+
+
 @sprint_app.command("restart")
 def sprint_restart(
     ids: list[str] = typer.Argument(
@@ -322,9 +337,12 @@ def sprint_restart(
     encerrada com o histórico e uma cópia (S-061 → S-061B) recomeça; se não, a mesma volta ao
     início."""
     f = resolve_factory(factory)
-    holder = EngineLock(f.paths.loompa / "engine.lock").holder()
+    holder = running_engine(f)
     if holder:
-        console.print(f"[red]✘[/red] a esteira está rodando (processo {holder}); pare-a antes.")
+        console.print(
+            f"[red]✘[/red] a esteira está rodando (processo {holder}); pause-a no painel ou "
+            "pare-a antes."
+        )
         raise typer.Exit(1)
     ctx = build_context(f)
 
