@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import type { FactoryFinding, FactoryScan } from "../types";
+import type { DemotedGate, FactoryFinding, FactoryScan } from "../types";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 
@@ -58,6 +58,7 @@ export default function FactoryModal({ slug, onClose, onOpenSprint, onOpenStory 
       </div>
       {note && <p className="mt-2 text-xs text-emerald-300">{note}</p>}
       {err && <p className="mt-2 text-xs text-red-300">{err}</p>}
+      <DemotedGates slug={slug} />
       <ul className="mt-3 space-y-2">
         {findings === null && <li className="text-xs text-slate-500">carregando…</li>}
         {findings?.length === 0 && <li className="text-xs text-slate-500">Nenhum achado {status === "open" ? "aberto" : ""}. A próxima varredura roda quando um sprint fechar.</li>}
@@ -135,5 +136,39 @@ function FindingCard({ f, slug, onChanged, onOpenSprint, onOpenStory }: {
         </div>
       )}
     </li>
+  );
+}
+
+const GATE: Record<string, string> = { spec: "da spec", plan: "do plano" };
+const RULE: Record<string, string> = {
+  cut: "texto cortado", edge_uncovered: "caso de borda sem critério", stale_name: "nome que não existe mais",
+  library: "biblioteca não declarada", missing_file: "arquivo que não existe", reuse: "reaproveitar o que já existe",
+};
+
+/** Checks that stopped refusing because their alarms were mostly wrong (ADR-0061). The founder
+ *  can put one back when the evidence was bad (ADR-0064): it refuses again, counting from zero. */
+function DemotedGates({ slug }: { slug: string }) {
+  const [rows, setRows] = useState<DemotedGate[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try { setRows(await api.demotedGates(slug)); setErr(null); } catch (e) { setErr(String(e)); }
+  }, [slug]);
+  useEffect(() => { load(); }, [load]);
+  if (!rows.length && !err) return null;
+  return (
+    <div className="mt-3 rounded-md border border-line/60 bg-raised p-2 text-xs">
+      <div className="font-medium text-slate-100">Checagens que viraram só aviso</div>
+      <p className="text-slate-400">Os alarmes delas foram quase sempre contestados, em histórias diferentes. Se a evidência foi ruim, volte a regra a valer: ela recusa de novo e a contagem recomeça.</p>
+      {err && <p className="mt-1 text-red-300">{err}</p>}
+      <ul className="mt-1 space-y-1">
+        {rows.map((r) => (
+          <li key={`${r.gate}:${r.rule}`} className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-200">Checagem {GATE[r.gate] ?? r.gate}: {RULE[r.rule] ?? r.rule}</span>
+            <span className="text-slate-500">{r.kept} de {r.fired} alarmes contestados, em {r.stories} histórias</span>
+            <button className="btn-ghost ml-auto text-[11px]" onClick={async () => { try { await api.restoreGate(slug, r.gate, r.rule); await load(); } catch (e) { setErr(String(e)); } }}>Voltar a valer</button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

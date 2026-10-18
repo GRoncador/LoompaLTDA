@@ -7,6 +7,15 @@ that reads prose refuses once and lets the writer keep the text with a reason; w
 fixed or kept each problem is recorded (`gate.outcome`), and a rule whose problems are mostly kept
 stops refusing (it still shows as a note) until it is fixed. Checks on facts (a file that does
 not exist, a test file too many, a factory record) are not rules of this kind.
+
+What counts (ADR-0064 §4, tamagotchi SP-022): the `reuse` rule was demoted on four kept alarms,
+all from SF-022 planning on a two-day-old tree, where the tree was wrong and not the rule; and
+`registry` looked perfect (60 fired, 0 kept) because it is obeyed even when it errs. So:
+- each (story, problem) counts once, its last outcome standing, and a rule is demoted only with
+  alarms from `DEMOTE_STORIES` different stories;
+- a task a rule made the plan add that ends unfinished or blocked records `stalled`, which
+  counts as an error although the alarm was obeyed;
+- the founder can put a demoted rule back (`gate.restored`): only outcomes after it count.
 """
 
 from __future__ import annotations
@@ -15,9 +24,13 @@ import re
 from typing import Any
 
 OUTCOME = "gate.outcome"
-# a rule refuses until this many of its alarms were seen and more than this share were kept
+RESTORED = "gate.restored"
+# a rule refuses until this many of its alarms were seen, from this many stories, and more than
+# this share were wrong (kept, or obeyed into a task that stalled)
 DEMOTE_AFTER = 4
+DEMOTE_STORIES = 3
 DEMOTE_SHARE = 0.5
+BORN_KEY = "gate_tasks"  # state.extra: the plan problems fixed, for their tasks' outcome
 
 _SPEC_RULES = (
     ("cut", re.compile(r"^(?:text|sentence) cut off")),
@@ -51,9 +64,10 @@ def rule_of(gate: str, problem: str) -> str:
 
 def record_outcomes(
     ctx: Any, story_id: str, gate: str, before: list[str], after: list[str]
-) -> None:
+) -> list[str]:
     """One `gate.outcome` per problem of the round that refused: fixed (gone from the next
-    version) or kept (still there: the writer disagreed, or could not see how)."""
+    version) or kept (still there: the writer disagreed, or could not see how). Returns the
+    fixed ones."""
     still = set(after)
     for problem in before:
         ctx.emit(
@@ -62,30 +76,108 @@ def record_outcomes(
             gate=gate,
             rule=rule_of(gate, problem),
             kept=problem in still,
+            problem=problem[:300],
+        )
+    return [p for p in before if p not in still]
+
+
+_PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w.-]+\.[a-z]{1,5}\b")
+
+
+def remember_fixed(state: Any, gate: str, fixed: list[str]) -> None:
+    """The problems a plan fixed, with the files they name: a task about those files is one the
+    rule made the plan add."""
+    born = state.extra.setdefault(BORN_KEY, [])
+    for problem in fixed:
+        paths = sorted(set(_PATH.findall(problem)))
+        if paths and not any(b["problem"] == problem[:300] for b in born):
+            rule = rule_of(gate, problem)
+            born.append({"gate": gate, "rule": rule, "problem": problem[:300], "paths": paths})
+
+
+def record_stalled(ctx: Any, state: Any, task_text: str) -> None:
+    """A task a rule made the plan add ended unfinished or blocked: the alarm was obeyed and was
+    still wrong (tamagotchi S-073, SP-022: `registry` sent T2 to add a module to tests that only
+    import it, and the Worker searched 30 times)."""
+    named = set(_PATH.findall(task_text))
+    for b in state.extra.get(BORN_KEY) or []:
+        if b.get("stalled") or not named & set(b.get("paths") or []):
+            continue
+        b["stalled"] = True
+        ctx.emit(
+            OUTCOME,
+            story_id=state.story_id,
+            gate=b["gate"],
+            rule=b["rule"],
+            kept=False,
+            stalled=True,
+            problem=b["problem"],
         )
 
 
-def precision(store: Any, factory: str) -> dict[tuple[str, str], dict[str, int]]:
-    """(gate, rule) -> {"fired": n, "kept": k} over the factory's recorded outcomes."""
-    out: dict[tuple[str, str], dict[str, int]] = {}
-    for e in store.events_of_type(factory, OUTCOME):
+def _restored(store: Any, factory: str) -> dict[tuple[str, str], int]:
+    out: dict[tuple[str, str], int] = {}
+    for e in store.events_of_type(factory, RESTORED):
         p = e["payload"]
-        row = out.setdefault((p.get("gate", ""), p.get("rule", "")), {"fired": 0, "kept": 0})
-        row["fired"] += 1
-        row["kept"] += 1 if p.get("kept") else 0
+        out[(p.get("gate", ""), p.get("rule", ""))] = int(e.get("id") or 0)
     return out
 
 
+def precision(store: Any, factory: str) -> dict[tuple[str, str], dict[str, int]]:
+    """(gate, rule) -> {"fired", "kept", "stories"} over the factory's recorded outcomes since the
+    rule was last restored: each (story, problem) once, by its last outcome; `kept` counts the
+    wrong alarms (kept, or obeyed into a stalled task)."""
+    since = _restored(store, factory)
+    last: dict[tuple[str, str], dict[tuple[str, str], bool]] = {}
+    for n, e in enumerate(store.events_of_type(factory, OUTCOME)):
+        p = e["payload"]
+        key = (p.get("gate", ""), p.get("rule", ""))
+        at = int(e.get("id") or 0)
+        if key in since and at <= since[key]:
+            continue
+        story = str(e.get("story_id") or p.get("story_id") or "")
+        problem = str(p.get("problem") or f"#{at or n}")  # older events: each one counts
+        last.setdefault(key, {})[(story, problem)] = bool(p.get("kept") or p.get("stalled"))
+    return {
+        key: {
+            "fired": len(seen),
+            "kept": sum(seen.values()),
+            "stories": len({story for story, _ in seen}),
+        }
+        for key, seen in last.items()
+    }
+
+
 def demoted(store: Any, factory: str, gate: str) -> set[str]:
-    """The prose rules of `gate` whose alarms were mostly kept: they no longer refuse."""
+    """The prose rules of `gate` whose alarms were mostly wrong, across enough stories: they no
+    longer refuse."""
     return {
         rule
         for (g, rule), row in precision(store, factory).items()
         if g == gate
         and rule in PROSE_RULES
         and row["fired"] >= DEMOTE_AFTER
+        and row["stories"] >= DEMOTE_STORIES
         and row["kept"] / row["fired"] > DEMOTE_SHARE
     }
+
+
+def demoted_rules(store: Any, factory: str) -> list[dict[str, Any]]:
+    """Every demoted rule with its numbers, for the founder's panel."""
+    rows = precision(store, factory)
+    return [
+        {"gate": gate, "rule": rule, **rows[(gate, rule)]}
+        for gate in ("spec", "plan")
+        for rule in sorted(demoted(store, factory, gate))
+    ]
+
+
+def restore(ctx: Any, gate: str, rule: str) -> bool:
+    """The founder puts a demoted rule back: it refuses again and its count starts over."""
+    if rule not in demoted(ctx.store, ctx.slug, gate):
+        return False
+    ctx.emit(RESTORED, gate=gate, rule=rule)
+    return True
 
 
 def split(store: Any, factory: str, gate: str, problems: list[str]) -> tuple[list[str], list[str]]:

@@ -919,6 +919,23 @@ def create_app(
             "vanished": result.vanished,
         }
 
+    @app.get("/api/factories/{slug}/gates/demoted")
+    def gates_demoted(slug: str) -> list[dict[str, Any]]:
+        """The automatic checks that lost the right to refuse (ADR-0061), with their numbers."""
+        from loompa import gates
+
+        ctx = hub.get(slug).ctx
+        return gates.demoted_rules(ctx.store, ctx.slug)
+
+    @app.post("/api/factories/{slug}/gates/{gate}/{rule}/restore")
+    def gates_restore(slug: str, gate: str, rule: str) -> dict[str, Any]:
+        """The founder puts a demoted check back: it refuses again, counting from zero (ADR-0064)."""
+        from loompa import gates
+
+        if not gates.restore(hub.get(slug).ctx, gate, rule):
+            raise HTTPException(404, "essa checagem não está rebaixada")
+        return {"gate": gate, "rule": rule, "restored": True}
+
     @app.get("/api/factories/{slug}/product-findings")
     def product_findings(slug: str) -> list[dict[str, Any]]:
         """What the Kaizen loop caught in the product today (the founder's day), no repeats."""

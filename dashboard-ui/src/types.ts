@@ -528,6 +528,9 @@ export interface FactoryFinding {
   factories: string[]; trend: { factory: string; sprint_id: string | null; at: string; seen: boolean }[];
 }
 
+/** An automatic check whose alarms were mostly wrong, across enough stories: it only notes now. */
+export interface DemotedGate { gate: string; rule: string; fired: number; kept: number; stories: number }
+
 export interface FactoryScan { id: number; factory: string; sprint_id: string | null; window_start: string; window_end: string; found: number; at: string }
 
 /** Today's Kaizen findings about the product, once each (8.4). */

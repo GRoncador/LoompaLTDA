@@ -1,4 +1,4 @@
-import type { AASuggestion, AvailableDTO, FactoryFinding, FactoryScan, ProductFinding } from "./types";
+import type { AASuggestion, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
 import type { TraceDetail, TraceOutline } from "./types";
 import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, PreviewView, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
 import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
@@ -90,6 +90,10 @@ export const api = {
   reopenFinding: (signature: string) => req<{ status: string }>(`/api/factory-health/${encodeURIComponent(signature)}/reopen`, { method: "POST" }),
   scanFactory: (slug: string, sprint_id: string | null = null) =>
     req<{ found: number; new: string[]; back: string[]; confirmed: string[] }>(`/api/factories/${slug}/factory-health/scan`, { method: "POST", body: JSON.stringify({ sprint_id }) }),
+  /** Checks demoted to a note (ADR-0061) and the founder's way to put one back (ADR-0064). */
+  demotedGates: (slug: string) => req<DemotedGate[]>(`/api/factories/${slug}/gates/demoted`),
+  restoreGate: (slug: string, gate: string, rule: string) =>
+    req<{ restored: boolean }>(`/api/factories/${slug}/gates/${gate}/${rule}/restore`, { method: "POST" }),
   productFindings: (slug: string) => req<ProductFinding[]>(`/api/factories/${slug}/product-findings`),
   /** A quick story: the Product Owner files it or opens a review conversation (ADR-0017). */
   createStory: (slug: string, title: string, description: string) =>

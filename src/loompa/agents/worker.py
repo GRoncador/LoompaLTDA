@@ -14,6 +14,7 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 
+from loompa import gates
 from loompa.aci import ACI, run_command, summarize_tests
 from loompa.agents.architect import (
     PATH_REF,
@@ -382,6 +383,9 @@ class WorkerAgent(LoompaAgent):
                     task_item=task,
                 )
                 mark["outcome"] = _outcome(result)
+            if result.blocked_reason or unfinished(result):
+                # a task a plan rule made the plan add, stalled: the rule erred (ADR-0064 §4)
+                gates.record_stalled(self.ctx, state, task.text)
             if result.blocked_reason:
                 self.set_state("BLOCKED", state, detail="aguardando decisão")
                 self._flush_learnings(state, aci)

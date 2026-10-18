@@ -13,6 +13,7 @@ from loompa.agents.dryrun import dry_run_script, role_of
 from loompa.engine import Scheduler
 from loompa.factory import Factory
 from loompa.llm import Message
+from test_dashboard import client  # noqa: F401
 from test_engine import factory, make_ctx, seed_story  # noqa: F401
 
 
@@ -220,3 +221,57 @@ def test_a_task_stopped_without_one_write_is_a_health_finding(tmp_path):
     ]
     (found,) = [f for f in task_limits(window(tmp_path, events)) if f.signal == "worker.no_writes"]
     assert found.stories == ["S-073"] and found.impact == {"calls": 30}
+
+
+class _Events:
+    def __init__(self):
+        self.events: list[dict] = []
+        self.slug = "f"
+        self.store = self
+
+    def emit(self, type_: str, story_id: str | None = None, **payload) -> None:
+        self.events.append(
+            {"id": len(self.events) + 1, "type": type_, "story_id": story_id, "payload": payload}
+        )
+
+    def events_of_type(self, slug, type_, limit=2000):
+        return [e for e in self.events if e["type"] == type_]
+
+
+def test_a_rule_is_demoted_only_on_alarms_from_three_stories_and_the_founder_can_undo_it():
+    """Finding 52: `reuse` was demoted on four kept alarms, all from SF-022 planning on a stale
+    tree; nothing let the founder put it back."""
+    ctx = _Events()
+    alarms = [f"reuse: the plan writes `f{i}` again" for i in range(4)]
+    for _ in range(3):  # the same problems, round after round, count once each
+        gates.record_outcomes(ctx, "SF-022", "plan", alarms, alarms)
+    assert gates.precision(ctx, "f")[("plan", "reuse")] == {"fired": 4, "kept": 4, "stories": 1}
+    assert gates.demoted(ctx, "f", "plan") == set()
+    for story in ("SF-023", "S-073"):
+        gates.record_outcomes(ctx, story, "plan", alarms[:1], alarms[:1])
+    assert gates.demoted(ctx, "f", "plan") == {"reuse"}
+    assert gates.demoted_rules(ctx, "f")[0]["stories"] == 3
+    assert gates.restore(ctx, "plan", "reuse") and gates.demoted(ctx, "f", "plan") == set()
+    assert not gates.restore(ctx, "plan", "reuse")  # not demoted any more
+
+
+def test_a_task_a_rule_made_the_plan_add_that_stalls_counts_against_the_rule():
+    """Finding 52: `registry` looked perfect (60 fired, 0 kept) because it was obeyed even when
+    wrong (S-073's T2, finding 50)."""
+    from loompa.engine.state import StoryState
+
+    ctx = _Events()
+    problem = "the plan adds src/album.js but tests/sw_pwa.test.js lists its siblings"
+    state = StoryState(story_id="S-073", title="Álbum")
+    fixed = gates.record_outcomes(ctx, "S-073", "plan", [problem], [])
+    gates.remember_fixed(state, "plan", fixed)
+    assert gates.precision(ctx, "f")[("plan", "registry")]["kept"] == 0
+    gates.record_stalled(ctx, state, "Somar src/album.js às listas de tests/sw_pwa.test.js")
+    gates.record_stalled(ctx, state, "Somar src/album.js às listas de tests/sw_pwa.test.js")
+    assert gates.precision(ctx, "f")[("plan", "registry")] == {"fired": 1, "kept": 1, "stories": 1}
+
+
+def test_the_panel_lists_demoted_checks_and_puts_one_back(client):  # noqa: F811
+    base = "/api/factories/demo-hq"
+    assert client.get(f"{base}/gates/demoted").json() == []
+    assert client.post(f"{base}/gates/plan/reuse/restore").status_code == 404

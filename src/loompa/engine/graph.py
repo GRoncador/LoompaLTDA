@@ -935,7 +935,8 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
     state.plan_review_rounds += 1
     before = state.extra.pop(PLAN_CHECK_KEY, None)
     if before is not None:
-        gates.record_outcomes(ctx, state.story_id, "plan", before, report.problems)
+        fixed = gates.record_outcomes(ctx, state.story_id, "plan", before, report.problems)
+        gates.remember_fixed(state, "plan", fixed)
     refusing, notes = gates.split(ctx.store, ctx.slug, "plan", report.problems)
     if notes:
         report = replace(report, problems=refusing, warnings=[*report.warnings, *notes])

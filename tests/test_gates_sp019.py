@@ -154,12 +154,12 @@ def test_a_prose_rule_mostly_contested_stops_refusing_and_facts_never_do():
     ctx = SimpleNamespace(emit=emit)
     cut = "sentence cut off in the spec: “…letras A).”; write it whole"
     records = "criterion 2 asks for a factory record (a file under .loompa/ …)"
-    for _ in range(4):
-        gates.record_outcomes(ctx, "S-1", "spec", [cut, records], [cut, records])
+    for story in ("S-1", "S-2", "S-3", "S-4"):  # ADR-0064 §4: across stories
+        gates.record_outcomes(ctx, story, "spec", [cut, records], [cut, records])
     assert gates.demoted(store, "f", "spec") == {"cut"}
     refuse, notes = gates.split(store, "f", "spec", [cut, records])
     assert refuse == [records] and notes == [cut]
-    assert gates.precision(store, "f")[("spec", "cut")] == {"fired": 4, "kept": 4}
+    assert gates.precision(store, "f")[("spec", "cut")] == {"fired": 4, "kept": 4, "stories": 4}
 
 
 def test_factory_health_names_a_check_whose_alarms_are_mostly_kept():
