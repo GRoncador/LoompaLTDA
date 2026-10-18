@@ -326,7 +326,8 @@ class ModelRouter:
 
     # The roles that specify, plan and review a story: on a COMPLEX one, each climbs one tier from
     # its default (ADR-0063 §1). The Worker never climbs for the story: each task follows its own
-    # complexity (worker._task_tier).
+    # complexity (worker._task_tier). The Designer follows its image slots (draft, final, vision),
+    # which have no ladder, and stays out too (Gustavo, 18/10).
     LIFT_ON_COMPLEX = (
         "product",
         "product_owner",
@@ -334,7 +335,6 @@ class ModelRouter:
         "analyst",
         "architect",
         "ux",
-        "designer",
         "compliance",
         "metrics",
         "storyteller",

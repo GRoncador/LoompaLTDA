@@ -386,3 +386,12 @@ def test_a_workers_task_follows_its_own_complexity_not_the_storys():
     assert agent._task_tier(state, hard) == "tier2"
     state.extra["task_attempts"] = {"1": 3, "2": 4}
     assert agent._task_tier(state, simple) == "tier2" and agent._task_tier(state, hard) == "tier1"
+
+
+def test_a_complex_story_does_not_lift_the_designer():
+    """Gustavo, 18/10: the Designer follows its image slots (draft, final, vision); its one text
+    call, writing the pictures' prompts, stays on its default whatever the story's complexity."""
+    from loompa.llm.router import ModelRouter
+
+    assert "designer" not in ModelRouter.LIFT_ON_COMPLEX
+    assert "ux" in ModelRouter.LIFT_ON_COMPLEX and "worker" not in ModelRouter.LIFT_ON_COMPLEX
