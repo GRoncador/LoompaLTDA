@@ -169,3 +169,7 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   **[falha 47 — baixa, custo]** Foram 385 linhas de teste para trocar uma cor. A suíte do produto
   passa de 1559 testes. A proporção de testes (ADR-0030) não freia testes que comparam a página
   inteira antes e depois.
+- `S-073` rodada 3: o Álbum com o conteúdo da `SX-002` (3 espécies, 6 carcaças com cores e anos,
+  itens), layout de celular legível, "Obtidos: 2 de 9" e "Voltar". Aprovado. Com a orientação
+  descrita em texto, o UX acertou. Foram três rodadas de telas onde uma bastaria, se a SX-002
+  tivesse servido de referência (falha 46).
