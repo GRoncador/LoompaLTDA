@@ -247,3 +247,9 @@ Propostas:
   embaixo, largura total). Sobraram detalhes de estilo que o modelo de visão apontou (traço das
   bordas, cor do rótulo do Voltar, estilo do h1) e TEST-2 (25 leituras de texto no teste).
   Aprovada assim; os detalhes não viram card sem o fundador pedir.
+- `SF-026` (contador no Diário): a linha "Álbum 0 de 9" ficou depois de "Dormiu", e a dependência
+  da `S-073` foi respeitada (a SF-026 esperou o retrabalho da base). Inspector PASS com rechecagem.
+  Aprovada. Observações:
+  - **[falha 53 — baixa]** O achado UX comparou contra a rota `/desenho-diario-pet.html` da
+    `SX-001` herdada, um arquivo de desenho que não existe no produto. É um falso desvio.
+  - Foram 405 linhas de teste para 53 de produto (TEST-1, mais de 5x), outra vez a falha 47.
