@@ -59,3 +59,26 @@ async def test_a_leftover_worktree_catches_up_with_the_base_before_the_story_wor
     wt = _ensure_worktree(ctx, StoryState(story_id="S-002", title="Apagar contagens"))
     assert (wt.path / "diario.js").is_file()
     await ctx.aclose()
+
+
+def test_a_test_that_imports_the_modules_is_not_a_list_of_them(tmp_path):
+    """S-073 (18/10): four tests were "lists of siblings" for src/album.js because they import
+    src/casca.js, src/abertura.js and src/diario.js; the Worker hunted for the lists for 8 min."""
+    from loompa.plan_check import registries_left_out
+    from test_gates_sp019 import _repo
+
+    mods = ["abertura", "casca", "diario"]
+    imports = "\n".join(f"import {{ x{i} }} from '../src/{m}.js';" for i, m in enumerate(mods))
+    multi = "import {\n  a,\n  b,\n} from '../src/casca.js';\n"
+    _repo(
+        tmp_path,
+        {
+            **{f"src/{m}.js": "export {}" for m in mods},
+            "tests/abertura.test.js": imports + "\nit('x', () => {});\n",
+            "tests/multi.test.js": multi + imports,
+            "sw.js": "const ARQUIVOS = [" + ",".join(f"'./src/{m}.js'" for m in mods) + "];",
+        },
+    )
+    task = "Criar src/album.js com o catálogo e o teste tests/album.test.js"
+    problems = registries_left_out(tmp_path, [task], ["src/album.js", "tests/album.test.js"])
+    assert len(problems) == 1 and ", and sw.js lists" in problems[0]

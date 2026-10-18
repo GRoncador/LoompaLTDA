@@ -492,6 +492,16 @@ _LISTED = (".js", ".mjs", ".ts", ".tsx", ".jsx", ".py", ".html", ".css", ".svg",
 REGISTRY_MIN_SIBLINGS = 3
 
 
+# a file that imports several modules uses them; it does not list them for anyone to keep in
+# step: tamagotchi S-073 (18/10) was told to add src/album.js to "the sibling lists" of four tests
+# whose only mentions were their imports, and the Worker searched for the lists for 8 minutes
+_IMPORT_LINE = re.compile(
+    r"^[ \t]*(?:import\b|\}?\s*from\s+['\"]|from\s+\S+\s+import\b|export\b[^\n]*\bfrom\b"
+    r"|[^\n]*\brequire\()[^\n]*$",
+    re.M,
+)
+
+
 def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[str]:
     """A plan that creates a file in a folder whose files some other file lists one by one (the
     pages a service worker keeps offline, a bundle's entries, an index of modules) and leaves
@@ -540,10 +550,11 @@ def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[
             if path not in texts:
                 f = root / path
                 try:
-                    texts[path] = (
+                    texts[path] = _IMPORT_LINE.sub(
+                        "",
                         f.read_text(encoding="utf-8", errors="ignore")
                         if f.stat().st_size < 400_000
-                        else ""
+                        else "",
                     )
                 except OSError:
                     texts[path] = ""
