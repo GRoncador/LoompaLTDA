@@ -299,3 +299,44 @@ def test_the_per_story_cap_comes_back_from_the_budget_tab(tmp_path: Path):
     apply_settings(tmp_path, cfg, SettingsPatch(budget=BudgetPatch(story_cap_usd=2.5)))
     assert cfg.budget.story_cap_usd == 2.5
     assert describe_settings(cfg, Secrets())["budget"]["story_cap_usd"] == 2.5
+
+
+def test_a_saved_task_tier_equal_to_the_default_keeps_the_complexity_rule(tmp_path):
+    """ADR-0063 §1: the settings screen saved every task with its current tier, and
+    `architect.plan: tier2` in config.yaml froze planning of COMPLEX stories on tier 2
+    (tamagotchi SP-021). An old config is cleaned on load and a value equal to the default is
+    not a choice."""
+    import yaml
+
+    from loompa.config.settings import SettingsPatch, apply_settings
+    from loompa.config.store import load_config
+
+    (tmp_path / ".loompa").mkdir()
+    old = {
+        "revision": 7,
+        "models": {
+            "role_tasks": {
+                "architect.plan": "tier2",
+                "product_owner.plan_review": "tier2",
+                "product_owner.spec_review": "tier2",
+                "deployer.summary": "tier3",
+            }
+        },
+    }
+    (tmp_path / ".loompa" / "config.yaml").write_text(yaml.safe_dump(old), encoding="utf-8")
+    m = load_config(tmp_path).models
+    assert m.role_tasks == {"deployer.summary": "tier3"}
+    for key in ("architect.plan", "product_owner.plan_review", "product_owner.spec_review"):
+        role = key.split(".")[0]
+        assert m.task_tier(role, key, "COMPLEX") == "tier1"
+        assert m.task_tier(role, key, "STANDARD") == "tier2"
+    for key in ("architect.amend", "architect.preflight"):
+        assert m.task_tier("architect", key, "COMPLEX") == "tier1"
+    m.role_tasks["architect.plan"] = "tier2"  # written by hand: still not a choice
+    assert m.task_tier("architect", "architect.plan", "COMPLEX") == "tier1"
+
+    cfg = load_config(tmp_path)
+    apply_settings(
+        tmp_path, cfg, SettingsPatch(role_tasks={"architect.plan": "tier2", "master.classify": "tier1"})
+    )
+    assert cfg.models.role_tasks == {"deployer.summary": "tier3", "master.classify": "tier1"}

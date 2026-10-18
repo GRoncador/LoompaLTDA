@@ -353,7 +353,13 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
         bad = {t for t in patch.role_tasks.values() if t not in valid_tiers}
         if bad:
             raise ValueError("tiers inexistentes no mapa de tarefas: " + ", ".join(sorted(bad)))
-        config.models.role_tasks.update(patch.role_tasks)
+        # only a tier that differs from the task's default is a choice worth keeping: an equal
+        # one saved by the screen would switch off the complexity rule (ADR-0063 §1)
+        for key, tier in patch.role_tasks.items():
+            if tier == ROLE_TASKS_BY_KEY[key].default_tier:
+                config.models.role_tasks.pop(key, None)
+            else:
+                config.models.role_tasks[key] = tier
         notes.append("tiers por tarefa atualizados")
     if (
         patch.clusters_enabled is not None

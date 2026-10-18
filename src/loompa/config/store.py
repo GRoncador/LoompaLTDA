@@ -114,6 +114,15 @@ def _upgrade(data: dict) -> dict:
         roles = models.get("roles")
         if isinstance(roles, dict) and "worker" not in roles:
             roles["worker"] = "tier2"
+    if int(data.get("revision") or 0) < 8:  # 2026-10-18: saved task tiers equal to the default (ADR-0063 §1)
+        from loompa.config.schema import ROLE_TASKS_BY_KEY
+
+        tasks = models.get("role_tasks")
+        if isinstance(tasks, dict):
+            for key in list(tasks):
+                declared = ROLE_TASKS_BY_KEY.get(key)
+                if declared is not None and tasks[key] == declared.default_tier:
+                    del tasks[key]
     data["revision"] = max(int(data.get("revision") or 0), CONFIG_REVISION)
     return data
 

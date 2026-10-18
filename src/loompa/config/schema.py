@@ -270,15 +270,17 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         key="architect.preflight",
         role="architect",
         label="Pré-voo de riscos",
-        hint="confere um plano já feito contra fatos medidos no código",
+        hint="confere um plano já feito contra fatos medidos no código; só roda em história complexa, no tier de decisão",
         default_tier="tier2",
+        step_on_complex=True,
     ),
     RoleTask(
         key="architect.amend",
         role="architect",
         label="Ajustar o plano durante o desenvolvimento",
-        hint="acrescenta caminhos e tarefas a um plano que já existe",
+        hint="acrescenta caminhos e tarefas a um plano que já existe; em história complexa no tier de decisão",
         default_tier="tier2",
+        step_on_complex=True,
     ),
     RoleTask(
         key="architect.lesson",
@@ -313,8 +315,9 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         key="product_owner.spec_review",
         role="product_owner",
         label="Revisar a spec",
-        hint="confere a spec contra critérios dados; não sobe de tier em história complexa",
+        hint="confere a spec contra critérios dados; em história complexa no tier de decisão",
         default_tier="tier2",
+        step_on_complex=True,
     ),
     RoleTask(
         key="product_owner.card_review",
@@ -527,9 +530,12 @@ class ModelsConfig(BaseModel):
         declared = ROLE_TASKS_BY_KEY.get(key)
         if declared is None:
             return None
-        if key in self.role_tasks:
-            return self.role_tasks[key]
         tier = declared.default_tier
+        # A saved value equal to the default is not a choice: the settings screen used to save
+        # every task with its current tier, and that froze `architect.plan` on tier 2 for COMPLEX
+        # stories (tamagotchi SP-021, 17/10: 147 planning calls on tier 2 for SF-021).
+        if key in self.role_tasks and self.role_tasks[key] != tier:
+            return self.role_tasks[key]
         if declared.step_on_complex and str(complexity or "").upper() == "COMPLEX":
             from loompa.llm.router import TIER_ABOVE
 
@@ -868,7 +874,7 @@ RETIRED_PROVIDERS: tuple[str, ...] = ("groq",)
 
 # Bumped when a default changes in a way an existing config.yaml must pick up (every save writes
 # the whole config, so an old default would otherwise stay forever); see config/store.py.
-CONFIG_REVISION = 7
+CONFIG_REVISION = 8
 
 
 class LoompaConfig(BaseModel):
