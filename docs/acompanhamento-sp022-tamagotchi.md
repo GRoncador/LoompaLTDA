@@ -203,3 +203,18 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   trabalho na S-073: das 6 tarefas, a 1ª (closed_set, ordem) e parte da 2ª (registry, falso
   positivo) eram ruído das regras. Vale medir a precisão das duas na revisão
   (`gates.precision`).
+- **[falha 51 — alta, não corrigida ainda]** As orientações do fundador, passando pelo
+  `ArchitectAgent.amend`, embaralharam o checklist da `S-073`:
+  - o amend retirou T3–T5 (marcados `[x]` com "retirada pelo ajuste") e anexou versões
+    "reescopadas" no fim;
+  - a 2ª orientação anexou de novo as mesmas três tarefas (T8–T10 e T11–T13 são cópias), sem
+    retirar as do 1º amend, ainda abertas;
+  - a T7, anexada antes por um pedido do próprio Worker ("atualizar as listas com as etiquetas
+    da seção já criada em T3"), ficou numericamente antes das tarefas que criam a seção. O
+    Worker rodou T2 → T6 → T7, e na T7 travou porque a tela não existia.
+  - O fundador (`opt1`) mandou criar a tela primeiro e fazer cada tarefa repetida uma vez só.
+  - Causa: o amend sempre anexa no fim (depois de qualquer tarefa aberta) e não deduplica contra
+    tarefas abertas. Não corrigi ao vivo, porque inserir no meio renumera tarefas que o estado
+    referencia por número (`tasks_done`). Proposta para a revisão: o amend retira as tarefas
+    abertas que as novas substituem (em código, por semelhança de texto) e a execução segue a
+    ordem do plano, não o número.
