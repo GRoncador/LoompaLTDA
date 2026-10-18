@@ -114,3 +114,23 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   reescrita não convergiu, e o relatório chegou ao fundador pelo teto de rodadas. Falta conferir
   se a 2ª versão leu a crítica da 1ª (o `_brief` deveria levá-la, §8). Fica para a revisão.
   `#resumo-fundador` (um seletor) passou pelo audit no texto ao fundador.
+- **[falha 43 — alta, corrigida em `7daefbf` + `57ddb14`]** A `SF-022` pediu ao fundador "a etapa
+  anterior do Diário", que já estava na `main` desde a SF-023. Ela saiu do SP-021 com a worktree de
+  16/10 (base `f673d7f`, sem commits próprios) e voltou no SP-022 sobre ela. Planejou e construiu
+  sobre um retrato de dois dias antes, porque a sincronização com a base só roda quando a história
+  *volta* ao DEV (com `baseline` já gravado).
+  - Correção 1 (`7daefbf`): uma worktree limpa e sem commits próprios, reaproveitada, é
+    sincronizada com a base em `_ensure_worktree`.
+  - **Efeito colateral visto ao vivo**: a sincronização seguiu o `built_on: SF-021` que ficou no
+    estado da SF-022 desde o SP-021 e trouxe para a branch 546 linhas da `SF-021`, que tinha sido
+    aposentada como duplicata. Pausei a esteira.
+  - Correção 2 (`57ddb14`): `sync_refs` só traz a branch de um pai *ativo*. Um pai cancelado ou de
+    volta ao backlog não é entrega.
+  - O `built_on` antigo ainda faria `gone_under` barrar a entrega da SF-022 no fim. Por isso, o
+    caminho do fundador é recomeçar a SF-022 do zero (cópia nova, worktree nova).
+  - Fica para a revisão: uma história que volta do backlog deveria perder `built_on`, a integração
+    e a worktree antiga.
+- **[falha 44 — média]** `loompa sprint restart` recusa com "a esteira está rodando" mesmo com o
+  painel pausado (a correção da falha 27 cobriu só a reunião). Caminho usado: reunião `/atual` →
+  `/recomecar SF-022` → `/aplicar`, depois de a pausa terminar (uma chamada do UX da SX-003 levou
+  mais de 7 min para fechar).
