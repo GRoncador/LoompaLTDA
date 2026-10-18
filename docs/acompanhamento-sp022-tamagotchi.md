@@ -183,3 +183,12 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   laço como *unfinished*, por US$ 0,05. Uma tarefa de "somar etiquetas a listas de teste" não
   deveria levar uma hora. A conferir na revisão: o texto da tarefa (longo, com 4 pedidos numa
   frase) e o tempo por chamada do modelo (~3 min cada).
+- **[falha 49 — alta, corrigida em `0e73b68`]** Causa da falha 48: o T1 da `S-073` veio do
+  pré-voo e pedia para somar às listas fixadas as etiquetas de uma seção que só o T3 desenha. Foram
+  duas tentativas (62 + 35 min) sem uma linha alterada na worktree. O prompt do pré-voo pedia
+  tarefas "BEFORE the change" e, na mesma lista, uma tarefa para adaptar um uso fora do plano que a
+  mudança quebra, que só pode vir *depois*. O código punha todas no começo. Agora há `after_tasks`
+  (0–2), anexadas ao fim do plano. Teste novo em `test_preflight.py` (falha sem a correção); suíte
+  com 1245 testes verdes. O plano da S-073 já existia; não recomecei a história para não perder as
+  três rodadas de telas aprovadas. Se ela travar, a resposta do fundador será "faça o T1 depois do
+  T3".
