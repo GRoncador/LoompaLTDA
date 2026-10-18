@@ -243,3 +243,7 @@ Propostas:
 - dar ao fundador um caminho para desfazer um rebaixamento (hoje não há), e desfazer o da
   `reuse` na tamagotchi;
 - medir a precisão também pelo desfecho: a tarefa que a regra fez nascer terminou ou travou.
+- `S-073` 2ª entrega: os três ajustes foram feitos (aparelho escondido, h1 no topo, Voltar
+  embaixo, largura total). Sobraram detalhes de estilo que o modelo de visão apontou (traço das
+  bordas, cor do rótulo do Voltar, estilo do h1) e TEST-2 (25 leituras de texto no teste).
+  Aprovada assim; os detalhes não viram card sem o fundador pedir.
