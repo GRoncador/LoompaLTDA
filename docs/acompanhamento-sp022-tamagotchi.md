@@ -90,3 +90,12 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
 - `SD-002` (guia do testador): 155 linhas em `docs/guia-testador-beta.md`, com as três partes e um
   campo para o domínio sem endereço inventado. Aprovado. **[falha 39 — baixa]** A mensagem de
   entrega de um card só de documento ainda diz "as imagens abaixo mostram a página".
+- **[falha 40 — alta, corrigida em `1a9566f`]** A `SF-022` parou em `plan_review` com erro interno
+  quatro vezes (`FrozenInstanceError: cannot assign to field 'problems'`). Quando uma regra de
+  prosa do plano está rebaixada a nota (ADR-0061, `gates.split`), o nó escrevia num `PlanReport`
+  congelado. O defeito vem de `c32df24` e só apareceu agora porque é a primeira vez que uma regra
+  do plano foi rebaixada nesta fábrica. A autocura tentou três vezes, duas com modelo mais forte,
+  o que não ajuda num erro de código. Teste novo em `tests/test_sp022.py` (falha sem a correção);
+  suíte inteira com 1243 testes verdes. Painel reiniciado (`dashboard-1018d.log`), `SF-022`
+  retomada com "tentar novamente".
+- `SF-017`: entregou só testes de validação do campo `dominio` (149 linhas) e foi aprovada.
