@@ -15,7 +15,13 @@ from collections.abc import Generator
 from contextlib import contextmanager
 
 from loompa.aci import ACI, run_command, summarize_tests
-from loompa.agents.architect import PATH_REF, REPRO_KEY, task_origin, writable_tests
+from loompa.agents.architect import (
+    PATH_REF,
+    REPRO_KEY,
+    in_task_order,
+    task_origin,
+    writable_tests,
+)
 from loompa.agents.base import AgentResult, LoompaAgent, founder_guidance, lifted, repo_outline
 from loompa.agents.loopguard import LoopGuard
 from loompa.agents.toolbox import PROFILES, Toolbox, prune_tool_history  # noqa: F401 (re-exported)
@@ -344,7 +350,7 @@ class WorkerAgent(LoompaAgent):
         # tasks.md is written after every task, the checkpoint only when the node ends: a run
         # stopped mid-`dev` resumed with tasks_done=[] and redid committed work (`contas` S-031)
         state.tasks_done = sorted(set(state.tasks_done) | {t.number for t in tasks if t.done})
-        pending = [t for t in tasks if t.number not in state.tasks_done]
+        pending = in_task_order(state, [t for t in tasks if t.number not in state.tasks_done])
         self._publish_progress(state)
         if not pending and state.failure_history:
             # every task is done but the Inspector failed the story: run a focused fix pass
@@ -741,7 +747,8 @@ class WorkerAgent(LoompaAgent):
                 # could not fail and asked the founder what to do with them
                 repro.update(status="gone", why=result.summary[:500])
                 state.review_notes = (
-                    state.review_notes + "\nThe reproducer found the bug no longer happens: "
+                    state.review_notes
+                    + "\nThe reproducer found the bug no longer happens: "
                     + result.summary[:300]
                 ).strip()
                 break

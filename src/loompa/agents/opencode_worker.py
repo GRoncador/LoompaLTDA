@@ -15,6 +15,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from loompa.agents.architect import in_task_order
 from loompa.agents.base import AgentResult, LoompaAgent
 from loompa.engine.state import StoryState
 from loompa.finance import UsageRecord
@@ -81,7 +82,7 @@ class OpenCodeWorker(LoompaAgent):
         paths = story_dir(self.ctx.root, state.story_id)
         tasks_md = paths.tasks.read_text(encoding="utf-8") if paths.tasks.is_file() else ""
         tasks = tasks_from_markdown(tasks_md)
-        pending = [t for t in tasks if t.number not in state.tasks_done]
+        pending = in_task_order(state, [t for t in tasks if t.number not in state.tasks_done])
         if not pending:
             return AgentResult(ok=True, summary="todas as tarefas já concluídas")
         spec = paths.spec.read_text(encoding="utf-8") if paths.spec.is_file() else ""
@@ -149,9 +150,7 @@ class OpenCodeWorker(LoompaAgent):
             # only the task's own failures climb it, as in WorkerAgent._task_tier
             task_attempts = state.extra.get("task_attempts") or {}
             base = ladder_tier(base, int(task_attempts.get(str(task.number), 1)))
-        _, candidates = self.ctx.router.candidates(
-            self.role, base, str(state.complexity)
-        )
+        _, candidates = self.ctx.router.candidates(self.role, base, str(state.complexity))
         if not candidates:
             raise RuntimeError("nenhum modelo configurado para o Worker")
         c = candidates[0]

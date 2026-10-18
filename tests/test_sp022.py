@@ -82,3 +82,50 @@ def test_a_test_that_imports_the_modules_is_not_a_list_of_them(tmp_path):
     task = "Criar src/album.js com o catálogo e o teste tests/album.test.js"
     problems = registries_left_out(tmp_path, [task], ["src/album.js", "tests/album.test.js"])
     assert len(problems) == 1 and ", and sw.js lists" in problems[0]
+
+
+async def test_two_notes_about_the_same_request_leave_one_set_of_open_tasks_in_order(
+    factory: Factory,  # noqa: F811
+):
+    """Finding 51 (S-073): each note appended its tasks at the end, the open ones they restated
+    stayed (T8-T10 = T11-T13 = T14-T15), and the Worker ran a step that needed the new ones."""
+    from loompa.agents.architect import ArchitectAgent, in_task_order
+    from loompa.engine.graph import _open_task
+    from loompa.speckit import story_dir, tasks_from_markdown
+    from test_engine import load_state
+
+    replies = iter(
+        [
+            ["Mostrar as carcaças aprovadas em app/album.py", "Criar app/especies.py com as espécies"],
+            [
+                "Mostrar as carcaças aprovadas da SX-002 em app/album.py",
+                "Criar app/especies.py com as espécies aprovadas",
+            ],
+        ]
+    )
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "architect" and "## Founder's guidance" in messages[-1].content:
+            return json.dumps({"files": [], "tasks": next(replies), "reason": "pedido"})
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Álbum")
+    await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    tasks = story_dir(ctx.root, sid).tasks
+    tasks.write_text(
+        "- [x] T1: Criar app/album.py\n"
+        "- [ ] T2: Mostrar as carcaças em app/album.py\n"
+        "- [ ] T3: Ajustar app/estilo.css no fim, depois de T2\n"
+    )
+    state.tasks_done, state.tasks_total = [1], 3
+    agent = ArchitectAgent(ctx)
+    await agent.amend(state, "siga a SX-002")
+    await agent.amend(state, "siga a SX-002 aprovada, com as espécies")
+    items = tasks_from_markdown(tasks.read_text())
+    still_open = [t for t in items if not t.done and t.number not in state.tasks_done]
+    assert [t.number for t in in_task_order(state, still_open)] == [6, 7, 3]
+    nxt = _open_task(ctx, state)
+    assert nxt is not None and nxt.number == 6
+    await ctx.aclose()

@@ -42,6 +42,7 @@ from loompa.agents.architect import (
     PREREQ_KEY,
     REPLANNED_KEY,
     TASKS_WITHDRAWN_KEY,
+    in_task_order,
     task_line,
     withdraw_tasks,
 )
@@ -299,13 +300,9 @@ def _open_task(ctx: EngineContext, state: StoryState) -> TaskItem | None:
     if not paths.tasks.is_file():
         return None
     done = set(state.tasks_done)
+    tasks = tasks_from_markdown(paths.tasks.read_text(encoding="utf-8"))
     return next(
-        (
-            t
-            for t in tasks_from_markdown(paths.tasks.read_text(encoding="utf-8"))
-            if not t.done and t.number not in done
-        ),
-        None,
+        (t for t in in_task_order(state, tasks) if not t.done and t.number not in done), None
     )
 
 
@@ -314,7 +311,9 @@ def _progress(ctx: EngineContext, state: StoryState) -> str:
     the paths it may touch, the criteria, and how much it has done. Two questions asked with the
     same answer here were asked about the same thing, whatever the model wrote (ADR-0037 §2)."""
     nxt = _open_task(ctx, state)
-    open_task = f"T{nxt.number}:{_digest(nxt.text)}" if nxt is not None else ""
+    # the text, not the number: an amendment that restates an open task withdraws it and adds
+    # the same step under a new number (ADR-0064 §1), and that is still the same point
+    open_task = _digest(nxt.text) if nxt is not None else ""
     return "|".join(
         (
             state.phase,
@@ -322,7 +321,7 @@ def _progress(ctx: EngineContext, state: StoryState) -> str:
             _digest("\n".join(sorted(state.allowed_paths))),
             _digest("\n".join(state.acceptance)),
             str(len(state.commits)),
-            str(len(state.tasks_done)),
+            str(len(set(state.tasks_done) - set(state.extra.get(TASKS_WITHDRAWN_KEY) or []))),
             str(bool(state.spec_ready)),
             str(bool(state.plan_ready)),
         )

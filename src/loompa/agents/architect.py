@@ -244,6 +244,16 @@ FULL_PLAN_KEY = "full_plan_because"
 # Who put each task in tasks.md (Fase 8.1): the plan, a re-plan, the pre-flight's mitigations or
 # the founder's guidance. The sprint report tells planned work from work that emerged with it.
 TASK_ORIGIN_KEY = "task_origin"
+# The order the Worker takes tasks in, as task numbers, apart from the numbers themselves: an
+# amendment puts its tasks before the open ones that build on them without renumbering anything
+# (ADR-0064 §1). Absent, the order is the numbers'.
+TASK_ORDER_KEY = "task_order"
+
+
+def in_task_order(state: StoryState, tasks: list[TaskItem]) -> list[TaskItem]:
+    """The tasks in the order the Worker takes them: `TASK_ORDER_KEY` first, the rest by number."""
+    pos = {int(n): i for i, n in enumerate(state.extra.get(TASK_ORDER_KEY) or [])}
+    return sorted(tasks, key=lambda t: (0, pos[t.number]) if t.number in pos else (1, t.number))
 
 
 def set_task_origins(state: StoryState, origins: list[str]) -> None:
@@ -376,7 +386,9 @@ Worker to "adjust criterion 6 of the spec in .loompa/specs/" and it spent 18 rou
 - `drop_tasks`: the numbers of tasks not done yet that the guidance withdraws or makes pointless
   (the founder says the problem is already solved, or chose another way than that step). Why: the
   Worker always starts at the first open task, so a withdrawn step left open is done or asked
-  about again, and the founder's answer changes nothing.
+  about again, and the founder's answer changes nothing. The tasks you write replace the open
+  ones that do the same thing: name those in `drop_tasks` too. Why: a second note about the same
+  request left two copies of the same steps open, and the Worker ran the old one first.
 Respond with JSON only: {{"files": [str], "tasks": [str], "drop_tasks": [int], "reason": str}}
 Write `tasks` and `reason` in {language}; paths as they are.
 """
@@ -442,7 +454,9 @@ _CREATES = re.compile(r"\b(?:cri(?:a|e|ar|ando)|create[sd]?|add|nov[oa]s?|new)\b
 _HELPER_PATH = re.compile(r"(?:^|/)(?:helpers?|apoio|support|fixtures?)/|conftest\.py$")
 
 
-def useful_mitigations(root: Path, tasks: list[str], extra: list[str]) -> tuple[list[str], list[str]]:
+def useful_mitigations(
+    root: Path, tasks: list[str], extra: list[str]
+) -> tuple[list[str], list[str]]:
     """The pre-flight's extra tasks worth adding: not one whose files the plan's tasks already
     name (tamagotchi SB-001, 13/10: "create tests/helpers/pre_cache.js" again, after T1 created
     it), and not a second new test file (ADR-0030: one per story; S-103 got a characterisation
@@ -487,6 +501,45 @@ def withdraw_tasks(tasks_md: str, numbers: list[int]) -> str:
             line = f"{m.group(1)}[x]{m.group(2)}{WITHDRAWN_MARK}"
         out.append(line)
     return "\n".join(out) + ("\n" if tasks_md.endswith("\n") else "")
+
+
+SAME_TASK = 0.6  # difflib ratio from which an amended task restates an open one
+_LATER = re.compile(
+    r"\bT\d+\b|\b(?:no fim|ao final|por último|at the end|finally)\b|\bj[áa] criad|\balready created",
+    re.I,
+)
+
+
+def _bare(text: str) -> str:
+    return COMPLEXITY_TAG.sub("", strip_self_number(TASK_PREFIX.sub("", text))).strip().lower()
+
+
+def restated_tasks(new: list[str], open_tasks: list[TaskItem]) -> list[int]:
+    """The open tasks a new one restates: the same files and a similar text. Checked in code, not
+    left to the model's `drop_tasks`: two notes about one request left T8-T10 = T11-T13 = T14-T15
+    open (tamagotchi S-073, 18/10) and the Worker ran the stale copy first."""
+    import difflib
+
+    out = []
+    for task in open_tasks:
+        old = set(PATH_REF.findall(task.text))
+        for text in new:
+            paths = set(PATH_REF.findall(text))
+            if (old & paths or old == paths) and difflib.SequenceMatcher(
+                None, _bare(task.text), _bare(text)
+            ).ratio() >= SAME_TASK:
+                out.append(task.number)
+                break
+    return out
+
+
+def builds_on(text: str, new: list[str]) -> bool:
+    """Whether an open task must wait for the amendment's tasks: it cites another task or the end
+    of the plan, or names a file one of them creates."""
+    if _LATER.search(text):
+        return True
+    created = {p for t in new if _CREATES.search(t) for p in PATH_REF.findall(t)}
+    return bool(set(PATH_REF.findall(text)) & created)
 
 
 # Appended to an amended task that still names the factory's own folder (see AMEND_SYSTEM).
@@ -856,6 +909,7 @@ class ArchitectAgent(LoompaAgent):
         paths.tasks.write_text(
             render_tasks(story_id=state.story_id, title=state.title, tasks=tasks), encoding="utf-8"
         )
+        state.extra.pop(TASK_ORDER_KEY, None)  # a new checklist runs in its own order
         adr = str(data.get("adr_proposal") or "").strip()
         if adr and adr.lower() not in ("", "none", "nenhum", "n/a", "null"):
             self.write_adr(
@@ -961,8 +1015,16 @@ class ArchitectAgent(LoompaAgent):
         kept.extend(f for f in files if f not in kept)
         current = tasks_from_markdown(tasks_md)
         still_open = {t.number for t in current if not t.done and t.number not in state.tasks_done}
+        open_tasks = [t for t in current if t.number in still_open]
+        restated = restated_tasks(tasks, open_tasks)
+        if restated:
+            self.ctx.emit("plan.restated_tasks", story_id=state.story_id, tasks=restated)
         dropped = sorted(
-            {int(n) for n in data.get("drop_tasks") or [] if str(n).strip().isdigit()} & still_open
+            (
+                {int(n) for n in data.get("drop_tasks") or [] if str(n).strip().isdigit()}
+                | set(restated)
+            )
+            & still_open
         )
         if dropped:
             # withdrawn, not deleted: the checklist keeps what was planned and why it went
@@ -978,6 +1040,19 @@ class ArchitectAgent(LoompaAgent):
             state.tasks_total = start - 1 + len(tasks)
             origins = state.extra.setdefault(TASK_ORIGIN_KEY, {})
             origins.update({str(start + i): source for i in range(len(tasks))})
+            # the new tasks go before the open ones that build on them, not after them all: the
+            # Worker takes the first open task, and S-073 ran a step that needed the new ones
+            ordered = in_task_order(state, [t for t in current if t.number < start])
+            waiting = [
+                t.number
+                for t in ordered
+                if t.number in still_open and t.number not in dropped and builds_on(t.text, tasks)
+            ]
+            state.extra[TASK_ORDER_KEY] = [
+                *(t.number for t in ordered if t.number not in waiting),
+                *range(start, start + len(tasks)),
+                *waiting,
+            ]
         mark = f"{key} files={json.dumps(files, ensure_ascii=False)} -->"
         paths.tasks.write_text(tasks_md.rstrip("\n") + "\n" + mark + "\n", encoding="utf-8")
         if files or tasks:
@@ -1058,7 +1133,9 @@ class ArchitectAgent(LoompaAgent):
         if extra or after:
             # the tasks keep their complexity: rewritten from `t.text`, every one of them became
             # STANDARD and the tier per task (ADR-0053) never moved (tamagotchi SB-001, S-103)
-            tasks = [task_line(t) for t in tasks_from_markdown(paths.tasks.read_text(encoding="utf-8"))]
+            tasks = [
+                task_line(t) for t in tasks_from_markdown(paths.tasks.read_text(encoding="utf-8"))
+            ]
             extra = [e if COMPLEXITY_TAG.match(e) else f"[STANDARD] {e}" for e in extra]
             after = [e if COMPLEXITY_TAG.match(e) else f"[STANDARD] {e}" for e in after]
             at = 1 if (state.extra.get(REPRO_KEY) or {}).get("status") == "pending" else 0
@@ -1078,6 +1155,7 @@ class ArchitectAgent(LoompaAgent):
                 render_tasks(story_id=state.story_id, title=state.title, tasks=tasks),
                 encoding="utf-8",
             )
+            state.extra.pop(TASK_ORDER_KEY, None)  # renumbered: the order is the numbers'
             state.tasks_total = len(tasks)
             # the test files these tasks create join the fence: with one test file already in
             # the plan, `tests/test_caracterizacao_s045.py` was refused to the very task that
