@@ -84,3 +84,9 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
 - `SF-025` (leitura única no boot): entrega aprovada. **[falha 38 — baixa, mesma família da 31]**
   O título no inbox virou "Ler a chave 'um valor do código'": a reescrita para o fundador trocou o
   nome da chave `contagens_diario` por um rótulo genérico, até no título da história.
+- `SF-017`: com o "deixar para depois" em texto, o Analyst reduziu o card ao que o código pode
+  fazer: validar o campo `dominio`, manter o marcador e listar compra, DNS e deploy como operação
+  do fundador. O desfecho é bom. A falha 37 fica só como "o terminal não mostra as chaves das opções".
+- `SD-002` (guia do testador): 155 linhas em `docs/guia-testador-beta.md`, com as três partes e um
+  campo para o domínio sem endereço inventado. Aprovado. **[falha 39 — baixa]** A mensagem de
+  entrega de um card só de documento ainda diz "as imagens abaixo mostram a página".
