@@ -148,3 +148,6 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   abaixo de Dormir, os três estados empilhados e a nota no fim. Faltava o controle de ligar e
   desligar; o fundador pediu ajuste. O ajuste de uma história só de desenho voltou para DEV (o
   design dela). O da `S-073`, de código com tela, voltou para SPEC (falha 45).
+- `SF-022B`: a correção é uma linha em `privacidade.html` (`'contagens_diario'` na lista de
+  chaves que "Apagar meus dados" limpa), com 253 linhas de testes e um helper extraído. Aprovada.
+  A cadeia SF-021 → SF-022 do SP-021 fechou sem duplicata e sem código da cancelada.
