@@ -1106,7 +1106,7 @@ class ProductOwnerAgent(LoompaAgent):
                 else ""
             )
             + f"## Current draft\n{render_draft(conv.draft)}\n\n"
-            f"## Conversation so far\n{render_transcript(conv)}\n\n"
+            f"## Conversation so far\n{render_transcript(conv, me=self.name)}\n\n"
             f"## Capacity\n{self.ctx.config.schedule.max_parallel} stories are built at the same time."
         )
         self.set_state("WORKING", detail="propondo o sprint")
@@ -1159,6 +1159,10 @@ class ProductOwnerAgent(LoompaAgent):
                     for p in picks
                     if str(p["ref"]).upper() not in members  # the founder decides what leaves
                 ]
+                for op in ops:  # what the founder put in or took out stays so (C-056: 7 of 11 out)
+                    item = conv.draft.find(str(op["ref"]))
+                    if item is not None and item.founder_pick is not None:
+                        op.pop("in_sprint", None)
                 trial = conv.draft.model_copy(deep=True)
                 report = apply_ops(trial, ops, cards, origin="product_owner")
                 best = (trial, report, picks, data)
@@ -1194,7 +1198,7 @@ class ProductOwnerAgent(LoompaAgent):
             reply = str(data.get("reply") or "").strip() or (
                 "Revisei o rascunho e marquei o que entra no sprint."
             )
-        reply = founder_text(reply)
+        reply = _true_count(founder_text(reply), len(conv.draft.in_sprint()))
         conv.turns.append(
             Turn(who="agent", name=self.name, text=reply, changes=changes, ignored=ignored)
         )
@@ -1471,7 +1475,7 @@ class ProductOwnerAgent(LoompaAgent):
         user = (
             f"## Approved direction\n{draft.direction or '(the ideas below are the direction)'}\n\n"
             f"## Brainstorm\n{render_brainstorm(draft)}\n\n"
-            f"## Conversation so far\n{render_transcript(conv)}\n\n"
+            f"## Conversation so far\n{render_transcript(conv, me=self.name)}\n\n"
             f"## Backlog\n{render_backlog(cards, delivered=board.delivered())}\n\n"
             + Lifecycle(self.ctx).brief()  # the epics the cards may belong to (ADR-0063 §10)
             + f"{self.grounding(2500)}"
@@ -2212,3 +2216,11 @@ def _split(data: dict, draft, cards: dict) -> tuple[list[DraftItem], dict[str, s
     ]
     apply_ops(temp, ops, {c.id: c for c in cards.values() if c.waiting}, brainstorm=True)
     return temp.items, held
+
+
+_SPRINT_COUNT = re.compile(r"(?i)\b(sprint (?:com|de) )(\d+)( cards?\b)")
+
+
+def _true_count(reply: str, picked: int) -> str:
+    """"Sprint com 5 cards" over a draft with 4 (tamagotchi C-056): the number comes from the draft."""
+    return _SPRINT_COUNT.sub(lambda m: f"{m.group(1)}{picked}{m.group(3)}", reply)

@@ -808,6 +808,11 @@ class Conversations:
             docs_chat=conv.kind == ConversationKind.DOCS,
             unfold_only=conv.kind == ConversationKind.MEETING,  # ADR-0062 §1
         )
+        for op in ops:  # the founder's own picks outlast the Product Owner's next proposal
+            if isinstance(op, dict) and "in_sprint" in op and op.get("ref"):
+                item = conv.draft.find(str(op["ref"]))
+                if item is not None:
+                    item.founder_pick = bool(op["in_sprint"])
         self.board.save(conv)
         self.ctx.emit("conversation.edited", conversation_id=conv.id, changes=len(report.changes))
         return report

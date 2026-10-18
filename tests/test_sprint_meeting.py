@@ -478,3 +478,25 @@ async def test_a_duplicate_in_the_running_sprint_is_retired_and_its_dependent_re
     assert ctx.store.get_story(dependent)["depends_on"] == [delivered]
     assert dependent in SprintBoard(ctx.store, ctx.slug).running().story_ids
     await ctx.aclose()
+
+
+async def test_the_founders_own_picks_survive_the_product_owners_proposal(factory: Factory):
+    """ADR-0063 §10 (tamagotchi C-056): /incluir put 11 cards in; the proposal took 7 out."""
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "product_owner" and "Propose the sprint" in messages[0].content:
+            return json.dumps(
+                {"reply": "Sprint com 9 cards.", "picks": [{"ref": "SF-001", "in_sprint": False}]}
+            )
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    po = ProductOwnerAgent(ctx)
+    a = po.add_item("Login").story_id
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.edit(conv.id, [{"op": "update", "ref": a, "in_sprint": True}])
+    await chats.propose(conv.id)
+    conv = chats.board.require(conv.id)
+    assert [i.story_id for i in conv.draft.in_sprint()] == [a]
+    assert "Sprint com 1 cards" in conv.turns[-1].text
+    await ctx.aclose()

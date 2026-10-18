@@ -56,3 +56,22 @@ def test_compliance_is_told_what_is_not_personal_data_and_the_fact_rule():
     text = SPEC_REVIEW_SYSTEM.format(language="pt-BR")
     assert "is not personal data" in text and "only deletes" in text
     assert "Technical facts" in text and text.rstrip().endswith("Write the text values in pt-BR.")
+
+
+def test_the_sprint_count_in_the_reply_comes_from_the_draft():
+    from loompa.agents.product_owner import _true_count
+
+    assert _true_count("• Sprint com 5 cards: tudo pronto", 4) == "• Sprint com 4 cards: tudo pronto"
+    assert _true_count("Nada a contar", 4) == "Nada a contar"
+
+
+def test_the_readers_own_turns_say_so():
+    from loompa.conversations import Conversation, ConversationKind, Turn, render_transcript
+
+    conv = Conversation(id="C-1", factory="f", kind=ConversationKind.MEETING)
+    conv.turns = [
+        Turn(who="agent", name="Product Owner Loompa", text="Duas perguntas: S-112 e SF-018?"),
+        Turn(who="founder", text="sigam"),
+    ]
+    text = render_transcript(conv, me="Product Owner Loompa")
+    assert text.startswith("You (Product Owner Loompa): Duas perguntas") and "Founder: sigam" in text

@@ -82,6 +82,8 @@ class DraftItem(BaseModel):
     epic: str = ""
     priority: int = 3  # 1 urgent … 5 nice to have
     in_sprint: bool = False
+    # the founder's own /incluir or /excluir: the Product Owner's proposal keeps it (ADR-0063 §10)
+    founder_pick: bool | None = None
     story_id: str | None = None
     origin: str = "founder"
     note: str = ""  # e.g. why the Product Owner held the idea back
@@ -1166,14 +1168,21 @@ def render_delivered(cards: Sequence[DeliveredCard]) -> str:
     return "\n".join(lines)
 
 
-def render_transcript(conv: Conversation, *, limit: int = PROMPT_TURNS) -> str:
+def render_transcript(conv: Conversation, *, limit: int = PROMPT_TURNS, me: str = "") -> str:
+    """With `me`, the reader's own turns say so: the Product Owner read the questions it had
+    just asked while grooming as the founder's (tamagotchi C-056, ADR-0063 §10)."""
     turns = conv.turns[-limit:]
     if not turns:
         return "(this is the first message)"
-    return "\n".join(
-        f"{'Founder' if t.who == 'founder' else t.name or 'You'}: {t.text[:PROMPT_TURN_CHARS]}"
-        for t in turns
-    )
+
+    def who(t: Turn) -> str:
+        if t.who == "founder":
+            return "Founder"
+        if me and t.name == me:
+            return f"You ({me})"
+        return t.name or "You"
+
+    return "\n".join(f"{who(t)}: {t.text[:PROMPT_TURN_CHARS]}" for t in turns)
 
 
 # --------------------------------------------------------------------------------- board
