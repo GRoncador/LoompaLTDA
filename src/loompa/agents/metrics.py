@@ -72,23 +72,16 @@ class MetricsAgent(AnalystAgent):
             else ""
         )
         box = self.toolbox(offered=READ_TOOLS | {MEMORY_TOOL})
-        user = (
-            f"# Story {state.story_id}: {state.title}\n\n"
-            f"## Founder's request\n{state.description or state.title}\n\n"
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
-            + (
-                f"## Previous report (keep what is sound, fix what was flagged)\n{previous}\n\n"
-                if previous
-                else ""
-            )
-            + "## Tools\nNo web tools for this question: answer from the product's own data.\n"
-            "Repository tools (read-only): list_dir, search, find_symbol, read_file; "
-            "search_memory for what the factory already knows.\n\n"
-            f"{self.grounding(2500)}\n\n{precedents}"
+        # the same brief as the Analyst's, review feedback included: without it the second round
+        # rewrote the same report and the review flagged the same claims (SR-003, ADR-0063 §8)
+        user = self._brief(
+            state,
+            "No web tools for this question: answer from the product's own data. The company "
+            "documents in the context (business, lifecycle) are sources too: cite them by path "
+            "(.loompa/company/…) when a claim comes from them.\nsearch_memory for what the "
+            "factory already knows.",
+            previous,
+            precedents,
         )
         data = await self.ask_json_with_tools(
             SYSTEM.format(language=self.language),

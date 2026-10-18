@@ -83,16 +83,23 @@ def verified_source(root: Path | str, source: str, seen_urls: set[str]) -> bool:
     if source.lower().startswith(("http://", "https://")):
         return normalize_url(source) in seen_urls
     base = Path(root).resolve()
-    try:
-        target = (base / _LINE_SUFFIX.sub("", source)).resolve()
-        return target.is_relative_to(base) and target.exists()
-    except (OSError, ValueError):
-        return False
+    rel = _LINE_SUFFIX.sub("", source.strip().strip("`"))
+    # the company's documents are cited as "company/business.md" as often as with the prefix
+    for candidate in (rel, f".loompa/{rel}"):
+        try:
+            target = (base / candidate).resolve()
+            if target.is_relative_to(base) and target.exists():
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
 
 
 def web_limitation(unavailable: dict[str, str], what: str = "pesquisa") -> str:
     """The founder-readable sentence for why the web could not be searched."""
     reasons = " ".join(unavailable.values())
+    if "sem busca na web" in reasons:  # by design (Metrics Loompa): not a failure (ADR-0063 §8)
+        return f"Esta {what} lê os dados e o código do próprio produto, sem consulta à web."
     if "chave não configurada" in reasons:
         why = "falta configurar a chave do Tavily nas Configurações"
     elif "simulação" in reasons:
@@ -373,10 +380,14 @@ class AnalystAgent(LoompaAgent):
         }
         state.hand_off(report["summary"], phase="report")
         state.hand_off(report["summary"], phase="research")
+        # a rewrite replaces the previous round's follow-ups instead of adding to them: SR-003's
+        # second round reworded three titles and queued six near-identical cards (ADR-0063 §8)
+        state.learnings = [lr for lr in state.learnings if not lr.get("from_report")]
         known = {learning.get("title") for learning in state.learnings}
         for item in report["follow_ups"]:
-            if item["title"] not in known:  # a re-run must not queue the same card twice
-                state.learnings.append({"kind": "opportunity", **item})
+            if item["title"] not in known:
+                known.add(item["title"])
+                state.learnings.append({"kind": "opportunity", "from_report": True, **item})
         self.ctx.emit(
             "research.written",
             story_id=state.story_id,

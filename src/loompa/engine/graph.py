@@ -2272,6 +2272,7 @@ async def node_research_review(ctx: EngineContext, state: StoryState) -> StorySt
         report.pop("review_concerns", None)
     ctx.emit("research.approved", story_id=state.story_id, rounds=state.research_review_rounds)
     await KaizenAgent(ctx).capture(state)  # follow-ups become cards the founder decides on
+    author = (MetricsAgent if "analytics" in state.markers else AnalystAgent).display
     story = ctx.store.get_story(state.story_id) or {}
     state.delivery_summary = str(report.get("summary") or state.title)
     msg = ctx.inbox(
@@ -2286,11 +2287,10 @@ async def node_research_review(ctx: EngineContext, state: StoryState) -> StorySt
             cost_usd=float(story.get("cost_usd") or 0.0),
             cards=KaizenAgent(ctx).suggested_cards(state),
             concerns=str(report.get("review_concerns") or ""),
+            sender=author,
         )
     )
-    ctx.emit(
-        "story.delivered", story_id=state.story_id, agent="Analyst Loompa", pr_url=None, commits=0
-    )
+    ctx.emit("story.delivered", story_id=state.story_id, agent=author, pr_url=None, commits=0)
     state.blocked_message_id = msg.id
     state.blocked_reason = BlockedReason.DELIVERY
     state.resume_stage = Stage.REVIEW

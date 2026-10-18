@@ -519,22 +519,24 @@ def compose_research_message(
     cost_usd: float = 0.0,
     cards: list[dict] | None = None,
     concerns: str = "",
+    sender: str = "Analyst Loompa",
 ) -> FounderMessage:
     """A finished research: what was found, what we recommend, what we could not check, plus
     every follow-up the research suggests as its own decision."""
-    parts = [sanitize_for_founder(summary, max_chars=550)]
+    # room for whole sentences: every section of SR-003's message ended in "…" (ADR-0063 §8)
+    parts = [sanitize_for_founder(summary, max_chars=900)]
     if recommendation.strip():
-        parts.append("Recomendação: " + sanitize_for_founder(recommendation, max_chars=330))
+        parts.append("Recomendação: " + sanitize_for_founder(recommendation, max_chars=600))
     if limitations:
-        parts.append("Limitações: " + sanitize_for_founder(" ".join(limitations), max_chars=260))
+        parts.append("Limitações: " + sanitize_for_founder(" ".join(limitations), max_chars=450))
     if concerns.strip():
-        parts.append("Ressalvas da revisão: " + sanitize_for_founder(concerns, max_chars=160))
+        parts.append("Ressalvas da revisão: " + sanitize_for_founder(concerns, max_chars=350))
     cited = f"{sources} fonte(s) verificada(s). " if sources else ""
     return FounderMessage(
         factory=factory,
         story_id=story_id,
         kind=MessageKind.DELIVERY,
-        sender="Analyst Loompa",
+        sender=sender,
         title="Pesquisa pronta",
         context=with_subject(story_title, "\n\n".join(p for p in parts if p), label="Pesquisa"),
         impact=(
