@@ -66,3 +66,36 @@ def test_ask_support_agents(git_repo: Path, hub, monkeypatch, tmp_path: Path):
     assert runner.invoke(app, ["ask", "hacker", "x", "--dry-run"]).exit_code == 1
     r = runner.invoke(app, ["inbox", "list"])
     assert "INFO" in r.stdout and "Compliance Loompa" in r.stdout
+
+
+def test_the_inbox_shows_the_option_keys_and_a_bare_reply_asks_which(
+    git_repo: Path, hub, monkeypatch
+):
+    """tamagotchi SP-022, finding 37: `inbox list` printed the labels without the keys `-o`
+    takes (rich read "[opt1]" as a style), and the founder answered in text."""
+    from loompa.comms import FounderMessage, MessageKind, Option
+    from loompa.factory import Factory
+    from loompa.store import Store
+
+    monkeypatch.chdir(git_repo)
+    assert runner.invoke(app, ["init", ".", "--yes", "--name", "Ops"]).exit_code == 0
+    f = Factory.open(git_repo)
+    store = Store(f.paths.state_db)
+    msg = FounderMessage(
+        factory=f.slug,
+        kind=MessageKind.INFO,
+        title="Domínio do jogo",
+        context="Qual caminho seguir?",
+        options=[Option(key="opt1", label="Comprar agora", recommended=True),
+                 Option(key="skip", label="Deixar para depois")],
+    )
+    store.put_message(msg)
+    store.close()
+    r = runner.invoke(app, ["inbox", "list"], env={"COLUMNS": "200"})
+    assert "[opt1] Comprar agora" in r.stdout and "[skip] Deixar para depois" in r.stdout
+    r = runner.invoke(app, ["inbox", "reply", msg.id, "--dry-run"], input="skip\n")
+    assert r.exit_code == 0, r.stdout
+    assert "Qual opção?" in r.stdout
+    store = Store(f.paths.state_db)
+    assert store.get_message(msg.id).answer.option_key == "skip"
+    store.close()

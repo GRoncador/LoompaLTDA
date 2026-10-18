@@ -8,8 +8,10 @@ import logging
 import signal
 from pathlib import Path
 
+import click
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -489,17 +491,24 @@ def inbox_list(
         console.print("Caixa de entrada vazia. 🎉")
         return
     for m in msgs:
-        body = f"[bold]{m.title}[/bold]\n\n{m.context}"
+        # escaped: rich read "[opt1]" as a style tag and printed the labels without the keys
+        # that `inbox reply -o` takes (tamagotchi SP-022, finding 37)
+        body = f"[bold]{escape(m.title)}[/bold]\n\n{escape(m.context)}"
         if m.impact:
-            body += f"\n\n[italic]{m.impact}[/italic]"
+            body += f"\n\n[italic]{escape(m.impact)}[/italic]"
         if m.options:
             body += "\n\n" + "\n".join(
-                f"  [{o.key}] {o.label}{' ★' if o.recommended else ''}" for o in m.options
+                f"  {escape(f'[{o.key}]')} {escape(o.label)}{' ★' if o.recommended else ''}"
+                for o in m.options
             )
+            body += f"\n  [dim]responder: loompa inbox reply {m.id} -o <chave>[/dim]"
         for d in m.decisions:
-            body += f"\n\n[bold]{d.id}[/bold] {d.title}" + (f"\n{d.context}" if d.context else "")
+            body += f"\n\n[bold]{d.id}[/bold] {escape(d.title)}" + (
+                f"\n{escape(d.context)}" if d.context else ""
+            )
             body += "\n" + "\n".join(
-                f"  {d.id}={o.key}  {o.label}{' ★' if o.recommended else ''}" for o in d.options
+                f"  {d.id}={o.key}  {escape(o.label)}{' ★' if o.recommended else ''}"
+                for o in d.options
             )
             if d.chosen:
                 body += f"\n  [green]decidido:[/green] {d.chosen}"
@@ -549,6 +558,14 @@ def inbox_reply(
             raise typer.Exit(code=1)
         decisions[card.strip()] = choice.strip()
     f = resolve_factory(factory)
+    by_question = {
+        q.strip(): a.strip()
+        for item in answers or []
+        for q, sep, a in [item.partition("=")]
+        if sep and q.strip()
+    }
+    if option is None and not text and not decisions and not by_question:
+        option = _ask_option(f, message_id)
     ctx = build_context(f, dry_run=dry_run)
     # an approval can merge the delivery right here, which took over two minutes in tamagotchi
     # (13/10) with nothing on screen: say so before, so the terminal does not look stuck
@@ -556,12 +573,6 @@ def inbox_reply(
         "[dim]Registrando a resposta… se ela levar uma entrega à versão principal, "
         "isso pode levar alguns minutos.[/dim]"
     )
-    by_question = {
-        q.strip(): a.strip()
-        for item in answers or []
-        for q, sep, a in [item.partition("=")]
-        if sep and q.strip()
-    }
     state = Scheduler(ctx).answer(
         message_id,
         FounderAnswer(option_key=option, text=text, decisions=decisions, answers=by_question),
@@ -572,6 +583,23 @@ def inbox_reply(
         console.print(f"[green]✔[/green] {state.story_id} → [cyan]{state.stage}[/cyan]")
     ctx.close()
     exit_now()
+
+
+def _ask_option(f: Factory, message_id: str) -> str | None:
+    """A reply with nothing in it, to a message with options: ask which one. Without it, the
+    founder answered in text and "deixar para depois" was read as guidance (SP-022, finding 37)."""
+    store = Store(f.paths.state_db)
+    try:
+        msg = store.get_message(message_id)
+    finally:
+        store.close()
+    if msg is None or not msg.options:
+        return None
+    for o in msg.options:
+        console.print(f"  {escape(f'[{o.key}]')} {escape(o.label)}{' ★' if o.recommended else ''}")
+    keys = [o.key for o in msg.options]
+    default = next((o.key for o in msg.options if o.recommended), None)
+    return typer.prompt("Qual opção?", type=click.Choice(keys), default=default)
 
 
 def exit_now(code: int = 0) -> None:
