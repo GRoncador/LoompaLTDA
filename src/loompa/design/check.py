@@ -181,6 +181,26 @@ def token_names(tokens: dict) -> str:
     return ", ".join(f"--{n} {v}" for n, v in pairs[:16])
 
 
+_DRAWING = re.compile(r"(?:^|/)desenho-[\w-]*\.html?$", re.I)
+
+
+def design_route(worktree: Path, route: str) -> bool:
+    """A route that is a design drawing, not a page of the product: a `desenho-*.html` file, or an
+    `.html` page no file of the product's tree is named after (served from a subfolder counts)."""
+    path = route.split("?", 1)[0].split("#", 1)[0].strip().lstrip("/")
+    if not path.lower().endswith((".html", ".htm")):
+        return False
+    if _DRAWING.search(path):
+        return True
+    if (worktree / path).is_file():
+        return False
+    name = Path(path).name
+    return not any(
+        not ({"node_modules", ".git", ".loompa"} & set(p.relative_to(worktree).parts))
+        for p in worktree.rglob(name)
+    )
+
+
 async def check_design(
     root: Path,
     worktree: Path,
@@ -225,6 +245,15 @@ async def check_design(
         for f in screen_files(paths.approved(state.story_id), data)
         if f["state"] == "main" and f["route"]
     ]
+    drawings = [f for f in screens if design_route(worktree, f["route"])]
+    if drawings:
+        # an inherited design story's screens point at its drawing file, which the product does
+        # not serve: comparing with it is a false deviation (tamagotchi SF-026, SP-022, finding 53)
+        screens = [f for f in screens if f not in drawings]
+        out.notes.append(
+            "not compared, the route is a design drawing outside the product: "
+            + ", ".join(sorted({f["route"] for f in drawings}))
+        )
     if not screens:
         out.notes.append("the approved screens name no route to compare with")
         return out
