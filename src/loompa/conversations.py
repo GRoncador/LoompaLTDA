@@ -627,8 +627,9 @@ def _retire(
         )
         return
     deps = {c.id: list(c.depends_on) for c in cards.values()}
-    if draft.members_deps:  # the meeting may have re-pointed its members' bases
-        deps.update({i.story_id: list(i.depends_on) for i in draft.items if i.story_id})
+    # the meeting may have re-pointed a card's base (/depende), and the commit writes the draft's
+    # bases in any meeting (tamagotchi SP-022: SF-022 re-pointed, SF-021 still refused)
+    deps.update({i.story_id: list(i.depends_on) for i in draft.items if i.story_id})
     needed = sorted(sid for sid, on in deps.items() if ref in on and sid not in draft.retire)
     if needed:
         report.ignored.append(

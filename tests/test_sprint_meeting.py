@@ -480,6 +480,25 @@ async def test_a_duplicate_in_the_running_sprint_is_retired_and_its_dependent_re
     await ctx.aclose()
 
 
+async def test_a_backlog_meeting_retires_a_card_once_its_dependent_is_repointed(factory: Factory):
+    """Tamagotchi SP-022 (C-059, 18/10): /depende SF-022 took SF-021 off its base, but the
+    retire check read only the backlog's bases outside a running-sprint meeting."""
+    ctx = make_ctx(factory, dry_run_script)
+    po = ProductOwnerAgent(ctx)
+    dup = po.add_item("Cartão").story_id
+    dependent = po.add_item("Apagar contagens").story_id
+    po.set_dependencies(dependent, [dup])
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.edit(conv.id, [{"op": "update", "ref": dependent, "depends_on": []}])
+    report = chats.edit(conv.id, [{"op": "retire", "ref": dup, "reason": "duplicata"}])
+    assert not report.ignored
+    await chats.commit(conv.id)
+    assert ctx.store.get_story(dup)["stage"] == Stage.CANCELLED
+    assert ctx.store.get_story(dependent)["depends_on"] == []
+    await ctx.aclose()
+
+
 async def test_the_founders_own_picks_survive_the_product_owners_proposal(factory: Factory):
     """ADR-0063 §10 (tamagotchi C-056): /incluir put 11 cards in; the proposal took 7 out."""
     def script(model: str, messages: list[Message], tools: Any) -> Any:
