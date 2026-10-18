@@ -415,3 +415,18 @@ async def test_a_test_reading_the_page_text_blocks_the_second_time_in_a_factory(
     second = inspector._page_text_repeats(StoryState(story_id="SF-026", title="b"), weak_tests(diff))
     assert [f["severity"] for f in second if f.get("page_text_checks")] == ["high"]
     await ctx.aclose()
+
+
+def test_a_route_that_is_a_design_drawing_is_not_compared(tmp_path):
+    """Finding 53 (SF-026): the UX finding compared against `/desenho-diario-pet.html`, the
+    inherited SX-001 drawing, which the product does not have: a false deviation."""
+    from loompa.design.check import design_route
+
+    (tmp_path / "public").mkdir()
+    (tmp_path / "public" / "album.html").write_text("<p>")
+    (tmp_path / "index.html").write_text("<p>")
+    assert design_route(tmp_path, "/desenho-diario-pet.html")
+    assert design_route(tmp_path, "/rascunho.html")  # no such page anywhere in the product
+    assert not design_route(tmp_path, "/index.html")
+    assert not design_route(tmp_path, "/album.html?x=1")  # served from a subfolder
+    assert not design_route(tmp_path, "/album") and not design_route(tmp_path, "/")
