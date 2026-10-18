@@ -223,3 +223,9 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   retirar ("retire T7, T11–T15; fiquem T8, T9, T10; não acrescente tarefas"). O amend usou o
   `drop_tasks` e o Worker começou a T8. O fundador não deveria precisar ler o checklist e ditar
   números de tarefa; reforça a proposta da falha 51.
+- `S-073`: depois da orientação concreta, a T9 saiu em 8 min e a T10 em seguida. Entrega com
+  1124 linhas, 11 arquivos e a suíte do produto com 1593 testes, a US$ 0,73. Inspector: CONCERNS.
+  O modelo de visão comparou com a tela aprovada e viu o aparelho do pet ainda visível embaixo
+  do Álbum, o h1 faltando e o Voltar com outro estilo. TEST-1 apontou 18 leituras do texto da
+  página no teste. Fundador pediu ajustes nos três pontos visuais. **[acerto, ADR-0061]** A
+  comparação com a tela aprovada pegou o defeito que os testes deixaram passar.
