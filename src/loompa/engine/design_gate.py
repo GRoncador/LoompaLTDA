@@ -58,7 +58,7 @@ from loompa.design.references import get_reference, list_references
 from loompa.design.render import file_url, look_at
 from loompa.engine.context import EngineContext
 from loompa.engine.phases import Phase, advance, goto, register
-from loompa.engine.state import TERMINAL, BlockedReason, Stage, StoryState
+from loompa.engine.state import TERMINAL, BlockedReason, Stage, StoryKind, StoryState
 from loompa.factory_kind import design_gate, profile
 
 DESIGN_KEY = "design"  # state.extra: the story's progress through the gate
@@ -272,13 +272,13 @@ def _inherit_approved(ctx: EngineContext, state: StoryState) -> str | None:
     approved in SF-003") takes those screens as its own, instead of drawing them again and asking
     the founder the same questions (tamagotchi SF-010, 15/10). Only screens whose review left no
     problem open: SF-003's approved picture had a broken image, and that one is drawn again."""
-    if approved_manifest(ctx.root, state.story_id):
+    if approved_manifest(ctx.root, state.story_id) or state.kind == StoryKind.DESIGN:
+        # a design story exists to draw new screens: it never takes another story's as its own
+        # (tamagotchi SX-002, 16/10: closed DONE in 140 ms with SX-001's screens, ADR-0063 §3)
         return None
-    from loompa.origin import REQUEST_KEY
+    from loompa.origin import own_request_text
 
-    text = " ".join(
-        [state.title, state.description, str((state.extra.get(REQUEST_KEY) or {}).get("text") or "")]
-    )
+    text = " ".join([state.title, state.description, own_request_text(state.extra)])
     for source in dict.fromkeys(_STORY_ID.findall(text)):
         if source == state.story_id:
             continue

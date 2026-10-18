@@ -24,6 +24,7 @@ from loompa.dependencies import (
     BUILT_ON_KEY,
     WAIT_KEY,
     Gate,
+    GateResult,
     awaiting_merge,
     base_branch_for,
     find_cycle,
@@ -747,3 +748,34 @@ def test_a_research_story_waits_for_the_report_it_builds_on():
         "state": {"route": research, "blocked_reason": "delivery"},
     }
     assert plan_gate(rows, "SF-007").gate == Gate.OPEN
+
+
+def test_a_story_waiting_at_the_plan_gate_is_not_a_delivery_to_build_on():
+    """ADR-0063 §2 (tamagotchi SP-021, 16/10): SF-021 waited at the plan gate with SB-006 listed
+    as `unmerged` in its note, and that read as "built, parked before review". SF-022, which
+    depended on it, planned on SF-021's empty branch, found no diary code and asked for a
+    prerequisite card that duplicated SF-021."""
+    ROUTE = ["spec", "spec_review", "plan", "dev", "test", "review"]
+    gate_note = GateResult(
+        gate=Gate.WAIT, pending=["SF-011"], unmerged=["SB-006"]
+    ).as_dict()
+    rows = {
+        "SF-021": {
+            "id": "SF-021",
+            "stage": Stage.PLAN,
+            "depends_on": ["SB-006", "SF-011"],
+            "state": {"route": ROUTE, "phase": "plan", "extra": {WAIT_KEY: gate_note}},
+        },
+        "SF-022": {
+            "id": "SF-022",
+            "stage": Stage.PLAN,
+            "depends_on": ["SF-021"],
+            "state": {"route": ROUTE, "phase": "plan", "extra": {}},
+        },
+    }
+    assert not parked_before_review(rows["SF-021"])
+    gate = plan_gate(rows, "SF-022")
+    assert gate.gate == Gate.WAIT and gate.pending == ["SF-021"] and gate.unmerged == []
+    # the note written at review still parks
+    rows["SF-021"]["state"]["extra"][WAIT_KEY] = merge_parked_note(["SB-006"], "")
+    assert parked_before_review(rows["SF-021"])

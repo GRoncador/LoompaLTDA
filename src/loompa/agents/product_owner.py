@@ -52,7 +52,7 @@ from loompa.conversations import (
 )
 from loompa.dependencies import delivered_brief
 from loompa.design.approved import cited_screens_brief, story_text
-from loompa.engine.state import KIND_RULE, Stage, StoryKind, StoryState
+from loompa.engine.state import KIND_RULE, TERMINAL, Stage, StoryKind, StoryState
 from loompa.origin import REQUEST_KEY, request_block, request_record
 from loompa.risk import declared_dependencies
 from loompa.spec_rules import FACT_RULE, NFR_RULE, REGRESSION_RULE, SIZE_RULE
@@ -677,6 +677,16 @@ class ProductOwnerAgent(LoompaAgent):
         that cites the story it came from, joins the running sprint, and the story depends on
         it, so the plan gate parks the story until it is delivered. Returns the card's id."""
         row = self.ctx.store.get_story(state.story_id) or {}
+        if existing := self._open_story_cited(state.story_id, prereq):
+            # the prerequisite is a story that already exists and is still open: it is linked,
+            # not filed again (tamagotchi SP-021: SF-023 duplicated SF-021, ADR-0063 §2)
+            deps = list(row.get("depends_on") or [])
+            if existing not in deps:
+                self.set_dependencies(state.story_id, [*deps, existing])
+            self.ctx.emit(
+                "backlog.unfold_existing", story_id=existing, parent=state.story_id
+            )
+            return existing
         shared = [s for s in prereq.get("shared_with") or [] if s]
         lead = (
             f"Desdobramento de {state.story_id} (“{state.title}”): pré-requisito encontrado no "
@@ -709,6 +719,25 @@ class ProductOwnerAgent(LoompaAgent):
             "backlog.unfolded", story_id=sid, parent=state.story_id, shared_with=shared
         )
         return sid
+
+    def _open_story_cited(self, story_id: str, prereq: Mapping[str, Any]) -> str:
+        """An open story the prerequisite names by id ("SF-021 · Build the card…"), or the one of
+        the story's own open dependencies whose title it repeats."""
+        from loompa.design.approved import STORY_ID
+
+        text = f"{prereq.get('title') or ''} {prereq.get('description') or ''}"
+        rows = {r["id"]: r for r in self.ctx.store.list_stories(self.ctx.slug)}
+        for sid in dict.fromkeys(STORY_ID.findall(text)):
+            if sid != story_id and sid in rows and rows[sid]["stage"] not in TERMINAL:
+                return sid
+        title = " ".join(str(prereq.get("title") or "").lower().split())
+        for dep in (rows.get(story_id) or {}).get("depends_on") or []:
+            dep_row = rows.get(dep)
+            if dep_row and dep_row["stage"] not in TERMINAL and title and (
+                " ".join(str(dep_row.get("title") or "").lower().split()) in title
+            ):
+                return dep
+        return ""
 
     def resolve_finding(self, story_id: str, choice: str) -> bool:
         """Apply the founder's decision on a suggested card: `sprint` puts it in the running

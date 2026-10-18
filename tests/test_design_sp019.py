@@ -98,3 +98,30 @@ async def test_a_design_only_story_with_approved_screens_closes_without_a_second
     out = await node_review(ctx, state)
     assert out.stage == Stage.DONE and out.blocked_message_id is None
     await ctx.aclose()
+
+
+async def test_a_design_story_never_inherits_and_the_brainstorms_other_cards_are_not_cited(
+    tmp_path: Path,
+):
+    """ADR-0063 §3 (tamagotchi SX-002, 16/10): the request of every brainstorm card lists the
+    other cards' titles; one cited SX-001, and SX-002, a design story, took its screens and closed
+    DONE without drawing anything."""
+    from loompa.design.approved import cited, story_text
+    from loompa.engine.design_gate import _inherit_approved
+    from loompa.engine.state import StoryKind
+
+    paths = DesignPaths.of(tmp_path)
+    source = paths.approved("SX-001")
+    source.mkdir(parents=True)
+    (source / "manifest.json").write_text(json.dumps({"screens": [], "review": {"problems": []}}))
+    ctx = SimpleNamespace(root=tmp_path, emit=lambda t, **k: None)
+    request = {
+        "text": "This card's scope (the ideas it carries):\n- Álbum de colecionáveis\n"
+        "Other cards of the same brainstorm (their own stories; not this card's scope):\n"
+        "- Construir o Diário conforme a SX-001 aprovada"
+    }
+    code = StoryState(story_id="SF-030", title="Álbum", extra={"request": request})
+    assert _inherit_approved(ctx, code) is None
+    assert cited(story_text(code), "SF-030") == []
+    design = StoryState(story_id="SX-002", title="Desenhar como a SX-001", kind=StoryKind.DESIGN)
+    assert _inherit_approved(ctx, design) is None

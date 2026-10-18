@@ -128,7 +128,12 @@ def parked_before_review(row: Mapping[str, Any]) -> bool:
     """Finished and green, parked before `review` because a delivery it was built on is not in
     the base yet. It never asked the founder anything: it is the one before it that did."""
     note = ((row.get("state") or {}).get("extra") or {}).get(WAIT_KEY) or {}
-    return bool(note.get("unmerged")) and row["stage"] not in TERMINAL
+    # The plan gate's note lists `unmerged` too, for a story that has not built anything yet:
+    # read as "parked before review", tamagotchi SF-021 (16/10) let SF-022 plan on its empty
+    # branch, and SF-022 asked for "SF-021" as a new prerequisite card (ADR-0063 §2). Only the
+    # note written at review says it; older ones are told apart by the gate's `integrate` key.
+    parked = note.get("parked", "integrate" not in note)
+    return bool(parked and note.get("unmerged")) and row["stage"] not in TERMINAL
 
 
 def report_ready(row: Mapping[str, Any]) -> bool:
@@ -230,6 +235,7 @@ def merge_parked_note(waits: Iterable[str], label: str) -> dict[str, Any]:
     is: the code is written, the Inspector passed it and only the merge waits."""
     return {
         "gate": Gate.WAIT.value,
+        "parked": True,
         "pending": [],
         "founder": [],
         "gone": [],

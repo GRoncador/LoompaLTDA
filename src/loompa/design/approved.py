@@ -82,10 +82,9 @@ def _approved_stories(root: Path) -> list[str]:
 
 def story_text(state) -> str:
     """The words a story cites other stories in: title, card and the founder's request."""
-    from loompa.origin import REQUEST_KEY
+    from loompa.origin import own_request_text
 
-    extra = getattr(state, "extra", None) or {}
-    request = str((extra.get(REQUEST_KEY) or {}).get("text") or "")
+    request = own_request_text(getattr(state, "extra", None) or {})
     return " ".join(
         [
             str(getattr(state, "title", "") or ""),

@@ -27,6 +27,20 @@ _LABEL = {
 }
 
 
+# The brainstorm writes the other cards' titles and the whole direction under the card's own
+# scope (product_owner.scoped_request); ids cited there are not this card's.
+_NOT_THIS_CARD = ("\nOther cards of the same brainstorm", "\nThe whole brainstorm's direction")
+
+
+def own_request_text(extra: dict[str, Any]) -> str:
+    """The founder's request for this card only, without the brainstorm's context about the
+    other cards (tamagotchi SX-002, 16/10: an id in that context gave it SX-001's screens)."""
+    text = str((extra.get(REQUEST_KEY) or {}).get("text") or "")
+    for marker in _NOT_THIS_CARD:
+        text = text.split(marker, 1)[0]
+    return text
+
+
 def request_record(text: str, source: str, ref: str = "") -> dict[str, str]:
     return {"text": text.strip()[:4000], "source": source, "ref": ref, "at": now_iso()}
 

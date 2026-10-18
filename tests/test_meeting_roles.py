@@ -204,3 +204,22 @@ async def test_a_prerequisite_the_founder_keeps_inside_is_planned_as_first_tasks
     assert load_state(ctx, story).plan_ready
     assert "faz parte desta história" in seen[1]  # the guidance reached the plan
     await ctx.aclose()
+
+
+def test_a_prerequisite_that_names_an_open_story_links_it_instead_of_filing_a_copy(
+    factory: Factory,
+):
+    """ADR-0063 §2 (tamagotchi SP-021): SF-022's plan asked for "SF-021 · Build the diary card",
+    a story already open in the sprint; unfolding filed SF-023, and both built the same card."""
+    ctx = make_ctx(factory, dry_run_script)
+    po = ProductOwnerAgent(ctx)
+    base = po.add_item("Construir o cartão do Diário").story_id
+    story = po.add_item("Apagar também as contagens do Diário").story_id
+    before = len(ctx.store.list_stories(ctx.slug))
+    state = load_state(ctx, story)
+    got = po.unfold_prerequisite(state, {"title": f"{base} · Construir o cartão do Diário"})
+    assert got == base and len(ctx.store.list_stories(ctx.slug)) == before
+    assert ctx.store.get_story(story)["depends_on"] == [base]
+    # a title repeating an open dependency's, without the id, is the same story too
+    assert po.unfold_prerequisite(state, {"title": "Construir o cartão do Diário"}) == base
+    assert len(ctx.store.list_stories(ctx.slug)) == before
