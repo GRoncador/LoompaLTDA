@@ -142,3 +142,9 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   insuficiente em 7 elementos e mandou assim mesmo, recomendando "pedir ajuste". Fundador pediu
   ajuste: contraste e seguir a `SX-002`. **[falha 45 — média]** "Pedir ajustes" nas telas levou a
   história para SPEC, não para o design. A conferir se a spec é reescrita à toa.
+- **[acerto, 43]** A `SF-022B` está em DEV sobre a `main` atual: tem `src/diario.js` da SF-023 e
+  nenhum `contagens_diario.js` da SF-021.
+- `SX-003` (tela de som): o desenho segue as quatro respostas, com o LCD com o pet, o botão Som
+  abaixo de Dormir, os três estados empilhados e a nota no fim. Faltava o controle de ligar e
+  desligar; o fundador pediu ajuste. O ajuste de uma história só de desenho voltou para DEV (o
+  design dela). O da `S-073`, de código com tela, voltou para SPEC (falha 45).
