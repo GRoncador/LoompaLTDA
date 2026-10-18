@@ -134,3 +134,11 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   painel pausado (a correção da falha 27 cobriu só a reunião). Caminho usado: reunião `/atual` →
   `/recomecar SF-022` → `/aplicar`, depois de a pausa terminar (uma chamada do UX da SX-003 levou
   mais de 7 min para fechar).
+- `SF-022` recomeçada pela reunião C-060 (`/atual` → `/recomecar` → `/aplicar`): a original foi
+  encerrada com o histórico, e a `SF-022B` nasceu limpa (sem `built_on`, sem worktree, dependendo
+  só da `SF-025`). Painel reiniciado no `57ddb14` (`dashboard-1018f.log`).
+- `S-073`: o UX desenhou o Álbum do zero, em vez de herdar a `SX-002` aprovada (consequência da
+  falha 36), com carcaças genéricas `carcaca1..6`. A própria revisão de telas viu contraste
+  insuficiente em 7 elementos e mandou assim mesmo, recomendando "pedir ajuste". Fundador pediu
+  ajuste: contraste e seguir a `SX-002`. **[falha 45 — média]** "Pedir ajustes" nas telas levou a
+  história para SPEC, não para o design. A conferir se a spec é reescrita à toa.
