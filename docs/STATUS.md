@@ -1,6 +1,6 @@
 # Brief → implementation map
 
-Status as of 2026-10-16 on branch `dev`. ✅ built & tested · 🟡 partial · ⚪ not started
+Status as of 2026-10-18 on branch `dev`. ✅ built & tested · 🟡 partial · ⚪ not started
 
 | Brief section | Status | Where |
 | --- | --- | --- |
@@ -55,6 +55,7 @@ Status as of 2026-10-16 on branch `dev`. ✅ built & tested · 🟡 partial · �
 | Plano out/2026 · Etapa 6 (Chat do Master em modo documentos e cards ao PO) | ✅ modo docs em ConversationKind (`docs`), ferramentas exclusivas de leitura e busca no vault (`list_vault_documents`, `read_vault_document`, `search_vault`), citações obrigatórias de caminho/seção, routing tier `master.docs_chat`, proposals de alteração viram rascunho de docs (`kind="docs"`), submissão de cards ao backlog apenas por confirmação explícita do fundador ("Enviar ao PO"), CLI `loompa chat docs` / `loompa docs chat` e integração no VaultModal / ChatModal no dashboard. ADR-0050 §4 e §5 | `conversations.py`, `agents/conversation.py`, `agents/master.py`, `agents/product_owner.py`, `cli/chat.py`, `cli/docs.py`, `dashboard-ui/` |
 | Plano out/2026 · Fase 20 (qualidade na origem) | ✅ construída em 13/10 (ADR-0056, ADR-0057): o Worker recebe o que o Inspector cobra (padrão de qualidade único, mapa de reaproveitamento, duplicação acusada em código, helpers de teste compartilhados), o mesmo alinhamento em spec/documento/tela, Kaizen em duas faixas (fura-fila individual e lote no fechamento da sprint, julgados pelo Architect com leitura de código), achados de fluxo ao `HealthBook`, lições curadas separadas do registro. Evidência e ordem em `docs/PLANO-2026-10.md` | `agents/worker.py`, `agents/inspector.py`, `agents/architect.py`, `agents/kaizen.py`, `hygiene.py`, `factory_health.py` |
 | Acompanhamentos como fundador (tamagotchi S-017, SP-018, SP-019) | ✅ portões calibrados (ADR-0058), tier por tarefa, reaproveitamento da suíte e pedido original por cartão (ADR-0059), vaga de visão no cluster Imagem (ADR-0060), regras automáticas contestáveis com acerto medido, palavras do fundador até os critérios, replanejamento a partir do plano aprovado, menos perguntas de cerca, instalação quando o manifesto muda, espera sem internet, ignores da fábrica fora do produto e PM no brainstorm (ADR-0061) | `docs/acompanhamento-sp01*-tamagotchi.md`, `gates.py`, `docs/adr/0058-*`…`0061-*` |
+| Revisão pós-SP-022 (tamagotchi, ADR-0064) | ✅ 18/10, `4ebc8ea..d810888`: o ajuste do plano retira as tarefas que repete e roda antes das que dependem dele (`task_order`), tela aprovada com problemas chega ao UX como referência, orçamento de escrita do Worker, rebaixamento de regra só com 3 histórias e "voltar a valer" no painel, história readmitida sobre a base de hoje, `sprint restart` com o painel pausado, relatório reescrito pior entrega o primeiro, teto de testes no plano SIMPLE, rota de desenho fora da comparação, chaves das opções no terminal, título da história intocado e arquivos pelo papel no texto ao fundador, contador "ajudou" das lições. Validação: SP-023 | `docs/plano-correcoes-pos-sp022.md`, `docs/adr/0064-*`, `tests/test_sp022.py` |
 
 ## Deliberate divergences from the brief
 

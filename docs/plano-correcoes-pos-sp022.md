@@ -167,3 +167,29 @@ passam pela troca: o título é do fundador.
    história (1), um card que cite tela aprovada com problema (2), uma tarefa grande de
    exploração (3), uma história retirada e readmitida (5), um relatório de métricas (7).
 5. Onda 4: medir a Fase 20 depois do SP-023.
+
+---
+
+## Situação (18/10/2026, noite) — ondas 1 a 3 feitas, ADR-0064
+
+Cada item com teste em `tests/test_sp022.py` (ou no arquivo citado) e a suíte inteira verde antes
+de cada commit (1264 testes no fim).
+
+| Item | Commit | Observação |
+| --- | --- | --- |
+| 1. Amend repetido e fora de ordem | `4ebc8ea` | tarefas repetidas retiradas em código; `task_order` separado do número; o detector de pergunta repetida passou a olhar o texto da tarefa |
+| 2. Tela aprovada com problema como referência | `af8d7a2` | `cited_screens_reference` no UX (perguntas e telas); falas do fundador contam como citação; o brainstorm leva a ideia aprovada ao card. A 45 era a coluna do kanban: o ajuste já voltava ao `design`, que fica na coluna SPEC |
+| 3. Worker que só lê | `4ab9674` | `worker_write_budget` = 12 (testes no meio não zeram); `writes` no evento; `worker.no_writes` no factory-health; a 2ª tentativa recebe a lista do que a 1ª leu |
+| 4. Rebaixamento com evidência ruim | `c01106c` | ≥ 3 histórias, (história, problema) uma vez; `stalled`; "Voltar a valer" em Fábrica › Saúde. Na tamagotchi, a `reuse` já não fica rebaixada pela conta nova (2 histórias), então não foi preciso gravar `gate.restored` |
+| 5. História readmitida | `9c59f2f` | sem commits: base limpa e worktree descartada; com commits: recomeça como cópia no mesmo sprint |
+| 6. `sprint restart` com pausa | `b46898c` | |
+| 7. Reescrita do relatório | `889708e` | a 2ª rodada recebe todas as afirmações apontadas; se piora, entrega a 1ª com as ressalvas |
+| 8. Testes desproporcionais | `0f38f66` | teto no plano SIMPLE (2 por critério, nada de "página inteira"); leitura do texto da página > 10 vezes bloqueia a partir da 2ª história da fábrica |
+| 9. Rota de desenho herdada | `7977d23`, `5de4d14` | a comparação pula a rota de desenho; reescrever a rota não foi feito (a rota do critério é texto) |
+| 10. Chaves das opções | `c0a3e92` | o rich comia `[opt1]`; `inbox reply` sem nada pergunta a opção |
+| 11–13. Texto ao fundador e reunião | `6b644b6` | título da história fora da troca e da auditoria; arquivo pelo papel nos prompts; fotos só com mudança visível; estado real das telas citadas; `/depende` de entregue; "incluído por você" |
+| Onda 4: contador "ajudou" | `d810888` | por eventos, sem migração |
+
+Fica para depois do SP-023, como o plano manda: medir a Fase 20, a bancada nos prompts mudados
+(amend, plano SIMPLE, UX, Analyst, Metrics, Master, grooming) e o esforço por tarefa (gasto em
+modelo, decisão do fundador); os demais itens da onda 4 são decisão do fundador.
