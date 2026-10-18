@@ -1011,6 +1011,17 @@ def summary_facts(report: dict[str, Any]) -> str:
             f"{usd(s['cost_usd'])}, retries {s['retries']}, blocks {sum(s['blocks'].values())}"
             + ("" if s["planned"] else f", joined mid-sprint ({s['joined_how']})")
         )
+    if report["stories"]:
+        # measured here, so the summary does not pick them: SP-021's said the costliest was a
+        # US$ 0.57 story "restarted as" another, while SF-021 cost US$ 1.21 (ADR-0063 §10)
+        top = max(report["stories"], key=lambda s: s["cost_usd"])
+        long = max(report["stories"], key=lambda s: s.get("active_s", s["wall_s"]))
+        lines.append(
+            f'Most expensive story: {top["id"]} ({usd(top["cost_usd"])}). Longest working time: '
+            f'{long["id"]} ({duration(long.get("active_s", long["wall_s"]))}). A title that cites '
+            "another story's id does not make one a restart of the other: restarts are only the "
+            "ones counted under rework."
+        )
     later = report["later"]
     lines.append(
         f"## Left for later\nNew backlog cards: {len(later['cards'])}; Kaizen findings: "
