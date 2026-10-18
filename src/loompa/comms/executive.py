@@ -361,12 +361,21 @@ def _tidy(line: str) -> str:
     return _EMPTY_PARENS.sub("", line)
 
 
+# The subject line `with_subject` writes: the story's title is the founder's, and the generic
+# swap made "Ler a chave 'contagens_diario'" read "Ler a chave 'um valor do código'" (SP-022,
+# finding 38). It is neither rewritten nor audited.
+_SUBJECT_LINE = re.compile(r"^(?:História|Pesquisa|Tema): “[^”\n]*”$")
+
+
 def sanitize_for_founder(text: str, *, max_chars: int = MAX_FOUNDER_CHARS) -> str:
     """Deterministically strip technical noise from `text` for Founder consumption."""
     text = _ANSI.sub("", text or "")
     kept: list[str] = []
     for line in text.splitlines():
         if _TRACEBACK_LINE.match(line):
+            continue
+        if _SUBJECT_LINE.match(line):
+            kept.append(line)
             continue
         line = _ERROR_CLASS.sub("um erro técnico", line)
         line = _FILE_LINE.sub("um arquivo do sistema", line)
@@ -389,6 +398,7 @@ def sanitize_for_founder(text: str, *, max_chars: int = MAX_FOUNDER_CHARS) -> st
 def audit_executive_text(text: str) -> list[ExecutiveViolation]:
     """Return every violation of the executive-language rule found in `text`."""
     violations: list[ExecutiveViolation] = []
+    text = "\n".join(line for line in (text or "").splitlines() if not _SUBJECT_LINE.match(line))
     for rule, pattern in _FORBIDDEN_PATTERNS:
         for match in pattern.finditer(text or ""):
             violations.append(ExecutiveViolation(rule=rule, excerpt=match.group(0)[:80]))

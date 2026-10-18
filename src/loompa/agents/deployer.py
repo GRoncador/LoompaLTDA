@@ -39,6 +39,22 @@ Respond with JSON only: {{"summary": str}}, the summary in {language}.
 
 
 # Said under a delivery that carries screenshots (founder-facing, pt-BR).
+# what a person sees: a page, its styles, its scripts and images (a test or a document is not)
+VISIBLE_SUFFIXES = (
+    ".html", ".htm", ".css", ".scss", ".sass", ".less", ".js", ".mjs", ".jsx", ".ts", ".tsx",
+    ".vue", ".svelte", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".webmanifest",
+)  # fmt: skip
+
+
+def visible_change(paths: list[str]) -> bool:
+    from loompa.hygiene import is_test_path
+
+    return any(
+        p.lower().endswith(VISIBLE_SUFFIXES) and not is_test_path(p) and not p.startswith(".loompa/")
+        for p in paths
+    )
+
+
 SHOTS_NOTE = "As imagens abaixo mostram a página como ela abriu no computador e num celular."
 
 # What the Deployer may do about a git failure it was not built for (ADR-0016 §5). The model only
@@ -130,7 +146,9 @@ class DeployerAgent(LoompaAgent):
             cost_usd=float(story.get("cost_usd") or 0.0),
             cards=KaizenAgent(self.ctx).suggested_cards(state),
         )
-        if shots := self._shots(state):
+        if (shots := self._shots(state)) and visible_change(self.git.changed_files(wt)):
+            # only a delivery that changed what a person sees shows the page: a document-only
+            # card said "the pictures below show the page" (tamagotchi SD-002, SP-022, finding 39)
             msg.images = shots
             msg.context = f"{msg.context} {SHOTS_NOTE}".strip()
         self.ctx.inbox(msg)

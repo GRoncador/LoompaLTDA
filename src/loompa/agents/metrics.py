@@ -39,6 +39,10 @@ Rules:
   found in them.
 - When the question asks for a choice, give ONE recommendation and what would change it.
   `follow_ups` are concrete changes to what the product records or computes; leave it empty if none.
+- The founder reads `summary`, `recommendation` and `limitations`: there, name a file by its job
+  (the domain link file, the publishing settings), never by its path or file name; keep paths
+  in `sources`. Why: a path in founder text is replaced by a generic "a project file", and a
+  report about two files read as a report about nothing.
 - Only if the question is too ambiguous to measure at all, set needs_decision=true and phrase
   `clarification` and 2-3 short `options` in plain, non-technical {language}, the one you recommend
   first.

@@ -230,6 +230,26 @@ def _known(root: Path, name: str, basenames: set[str]) -> bool:
     return name in basenames
 
 
+def _cited_screens(root: Path, sid: str, text: str, rows: dict[str, Any]) -> list[str]:
+    """The real state of the screens a card cites: the Product Owner said S-073 "waits for SX-002
+    to be approved" when SX-002 had been approved already (SP-022, finding 32)."""
+    from loompa.design import approved_manifest
+    from loompa.design.approved import cited
+
+    out = []
+    for other in cited(text, sid):
+        data = approved_manifest(root, other)
+        if data:
+            open_ = len((data.get("review") or {}).get("problems") or [])
+            out.append(
+                f"cites {other}, whose screens are approved"
+                + (f" ({open_} known defects to fix)" if open_ else "")
+            )
+        elif (rows.get(other) or {}).get("state", {}).get("kind") == "design":
+            out.append(f"cites {other}, whose screens are not approved yet")
+    return out
+
+
 def readiness_signals(ctx: EngineContext, card_ids: list[str]) -> str:
     """Per waiting card, what the code already knows about its readiness (ADR-0062 §4), as the
     Product Owner reads it. Cards with nothing to say are left out."""
@@ -291,6 +311,7 @@ def readiness_signals(ctx: EngineContext, card_ids: list[str]) -> str:
             notes.append("names files that do not exist today: " + ", ".join(gone[:4]))
         for f in found.get(sid, [])[:2]:
             notes.append(f)
+        notes += _cited_screens(root, sid, text, rows)
         if notes:
             lines.append(f"- {sid}: " + "; ".join(notes))
     if not lines:

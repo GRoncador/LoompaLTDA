@@ -403,6 +403,7 @@ def apply_ops(
     brainstorm: bool = False,
     docs_chat: bool = False,
     unfold_only: bool = False,
+    delivered: frozenset[str] = frozenset(),
 ) -> OpsReport:
     """Validate and apply edits to `draft`. Nothing here raises for bad input from a model: a
     malformed or unknown operation is reported in `ignored` and skipped. `current` is a meeting
@@ -457,7 +458,7 @@ def apply_ops(
                 cards=cards,
             )
         elif op in ("update", "set"):
-            _update(draft, raw, cards, report)
+            _update(draft, raw, cards, report, delivered)
         elif op in ("drop", "remove"):
             _drop(draft, raw, report)
         elif op in ("restart", "cancel_sprint", "keep_sprint") and not current:
@@ -918,9 +919,11 @@ def _set_deps(
     raw: Any,
     cards: Mapping[str, OpenCard],
     report: OpsReport,
+    delivered: frozenset[str] = frozenset(),
 ) -> None:
     """Which cards `item` needs delivered first (ADR-0021): draft keys or open cards' ids. An
-    unknown reference is skipped, and a set that would close a cycle is refused whole."""
+    unknown reference is skipped, and a set that would close a cycle is refused whole. One
+    already `delivered` is in the product: it is said so, not "not open" (SP-022, finding 34)."""
     from loompa.dependencies import would_cycle
 
     if raw is None:
@@ -930,7 +933,11 @@ def _set_deps(
     for ref in (str(r).strip() for r in refs if str(r).strip()):
         target = draft.find(ref)
         key = target.key if target else (ref.upper() if ref.upper() in cards else None)
-        if key is None:
+        if key is None and ref.upper() in delivered:
+            report.ignored.append(
+                f"{ref.upper()} já foi entregue: {item.key} não precisa depender dela"
+            )
+        elif key is None:
             report.ignored.append(f"{item.key} depende de {ref}, que não está aberto")
         elif key == item.key:
             report.ignored.append(f"{item.key} não pode depender de si mesmo")
@@ -958,7 +965,11 @@ def _ref(raw: Mapping[str, Any]) -> str:
 
 
 def _update(
-    draft: Draft, raw: dict[str, Any], cards: Mapping[str, OpenCard], report: OpsReport
+    draft: Draft,
+    raw: dict[str, Any],
+    cards: Mapping[str, OpenCard],
+    report: OpsReport,
+    delivered: frozenset[str] = frozenset(),
 ) -> None:
     ref = _ref(raw)
     item = draft.find(ref)
@@ -979,7 +990,7 @@ def _update(
         report.ignored.append(
             f"o texto de {item.key} pertence ao backlog e não muda por aqui ({', '.join(refused)})"
         )
-    _set_deps(draft, item, raw.get("depends_on"), cards, report)
+    _set_deps(draft, item, raw.get("depends_on"), cards, report, delivered)
     report.changes.append(f"ajustei “{item.title}”")
 
 

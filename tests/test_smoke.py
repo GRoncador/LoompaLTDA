@@ -212,6 +212,8 @@ async def test_a_delivery_carries_the_screenshots_and_the_base_is_measured_once(
     monkeypatch.setattr(
         "loompa.agents.inspector.resolve", lambda root, cmd: RunContract(start=["serve"])
     )
+    # the simulated story writes no page; a delivery that changes none shows no pictures (SP-022)
+    monkeypatch.setattr("loompa.agents.deployer.visible_change", lambda paths: True)
     ctx = make_ctx(factory)
     sid = seed_story(ctx, "Página")
     await Scheduler(ctx).run()

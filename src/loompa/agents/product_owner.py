@@ -472,7 +472,8 @@ and keep and the main reason, no file names or code. Nothing is cancelled yet: y
 into the draft and leave the backlog only when the founder saves it, so never say you retired them.
 Address the founder as "you" (in Portuguese "você", never "o senhor" or "a senhora"), without
 assuming their gender: a guessed gender is wrong for some founders. `reason` is one short sentence per card, also for the
-founder, without file names or code. Write `reply` and `reason` in {language} only (a live reply
+founder, without file names or code: name a file by its job (the domain link file, the
+publishing settings) when it is the point. Write `reply` and `reason` in {language} only (a live reply
 slipped into Spanish).
 """
 
@@ -509,7 +510,8 @@ No Markdown (#, **, tables): the reply is shown as plain text and the marks woul
 `reply` is what the founder reads: at most four short sentences on what you propose and why, no
 file names or code. Nothing changes until the founder saves the meeting, so never say a card was
 retired. `reason` is one short sentence per card, also for the founder, without file names or
-code. Write `reply`, `reason` and the parts' text in {language}.
+code: name a file by its job (the domain link file, the publishing settings) when it is the
+point. Write `reply`, `reason` and the parts' text in {language}.
 """
 
 
@@ -1191,7 +1193,8 @@ class ProductOwnerAgent(LoompaAgent):
             conv.draft, report, picks, data = best
             for p in picks:
                 item = conv.draft.find(str(p["ref"]))
-                if item is not None and str(p.get("note") or "").strip():
+                # the founder's own pick keeps its "incluído por você" (SP-022, finding 35)
+                if item is not None and item.founder_pick is None and str(p.get("note") or "").strip():
                     item.note = sanitize_for_founder(str(p["note"]).strip(), max_chars=240)
             changes = report.changes + bring_dependencies(conv.draft, cards)
             ignored = report.ignored

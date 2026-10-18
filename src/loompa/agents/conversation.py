@@ -800,6 +800,9 @@ class Conversations:
             raise ConversationError(
                 "escolha primeiro: ajustar o sprint em andamento ou pré-montar o próximo"
             )
+        delivered = frozenset(
+            r["id"] for r in self.ctx.store.list_stories(self.ctx.slug, stage=Stage.DONE)
+        )
         report = apply_ops(
             conv.draft,
             ops,
@@ -807,12 +810,16 @@ class Conversations:
             current=conv.mode == MeetingMode.CURRENT,
             docs_chat=conv.kind == ConversationKind.DOCS,
             unfold_only=conv.kind == ConversationKind.MEETING,  # ADR-0062 §1
+            delivered=delivered,
         )
         for op in ops:  # the founder's own picks outlast the Product Owner's next proposal
             if isinstance(op, dict) and "in_sprint" in op and op.get("ref"):
                 item = conv.draft.find(str(op["ref"]))
                 if item is not None:
                     item.founder_pick = bool(op["in_sprint"])
+                    # the Product Owner's "Fora: …" no longer holds once the founder chose
+                    # (SP-022, finding 35)
+                    item.note = "incluído por você" if item.founder_pick else "tirado por você"
         self.board.save(conv)
         self.ctx.emit("conversation.edited", conversation_id=conv.id, changes=len(report.changes))
         return report

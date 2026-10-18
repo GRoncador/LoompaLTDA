@@ -430,3 +430,60 @@ def test_a_route_that_is_a_design_drawing_is_not_compared(tmp_path):
     assert not design_route(tmp_path, "/index.html")
     assert not design_route(tmp_path, "/album.html?x=1")  # served from a subfolder
     assert not design_route(tmp_path, "/album") and not design_route(tmp_path, "/")
+
+
+def test_the_story_title_is_never_swapped_and_writers_name_files_by_their_job():
+    """Findings 38 and 41 (SF-025, SR-004): the title read "Ler a chave 'um valor do código'",
+    and a report about assetlinks.json said "um arquivo do projeto" for both files."""
+    from loompa.agents import analyst, master, metrics, product_owner
+    from loompa.comms import audit_executive_text, sanitize_for_founder
+    from loompa.comms.executive import with_subject
+
+    title = "Ler a chave 'contagens_diario' uma única vez no boot"
+    body = with_subject(title, "A leitura agora fica em src/diario.js.")
+    out = sanitize_for_founder(body)
+    assert f"“{title}”" in out and "src/diario.js" not in out
+    assert audit_executive_text(with_subject(title, "Pronto.")) == []
+    for prompt in (analyst.SYSTEM, metrics.SYSTEM, master.EXEC_SYSTEM):
+        assert "by its job (the domain link file" in " ".join(prompt.split())
+    assert all("by its job" in p for p in (product_owner.GROOM_SYSTEM, product_owner.REVIEW_CARDS_SYSTEM))
+
+
+def test_only_a_delivery_that_changed_what_a_person_sees_shows_the_page():
+    """Finding 39 (SD-002): a document-only card said "the pictures below show the page"."""
+    from loompa.agents.deployer import visible_change
+
+    assert not visible_change(["docs/guia-testador-beta.md", "tests/album.test.js"])
+    assert not visible_change([".loompa/specs/S-1/spec.md"])
+    assert visible_change(["docs/x.md", "src/estilo.css"]) and visible_change(["index.html"])
+
+
+async def test_the_meeting_says_what_is_true_about_screens_deliveries_and_founder_picks(
+    factory: Factory,  # noqa: F811
+):
+    """Findings 32, 34, 35: the PO said S-073 "waits for SX-002 to be approved" when it was;
+    `/depende X Y` with Y delivered said Y "is not open"; after `/incluir` the obs column still
+    read the PO's "Fora: …"."""
+    from loompa.agents import Conversations, ProductOwnerAgent
+    from loompa.conversations import ConversationKind
+    from loompa.engine.state import Stage
+    from loompa.meeting_status import readiness_signals
+
+    ctx = make_ctx(factory, dry_run=True)
+    po = ProductOwnerAgent(ctx)
+    design = po.add_item("Desenhar o Álbum").story_id
+    album = po.add_item("Construir o Álbum", f"Conforme a {design} aprovada").story_id
+    _approved_with_problems(factory.root, design)
+    signals = readiness_signals(ctx, [album])
+    assert f"cites {design}, whose screens are approved (1 known defects to fix)" in signals
+    ctx.store.update_story(design, stage=Stage.DONE.value)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    report = chats.edit(conv.id, [{"op": "update", "ref": album, "depends_on": [design]}])
+    assert f"{design} já foi entregue: {album} não precisa depender dela" in report.ignored
+    conv = chats.board.require(conv.id)
+    conv.draft.find(album).note = "Fora: espera a tela"
+    chats.board.save(conv)
+    chats.edit(conv.id, [{"op": "update", "ref": album, "in_sprint": True}])
+    assert chats.board.require(conv.id).draft.find(album).note == "incluído por você"
+    await ctx.aclose()
