@@ -707,7 +707,8 @@ def test_a_declared_task_wins_over_the_story_complexity():
     router = ModelRouter(two_provider_matrix(), providers={})
     tier = lambda *a, **k: router.candidates(*a, **k)[0]  # noqa: E731
     assert tier("product_owner", complexity="COMPLEX") == "tier1"  # undeclared: still lifted
-    assert tier("product_owner", complexity="COMPLEX", task="product_owner.spec_review") == "tier2"
+    # a declared task without the complexity rule stays where it is (spec_review got it, ADR-0063)
+    assert tier("product_owner", complexity="COMPLEX", task="product_owner.card_review") == "tier2"
     assert tier("architect", complexity="STANDARD", task="architect.plan") == "tier2"
     assert tier("architect", complexity="COMPLEX", task="architect.plan") == "tier1"
     assert tier("architect", complexity="SIMPLE") == "tier2"
@@ -985,7 +986,8 @@ def test_revision_six_moves_the_founder_text_off_the_free_tier_but_keeps_a_choic
     )
     tasks = data["models"]["role_tasks"]
     assert "deployer.summary" not in tasks and "master.wording" not in tasks
-    assert tasks["master.exec_options"] == "tier1" and tasks["architect.plan"] == "tier2"
+    # revision 8 drops a saved tier equal to the task's default (ADR-0063 §1)
+    assert tasks["master.exec_options"] == "tier1" and "architect.plan" not in tasks
 
 
 def _one_account_two_models():

@@ -723,6 +723,11 @@ async def test_a_proposal_that_leaves_the_sprint_empty_is_asked_again(factory: F
             {"op": "update", "ref": "SF-002", "in_sprint": False},
         ],
     )
+    # only an empty draft is wanted here, not the founder's choice to keep them out (ADR-0063 §10)
+    conv = chats.board.require(conv.id)
+    for item in conv.draft.items:
+        item.founder_pick = None
+    chats.board.save(conv)
     await chats.propose(conv.id)
     conv = chats.board.require(conv.id)
     assert len(seen) == 2 and "changed nothing in the draft" in seen[1]
