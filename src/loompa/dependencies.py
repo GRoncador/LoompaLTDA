@@ -442,6 +442,24 @@ def rows_by_id(store: Any, slug: str) -> dict[str, dict[str, Any]]:
     return {r["id"]: r for r in store.list_stories(slug)}
 
 
+def waits_for_base_spec(rows: Mapping[str, Mapping[str, Any]], row: Mapping[str, Any]) -> bool:
+    """A story that has not written its spec yet waits while a story it depends on has not had
+    its own spec approved: the base's spec names the contract (a key, a module, a function) the
+    dependent builds on, and `_built_on` hands it over only once it exists. tamagotchi SP-021
+    (16/10): SF-022 wrote its spec in the same second as SF-021, guessed the diary's key and
+    looked for a spec that did not exist yet (ADR-0063 §7). The rest of the chain still goes
+    first, as ADR-0021 orders it."""
+    st = row.get("state") or {}
+    if spec_passed(row) or str(st.get("phase") or "intake") not in ("", "intake", "spec"):
+        return False
+    if st.get("spec_ready") or st.get("spec_review_rounds"):
+        return False  # already writing or rewriting: it is not held back mid-way
+    return any(
+        (dep := rows.get(d)) is not None and active(dep) and not spec_passed(dep)
+        for d in deps_of(row)
+    )
+
+
 def in_chain(rows: Mapping[str, Mapping[str, Any]], story_id: str) -> bool:
     return len(chain_of(rows, story_id)) > 1
 

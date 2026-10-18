@@ -193,6 +193,12 @@ class Backlog:
         )
         if kind in {k.value for k in StoryKind}:
             state.kind = StoryKind(kind)
+            # the kind the Product Owner chose is the card's at intake too, a feature included:
+            # tamagotchi SF-022 (SP-021), filed `code` by the brainstorm's split, was reclassified
+            # as a bugfix because only `triage` recorded it (ADR-0063 §7)
+            triaged = dict(state.extra.get(TRIAGE_KEY) or {})
+            triaged.setdefault("kind", kind)
+            state.extra[TRIAGE_KEY] = triaged
         self.ctx.store.upsert_story(
             {
                 "id": story_id,

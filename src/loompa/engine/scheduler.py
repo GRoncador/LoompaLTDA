@@ -39,7 +39,13 @@ from loompa.comms import (
     MessageStatus,
 )
 from loompa.company import ensure_templates
-from loompa.dependencies import WAIT_KEY, in_chain, spec_passed, still_waiting
+from loompa.dependencies import (
+    WAIT_KEY,
+    in_chain,
+    spec_passed,
+    still_waiting,
+    waits_for_base_spec,
+)
 from loompa.engine.awake import Awake
 from loompa.engine.context import EngineContext
 from loompa.engine.graph import (
@@ -226,6 +232,7 @@ class Scheduler:
             and s["id"] not in self.running
             and s["stage"] != Stage.BACKLOG  # cards wait for a sprint
             and not still_waiting(rows, s)  # parked before `plan` or before `review` (11.5)
+            and not waits_for_base_spec(rows, s)  # its base's spec first (ADR-0063 §7)
             and not waits_its_turn(rows, s["id"], self.running)  # the merge queue, head first
         ]
         return sorted(out, key=lambda s: 0 if in_chain(rows, s["id"]) and not spec_passed(s) else 1)

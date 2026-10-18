@@ -756,9 +756,7 @@ def test_a_story_waiting_at_the_plan_gate_is_not_a_delivery_to_build_on():
     depended on it, planned on SF-021's empty branch, found no diary code and asked for a
     prerequisite card that duplicated SF-021."""
     ROUTE = ["spec", "spec_review", "plan", "dev", "test", "review"]
-    gate_note = GateResult(
-        gate=Gate.WAIT, pending=["SF-011"], unmerged=["SB-006"]
-    ).as_dict()
+    gate_note = GateResult(gate=Gate.WAIT, pending=["SF-011"], unmerged=["SB-006"]).as_dict()
     rows = {
         "SF-021": {
             "id": "SF-021",
@@ -779,3 +777,30 @@ def test_a_story_waiting_at_the_plan_gate_is_not_a_delivery_to_build_on():
     # the note written at review still parks
     rows["SF-021"]["state"]["extra"][WAIT_KEY] = merge_parked_note(["SB-006"], "")
     assert parked_before_review(rows["SF-021"])
+
+
+def test_a_dependent_writes_its_spec_after_its_bases():
+    """ADR-0063 §7 (tamagotchi SP-021): SF-022 wrote its spec in the same second as SF-021."""
+    from loompa.dependencies import waits_for_base_spec
+
+    ROUTE = ["intake", "spec", "spec_review", "plan", "dev"]
+    rows = {
+        "A": {
+            "id": "A",
+            "stage": Stage.SPEC,
+            "depends_on": [],
+            "state": {"route": ROUTE, "phase": "spec"},
+        },
+        "B": {
+            "id": "B",
+            "stage": Stage.SPEC,
+            "depends_on": ["A"],
+            "state": {"route": ROUTE, "phase": "intake"},
+        },
+    }
+    assert not waits_for_base_spec(rows, rows["A"]) and waits_for_base_spec(rows, rows["B"])
+    rows["A"]["state"]["phase"] = "plan"  # its spec is approved
+    assert not waits_for_base_spec(rows, rows["B"])
+    rows["A"]["state"]["phase"] = "spec"
+    rows["B"]["state"]["spec_ready"] = True  # already written: not held back
+    assert not waits_for_base_spec(rows, rows["B"])
