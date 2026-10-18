@@ -229,3 +229,17 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   do Álbum, o h1 faltando e o Voltar com outro estilo. TEST-1 apontou 18 leituras do texto da
   página no teste. Fundador pediu ajustes nos três pontos visuais. **[acerto, ADR-0061]** A
   comparação com a tela aprovada pegou o defeito que os testes deixaram passar.
+
+### Para a revisão do fim do sprint (decidido pelo fundador em 18/10)
+
+**[falha 52 — média] Rebaixamento de regras (ADR-0061) com evidência ruim.** A regra `reuse` do
+plano foi rebaixada a aviso na tamagotchi depois de 5 alarmes com 4 "mantidos". Os 4 vieram
+todos da `SF-022`, que planejava na worktree de 16/10 (falha 43): o Architect estava certo ao
+manter as funções do Diário, mas o defeito era a árvore, não a regra. A única outra vez (SF-023)
+a regra acertou. No sentido oposto, a `registry` tem 60 alarmes e 0 mantidos, logo parece
+perfeita, mas errou na S-073 (falha 50), e o Architect obedeceu. Obediência conta como acerto.
+Propostas:
+- rebaixar só com alarmes de ≥ 3 histórias diferentes;
+- dar ao fundador um caminho para desfazer um rebaixamento (hoje não há), e desfazer o da
+  `reuse` na tamagotchi;
+- medir a precisão também pelo desfecho: a tarefa que a regra fez nascer terminou ou travou.
