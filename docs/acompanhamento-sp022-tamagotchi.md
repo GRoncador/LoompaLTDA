@@ -99,3 +99,11 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   suíte inteira com 1243 testes verdes. Painel reiniciado (`dashboard-1018d.log`), `SF-022`
   retomada com "tentar novamente".
 - `SF-017`: entregou só testes de validação do campo `dominio` (149 linhas) e foi aprovada.
+- **[acerto, falha 40]** Depois da correção, a `SF-022` passou o `plan_review` e foi para DEV.
+- `SR-004` (delta TWA): pesquisa boa e acionável, com a ordem certa (domínio → Play Console →
+  `assetlinks`) e as duas chaves de assinatura. Aprovada. **[falha 41 — média, mesma família de
+  9/31/38]** No texto ao fundador, `assetlinks.json` e `publicacao.json` viraram "um arquivo do
+  projeto". A troca é do `audit` (texto ao fundador sem caminhos), e está certa como regra, mas
+  apaga o sentido quando o arquivo é o assunto. Proposta para a próxima revisão: o prompt de quem
+  escreve ao fundador nomeia o arquivo pelo papel ("o arquivo de vínculo do domínio") antes de a
+  reescrita genérica entrar.
