@@ -437,3 +437,44 @@ async def test_discarding_a_meeting_cancels_the_proposal_running_in_it(client):
     ctx.router.holding = False
     again = client.post(f"{BASE}/conversations", json={"kind": "meeting"}).json()
     assert again["conversation"]["id"] != cid  # a fresh meeting
+
+
+async def test_a_duplicate_in_the_running_sprint_is_retired_and_its_dependent_repointed(
+    factory: Factory,
+):
+    """ADR-0063 §4 (tamagotchi SP-021, 17/10): SF-021 duplicated SF-023, already delivered, and
+    SF-022 depended on SF-021. The meeting could only take both out of the sprint; now it retires
+    the duplicate and points SF-022 at the delivery, with the panel's paused engine holding the
+    lock."""
+    from loompa.agents.master import engine_paused
+
+    ctx = make_ctx(factory, dry_run_script)
+    dup, dependent, delivered = running_sprint(ctx, "Cartão", "Apagar contagens", "Cartão bis")
+    po = ProductOwnerAgent(ctx)
+    po.set_dependencies(dependent, [dup, delivered])
+    ctx.store.update_story(delivered, stage=Stage.DONE.value)
+    ctx.store.update_story(dup, stage=Stage.DEV.value)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.choose(conv.id, MeetingMode.CURRENT)
+    refused = chats.edit(conv.id, [{"op": "retire", "ref": dup, "reason": "duplicata"}])
+    assert f"/depende {dependent}" in " ".join(refused.ignored)
+    chats.edit(conv.id, [{"op": "update", "ref": dependent, "depends_on": [delivered]}])
+    chats.edit(conv.id, [{"op": "retire", "ref": dup, "reason": "duplicata"}])
+    lock = EngineLock(factory.paths.loompa / "engine.lock")
+    lock.acquire()
+    try:
+        assert not engine_paused(ctx.store, ctx.slug)
+        with pytest.raises(ConversationError, match="pause a esteira"):
+            await chats.commit(conv.id)
+        ctx.emit("engine.pausing", reason="founder", running=[])
+        ctx.emit("engine.paused", reason="founder")
+        assert engine_paused(ctx.store, ctx.slug)
+        result = await chats.commit(conv.id)
+    finally:
+        lock.release()
+    assert result.retired == [dup] and result.withdrawn == []
+    assert ctx.store.get_story(dup)["stage"] == Stage.CANCELLED
+    assert ctx.store.get_story(dependent)["depends_on"] == [delivered]
+    assert dependent in SprintBoard(ctx.store, ctx.slug).running().story_ids
+    await ctx.aclose()

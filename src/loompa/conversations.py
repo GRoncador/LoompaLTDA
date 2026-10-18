@@ -615,20 +615,29 @@ def _retire(
     if card is None:
         report.ignored.append(f"não encontrei o card {ref or 'citado'} no backlog")
         return
-    if not card.waiting:
+    item = next((i for i in draft.items if i.story_id == ref), None)
+    # in a meeting about the running sprint, a card of that sprint may be retired too: it leaves
+    # the sprint and is cancelled on apply (tamagotchi SP-021: SF-021 duplicated SF-023, ADR-0063 §4)
+    member = item is not None and ref in draft.members and bool(draft.sprint_id)
+    if not card.waiting and not member:
         report.ignored.append(
             f"{ref} já está em andamento; só um card que espera no backlog sai assim"
         )
         return
-    needed = sorted(
-        c.id for c in cards.values() if ref in c.depends_on and c.id not in draft.retire
-    )
+    deps = {c.id: list(c.depends_on) for c in cards.values()}
+    if draft.members_deps:  # the meeting may have re-pointed its members' bases
+        deps.update({i.story_id: list(i.depends_on) for i in draft.items if i.story_id})
+    needed = sorted(sid for sid, on in deps.items() if ref in on and sid not in draft.retire)
     if needed:
-        report.ignored.append(f"{', '.join(needed)} depende de {ref}: aposente as duas ou nenhuma")
+        report.ignored.append(
+            f"{', '.join(needed)} depende de {ref}: aposente as duas ou mude a base com "
+            f"/depende {needed[0]} <outro card>"
+        )
         return
     draft.retire[ref] = (_text(raw, "reason", 300) or "").strip()
-    item = next((i for i in draft.items if i.story_id == ref), None)
-    if item is not None:
+    if member:
+        item.in_sprint = False
+    elif item is not None:
         draft.items.remove(item)
     report.changes.append(f"“{card.title}” ({ref}) sai do backlog ao aplicar (cancelado)")
 

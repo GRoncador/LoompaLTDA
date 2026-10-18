@@ -857,22 +857,24 @@ class MasterAgent(LoompaAgent):
                     deps = item.depends_on if draft.members_deps else row.get("depends_on") or []
                     for dep in set(deps) & gone:
                         raise ConversationError(
-                            f"{item.story_id} depende de {dep}: tire as duas do sprint ou nenhuma"
+                            f"{item.story_id} depende de {dep}: tire as duas do sprint ou mude a "
+                            f"base com /depende {item.story_id} <outro card>"
                         )
         stage = {i.story_id: (store.get_story(i.story_id) or {}).get("stage") for i in members}
         in_flight = [i.story_id for i in [*leaving, *restarting] if stage[i.story_id] in AT_WORK]
         holder = EngineLock(self.ctx.factory.paths.loompa / "engine.lock").holder()
-        if in_flight and holder:
+        if in_flight and holder and not engine_paused(store, self.ctx.slug):
             raise ConversationError(
                 f"a esteira está rodando ({', '.join(in_flight)} pode estar em execução agora); "
                 "pause a esteira antes de tirar, recomeçar ou cancelar histórias em andamento"
             )
         sched, result = Scheduler(self.ctx), CommitResult(sprint_id=running.id)
-        self._retire_cards(draft, result)
         for item in leaving:
             if stage[item.story_id] not in TERMINAL:
                 await sched.withdraw_story(item.story_id, leave_sprint=not draft.cancel_sprint)
-                result.withdrawn.append(item.story_id)
+                if item.story_id not in draft.retire:
+                    result.withdrawn.append(item.story_id)
+        self._retire_cards(draft, result)  # after: a retired sprint card is back in the backlog
         if draft.cancel_sprint:
             cancelled = board.close(running.id, cancelled=True)
             self.ctx.emit(
@@ -1406,3 +1408,15 @@ class BrainstormHost(MasterAgent):
 
     role = "product_manager"
     display = "Product Manager Loompa"
+
+
+def engine_paused(store: Any, slug: str) -> bool:
+    """The engine holding the lock is paused, with nothing in flight: another process (the panel)
+    paused it, and a meeting in the terminal may move its stories (tamagotchi SP-021, finding 27,
+    ADR-0063 §4). "pausing" still has calls finishing, so it does not count."""
+    def last(type_: str) -> int:
+        rows = store.events_of_type(slug, type_, limit=1)
+        return int(rows[-1]["id"]) if rows else 0
+
+    paused = last("engine.paused")
+    return paused > max(last("engine.resumed"), last("engine.started"), last("engine.pausing"))

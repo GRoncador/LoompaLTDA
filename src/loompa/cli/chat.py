@@ -77,6 +77,8 @@ CURRENT_HELP = (
     "/incluir S-004     o card entra no sprint (o Product Owner avalia antes)\n"
     "/excluir S-002     o card sai do sprint e volta ao backlog\n"
     "/recomecar S-002 [motivo]  a história recomeça do zero\n"
+    "/aposentar S-002 [motivo]  o card sai do sprint e é cancelado\n"
+    "/depende S-003 S-001  muda a base de um card (sem card: não depende de nenhum)\n"
     "/cancelar-sprint [motivo]  cancela o sprint (as histórias voltam ao backlog)\n"
     "/proposta          o Product Owner avalia o que entraria\n"
     "/aplicar           aplica as mudanças no sprint\n"
@@ -369,6 +371,8 @@ async def handle(
     elif command == "/aposentar" and args and meeting:
         reason = rest.partition(" ")[2]
         _show(convs.edit(conv.id, [{"op": "retire", "ref": args[0], "reason": reason}]))
+    elif command == "/depende" and args and meeting:
+        _show(convs.edit(conv.id, [{"op": "update", "ref": args[0], "depends_on": args[1:]}]))
     elif command in ("/incluir", "/excluir") and args and meeting:
         flag = command == "/incluir"
         report = convs.edit(conv.id, [{"op": "update", "ref": a, "in_sprint": flag} for a in args])
