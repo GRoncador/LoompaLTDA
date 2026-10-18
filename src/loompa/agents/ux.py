@@ -29,6 +29,7 @@ from loompa.design import (
     with_tokens,
     write_json,
 )
+from loompa.design.approved import cited_screens_reference, story_text
 from loompa.design.references import reference_block, reference_pictures
 from loompa.engine.state import StoryState
 from loompa.llm import image_data_url
@@ -296,6 +297,7 @@ class UXAgent(LoompaAgent):
             self._spec(state)
             + self._tokens_block()
             + reference_block(self.ctx.root, state.story_id)
+            + cited_screens_reference(self.ctx.root, state.story_id, story_text(state))
             + self.grounding(4000)
         )
         data = await self.ask_json(
@@ -359,6 +361,7 @@ class UXAgent(LoompaAgent):
             self._spec(state)
             + self._tokens_block()
             + reference_block(self.ctx.root, state.story_id)
+            + cited_screens_reference(self.ctx.root, state.story_id, story_text(state))
             + (
                 "## The founder's answers to the front-end questions\n"
                 + "\n".join(f"- {a}" for a in answers)

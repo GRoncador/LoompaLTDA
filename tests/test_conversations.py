@@ -798,7 +798,11 @@ async def test_the_product_owner_splits_into_new_cards_additions_and_held_ideas(
     conv = chats.board.require(conv.id)
     cards = {c.key: c for c in conv.draft.split}
     assert cards["C1"].title == "Entrar por link mágico" and cards["C1"].kind == "feature"
-    assert (cards["C2"].story_id, cards["C2"].amend) == ("SF-001", "Reenviar o convite após 3 dias")
+    # SP-022 finding 36: the idea the founder approved goes with the summary of it
+    assert (cards["C2"].story_id, cards["C2"].amend) == (
+        "SF-001",
+        "Reenviar o convite após 3 dias\n\nIdeia aprovada no brainstorm: Lembrete do convite (detalhes)",
+    )
     assert cards["C3"].story_id is None and "em andamento" in cards["C3"].note  # SF-002 is busy
     assert cards["C4"].ideas == ["D4"] and "não citou" in cards["C4"].note  # a hold needs a reason
     assert [i.note for i in conv.draft.items if i.key == "D3"] == ["Vago demais para construir."]

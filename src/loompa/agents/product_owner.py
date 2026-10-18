@@ -2108,6 +2108,11 @@ def _covering_card(idea: DraftItem, split: list[DraftItem]) -> DraftItem | None:
     return best
 
 
+def _idea_words(idea) -> str:
+    title, text = idea.title.strip(), idea.description.strip()
+    return (text if title.lower() in text.lower() else f"{title}. {text}".strip(". "))[:1500]
+
+
 def _split(data: dict, draft, cards: dict) -> tuple[list[DraftItem], dict[str, str]]:
     """The Product Owner's split as code will stand for it, and the ideas it held back."""
     from loompa.backlog import normalize_title
@@ -2138,7 +2143,11 @@ def _split(data: dict, draft, cards: dict) -> tuple[list[DraftItem], dict[str, s
         }
         target = cards.get(into) or (by_title.get(normalize_title(title)) if title else None)
         if target is not None and target.waiting:
-            push(title=target.title, story_id=target.id, amend=text, **common)
+            # the idea the founder approved goes with the addition, not only the summary of it:
+            # "as in the approved SX-002" was lost when idea 2 became S-073 (SP-022, finding 36)
+            said = [w for w in (_idea_words(ideas[k]) for k in keys) if w and w not in text]
+            amend = "\n\n".join([text, *(f"Ideia aprovada no brainstorm: {w}" for w in said)]).strip()
+            push(title=target.title, story_id=target.id, amend=amend, **common)
         elif target is not None and target.id == into:
             common["note"] = f"{into} já está em andamento: entra como card novo."
             if not title:

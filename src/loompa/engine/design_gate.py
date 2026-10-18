@@ -271,15 +271,16 @@ def _inherit_approved(ctx: EngineContext, state: StoryState) -> str | None:
     """A story that builds the screens another story got approved ("implement the opening
     approved in SF-003") takes those screens as its own, instead of drawing them again and asking
     the founder the same questions (tamagotchi SF-010, 15/10). Only screens whose review left no
-    problem open: SF-003's approved picture had a broken image, and that one is drawn again."""
+    problem open: SF-003's approved picture had a broken image, and that one is drawn again (it
+    reaches the UX as a reference, `cited_screens_reference`)."""
     if approved_manifest(ctx.root, state.story_id) or state.kind == StoryKind.DESIGN:
         # a design story exists to draw new screens: it never takes another story's as its own
         # (tamagotchi SX-002, 16/10: closed DONE in 140 ms with SX-001's screens, ADR-0063 §3)
         return None
-    from loompa.origin import own_request_text
+    from loompa.design.approved import story_text
 
-    text = " ".join([state.title, state.description, own_request_text(state.extra)])
-    for source in dict.fromkeys(_STORY_ID.findall(text)):
+    # the founder's words while it ran count too: "follow SX-002" came at the screens (S-073)
+    for source in dict.fromkeys(_STORY_ID.findall(story_text(state))):
         if source == state.story_id:
             continue
         data = approved_manifest(ctx.root, source)

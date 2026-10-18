@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -128,4 +129,63 @@ async def test_two_notes_about_the_same_request_leave_one_set_of_open_tasks_in_o
     assert [t.number for t in in_task_order(state, still_open)] == [6, 7, 3]
     nxt = _open_task(ctx, state)
     assert nxt is not None and nxt.number == 6
+    await ctx.aclose()
+
+
+def _approved_with_problems(root, sid: str) -> None:
+    from loompa.design import DesignPaths
+
+    folder = DesignPaths.of(root).approved(sid)
+    (folder / "album").mkdir(parents=True)
+    (folder / "album" / "main.html").write_text(
+        "<html><head><style>.carcaca { color: #2C6E31 }</style></head><body>"
+        '<h1 id="titulo-album">Álbum</h1><p id="obtidos">Obtidos: 2 de 9</p></body></html>'
+    )
+    manifest = {
+        "screens": [{"id": "album", "dir": "album", "title": "Álbum", "states": ["main"]}],
+        "review": {"problems": ["contraste insuficiente em .carcaca"]},
+    }
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+
+
+async def test_a_screen_approved_with_problems_reaches_the_ux_as_a_reference(
+    factory: Factory,  # noqa: F811
+):
+    """Findings 46 and 36 (S-073): SX-002 was approved with three open problems, so it was not
+    inherited, and it did not reach the UX at all; the founder's "follow SX-002", written at the
+    screens, reached no one. Three rounds of screens where one would do."""
+    from loompa.agents.ux import UXAgent
+    from loompa.comms import FounderAnswer
+    from loompa.engine.design_gate import DESIGN_KEY, _inherit_approved, apply_design_answer
+    from loompa.engine.state import BlockedReason, StoryState
+
+    _approved_with_problems(factory.root, "SX-002")
+    prompts: list[str] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "ux":
+            prompts.append(messages[-1].content)
+            return json.dumps({"screens": [], "assumptions": []})
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    state = StoryState(
+        story_id="S-073",
+        title="Álbum de colecionáveis",
+        blocked_reason=BlockedReason.DESIGN,
+        extra={DESIGN_KEY: {"round": 1}},
+    )
+    assert _inherit_approved(ctx, state) is None  # not a contract
+    msg = SimpleNamespace(options=[], context="")
+    apply_design_answer(
+        ctx, state, msg, FounderAnswer(text="siga a SX-002, com contraste"), "adjust", ""
+    )
+    assert state.phase == "design"  # finding 45: an adjustment of screens goes back to design
+    await UXAgent(ctx).draw(
+        state, 2, mode="light", answers=[], feedback=state.extra[DESIGN_KEY]["feedback"]
+    )
+    (prompt,) = prompts
+    assert "siga a SX-002, com contraste" in prompt
+    assert "known defects to fix" in prompt and "contraste insuficiente" in prompt
+    assert 'id="obtidos"> Obtidos: 2 de 9' in prompt
     await ctx.aclose()
