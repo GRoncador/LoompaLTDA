@@ -151,3 +151,16 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
 - `SF-022B`: a correção é uma linha em `privacidade.html` (`'contagens_diario'` na lista de
   chaves que "Apagar meus dados" limpa), com 253 linhas de testes e um helper extraído. Aprovada.
   A cadeia SF-021 → SF-022 do SP-021 fechou sem duplicata e sem código da cancelada.
+- **[falha 46 — alta]** 2ª rodada de telas da `S-073`: só a tela do pet com o botão "Álbum". A
+  tela do Álbum sumiu, e a spec reescrita continua sem citar a `SX-002`.
+  - Causa da não herança: a `SX-002` foi aprovada com 3 problemas abertos na revisão (contraste,
+    layout espremido a 390 px, faixa "Desenho para aprovação"). `_inherit_approved` só herda tela
+    sem problema aberto, de propósito.
+  - O resultado é ruim: o desenho que o fundador aprovou para ser a base do Álbum não serve nem de
+    referência visual, e o "siga a SX-002" do fundador, dado na resposta das telas, não chega à
+    spec nem ao UX.
+  - Fundador pediu ajuste de novo, descrevendo em texto o conteúdo da SX-002 e pedindo layout de
+    celular de verdade.
+  - Fica para a revisão: uma tela aprovada com problemas deveria entrar como *referência* (cores,
+    conteúdo) mesmo sem virar contrato, e a orientação do fundador num ajuste de telas tem de
+    chegar ao UX.
