@@ -324,8 +324,20 @@ class ModelRouter:
             if (c.provider, c.model) not in seen and not seen.add((c.provider, c.model))
         ]
 
-    # Roles whose judgement matters more on a hard story: lifted to tier1 when COMPLEX.
-    LIFT_ON_COMPLEX = ("product", "product_owner", "inspector", "analyst")
+    # The roles that work on a story: on a COMPLEX one, each climbs one tier from its default
+    # (ADR-0063 §1). The Worker climbs per task in its own ladder (worker._task_tier).
+    LIFT_ON_COMPLEX = (
+        "product",
+        "product_owner",
+        "inspector",
+        "analyst",
+        "architect",
+        "ux",
+        "designer",
+        "compliance",
+        "metrics",
+        "storyteller",
+    )
 
     BUDGET_RECHECK_S = 60.0
 

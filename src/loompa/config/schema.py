@@ -339,6 +339,7 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         label="Autoconferência do Worker",
         hint="um falso 'faltando' custa uma rodada inteira do Worker; e lê código do produto",
         default_tier="tier2",
+        step_on_complex=True,
     ),
     RoleTask(
         key="deployer.summary",
@@ -523,19 +524,16 @@ class ModelsConfig(BaseModel):
 
     def task_tier(self, role: str, task: str | None, complexity: str | None) -> str | None:
         """The tier a declared task asks for on a story of `complexity`; None when `task` is not
-        one of ROLE_TASKS. The founder's choice for the task wins over its complexity rule."""
+        one of ROLE_TASKS. The founder's choice is the task's *default*, not a fixed tier: on a
+        COMPLEX story a task with the complexity rule climbs one tier from it (tier 3 → 2,
+        2 → 1, 1 stays). Gustavo, 18/10 (ADR-0063 §1)."""
         if not task:
             return None
         key = task if "." in task else f"{role}.{task}"
         declared = ROLE_TASKS_BY_KEY.get(key)
         if declared is None:
             return None
-        tier = declared.default_tier
-        # A saved value equal to the default is not a choice: the settings screen used to save
-        # every task with its current tier, and that froze `architect.plan` on tier 2 for COMPLEX
-        # stories (tamagotchi SP-021, 17/10: 147 planning calls on tier 2 for SF-021).
-        if key in self.role_tasks and self.role_tasks[key] != tier:
-            return self.role_tasks[key]
+        tier = self.role_tasks.get(key) or declared.default_tier
         if declared.step_on_complex and str(complexity or "").upper() == "COMPLEX":
             from loompa.llm.router import TIER_ABOVE
 

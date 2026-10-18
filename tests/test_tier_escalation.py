@@ -86,9 +86,13 @@ def test_role_task_step_on_complex():
     assert cfg.task_tier("architect", "architect.plan", "STANDARD") == "tier2"
     assert cfg.task_tier("architect", "architect.plan", "COMPLEX") == "tier1"
 
-    # If the user explicitly sets architect.plan in role_tasks, the explicit value wins
+    # the founder's value is the task's default, and complexity climbs one tier from it
+    # (Gustavo, 18/10, ADR-0063 §1): tier 3 → 2, tier 1 stays
     cfg.role_tasks["architect.plan"] = "tier3"
-    assert cfg.task_tier("architect", "architect.plan", "COMPLEX") == "tier3"
+    assert cfg.task_tier("architect", "architect.plan", "COMPLEX") == "tier2"
+    assert cfg.task_tier("architect", "architect.plan", "STANDARD") == "tier3"
+    cfg.role_tasks["architect.plan"] = "tier1"
+    assert cfg.task_tier("architect", "architect.plan", "COMPLEX") == "tier1"
 
 
 def test_plan_check_task_complexity_validation(tmp_path: Path):
@@ -367,3 +371,18 @@ def test_two_tries_failing_different_checks_are_named_as_a_conflict():
     assert "first acceptance, then design" in text and "decides which" in text
     assert checks_in_conflict([a, a]) == ""
     assert checks_in_conflict([b]) == ""
+
+
+def test_every_task_of_a_complex_story_climbs_one_tier_from_the_default():
+    """Gustavo, 18/10 (ADR-0063 §1): a complex story or a complex task climbs one tier from the
+    default the founder set, then failed tries climb from there; tier 1 stays tier 1."""
+    cfg = LoompaConfig()
+    cfg.models.roles["worker"] = "tier3"
+    agent = WorkerAgent(SimpleNamespace(config=cfg, language="en"))
+    state = StoryState(story_id="S-001", title="Test", complexity="COMPLEX")
+    task = TaskItem(number=1, text="Standard task", complexity="STANDARD")
+    assert agent._task_tier(state, task) == "tier2"
+    state.extra["task_attempts"] = {"1": 3}
+    assert agent._task_tier(state, task) == "tier1"
+    state.extra["task_attempts"] = {"1": 4}
+    assert agent._task_tier(state, task) == "tier1"

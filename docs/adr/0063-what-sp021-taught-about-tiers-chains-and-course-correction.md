@@ -38,6 +38,21 @@ SF-023: the meeting only allowed taking both out.
   would pay twice for the same plan. Worker tiers stay per task tag (ADR-0053 §3), but the tags
   are now written by a tier-1 Architect on complex stories.
 
+**The rule, as the founder set it (18/10).** The tier chosen on the models screen is the task's
+(or role's) *default*, the one a STANDARD story runs on, not a fixed tier. Escalation never picks
+a tier: it takes the default (or the current tier, once escalated) and climbs one, and tier 1
+stays tier 1.
+- A complex story (from intake, or promoted mid-way) makes every story call not yet made climb one
+  tier from its default: spec, spec review, plan, plan review, amend, preflight, Worker tasks and
+  self-check, Inspector, UX/Designer, Compliance, Metrics, Storyteller. A complex task does the same
+  for itself. Tier 3 default → tier 2; tier 2 → tier 1.
+- Failed tries climb from wherever the call is (the Worker ladder: twice at its base, then +1,
+  then +2; a retried step goes one above).
+- Built: `task_tier` climbs from the saved value (a value is no longer a fixed tier);
+  `LIFT_ON_COMPLEX` covers every role that works on a story; the Worker's base climbs on a COMPLEX
+  story too, not only on a `[COMPLEX]` task; `worker.self_check` has the complexity rule. Planning
+  and review calls already made before a promotion are not redone.
+
 ### §2 A chain waits for real deliveries; a prerequisite is never a copy (findings 21, 29) — built, `bd1e8dd`
 
 - `parked_before_review` reads only the note written at review (`parked: true`); the plan gate's
@@ -131,6 +146,5 @@ exists only in the brainstorm). Low severity, left for the next review.
   preflight), and should need fewer rounds. The next sprint (SP-022) checks it: compare
   `llm.call` by role × tier and rounds per COMPLEX story against SP-021.
 - A dependent's spec starts later; total sprint time may grow a little in the spec phase.
-- The panel's settings screen no longer pins a task to its default tier; pinning tier 2 against
-  the complexity rule is no longer possible from the screen (choose another tier, or edit the
-  config by hand).
+- The models screen sets defaults only; no setting pins a story call against the complexity
+  climb, as the founder intends.

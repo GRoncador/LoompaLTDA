@@ -314,7 +314,9 @@ class WorkerAgent(LoompaAgent):
         worker_default = self.ctx.config.models.tier_for("worker")
         if self.tier_override:
             base = self.tier_override
-        elif task.complexity == "COMPLEX":
+        elif task.complexity == "COMPLEX" or str(state.complexity).upper() == "COMPLEX":
+            # a complex task, or any task of a complex story, climbs one tier from the default
+            # (ADR-0063 §1); failed tries climb from there in the ladder below
             base = TIER_ABOVE.get(worker_default, worker_default)
         else:
             base = worker_default
