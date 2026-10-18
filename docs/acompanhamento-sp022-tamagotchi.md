@@ -177,3 +177,9 @@ Pausado a pedido do Gustavo; retomado em 18/10 com "pode seguir". Painel reinici
   (5 chamadas), revisão do plano do PO em tier 1, e as tarefas do Worker em tier 2 (cada uma pela
   sua complexidade). As chamadas anteriores à promoção ficaram no tier 2, sem refazer. É a regra
   do fundador funcionando ao vivo.
+- **[falha 48 — média, tempo]** `S-073` T1 ("atualizar as listas fixadas da estrutura do
+  index.html…", a tarefa que o `closed_set` da §5 manda planejar) levou **62 min** no Worker
+  (tier 2, mimo-flash, 30 chamadas de ferramenta, 3 empurrões). Foi encerrada pelo detector de
+  laço como *unfinished*, por US$ 0,05. Uma tarefa de "somar etiquetas a listas de teste" não
+  deveria levar uma hora. A conferir na revisão: o texto da tarefa (longo, com 4 pedidos numa
+  frase) e o tempo por chamada do modelo (~3 min cada).
