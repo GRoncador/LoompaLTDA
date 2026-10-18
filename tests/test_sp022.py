@@ -40,3 +40,22 @@ async def test_a_demoted_plan_rule_turns_into_a_note_without_crashing_the_review
         "not in the repository" in p for e in checked for p in e["payload"]["problems"]
     )
     await ctx.aclose()
+
+
+async def test_a_leftover_worktree_catches_up_with_the_base_before_the_story_works_again(
+    factory: Factory,  # noqa: F811
+):
+    """SF-022 left SP-021 with a clean worktree of 16/10 and came back on 18/10: it planned and
+    built on it, without the Diary SF-023 had merged since, and asked for the Diary as missing."""
+    from conftest import git
+    from loompa.engine import StoryState
+    from loompa.engine.graph import _ensure_worktree
+
+    ctx = make_ctx(factory)
+    ctx.worktrees.create("S-002")
+    (factory.root / "diario.js").write_text("export const CHAVE = 'contagens_diario'\n")
+    git("add", ".", cwd=factory.root)
+    git("commit", "-qm", "feat: diário", cwd=factory.root)
+    wt = _ensure_worktree(ctx, StoryState(story_id="S-002", title="Apagar contagens"))
+    assert (wt.path / "diario.js").is_file()
+    await ctx.aclose()

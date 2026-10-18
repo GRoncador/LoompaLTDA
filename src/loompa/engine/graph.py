@@ -1195,6 +1195,15 @@ def _ensure_worktree(ctx: EngineContext, state: StoryState) -> Worktree:
         # on the base, a sync — would then look at a tree without the code this story was written
         # on top of.
         wt = replace(wt, base=on)
+    if existing is not None and not state.commits:
+        # a clean worktree left from an earlier run of the story (it went back to the backlog)
+        # is a snapshot of that day: tamagotchi SF-022 planned and built on a 16/10 branch two
+        # days later, without the Diary SF-023 had merged since, and asked for it as missing
+        deployer = DeployerAgent(ctx)
+        if not deployer.git.status(wt):
+            conflicts = deployer.sync_with_base(state, wt, _sync_refs(ctx, state, wt))
+            if conflicts:  # with no work of its own, never; the old base stays as before
+                deployer.git.abort_merge(wt)
     state.worktree = str(wt.path)
     state.branch = wt.branch
     return wt
