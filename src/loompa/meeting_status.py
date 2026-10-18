@@ -59,7 +59,8 @@ def product_status(ctx: EngineContext) -> str:
     rows = ctx.store.list_stories(ctx.slug)
     blocks = ["Status do produto"]
     commercial = profile(ctx.config).kind == "commercial"
-    if commercial and cur is not None:
+    # a personal product with epics shows their phase too: the epics alone had no frame (C-056)
+    if cur is not None and (commercial or lc.epics(cur["key"], active_only=True)):
         blocks.append(_phase_block(lc, cur))
     blocks.append(_epics_block(lc, cur, rows))
     blocks.append(_challenges_block(ctx, cur if commercial else None, rows))
@@ -110,7 +111,7 @@ def _epics_block(lc: Any, cur: dict[str, Any] | None, rows: list[dict[str, Any]]
         if waiting:
             line += f", {waiting} no backlog"
         if e.get("metric"):
-            line += f" · métrica: {clip(e['metric'], 120)}"
+            line += f" · métrica: {clip(e['metric'], 300)}"
         lines.append(line)
     if len(epics) > 8:
         lines.append(f"• e mais {len(epics) - 8}")

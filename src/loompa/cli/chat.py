@@ -48,7 +48,7 @@ INTRO = {
     ),
     ConversationKind.BRAINSTORM: (
         "Brainstorm com o Product Manager Loompa",
-        "Pense em voz alta. O Master chama o Analyst ou o Architect quando a ideia pede; os "
+        "Pense em voz alta. O Product Manager chama o Analyst ou o Architect quando a ideia pede; os "
         "pareceres são preliminares. Aprove o rumo (1º OK), o Product Owner propõe os cards e "
         "você grava (2º OK).",
     ),
@@ -176,7 +176,7 @@ def print_brainstorm(conv: Conversation) -> None:
         console.print(table)
     elif draft.ready:
         console.print(
-            "[green]O Master acha que o rumo está claro: /aprovar quando concordar.[/green]"
+            "[green]O Product Manager acha que o rumo está claro: /aprovar quando concordar.[/green]"
         )
 
 
@@ -197,7 +197,7 @@ def print_draft(conv: Conversation) -> None:
         console.print(table)
         return
     if conv.kind == ConversationKind.MEETING and conv.mode is None:
-        console.print(MODE_HELP)
+        console.print(_help(conv))
         return
     if draft.pm_open():
         console.print("[bold]Com o Product Manager[/bold] (o sprint espera):")
@@ -449,11 +449,14 @@ async def handle(
 
 
 def _help(conv: Conversation) -> str:
+    """Escaped for Rich: "[motivo]" and "[meta]" read as style tags vanished (SP-021, C-056)."""
+    from rich.markup import escape
+
     if conv.kind == ConversationKind.MEETING and conv.mode is None:
-        return MODE_HELP
+        return escape(MODE_HELP)
     if conv.kind == ConversationKind.MEETING and conv.mode == MeetingMode.CURRENT:
-        return CURRENT_HELP
-    return HELP[conv.kind]
+        return escape(CURRENT_HELP)
+    return escape(HELP[conv.kind])
 
 
 def _show(report) -> None:

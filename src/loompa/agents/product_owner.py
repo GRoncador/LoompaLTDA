@@ -163,7 +163,9 @@ it filed.
 - Each card is ONE deliverable a single engineer can build in a few hours, with a short imperative
   title and a description that carries every detail of the direction it covers and nothing the
   direction does not say (no invented scope). As many cards as the direction genuinely needs; when
-  there are several, they share an `epic` name.
+  there are several, they share an `epic` name. When the material lists the product epics of the
+  current phase and a card serves one, `epic` is that epic's name exactly as written. Why: a card
+  outside its epic leaves the epic's progress at zero in the Sprint Meeting.
 - A card is something the founder can use or see working once it is delivered. The ideas are
   aspects of the direction, not cards: an internal layer, a rule or a normalisation step is part
   of the card whose behaviour needs it, never a card of its own, so one idea does not mean one
@@ -1461,6 +1463,7 @@ class ProductOwnerAgent(LoompaAgent):
         open card points at it, and an idea the answer forgot becomes its own card rather than
         vanishing. Advisory when the model is unavailable: one card per idea, as written."""
         from loompa.conversations import render_brainstorm
+        from loompa.lifecycle import Lifecycle
 
         draft = conv.draft
         board = ConversationBoard(self.ctx.store, self.ctx.slug)
@@ -1470,7 +1473,8 @@ class ProductOwnerAgent(LoompaAgent):
             f"## Brainstorm\n{render_brainstorm(draft)}\n\n"
             f"## Conversation so far\n{render_transcript(conv)}\n\n"
             f"## Backlog\n{render_backlog(cards, delivered=board.delivered())}\n\n"
-            f"{self.grounding(2500)}"
+            + Lifecycle(self.ctx).brief()  # the epics the cards may belong to (ADR-0063 §10)
+            + f"{self.grounding(2500)}"
         )
         self.set_state("WORKING", detail="dividindo o rumo do brainstorm em cards")
         try:

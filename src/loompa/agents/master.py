@@ -509,13 +509,16 @@ class MasterAgent(LoompaAgent):
             known_urls,
             render_consultants,
         )
+        from loompa.lifecycle import Lifecycle
 
         board = ConversationBoard(self.ctx.store, self.ctx.slug)
         self.set_state("WORKING", detail="brainstorm com o Founder")
         try:
             context = (
                 f"## Who you can consult\n{render_consultants()}\n\n"
-                f"{self.grounding(2500)}\n\n"
+                # the phase and its epics: C-055's host said it could not find them (ADR-0063 §10)
+                + Lifecycle(self.ctx).brief()
+                + f"{self.grounding(2500)}\n\n"
                 + self.precedents(
                     f"{conv.draft.direction}\n{text}",
                     kinds=("constitution", "adr", "learning", "spec", "doc"),

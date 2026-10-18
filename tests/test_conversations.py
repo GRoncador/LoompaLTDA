@@ -1082,9 +1082,8 @@ def test_brainstorm_consult_requests_aliases():
         {"role": "po", "question": "Como divide no backlog?"},
     ]
     res = consult_requests(raw)
-    assert len(res) == 2
-    assert res[0][0] == "product_manager"
-    assert res[1][0] == "product_owner"
+    # the Product Manager hosts the brainstorm: it never consults itself (ADR-0063 §10)
+    assert res == [("product_owner", "Como divide no backlog?")]
 
 
 @pytest.mark.asyncio

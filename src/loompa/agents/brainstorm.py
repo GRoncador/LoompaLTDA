@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_CONSULTS_PER_TURN = 2
-OPINION_CHARS = 3000
+OPINION_CHARS = 4000
 
 BRAINSTORM_SYSTEM = """<!-- role:product_manager -->
 You are the Product Manager Loompa of an autonomous software factory, hosting a
@@ -121,8 +121,8 @@ Add to your JSON: "vision": str, "out_of_v1": [str] (repeat them when they did n
 """
 
 CONSULT_SYSTEM = """<!-- role:{role} -->
-You are the {name} of an autonomous software factory. The Master Loompa is shaping an idea with
-the founder and asks for your preliminary opinion, from your angle only: {lens}.
+You are the {name} of an autonomous software factory. The Product Manager Loompa, who hosts the
+brainstorm, is shaping an idea with the founder and asks for your preliminary opinion, from your angle only: {lens}.
 Rules:
 - This is an opinion, not a decision and not a plan: give points of attention, a rough cost
   (effort, money, risk), the benefit, and counterpoints. Never accept the idea on the founder's
@@ -271,25 +271,38 @@ def normalize_role(raw: str) -> str:
     return ROLE_ALIASES.get(cleaned, cleaned)
 
 
+# The brainstorm's host (ADR-0061 §8): it never consults itself (tamagotchi C-055, SP-021).
+HOST_ROLE = "product_manager"
+HOST_NAME = "Product Manager Loompa"
+
+
 def render_consultants() -> str:
-    """The roster as the Master reads it."""
-    return "\n".join(f"- {c.role}: {c.lens}" for c in CONSULTANTS.values())
+    """The roster as the host reads it, the host left out."""
+    return "\n".join(f"- {c.role}: {c.lens}" for c in CONSULTANTS.values() if c.role != HOST_ROLE)
 
 
 def consult_requests(raw: Any) -> list[tuple[str, str]]:
-    """`(role, question)` pairs the Master asked for: known roles, one each, at most two."""
+    """`(role, question)` pairs the host asked for: known roles but its own, one each, at most two."""
     asks: dict[str, str] = {}
     for item in raw if isinstance(raw, list) else []:
         if not isinstance(item, dict):
             continue
         role = normalize_role(str(item.get("role") or ""))
         question = str(item.get("question") or "").strip()
-        if role in CONSULTANTS and question and role not in asks:
+        if role in CONSULTANTS and role != HOST_ROLE and question and role not in asks:
             asks[role] = question[:600]
     return list(asks.items())[:MAX_CONSULTS_PER_TURN]
 
 
 _URL = re.compile(r"https?://[^\s<>\"')\]]+")
+
+
+_INTERNAL_ID = re.compile(r"(?:S[FBRXD]?|E|SP|C|ADR)[- ]?\d{1,4}", re.I)
+
+
+def _unlabel(text: str, label: str) -> str:
+    """The model often starts the field with its own label: "Custo: Custo baixo…" (C-055)."""
+    return re.sub(rf"^\s*{label}\s*:?\s*", "", text, count=1, flags=re.I) or text
 
 
 def known_urls(conv: Conversation) -> set[str]:
@@ -320,8 +333,8 @@ def opinion_text(o: Opinion) -> str:
         blocks.append(
             "\n".join(
                 [
-                    *([f"Custo: {o.cost}"] if o.cost else []),
-                    *([f"Benefício: {o.benefit}"] if o.benefit else []),
+                    *([f"Custo: {_unlabel(o.cost, 'Custo')}"] if o.cost else []),
+                    *([f"Benefício: {_unlabel(o.benefit, 'Benefício')}"] if o.benefit else []),
                 ]
             )
         )
@@ -423,7 +436,7 @@ async def consult(
                 f"{web.describe()}\n" if web is not None else "No web tools in this consultation.\n"
             ) + "Repository tools (read-only): list_dir, search, find_symbol, read_file."
             user = (
-                f"## Question from the Master\n{question}\n\n"
+                f"## Question from the Product Manager\n{question}\n\n"
                 f"## Brainstorm so far\n{render_brainstorm(conv.draft)}\n\n"
                 f"## Conversation so far\n{render_transcript(conv, limit=10)}\n\n"
                 f"## Backlog\n{render_backlog(board.cards(), limit=40, delivered=board.delivered())}\n\n"
@@ -478,10 +491,14 @@ async def consult(
         # room for the whole thought: the opinion reached the founder cut in "…depois a…"
         opinion.summary = founder_text(str(data.get("summary") or ""), 1200)
         opinion.attention = _texts(data, "attention")
-        opinion.cost = founder_text(str(data.get("cost") or ""), 900)
-        opinion.benefit = founder_text(str(data.get("benefit") or ""), 900)
+        opinion.cost = founder_text(str(data.get("cost") or ""), 1400)
+        opinion.benefit = founder_text(str(data.get("benefit") or ""), 1400)
         opinion.counterpoints = _texts(data, "counterpoints", 4)
         sources = [str(s).strip() for s in data.get("sources") or [] if str(s).strip()]
+        # a story, ADR or epic id from the material given is a reference, not a lookup that
+        # failed: only URLs and paths are checked (C-055: "6 fontes descartadas" on internal
+        # opinions with no web search, ADR-0063 §10)
+        sources = [s for s in sources if not _INTERNAL_ID.fullmatch(s)]
         checked = [s for s in sources if verified_source(ctx.root, s, seen)]
         # only what failed the check is "dropped"; the cap below is length, not doubt (contas
         # Sprint 2: 14 real sources, 4 cut by the cap, and the founder read they were invented)
