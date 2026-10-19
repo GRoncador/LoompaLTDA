@@ -29,7 +29,7 @@ from loompa.design import (
     with_tokens,
     write_json,
 )
-from loompa.design.approved import cited_screens_reference, story_text
+from loompa.design.approved import cited_screens_reference, previous_round_reference, story_text
 from loompa.design.references import reference_block, reference_pictures
 from loompa.engine.state import StoryState
 from loompa.llm import image_data_url
@@ -369,6 +369,7 @@ class UXAgent(LoompaAgent):
                 if answers
                 else ""
             )
+            + previous_round_reference(self.ctx.root, state.story_id, n)
             + (f"## Review of the previous round (fix this)\n{feedback}\n\n" if feedback else "")
             + self.grounding(4000)
         )
