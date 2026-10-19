@@ -283,3 +283,19 @@ def test_a_delivery_summary_drops_the_sentence_about_the_factorys_backstage():
         "Agora o jogo tem a tela de som, com volume de 0 a 10. Vale abrir no celular e conferir o "
         "botão."
     )
+
+
+def test_an_amendment_sees_every_task_of_the_story_done_or_open():
+    """SB-010: the second note's amendment read the first 3000 characters of tasks.md; task 6,
+    done, started at 3551, and task 8 did its change again."""
+    from loompa.agents.architect import AMEND_TASKS_CHARS, tasks_for_amend
+
+    long = "ajustar src/persistencia.js " + "detalhe " * 80
+    md = "# Tasks\n\n" + "\n".join(
+        f"- [{'x' if n <= 6 else ' '}] T{n}: [STANDARD] {long}" for n in range(1, 10)
+    )
+    assert md.index("T6:") > 3000
+    shown = tasks_for_amend(md)
+    assert len(shown) <= AMEND_TASKS_CHARS
+    assert "- T6 [done] [STANDARD] ajustar src/persistencia.js" in shown
+    assert "- T9 [open]" in shown

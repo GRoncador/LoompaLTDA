@@ -528,6 +528,24 @@ def _bare(text: str) -> str:
     return COMPLEXITY_TAG.sub("", strip_self_number(TASK_PREFIX.sub("", text))).strip().lower()
 
 
+AMEND_TASKS_CHARS = 6000
+
+
+def tasks_for_amend(tasks_md: str, limit: int = AMEND_TASKS_CHARS) -> str:
+    """Every task of the story, done or open, each clipped to fit `limit` together. The first 3000
+    characters of tasks.md hid task 6, done, from the second amendment of tamagotchi SB-010
+    (SP-023): it wrote task 8 to do task 6's change again."""
+    items = tasks_from_markdown(tasks_md)
+    if not items:
+        return tasks_md[:limit]
+    each = max(160, limit // len(items) - 30)
+    return "\n".join(
+        f"- T{t.number} [{'done' if t.done else 'open'}] [{t.complexity}] "
+        + (t.text if len(t.text) <= each else t.text[: each - 1].rsplit(" ", 1)[0] + "…")
+        for t in items
+    )
+
+
 def restated_tasks(new: list[str], open_tasks: list[TaskItem]) -> list[int]:
     """The open tasks a new one restates: the same files and a similar text. Checked in code, not
     left to the model's `drop_tasks`: two notes about one request left T8-T10 = T11-T13 = T14-T15
@@ -993,7 +1011,8 @@ class ArchitectAgent(LoompaAgent):
             f"# Story {state.story_id}: {state.title}\n\n"
             + ("## Founder's guidance\n" if source == "founder" else "## The Worker's request\n")
             + f"{guidance[:3000]}\n\n"
-            f"## Current plan\n{fit_sections(plan, 8000, PLAN_FOR_BUILDING)}\n\n## Tasks\n{tasks_md[:3000]}\n\n"
+            f"## Current plan\n{fit_sections(plan, 8000, PLAN_FOR_BUILDING)}\n\n"
+            f"## Tasks\n{tasks_for_amend(tasks_md)}\n\n"
             f"## Paths the Worker may touch now\n"
             + "\n".join(state.allowed_paths)
             + (f"\n\n## Current test run in the story's worktree\n{suite[:4000]}" if suite else "")
