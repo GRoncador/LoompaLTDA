@@ -213,7 +213,8 @@ def models_aa(
     store = Store(db) if db.is_file() else None
     mix = aa_rank.work_mix(store, f.slug, f.config) if store else None
     house = house_for(store, f.slug, f.config) if store else {}
-    result = aa_rank.suggest(f.config, mix=mix, house=house)
+    usage = aa_rank.token_ratios(store, f.slug) if store else None
+    result = aa_rank.suggest(f.config, mix=mix, house=house, usage=usage)
     if not result["entries"]:
         console.print("Ainda não há dados da Artificial Analysis: use --refresh.")
         return
@@ -255,7 +256,9 @@ def models_aa(
                     x["name"],
                     {"none": "sem raciocínio", "": "padrão"}.get(x["effort"], x["effort"]),
                     f"{x['score']:.1f}",
-                    f"{x['price']:.2f}" if x["price"] else "—",
+                    (f"{x['price']:.2f}" + (f" ({x['ratio']:g}:1)" if x.get("ratio") else ""))
+                    if x["price"]
+                    else "—",
                     f"{x['value']:.0f}" if x.get("value") else "—",
                     f"{x['speed']:.0f}" if x.get("speed") else "—",
                     ", ".join(x["free_at"]) if tier == "tier3" else "",

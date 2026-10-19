@@ -1763,7 +1763,7 @@ function AATable({ picks, onUse }: { picks: AAPick[]; onUse?: (p: AAPick) => voi
               <td className="pr-2 text-slate-100">{p.name}</td>
               <td className="pr-2 text-slate-300">{EFFORT_LABEL[p.effort] ?? p.effort}</td>
               <td className="pr-2 font-mono text-cyan-300">{p.score.toFixed(1)}{(p.filled?.length ?? 0) > 0 ? <span className="text-slate-500" title={`Sem medição em ${p.filled!.map((b) => (BENCH_LABEL[b] ?? b).split(" (")[0]).join(", ")}: no lugar entrou o Índice de Inteligência da Artificial Analysis do próprio modelo`}> *</span> : null}</td>
-              <td className="pr-2 font-mono text-slate-300">{p.price != null ? p.price.toFixed(2) : "—"}</td>
+              <td className="pr-2 font-mono text-slate-300">{p.price != null ? p.price.toFixed(2) : "—"}{p.ratio != null && p.price_aa != null ? <span className="text-slate-500" title={`Preço na proporção medida aqui: ${p.ratio} tokens de entrada para 1 de saída. Na de 3 para 1 da Artificial Analysis seria US$ ${p.price_aa.toFixed(2)}.`}> †</span> : null}</td>
               <td className="pr-2 font-mono text-emerald-300">{p.value != null ? p.value.toFixed(0) : "—"}</td>
               <td className="pr-2 font-mono text-slate-300">{p.speed ? Math.round(p.speed) : "—"}</td>
               <td className={`pr-2 ${p.house?.flagged ? "text-amber-300" : "text-slate-300"}`}>

@@ -75,3 +75,13 @@ v4.0: its 35.6% of the weight was spread over easier benchmarks.
 
 On the 19/10 cache, tier 1 of the general profile is MiMo-V2.6-Pro (76.9), DeepSeek V4.1 Flash
 1017 Max (72.8), GLM-5.3-Flash (72.3, everything measured), Claude Haiku 5.5 Max (71.7).
+
+## Amendment (2026-10-19): price at the factory's own input:output ratio
+
+AA's blended price weighs 3 input tokens to 1 output. The tamagotchi calls of the last 30 days ran
+at 12 to 18 to 1 (the Worker rereads its tool history every turn). A model the factory called at
+least `MIN_CALLS` (100) times in 30 days, direct and OpenRouter summed, is now priced at the ratio
+of those calls (`price_at_house_mix`); every other model keeps AA's blend (Founder's choice). The
+pick carries `ratio` and `price_aa`, shown as † next to the price. Cached input is counted as input:
+AA gives no cached price, and about 85% of tamagotchi's input was cached, so every price here is
+still an upper bound. On the 19/10 data MiMo-V2.6-Pro went from 0.544 to 0.466 (13.2:1).

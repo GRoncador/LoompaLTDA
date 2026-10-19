@@ -95,6 +95,32 @@ def test_a_missing_benchmark_takes_the_models_own_intelligence_index():
     assert next(p for p in routine.tier1 if p.aa_id == "acme/noterm").filled == ["hle"]
 
 
+def test_a_model_called_enough_here_is_priced_at_the_factorys_own_input_output_ratio():
+    """The Founder, 19/10: AA's 3:1 blend against tamagotchi's 12-18:1; only a model with
+    MIN_CALLS calls here takes its measured ratio, the others keep AA's."""
+    from loompa.llm.aa_rank import MIN_CALLS, price_at_house_mix
+
+    def priced(slug: str) -> dict:
+        e = entry(slug, slug.title(), 1.5, terminalbench_v4_0=0.5, scicode=0.5, lcr=0.5)
+        e["pricing"].update(price_1m_input_tokens=1.0, price_1m_output_tokens=3.0)
+        return e
+
+    entries = parse([priced("used"), priced("rare"), priced("never")])
+    usage = {
+        "acme/used": (MIN_CALLS, 12_000_000, 1_000_000),
+        "other/x": (500, 1, 1),  # a model AA does not rate: ignored
+        "acme/rare": (MIN_CALLS - 1, 1_200_000, 100_000),
+    }
+    assert price_at_house_mix(entries, usage) == 1
+    used, rare, never = entries
+    assert used.ratio == 12.0 and used.price_aa == 1.5
+    assert used.price == round((12 * 1.0 + 3.0) / 13, 3)  # cheaper: input weighs more
+    assert rare.ratio is None and rare.price == 1.5 and never.price == 1.5
+    picks = {p.aa_id: p for p in rank(entries, "engineering", ceiling=2.0).tier1}
+    assert picks["acme/used"].ratio == 12.0 and picks["acme/used"].price_aa == 1.5
+    assert picks["acme/never"].ratio is None and picks["acme/never"].price_aa is None
+
+
 async def test_a_weekly_refresh_tells_the_founder_only_when_the_top_picks_change(factory):  # noqa: F811
     import json
     import time

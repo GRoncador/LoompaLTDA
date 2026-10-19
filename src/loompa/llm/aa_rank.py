@@ -17,6 +17,10 @@ only true at that effort, so every pick is a (model, effort) pair.
   least `floor` (75%) of tier 1's best, ranked by composite per dollar. Tier 3: the best rated
   models some provider offers free (from the OpenRouter catalogue cache, the only provider data
   used, and only to say "free at X"). One entry per base model in each list: its best effort.
+* **Price at the factory's own mix (Founder, 19/10).** AA blends 3 input tokens to 1 output; a
+  model this factory called at least `MIN_CALLS` times in 30 days is priced at the input:output
+  ratio of those calls instead (tamagotchi: 12-18 to 1, the Worker rereading its tool history).
+  The others keep AA's blend.
 * **Price 0 is unknown, not free.** AA gives 0 for 251 entries, paid ones among them; those stay
   out of the ceiling and the cost-benefit and are listed apart.
 
@@ -42,6 +46,7 @@ STALE_S = 7 * 24 * 3600
 # so no model untested as an agent in a terminal competes there; 60% where reasoning decides.
 MIN_COVERAGE = {"general": 0.70, "engineering": 0.70, "strategy": 0.60, "routine": 0.60}
 INDEX = "artificial_analysis_intelligence_index"  # fills a missing benchmark
+MIN_CALLS = 100  # calls of a model before its own input:output ratio prices it
 PICKS = 10  # the benchmark tab shows ten; the popup of a slot shows the first five
 
 # What each cluster's roles do, as AA benchmarks (weights sum to 1), decided with the Founder on
@@ -105,6 +110,46 @@ def work_mix(store: Any, factory: str, config: Any, days: int = 30) -> dict[str,
     return {k: round(v / total, 3) for k, v in sorted(count.items())}
 
 
+def token_ratios(store: Any, factory: str, days: int = 30) -> dict[str, tuple[int, int, int]]:
+    """`provider/model` -> (calls, input tokens, output tokens) of the factory's model calls in
+    the last `days` (cached input counted as input: AA gives no cached price)."""
+    from datetime import UTC, datetime, timedelta
+
+    end = datetime.now(UTC)
+    rows = store.usage_window(factory, (end - timedelta(days=days)).isoformat(), end.isoformat())
+    out: dict[str, tuple[int, int, int]] = {}
+    for r in rows:
+        if not r.get("duration_ms"):
+            continue  # dry-run and estimates: no tokens of a real call
+        key = r["model"] if r["provider"] == "openrouter" else f"{r['provider']}/{r['model']}"
+        n, i, o = out.get(key, (0, 0, 0))
+        out[key] = (n + 1, i + int(r["input_tokens"] or 0), o + int(r["output_tokens"] or 0))
+    return out
+
+
+def price_at_house_mix(entries: list[Entry], usage: dict[str, tuple[int, int, int]]) -> int:
+    """Reprice each entry the factory called at least MIN_CALLS times at the input:output ratio
+    of those calls (direct and OpenRouter summed per AA model); the others keep AA's 3:1 blend.
+    Returns how many entries were repriced."""
+    known = {e.aa_id for e in entries} | {e.base for e in entries}
+    per_aa: dict[str, tuple[int, int, int]] = {}
+    for model, (n, i, o) in usage.items():
+        aid = aa_id_of(model, known)
+        if aid:
+            m = per_aa.get(aid, (0, 0, 0))
+            per_aa[aid] = (m[0] + n, m[1] + i, m[2] + o)
+    done = 0
+    for e in entries:
+        n, i, o = per_aa.get(e.aa_id) or per_aa.get(e.base) or (0, 0, 0)
+        if n < MIN_CALLS or not o or e.price is None or not (e.price_in and e.price_out):
+            continue
+        e.price_aa = e.price
+        e.ratio = round(i / o, 1)
+        e.price = round((e.ratio * e.price_in + e.price_out) / (e.ratio + 1), 3)
+        done += 1
+    return done
+
+
 # AA effort tags -> what the Loompa sends (`ModelCandidate.reasoning_effort`); "" = provider default,
 # "none" = thinking off. Xhigh has no Loompa label: it maps to max, the closest above high.
 EFFORTS = {
@@ -132,6 +177,10 @@ class Entry:
     effort_tag: str  # as AA names it ("Low", "Max", "Non-reasoning", "" when not said)
     effort: str  # what the Loompa would send
     price: float | None  # blended 3:1 USD per 1M tokens; None when AA gives 0 or nothing
+    price_in: float | None = None  # USD per 1M input tokens
+    price_out: float | None = None  # USD per 1M output tokens
+    ratio: float | None = None  # input:output measured here, when it priced `price`
+    price_aa: float | None = None  # AA's 3:1 blend, kept when `ratio` replaced it
     release: str = ""
     speed: float | None = None  # output tokens per second
     ttft: float | None = None  # seconds to the first token
@@ -167,6 +216,10 @@ def _effort(name: str, slug: str) -> str:
     return ""
 
 
+def _usd(v: Any) -> float | None:
+    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) and v > 0 else None
+
+
 def parse(raw: list[dict[str, Any]]) -> list[Entry]:
     out = []
     for m in raw:
@@ -174,7 +227,8 @@ def parse(raw: list[dict[str, Any]]) -> list[Entry]:
             continue
         creator = str((m.get("model_creator") or {}).get("slug") or "")
         slug = str(m["slug"])
-        price = (m.get("pricing") or {}).get("price_1m_blended_3_to_1")
+        pricing = m.get("pricing") or {}
+        price = pricing.get("price_1m_blended_3_to_1")
         tag = _effort(str(m.get("name") or ""), slug)
         bench = {
             k: float(v)
@@ -190,6 +244,8 @@ def parse(raw: list[dict[str, Any]]) -> list[Entry]:
                 effort_tag=tag,
                 effort=EFFORTS.get(tag.lower(), ""),
                 price=float(price) if isinstance(price, int | float) and price > 0 else None,
+                price_in=_usd(pricing.get("price_1m_input_tokens")),
+                price_out=_usd(pricing.get("price_1m_output_tokens")),
                 release=str(m.get("release_date") or ""),
                 speed=m.get("median_output_tokens_per_second") or None,
                 ttft=m.get("median_time_to_first_token_seconds") or None,
@@ -260,6 +316,8 @@ class Pick:
     coverage: float
     price: float | None
     filled: list[str] = field(default_factory=list)  # benchmarks taken from the intelligence index
+    ratio: float | None = None  # input:output measured here that priced it; None = AA's 3:1
+    price_aa: float | None = None  # AA's 3:1 blend when `ratio` replaced it
     value: float | None = None  # score per dollar (tier 2)
     speed: float | None = None
     ttft: float | None = None
@@ -322,6 +380,8 @@ def _pick(e: Entry, s: float, c: float, filled: list[str], **extra: Any) -> Pick
         coverage=c,
         price=e.price,
         filled=filled,
+        ratio=e.ratio,
+        price_aa=e.price_aa,
         # score per dollar for every pick (the founder compares it across tiers); None unpriced
         value=round(s / e.price, 1) if e.price else None,
         speed=e.speed,
@@ -450,11 +510,14 @@ def suggest(
     *,
     mix: dict[str, float] | None = None,
     house: dict[str, dict[str, Any]] | None = None,
+    usage: dict[str, tuple[int, int, int]] | None = None,
 ) -> dict[str, Any]:
-    """`house`: the Worker's record by OpenRouter id (plan 9.5), shown next to the AA rating."""
-    """Every profile's ranking from the cached AA list (no network)."""
+    """Every profile's ranking from the cached AA list (no network). `house`: the Worker's record
+    by OpenRouter id (plan 9.5), shown next to the AA rating; `usage`: `token_ratios`, which
+    prices the models the factory called enough at its own input:output ratio."""
     cached = load(cache_dir)
     entries = parse(cached.get("data") or [])
+    repriced = price_at_house_mix(entries, usage or {})
     if catalog is None:
         from loompa.llm.catalog import CATALOG_CACHE_DIR, CATALOG_CACHE_FILE
 
@@ -492,11 +555,14 @@ def suggest(
         "fetched_at": cached.get("fetched_at"),
         "entries": len(entries),
         "ceiling": ceiling,
+        "repriced": repriced,
         "floor_share": floor,
         "attribution": "Notas: Artificial Analysis (artificialanalysis.ai)",
         # AA prices per token; a higher effort spends more reasoning tokens, which AA does not give
         "price_note": "O preço é por token: um esforço mais alto gasta mais tokens de raciocínio, "
-        "e a Artificial Analysis não informa quantos. O custo-benefício de uma variante Max é otimista.",
+        "e a Artificial Analysis não informa quantos. O custo-benefício de uma variante Max é otimista. "
+        f"Modelos com pelo menos {MIN_CALLS} chamadas aqui em 30 dias usam a proporção entrada:saída "
+        "medida nelas; os outros, a de 3 para 1 da Artificial Analysis.",
         "profiles": profiles_out,
     }
 
@@ -527,7 +593,11 @@ async def weekly(ctx: Any) -> bool:
         await refresh(key, tool.base_url, timeout_s=20.0)
     except Exception:  # noqa: BLE001 - offline or refused: the old list stands
         return False
-    result = suggest(ctx.config, mix=work_mix(ctx.store, ctx.slug, ctx.config))
+    result = suggest(
+        ctx.config,
+        mix=work_mix(ctx.store, ctx.slug, ctx.config),
+        usage=token_ratios(ctx.store, ctx.slug),
+    )
     now = _signature(result)
     before = ctx.store.get(SNAPSHOT_KEY)
     ctx.store.set(SNAPSHOT_KEY, json.dumps(now))
