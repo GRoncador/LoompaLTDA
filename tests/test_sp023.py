@@ -138,3 +138,25 @@ async def test_a_delivery_note_without_a_summary_never_rewrites_the_title(factor
     assert f"“{title}”" in msg.context
     assert "valor do código" not in msg.context
     assert "2 passos concluídos" in msg.context
+
+
+def test_a_comment_that_names_a_few_modules_is_not_a_list_of_them(tmp_path):
+    """SF-027: tests/abertura.test.js named src/sprites.js, src/lcd_screen.js and src/casca.js in
+    a comment; the plan was told to add src/ajustes_som.js to "its list" and the Worker spent 30
+    calls looking for it."""
+    from loompa.plan_check import registries_left_out
+    from test_gates_sp019 import _repo
+
+    mods = ["abertura", "casca", "sprites"]
+    _repo(
+        tmp_path,
+        {
+            **{f"src/{m}.js": "export {}" for m in mods},
+            "tests/abertura.test.js": "// sprites (src/sprites.js) → casca (src/casca.js), "
+            "abertura (src/abertura.js)\nit('x', () => {});\n",
+            "sw.js": "const ARQUIVOS = [" + ",".join(f"'./src/{m}.js'" for m in mods) + "];",
+        },
+    )
+    task = "Criar src/ajustes_som.js com a lógica do ajuste"
+    problems = registries_left_out(tmp_path, [task], ["src/ajustes_som.js"])
+    assert len(problems) == 1 and ", and sw.js lists" in problems[0]

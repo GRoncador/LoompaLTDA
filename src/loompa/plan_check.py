@@ -538,6 +538,12 @@ _IMPORT_LINE = re.compile(
 )
 
 
+def _quoted_path(path: str) -> re.Pattern[str]:
+    """`path` (or a relative spelling ending in its name) inside quotes."""
+    name = re.escape(Path(path).name)
+    return re.compile(rf"""['"`](?:[^'"`\s]*/)?{name}['"`]""")
+
+
 def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[str]:
     """A plan that creates a file in a folder whose files some other file lists one by one (the
     pages a service worker keeps offline, a bundle's entries, an index of modules) and leaves
@@ -594,7 +600,10 @@ def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[
                     )
                 except OSError:
                     texts[path] = ""
-            listed = sum(1 for sib in siblings if sib in texts[path])
+            # a registry lists its files as strings; a comment that names a few modules
+            # ("sprites (src/sprites.js) → tela (src/lcd_screen.js)") is not one: SF-027's
+            # Worker spent 30 calls looking for such a list in tests/abertura.test.js (SP-023)
+            listed = sum(1 for sib in siblings if _quoted_path(sib).search(texts[path]))
             if listed >= REGISTRY_MIN_SIBLINGS:
                 out.append(
                     f"the plan creates {rel}, and {path} lists its siblings one by one ({listed} "
