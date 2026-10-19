@@ -107,3 +107,26 @@ levou o sprint inteiro; as outras quatro fecharam até 00:10.
 3. §2 e §7 seguem sem validação ao vivo: um card de **design** que cite tela aprovada com
    problemas, e um relatório que a revisão recuse.
 4. Falhas baixas 54, 55, 57, 67 numa limpeza de texto.
+
+## 6. Correções depois do sprint (19/10)
+
+- **Falha 65** (`26623a3`): o teto de dois testes por critério vale também para bugfix STANDARD, e
+  o plano recebe a regra; uma task cujo primeiro arquivo é de teste não promove a história a
+  COMPLEX e roda no tier padrão do Worker.
+- **Falha 57** (`bb5b5b2`): dia, semana e mês do orçamento começam à meia-noite local (a semana
+  virava domingo 21h em São Paulo); a reunião conta todas as histórias do último sprint, diz
+  quantas foram canceladas e de quando é o gasto.
+- **Falhas 54, 55, 67** (`ef3b22b`): card de desenho entregue aparece fechado, com a construção
+  como outra história; os prompts que nomeiam arquivo pelo papel nomeiam chave e variável pelo
+  que guardam; frase sobre o Worker ou quem julgou o quê sai do resumo da entrega.
+- **§1, task refeita** (`75329cb`): a causa era o corte do `tasks.md` em 3000 caracteres no ajuste
+  do plano (a T6 começava no 3551); agora o ajuste vê todas as tasks.
+- **Falha 66 e rota** (`2d8ec6e`): erro no primeiro da fila passa ao próximo na hora; o primeiro
+  descansa 5 min (erro) ou 30 min (402).
+- **Sugestão de modelos** (`3d30e6f`, `0580b03`, `e8a95c8`): teste ausente preenchido pelo
+  índice de inteligência, cobertura de 70% em Geral e Engenharia, preço pela proporção da
+  fábrica para modelos com 100+ chamadas e, como informação, pela média para os demais.
+
+Seguem abertos: falha 64 (troca do tier 1, decisão do fundador), §2 e §7 sem caso ao vivo, e o
+atrito do §5 (commit exige "pedir avaliação" depois de o PO concordar no chat), que mexe na
+ADR-0010.
