@@ -130,7 +130,8 @@ def token_ratios(store: Any, factory: str, days: int = 30) -> dict[str, tuple[in
 def price_at_house_mix(entries: list[Entry], usage: dict[str, tuple[int, int, int]]) -> int:
     """Reprice each entry the factory called at least MIN_CALLS times at the input:output ratio
     of those calls (direct and OpenRouter summed per AA model); the others keep AA's 3:1 blend.
-    Returns how many entries were repriced."""
+    A model left at 3:1 gets `price_mix` at the factory's mean ratio over every model, shown next
+    to its price and never used to rank (Founder, 19/10). Returns how many entries were repriced."""
     known = {e.aa_id for e in entries} | {e.base for e in entries}
     per_aa: dict[str, tuple[int, int, int]] = {}
     for model, (n, i, o) in usage.items():
@@ -138,10 +139,21 @@ def price_at_house_mix(entries: list[Entry], usage: dict[str, tuple[int, int, in
         if aid:
             m = per_aa.get(aid, (0, 0, 0))
             per_aa[aid] = (m[0] + n, m[1] + i, m[2] + o)
+    total_in = sum(i for _, i, _ in usage.values())
+    total_out = sum(o for _, _, o in usage.values())
+    mean = (
+        total_in / total_out
+        if total_out and sum(n for n, _, _ in usage.values()) >= MIN_CALLS
+        else 0
+    )
     done = 0
     for e in entries:
         n, i, o = per_aa.get(e.aa_id) or per_aa.get(e.base) or (0, 0, 0)
-        if n < MIN_CALLS or not o or e.price is None or not (e.price_in and e.price_out):
+        if e.price is None or not (e.price_in and e.price_out):
+            continue
+        if n < MIN_CALLS or not o:
+            if mean:
+                e.price_mix = round((mean * e.price_in + e.price_out) / (mean + 1), 3)
             continue
         e.price_aa = e.price
         e.ratio = round(i / o, 1)
@@ -181,6 +193,8 @@ class Entry:
     price_out: float | None = None  # USD per 1M output tokens
     ratio: float | None = None  # input:output measured here, when it priced `price`
     price_aa: float | None = None  # AA's 3:1 blend, kept when `ratio` replaced it
+    # A model priced at AA's 3:1, at the factory's mean ratio instead: shown, never ranked by
+    price_mix: float | None = None
     release: str = ""
     speed: float | None = None  # output tokens per second
     ttft: float | None = None  # seconds to the first token
@@ -318,6 +332,8 @@ class Pick:
     filled: list[str] = field(default_factory=list)  # benchmarks taken from the intelligence index
     ratio: float | None = None  # input:output measured here that priced it; None = AA's 3:1
     price_aa: float | None = None  # AA's 3:1 blend when `ratio` replaced it
+    price_mix: float | None = None  # at the factory's mean ratio: information, not the ranking
+    value_mix: float | None = None  # score per that dollar
     value: float | None = None  # score per dollar (tier 2)
     speed: float | None = None
     ttft: float | None = None
@@ -382,6 +398,8 @@ def _pick(e: Entry, s: float, c: float, filled: list[str], **extra: Any) -> Pick
         filled=filled,
         ratio=e.ratio,
         price_aa=e.price_aa,
+        price_mix=e.price_mix,
+        value_mix=round(s / e.price_mix, 1) if e.price_mix else None,
         # score per dollar for every pick (the founder compares it across tiers); None unpriced
         value=round(s / e.price, 1) if e.price else None,
         speed=e.speed,

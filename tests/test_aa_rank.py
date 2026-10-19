@@ -116,9 +116,16 @@ def test_a_model_called_enough_here_is_priced_at_the_factorys_own_input_output_r
     assert used.ratio == 12.0 and used.price_aa == 1.5
     assert used.price == round((12 * 1.0 + 3.0) / 13, 3)  # cheaper: input weighs more
     assert rare.ratio is None and rare.price == 1.5 and never.price == 1.5
+    # the others show the factory's mean ratio (13.2:1 over all calls) beside, never in the rank
+    mean = (12_000_000 + 1 + 1_200_000) / (1_000_000 + 1 + 100_000)
+    assert never.price_mix == round((mean * 1.0 + 3.0) / (mean + 1), 3) and used.price_mix is None
     picks = {p.aa_id: p for p in rank(entries, "engineering", ceiling=2.0).tier1}
     assert picks["acme/used"].ratio == 12.0 and picks["acme/used"].price_aa == 1.5
     assert picks["acme/never"].ratio is None and picks["acme/never"].price_aa is None
+    assert (
+        picks["acme/never"].price == 1.5
+        and picks["acme/never"].value_mix > picks["acme/never"].value
+    )
 
 
 async def test_a_weekly_refresh_tells_the_founder_only_when_the_top_picks_change(factory):  # noqa: F811

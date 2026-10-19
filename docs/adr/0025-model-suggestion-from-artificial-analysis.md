@@ -85,3 +85,6 @@ of those calls (`price_at_house_mix`); every other model keeps AA's blend (Found
 pick carries `ratio` and `price_aa`, shown as † next to the price. Cached input is counted as input:
 AA gives no cached price, and about 85% of tamagotchi's input was cached, so every price here is
 still an upper bound. On the 19/10 data MiMo-V2.6-Pro went from 0.544 to 0.466 (13.2:1).
+A model left at 3:1 also shows, in parentheses and only as information, its price and points per
+dollar at the factory's mean ratio over all its calls (`price_mix`, `value_mix`); the order and the
+ceiling keep using AA's blend (Founder, 19/10).
