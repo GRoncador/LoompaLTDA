@@ -160,3 +160,20 @@ def test_a_comment_that_names_a_few_modules_is_not_a_list_of_them(tmp_path):
     task = "Criar src/ajustes_som.js com a lógica do ajuste"
     problems = registries_left_out(tmp_path, [task], ["src/ajustes_som.js"])
     assert len(problems) == 1 and ", and sw.js lists" in problems[0]
+
+
+def test_lookups_close_after_two_write_notes_ignored_with_nothing_written():
+    """SF-027's Worker read through five "write now" notes twice, 30 lookups each, no write."""
+    from loompa.aci.tools import ToolResult
+    from loompa.agents.loopguard import LoopGuard
+
+    guard = LoopGuard(None, write_budget=4)
+    ok = ToolResult(True, "x")
+    for i in range(8):
+        assert guard.before("read_file", {"path": f"src/m{i}.js"}) is None
+        guard.after("read_file", {"path": f"src/m{i}.js"}, ok, None)
+    closed = guard.before("read_file", {"path": "src/outro.js"})
+    assert closed is not None and not closed.ok and "Lookups are closed" in closed.output
+    assert guard.before("run_tests", {}) is None  # running and writing stay open
+    guard.after("edit_file", {"path": "src/m0.js"}, ok, None)
+    assert guard.before("read_file", {"path": "src/outro.js"}) is None

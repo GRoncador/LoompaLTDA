@@ -55,6 +55,13 @@ WRITE_NOW = (
     "`blocked` and say what."
 )
 
+# two WRITE_NOW notes ignored with nothing written: SF-027's Worker (SP-023) read on through five
+# of them twice, 30 lookups each time, until the loop stop ended the task
+LOOKUPS_CLOSED = (
+    "[guidance] Lookups are closed for this task: {n} lookups and no change written. Write the "
+    "change now with what is in your history, or call `blocked` and say what is missing."
+)
+
 WRITE_FAIL_HINT = {
     "apply_patch": (
         "[guidance] apply_patch failed {n} times in a row. Read the current lines with read_file "
@@ -121,9 +128,17 @@ class LoopGuard:
         return self.aci.version if self.aci is not None else 0
 
     def before(self, name: str, args: dict[str, Any]) -> ToolResult | None:
-        """A result to use instead of running the tool, when running it would change nothing."""
+        """A result to use instead of running the tool, when running it would change nothing,
+        or when the task has read past two write notes without writing anything."""
         if name not in LOOKUP_TOOLS and name not in RUN_TOOLS:
             return None
+        if (
+            name in LOOKUP_TOOLS
+            and self.write_budget
+            and not self.writes
+            and self.since_write >= 2 * self.write_budget
+        ):
+            return ToolResult(False, LOOKUPS_CLOSED.format(n=self.since_write))
         prev = self._seen.get(call_key(name, args))
         if prev is None or prev.version != self._version:
             return None
