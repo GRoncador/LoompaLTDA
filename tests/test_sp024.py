@@ -24,3 +24,9 @@ def test_a_new_design_round_starts_from_the_last_one(tmp_path: Path):
     brief = previous_round_reference(tmp_path, "SX-004", 3)
     assert "Round 2's screens" in brief and "silhueta clara" in brief
     assert "escuro" not in brief and "round-1" in brief  # earlier rounds only by folder
+
+
+def test_the_founders_adjustment_outranks_a_criterion_it_contradicts():
+    from loompa.agents.ux import SCREENS_SYSTEM
+
+    assert "contradicts an acceptance criterion, draw what the founder asked" in SCREENS_SYSTEM
