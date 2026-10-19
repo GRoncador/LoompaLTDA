@@ -153,10 +153,8 @@ async def test_adjusting_the_running_sprint(factory: Factory):
     assert (
         "## Running sprint S-001" in seen[0] and 'SF-002 · SPEC · intake · "Relatório"' in seen[0]
     )
-    # whatever joins a running sprint is reviewed by the Product Owner first
-    with pytest.raises(ConversationError, match="avaliação dele"):
-        await chats.commit(conv.id)
-    await chats.propose(conv.id)
+    # the Product Owner's own turn brought SF-004 in: that turn is its review (SP-023 §5)
+    assert chats.board.require(conv.id).draft.proposal.keys == [waiting]
     # a story that may be executing is only touched with the engine stopped
     assert chats.touches_work_in_flight(conv.id)
     lock = EngineLock(factory.paths.loompa / "engine.lock")

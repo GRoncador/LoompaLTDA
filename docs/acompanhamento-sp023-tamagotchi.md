@@ -127,6 +127,9 @@ levou o sprint inteiro; as outras quatro fecharam até 00:10.
   índice de inteligência, cobertura de 70% em Geral e Engenharia, preço pela proporção da
   fábrica para modelos com 100+ chamadas e, como informação, pela média para os demais.
 
-Seguem abertos: falha 64 (troca do tier 1, decisão do fundador), §2 e §7 sem caso ao vivo, e o
-atrito do §5 (commit exige "pedir avaliação" depois de o PO concordar no chat), que mexe na
-ADR-0010.
+- **§5, "pedir avaliação"**: a fala do PO numa reunião do sprint em andamento vale como a avaliação
+  dos cards que estão entrando (emenda da ADR-0018); card incluído depois dela ainda pede avaliação.
+- **Falha 64**: o fundador trocou o modelo do tier 1 em 19/10. Corte de cobertura de Estratégia e
+  Rotina mantido em 60% (decisão do fundador).
+
+Seguem abertos: §2 e §7 sem caso ao vivo.

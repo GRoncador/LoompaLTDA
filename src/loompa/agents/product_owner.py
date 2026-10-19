@@ -1058,6 +1058,23 @@ class ProductOwnerAgent(LoompaAgent):
             self.set_state("IDLE")
         if turn.failed:
             return turn
+        if current and (joining := conv.draft.joining()):
+            # The Product Owner judges what joins in its own turn (CURRENT_SYSTEM): a turn that
+            # leaves cards joining is its review of them. The founder had to ask for a second,
+            # formal review that said the same 42 s later (tamagotchi C-064, SB-007, SP-023 §5).
+            # Only these cards: one the founder adds after this turn still asks for a review.
+            seen = set(conv.draft.proposal.keys) if conv.draft.proposal else set()
+            conv.draft.proposal = Proposal(
+                keys=sorted(seen | {i.key for i in joining}), turn=len(conv.turns) - 1
+            )
+            self.ctx.emit(
+                "sprint.proposed",
+                agent=self.name,
+                conversation_id=conv.id,
+                reviewed=True,
+                in_sprint=len(conv.draft.in_sprint()),
+                in_chat=True,
+            )
         idea = clip(str(turn.extra.get("idea") or "").strip(), 300)
         conv.draft.pm_offer = idea if turn.extra.get("call_pm") is True and idea else ""
         board.save(conv)

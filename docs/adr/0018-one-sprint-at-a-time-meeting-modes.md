@@ -92,3 +92,12 @@ o sprint", "Pedir a avaliação do Product Owner", "Aplicar no sprint"), and for
   became "a fix runs only inside a sprint".
 - Unverified against a real model: the running-sprint prompt and the proposal's new rules. Sprint 2
   of `contas` is the first chance (a meeting during it can exercise the `current` mode).
+
+## Amendment (2026-10-19): the Product Owner's own turn is its review of what joins
+
+In a meeting about the running sprint the Product Owner judges what joins in its own turn
+(`CURRENT_SYSTEM`). A turn that leaves cards joining now records them as its proposal, so the
+founder no longer asks for the formal review only to hear the same thing again (tamagotchi C-064:
+SB-007 back in SP-023, a second Product Owner call 42 s later). Only the cards joining at that
+turn count: one the founder adds afterwards still asks for a review, and "Pedir a avaliação"
+stays for when the founder wants one.

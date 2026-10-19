@@ -299,3 +299,46 @@ def test_an_amendment_sees_every_task_of_the_story_done_or_open():
     assert len(shown) <= AMEND_TASKS_CHARS
     assert "- T6 [done] [STANDARD] ajustar src/persistencia.js" in shown
     assert "- T9 [open]" in shown
+
+
+async def test_a_card_the_po_agreed_to_in_the_chat_joins_the_running_sprint_without_a_second_review(
+    factory: Factory,  # noqa: F811
+):
+    """C-064 (§5): the founder put SB-007 back in the running sprint, the Product Owner agreed in
+    its turn, and the commit still asked for "Pedir a avaliação", which said the same 42 s later.
+    A card the founder adds after that turn still needs a review."""
+    import json
+
+    import pytest
+
+    from loompa.agents import Conversations, ProductOwnerAgent
+    from loompa.agents.dryrun import dry_run_script, role_of
+    from loompa.conversations import ConversationError, ConversationKind, MeetingMode
+    from loompa.sprints import SprintBoard
+    from test_sprint_meeting import running_sprint
+
+    def script(model, messages, tools):
+        if role_of(messages) == "product_owner" and "review of the running sprint" in messages[0].content:
+            return json.dumps({"reply": "Faz sentido: a correção volta ao sprint.", "ops": []})
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    running_sprint(ctx, "Login")
+    po = ProductOwnerAgent(ctx)
+    back = po.add_item("Corrigir a conversão").story_id
+    later = po.add_item("Exportar CSV").story_id
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.choose(conv.id, MeetingMode.CURRENT)
+    chats.edit(conv.id, [{"op": "update", "ref": back, "in_sprint": True}])
+    with pytest.raises(ConversationError, match="avaliação dele"):
+        await chats.commit(conv.id)  # nobody judged it yet
+    await chats.say(conv.id, f"a {back} volta para o sprint")
+    chats.edit(conv.id, [{"op": "update", "ref": later, "in_sprint": True}])
+    with pytest.raises(ConversationError, match=f"{later} entrou no rascunho depois"):
+        await chats.commit(conv.id)
+    chats.edit(conv.id, [{"op": "update", "ref": later, "in_sprint": False}])
+    result = await chats.commit(conv.id)
+    assert result.joined == [back]
+    assert back in SprintBoard(ctx.store, ctx.slug).running().story_ids
+    await ctx.aclose()
