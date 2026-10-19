@@ -75,3 +75,12 @@ def test_an_approved_screen_too_long_for_the_brief_is_cut_at_a_line_and_says_whe
     assert "[cut here; the whole screen is in" in brief
     body = brief.split("Style rules:\n", 1)[-1].split("\n[cut here", 1)[0]
     assert all(line.rstrip().endswith("}") for line in body.splitlines() if line.strip())
+
+
+def test_the_card_shows_the_tier_of_the_last_call_not_the_story(factory: Factory):  # noqa: F811
+    """SB-011's task 3 was COMPLEX and its Worker ran on tier 1, while the card said "(T2)"."""
+    ctx = make_ctx(factory)
+    ctx.store.upsert_story({"id": "SB-011", "factory": ctx.slug, "title": "Álbum", "stage": Stage.DEV})
+    ctx.emit("llm.call", story_id="SB-011", role="worker", model="x/forte", tier="tier1")
+    activity = ctx.store.story_activity("SB-011")
+    assert activity["tier"] == "tier1" and activity["model"] == "x/forte"

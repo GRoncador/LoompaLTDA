@@ -1102,9 +1102,13 @@ class Store:
             (story_id,),
         )
         if used:
-            model = json.loads(used[0]["payload_json"] or "{}").get("model")
-            if model:
-                out["model"] = str(model)
+            call = json.loads(used[0]["payload_json"] or "{}")
+            if call.get("model"):
+                out["model"] = str(call["model"])
+            # a COMPLEX task runs on tier 1 while the story stays on tier 2: the card showed
+            # "(T2)" over SB-011's tier-1 Worker (SP-023)
+            if call.get("tier"):
+                out["tier"] = str(call["tier"])
         started = self._q(
             "SELECT id, payload_json, created_at FROM events WHERE story_id = ? "
             "AND type = 'worker.task_started' ORDER BY id DESC LIMIT 1",

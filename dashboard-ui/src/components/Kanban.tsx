@@ -446,7 +446,7 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
             <span className="flex-1" />
             {stalled ? (
               <span className="shrink-0 rounded bg-red-900/60 px-1 text-red-200" title="Nenhum sinal da fábrica há muito tempo: o Ops foi avisado"><Icon name="pause" className="h-3 w-3" /></span>
-            ) : agent && !parked ? <Avatar agent={agent} tier={s.current_tier} model={activity?.model} /> : null}
+            ) : agent && !parked ? <Avatar agent={agent} tier={activity?.tier ?? s.current_tier} model={activity?.model} /> : null}
           </div>
         )}
       </button>
