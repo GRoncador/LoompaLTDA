@@ -41,6 +41,7 @@ from loompa.hygiene import (
 )
 from loompa.llm import EnginePaused, Message
 from loompa.llm.router import TIER_ABOVE
+from loompa.plan_check import test_task
 from loompa.prompt_ab import prompt_for
 from loompa.quality import CODE_QUALITY_PROMPT, VISUAL_RULE
 from loompa.run_contract import CONTRACT
@@ -321,7 +322,9 @@ class WorkerAgent(LoompaAgent):
         worker_default = self.ctx.config.models.tier_for("worker")
         if self.tier_override:
             base = self.tier_override
-        elif task.complexity == "COMPLEX":
+        elif task.complexity == "COMPLEX" and not test_task(task.text):
+            # a task that writes tests stays on the default: SB-011's browser tests ran an hour
+            # on tier 1 for a 5-line fix (SP-023, finding 65)
             # a task follows its own complexity, never the story's: a simple task of a complex
             # story stays on the default (Gustavo, 18/10, ADR-0063 §1)
             base = TIER_ABOVE.get(worker_default, worker_default)

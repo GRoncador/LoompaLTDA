@@ -50,7 +50,7 @@ _PLAN_RULES = (
     ("long_test_file", re.compile(r"adds tests to .* already")),
     ("registry", re.compile(r"lists its siblings")),
     ("closed_set", re.compile(r"pins the whole list")),
-    ("test_ceiling", re.compile(r"tests planned: a SIMPLE story")),
+    ("test_ceiling", re.compile(r"tests planned: a (?:SIMPLE|small) story")),
     ("whole_page", re.compile(r"compares the whole page")),
 )
 # rules that read prose, and so may be demoted; the rest check facts

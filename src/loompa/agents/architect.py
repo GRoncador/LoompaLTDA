@@ -213,6 +213,17 @@ REPRODUCER_NOTE = (
     "code. It touches test files only; the fix comes in the next tasks and makes it pass. Include "
     "the test paths in `files`.\n\n"
 )
+# SP-023 (finding 65): two STANDARD bugfixes of 4 and 5 lines came with 274 and 248 lines of
+# tests, one through a browser-test task marked COMPLEX that ran an hour on tier 1.
+SMALL_BUGFIX_NOTE = (
+    "## Tests in proportion to the fix\n"
+    "Plan at most two tests per acceptance criterion, and no test that compares the whole page "
+    "before and after; the plan check refuses more. A task that writes tests is not COMPLEX. How "
+    "the page looks at desktop width and at 390 px is checked by the factory's browser smoke, "
+    "which sends the founder the screenshots: trace such a criterion to it plus at most one test "
+    "of the markup or style. Why: a fix of a few lines with hundreds of lines of tests costs more "
+    "to write and to keep than the bug did.\n\n"
+)
 # A line card (ADR-0036 §4) is a bugfix whose bug the main branch's own suite already shows.
 # tamagotchi S-106 (11/10): told "reproducer first", its plan added a test file that copies the
 # repository and runs the whole suite again inside every `npm test`, to show a failure the base
@@ -769,7 +780,9 @@ class ArchitectAgent(LoompaAgent):
         if base_red:
             bug_note = BASE_RED_NOTE.format(failing="; ".join(base_red[:12]))
         elif state.kind == StoryKind.BUGFIX and not state.commits:
-            bug_note = REPRODUCER_NOTE
+            bug_note = REPRODUCER_NOTE + (
+                SMALL_BUGFIX_NOTE if state.complexity != Complexity.COMPLEX else ""
+            )
         else:
             bug_note = ""
         user = (

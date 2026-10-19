@@ -177,3 +177,54 @@ def test_lookups_close_after_two_write_notes_ignored_with_nothing_written():
     assert guard.before("run_tests", {}) is None  # running and writing stay open
     guard.after("edit_file", {"path": "src/m0.js"}, ok, None)
     assert guard.before("read_file", {"path": "src/outro.js"}) is None
+
+
+SB011_TASKS = [
+    "[STANDARD] Create tests/sb011_album_390.test.js with the reproduction of the defect",
+    "[STANDARD] Fix the cause in src/estilo.css, editing the existing `.nome-album` rule",
+    "[COMPLEX] Add to tests/sb011_album_390.test.js the browser cases at 390 px (as in "
+    "tests/acessibilidade.test.js); if a case shows a real limit, adjust src/estilo.css too",
+]
+
+
+def test_a_task_that_writes_tests_does_not_make_the_story_complex():
+    """SB-011 (finding 65): a 5-line CSS fix became COMPLEX, with a pre-flight, because its
+    browser-test task was marked COMPLEX; a product task still counts."""
+    from loompa.plan_check import size_signals, test_task
+
+    assert test_task(SB011_TASKS[2]) and not test_task(SB011_TASKS[1])
+    assert size_signals(SB011_TASKS, ["src/estilo.css", "tests/sb011_album_390.test.js"]) == []
+    product = [*SB011_TASKS[:2], "[COMPLEX] Rewrite src/persistencia.js to migrate the save"]
+    assert size_signals(product, ["src/persistencia.js"]) == ["tasks 3 are COMPLEX"]
+
+
+def test_a_test_task_marked_complex_runs_on_the_workers_default_tier():
+    """SB-011's task 3 ran an hour on tier 1 to write browser tests for a 5-line fix."""
+    from types import SimpleNamespace
+
+    from loompa.agents.worker import WorkerAgent
+    from loompa.config.schema import LoompaConfig
+    from loompa.engine.state import StoryState
+    from loompa.speckit.artifacts import TaskItem
+
+    cfg = LoompaConfig()
+    cfg.models.roles["worker"] = "tier2"
+    agent = WorkerAgent(SimpleNamespace(config=cfg, language="en"))
+    state = StoryState(story_id="SB-011", title="Álbum")
+    tests = TaskItem(number=3, text=SB011_TASKS[2].removeprefix("[COMPLEX] "), complexity="COMPLEX")
+    code = TaskItem(number=4, text="Rewrite src/persistencia.js", complexity="COMPLEX")
+    assert agent._task_tier(state, tests) == "tier2"
+    assert agent._task_tier(state, code) == "tier1"
+
+
+def test_a_standard_bugfix_plans_tests_under_the_same_ceiling_as_a_simple_story():
+    """SB-007 and SB-011 (finding 65): 4 and 5 lines of fix, 274 and 248 lines of tests; the
+    ceiling of ADR-0064 §8 held only SIMPLE plans."""
+    from loompa.agents.architect import SMALL_BUGFIX_NOTE
+    from loompa.plan_check import simple_test_ceiling
+
+    plan = "- Critério 1 → tests/a.test.js: one; two; three\n- Critério 2 → tests/a.test.js: one\n"
+    (problem,) = simple_test_ceiling(plan, [], simple=True)
+    assert "criterion 1 has 3 tests" in problem and "STANDARD bugfix" in problem
+    assert "two tests per acceptance criterion" in SMALL_BUGFIX_NOTE
+    assert "not COMPLEX" in SMALL_BUGFIX_NOTE

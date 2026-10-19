@@ -946,7 +946,9 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
         tasks=tasks,
         plan_md=paths.plan.read_text(encoding="utf-8") if paths.plan.is_file() else "",
         reuse=state.extra.get(REUSE_KEY) or [],  # the names the plan says exist (20.2)
-        simple=state.complexity == Complexity.SIMPLE,  # a ceiling on its tests (ADR-0064 §8)
+        # a ceiling on its tests (ADR-0064 §8), and on a STANDARD bugfix's (SP-023, finding 65)
+        simple=state.complexity == Complexity.SIMPLE
+        or (state.kind == StoryKind.BUGFIX and state.complexity == Complexity.STANDARD),
     )
     state.plan_review_rounds += 1
     before = state.extra.pop(PLAN_CHECK_KEY, None)

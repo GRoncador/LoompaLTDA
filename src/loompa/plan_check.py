@@ -164,10 +164,11 @@ _TEST_WORDS = re.compile(r"\btest|\bteste|compar|snapshot|antes e depois|before 
 
 
 def simple_test_ceiling(plan_md: str, tasks: list[str], *, simple: bool) -> list[str]:
-    """The test proportion (ADR-0030) as a ceiling on a SIMPLE plan: at most two tests per
-    criterion, and no test that compares the whole page before and after. tamagotchi SB-009
-    (SP-022, finding 47) changed one colour with 385 lines of tests; the Inspector pointed at it
-    after the fact, which stopped nothing."""
+    """The test proportion (ADR-0030) as a ceiling on a small plan (SIMPLE, or a STANDARD
+    bugfix): at most two tests per criterion, and no test that compares the whole page before and
+    after. tamagotchi SB-009 (SP-022, finding 47) changed one colour with 385 lines of tests; the
+    Inspector pointed at it after the fact, which stopped nothing. SB-011 and SB-007 (SP-023,
+    finding 65) were STANDARD bugfixes: 5 and 4 lines of fix, 248 and 274 of tests."""
     if not simple:
         return []
     out = []
@@ -175,13 +176,14 @@ def simple_test_ceiling(plan_md: str, tasks: list[str], *, simple: bool) -> list
         planned = [t for t in body.split(";") if t.strip() and NO_TEST_MARK not in t]
         if len(planned) > SIMPLE_TESTS_PER_CRITERION:
             out.append(
-                f"acceptance criterion {n} has {len(planned)} tests planned: a SIMPLE story "
-                f"plans at most {SIMPLE_TESTS_PER_CRITERION} per criterion"
+                f"acceptance criterion {n} has {len(planned)} tests planned: a small story "
+                f"(SIMPLE, or a STANDARD bugfix) plans at most {SIMPLE_TESTS_PER_CRITERION} per "
+                "criterion"
             )
     for i, t in enumerate(tasks, 1):
         if _WHOLE_PAGE.search(t) and _TEST_WORDS.search(t):
             out.append(
-                f"task {i} compares the whole page: a SIMPLE story tests what its criteria "
+                f"task {i} compares the whole page: a small story tests what its criteria "
                 f"change, not a copy of the page before and after ({t[:80]})"
             )
     return out
@@ -502,6 +504,14 @@ def task_complexity_problems(tasks: list[str]) -> list[str]:
     return out
 
 
+def test_task(task: str) -> bool:
+    """A task whose first file is a test: it writes tests, whatever else it may touch on the way.
+    tamagotchi SB-011 (SP-023, finding 65): a COMPLEX task of browser tests made a 5-line CSS fix
+    COMPLEX, with a pre-flight, and ran an hour on tier 1."""
+    paths = PATH_REF.findall(task)
+    return bool(paths) and is_test_path(paths[0])
+
+
 def size_signals(tasks: list[str], files: list[str]) -> list[str]:
     """Only product paths count: tamagotchi S-061 (12.1) changed three source files, and the six
     old tests founder had let it adjust (pixel-exact ones) made it "9 paths", COMPLEX, and a
@@ -517,7 +527,7 @@ def size_signals(tasks: list[str], files: list[str]) -> list[str]:
     complex_tasks = [
         i
         for i, t in enumerate(tasks, 1)
-        if (m := _COMPLEXITY_TAG.match(t)) and m.group(1).upper() == "COMPLEX"
+        if (m := _COMPLEXITY_TAG.match(t)) and m.group(1).upper() == "COMPLEX" and not test_task(t)
     ]
     if complex_tasks:
         out.append(f"tasks {', '.join(str(i) for i in complex_tasks)} are COMPLEX")
