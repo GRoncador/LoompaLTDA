@@ -84,3 +84,35 @@ def test_the_card_shows_the_tier_of_the_last_call_not_the_story(factory: Factory
     ctx.emit("llm.call", story_id="SB-011", role="worker", model="x/forte", tier="tier1")
     activity = ctx.store.story_activity("SB-011")
     assert activity["tier"] == "tier1" and activity["model"] == "x/forte"
+
+
+async def test_a_card_answered_at_intake_runs_again(factory: Factory):  # noqa: F811
+    """SB-007: the founder chose its kind, intake's resume put it on the backlog stage, and the
+    scheduler (which never runs backlog cards) left it there for over an hour."""
+    import json
+
+    from loompa.agents.dryrun import dry_run_script
+    from loompa.agents.product_owner import ProductOwnerAgent
+    from loompa.comms import FounderAnswer
+    from loompa.engine import Scheduler
+    from loompa.engine.graph import apply_founder_answer
+    from test_engine import load_state
+
+    def script(model, messages, tools):
+        if "Classify the story" in messages[0].content:
+            return json.dumps(
+                {"kind": "feature", "complexity": "STANDARD", "markers": ["analytics"], "reason": "x"}
+            )
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    po = ProductOwnerAgent(ctx)
+    sid = po.add_item("Filtro do relatório").story_id
+    po.admit(sid)
+    await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    assert state.blocked_message_id, "a feature card with the analytics marker still asks"
+    msg = ctx.store.get_message(state.blocked_message_id)
+    # the founder answers from another process (`loompa inbox reply`): only the saved state counts
+    state = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="research"))
+    assert state.phase == "intake" and state.stage == Stage.SPEC

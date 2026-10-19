@@ -542,7 +542,9 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
     # A kind already decided (by the card's id or by the founder) wins over the `analytics`
     # marker, which only says "Metrics owns it" for a report: SB-007 (SP-023), a fix to the
     # metrics code, asked the founder for its kind, and "code" came back to the same question
-    decided = (triaged and triaged in {k.value for k in StoryKind}) or filed is not None
+    decided = (triaged and triaged in {k.value for k in StoryKind}) or (
+        filed is not None and filed != StoryKind.CODE
+    )
     if (
         decided
         and "analytics" in state.markers
@@ -2989,6 +2991,10 @@ def apply_founder_answer(
             state.kind = StoryKind(key)
             state.extra.setdefault(TRIAGE_KEY, {})["kind"] = key
         goto(state, resume or "spec")
+        if state.phase == "intake":
+            # an admitted card, as `admit` leaves it: intake's own stage is the backlog, which
+            # the scheduler never dispatches; SB-007 (SP-023) sat there after its answer
+            state.stage = Stage.SPEC
         if guidance and state.phase == "dev" and "plan" in state.route:
             # the Worker asked because its fence or its tasks did not cover something
             state.extra[AMEND_KEY] = guidance
