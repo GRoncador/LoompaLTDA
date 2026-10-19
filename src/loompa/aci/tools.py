@@ -385,7 +385,8 @@ class ACI:
             return ToolResult(True, out)
         except ToolError as exc:
             return ToolResult(False, f"error: {exc}")
-        except TypeError as exc:
+        except (TypeError, ValueError) as exc:
+            # a model's `lines: "360,390"` ended S-112's whole dev step (SP-024), not the call
             return ToolResult(False, f"invalid arguments for {name}: {exc}")
 
     # -------------------------------------------------------------------- tools

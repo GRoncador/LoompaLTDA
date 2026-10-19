@@ -558,3 +558,9 @@ def test_the_worker_runs_the_tests_that_cover_a_file_instead_of_reading_them():
     for prompt, name in VARIANTS:  # the live A/B's edits still fit the prompt
         if prompt == "worker.SYSTEM":
             assert variant_text(SYSTEM, prompt, name) != SYSTEM
+
+
+async def test_a_malformed_argument_is_the_calls_error_not_the_steps(aci: ACI):
+    """S-112 (SP-024): `lines: "360,390"` raised out of read_file and ended the dev step."""
+    res = await aci.call("read_file", {"path": "src/calc.py", "lines": "360,390"})
+    assert not res.ok and "invalid arguments for read_file" in res.output
