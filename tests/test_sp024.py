@@ -30,3 +30,19 @@ def test_the_founders_adjustment_outranks_a_criterion_it_contradicts():
     from loompa.agents.ux import SCREENS_SYSTEM
 
     assert "contradicts an acceptance criterion, draw what the founder asked" in SCREENS_SYSTEM
+
+
+def test_lookups_close_after_two_write_notes_since_the_last_write():
+    """S-112's Worker wrote twice, then read 45 times through nine notes: only a task with no
+    write at all was stopped."""
+    from loompa.aci.tools import ToolResult
+    from loompa.agents.loopguard import LoopGuard
+
+    guard = LoopGuard(None, write_budget=4)
+    ok = ToolResult(True, "x")
+    guard.after("edit_file", {"path": "src/lcd_screen.js"}, ok, None)
+    for i in range(8):
+        assert guard.before("read_file", {"path": f"src/m{i}.js"}) is None
+        guard.after("read_file", {"path": f"src/m{i}.js"}, ok, None)
+    closed = guard.before("read_file", {"path": "src/outro.js"})
+    assert closed is not None and "since its last change" in closed.output

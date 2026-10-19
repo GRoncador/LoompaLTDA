@@ -58,7 +58,7 @@ WRITE_NOW = (
 # two WRITE_NOW notes ignored with nothing written: SF-027's Worker (SP-023) read on through five
 # of them twice, 30 lookups each time, until the loop stop ended the task
 LOOKUPS_CLOSED = (
-    "[guidance] Lookups are closed for this task: {n} lookups and no change written. Write the "
+    "[guidance] Lookups are closed for this task: {n} lookups since its last change. Write the "
     "change now with what is in your history, or call `blocked` and say what is missing."
 )
 
@@ -129,13 +129,14 @@ class LoopGuard:
 
     def before(self, name: str, args: dict[str, Any]) -> ToolResult | None:
         """A result to use instead of running the tool, when running it would change nothing,
-        or when the task has read past two write notes without writing anything."""
+        or when the task has read past two write notes since its last write: S-112's Worker
+        (SP-024) wrote twice, then read 45 times through nine notes, because only a task with no
+        write at all was stopped."""
         if name not in LOOKUP_TOOLS and name not in RUN_TOOLS:
             return None
         if (
             name in LOOKUP_TOOLS
             and self.write_budget
-            and not self.writes
             and self.since_write >= 2 * self.write_budget
         ):
             return ToolResult(False, LOOKUPS_CLOSED.format(n=self.since_write))
