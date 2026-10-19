@@ -63,7 +63,8 @@ Rules:
   every delivery, and this report is the record. When a check needs a tool you lack, say so
   under `limitations` instead.
 - The founder reads `summary`, `recommendation` and `limitations`: there, name a file by its job
-  (the domain link file, the publishing settings), never by its path or file name; keep paths
+  (the domain link file, the publishing settings), and a key or a variable of the code by what it
+  holds (the saved settings, the visit count),, never by its path or file name; keep paths
   in `sources`. Why: a path in founder text is replaced by a generic "a project file", and a
   report about two files read as a report about nothing.
 - Only if the request is too ambiguous to research at all, set needs_decision=true and phrase

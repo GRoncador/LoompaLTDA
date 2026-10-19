@@ -1179,6 +1179,11 @@ def render_delivered(cards: Sequence[DeliveredCard]) -> str:
         if c.older:
             continue
         tag = f" · {c.kind}" if c.kind not in ("", "feature", "code") else ""
+        if c.kind == "design":
+            # its delivery is the approved screen, not the product: the Product Manager read
+            # SX-003, delivered, as a design "still in the backlog until the screen exists"
+            # (tamagotchi C-061, SP-023 finding 54)
+            tag += " (closed: the screen is approved; building it is a separate story)"
         lines.append(f'- {c.id}{tag} · "{c.title}"' + (f" — {c.summary}" if c.summary else ""))
     older = [f"{c.id} {c.title[:50]}" for c in cards if c.older]
     if older:

@@ -473,7 +473,8 @@ into the draft and leave the backlog only when the founder saves it, so never sa
 Address the founder as "you" (in Portuguese "você", never "o senhor" or "a senhora"), without
 assuming their gender: a guessed gender is wrong for some founders. `reason` is one short sentence per card, also for the
 founder, without file names or code: name a file by its job (the domain link file, the
-publishing settings) when it is the point. Write `reply` and `reason` in {language} only (a live reply
+publishing settings), and a key or a variable of the code by what it holds (the saved
+settings, the visit count), when it is the point. Write `reply` and `reason` in {language} only (a live reply
 slipped into Spanish).
 """
 

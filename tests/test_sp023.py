@@ -254,3 +254,32 @@ async def test_the_meeting_counts_every_story_of_the_last_sprint_and_its_week_fr
     assert start.tzinfo == UTC and datetime.now(UTC) - start < timedelta(days=7)
     assert f"• Gasto nesta semana (desde {local:%d/%m}): " in text
     await ctx.aclose()
+
+
+def test_a_delivered_design_card_reads_as_closed_with_its_build_still_to_do():
+    """C-061 (finding 54): the Product Manager said the delivered SX-003 "stays in the backlog
+    until the screen exists"; a design card's delivery is the approved screen."""
+    from loompa.conversations import DeliveredCard
+
+    text = render_delivered(
+        [
+            DeliveredCard(id="SX-003", title="Tela de som", kind="design"),
+            DeliveredCard(id="SF-025", title="Diário", kind="code"),
+        ]
+    )
+    assert '- SX-003 · design (closed: the screen is approved; building it is a separate story)' in text
+    assert '- SF-025 · "Diário"' in text
+
+
+def test_a_delivery_summary_drops_the_sentence_about_the_factorys_backstage():
+    """SF-027 (finding 67): "a nota do trabalhador avisa que ninguém julgou a aparência"."""
+    from loompa.agents.deployer import without_backstage
+
+    text = (
+        "Agora o jogo tem a tela de som, com volume de 0 a 10. A nota do trabalhador avisa que "
+        "ninguém julgou a aparência. Vale abrir no celular e conferir o botão."
+    )
+    assert without_backstage(text) == (
+        "Agora o jogo tem a tela de som, com volume de 0 a 10. Vale abrir no celular e conferir o "
+        "botão."
+    )
