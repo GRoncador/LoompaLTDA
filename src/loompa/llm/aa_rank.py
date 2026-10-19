@@ -8,8 +8,11 @@ only true at that effort, so every pick is a (model, effort) pair.
 * **Composite per cluster.** Each cluster weighs the benchmarks that measure what its roles do
   (`PROFILES`). A benchmark is scaled against the best value any model scored (best = 100), so
   benchmarks of very different difficulty (HLE median 0.10, GPQA 0.71) weigh as intended. A
-  missing benchmark redistributes its weight over the present ones; below `MIN_COVERAGE` of the
-  weight the entry is left out and counted, never ranked as if it scored 0 (ADR-0011).
+  missing benchmark is filled with the model's own AA intelligence index, scaled the same way
+  (decided with the Founder on 15/10): spreading its weight over the present ones put a model
+  never run on Terminal-Bench v4.0, the hardest of them, first in the general profile. Below
+  `MIN_COVERAGE` of the weight really measured, or with a gap and no index to fill it, the entry
+  is left out and counted, never ranked as if it scored 0 (ADR-0011).
 * **Tiers.** Tier 1: the best composites whose blended price is within the ceiling. Tier 2: at
   least `floor` (75%) of tier 1's best, ranked by composite per dollar. Tier 3: the best rated
   models some provider offers free (from the OpenRouter catalogue cache, the only provider data
@@ -34,7 +37,11 @@ import httpx
 URL_PATH = "/data/llms/models"
 CACHE_FILE = "artificial_analysis.json"
 STALE_S = 7 * 24 * 3600
-MIN_COVERAGE = 0.6
+# The weight a model must have really measured to be ranked. 70% in the two profiles the Worker's
+# work weighs on: without Terminal-Bench v4.0 the other benchmarks of either sum to at most 64.45%,
+# so no model untested as an agent in a terminal competes there; 60% where reasoning decides.
+MIN_COVERAGE = {"general": 0.70, "engineering": 0.70, "strategy": 0.60, "routine": 0.60}
+INDEX = "artificial_analysis_intelligence_index"  # fills a missing benchmark
 PICKS = 10  # the benchmark tab shows ten; the popup of a slot shows the first five
 
 # What each cluster's roles do, as AA benchmarks (weights sum to 1), decided with the Founder on
@@ -130,14 +137,25 @@ class Entry:
     ttft: float | None = None  # seconds to the first token
     bench: dict[str, float] = field(default_factory=dict)
 
-    def composite(self, profile: dict[str, float], best: dict[str, float]) -> tuple[float, float]:
-        """(score 0-100, weight covered 0-1)."""
-        have = {k: w for k, w in profile.items() if k in self.bench and best.get(k)}
+    def composite(
+        self, profile: dict[str, float], best: dict[str, float]
+    ) -> tuple[float | None, float, list[str]]:
+        """(score 0-100, weight really measured 0-1, the benchmarks filled with the index). The
+        score is None when a benchmark is missing and AA has no intelligence index to fill it."""
+        weights = {k: w for k, w in profile.items() if best.get(k)}
+        have = {k: w for k, w in weights.items() if k in self.bench}
         covered = sum(have.values())
         if not covered:
-            return 0.0, 0.0
-        score = sum(w * self.bench[k] / best[k] * 100 for k, w in have.items()) / covered
-        return round(score, 1), round(covered, 2)
+            return None, 0.0, []
+        filled = sorted(k for k in weights if k not in have)
+        index = self.bench.get(INDEX)
+        if filled and not (index and best.get(INDEX)):
+            return None, round(covered, 2), filled
+        proxy = index / best[INDEX] * 100 if filled else 0.0
+        score = sum(
+            w * (self.bench[k] / best[k] * 100 if k in have else proxy) for k, w in weights.items()
+        ) / sum(weights.values())
+        return round(score, 1), round(covered, 2), filled
 
 
 def _effort(name: str, slug: str) -> str:
@@ -241,6 +259,7 @@ class Pick:
     score: float
     coverage: float
     price: float | None
+    filled: list[str] = field(default_factory=list)  # benchmarks taken from the intelligence index
     value: float | None = None  # score per dollar (tier 2)
     speed: float | None = None
     ttft: float | None = None
@@ -258,7 +277,7 @@ class Ranking:
     tier3: list[Pick]
     floor: float  # the tier-2 minimum score
     considered: int
-    partial: int  # left out: less than MIN_COVERAGE of the profile's weight measured
+    partial: int  # left out: under MIN_COVERAGE measured, or a gap with no index to fill it
     unpriced: list[Pick]  # rated well but AA has no price: outside ceiling and cost-benefit
     weights: dict[str, float] = field(default_factory=dict)
     mix: dict[str, float] = field(default_factory=dict)  # the single cluster's work mix
@@ -279,17 +298,20 @@ class Ranking:
         }
 
 
-def _best_per_base(scored: list[tuple[Entry, float, float]]) -> list[tuple[Entry, float, float]]:
+Scored = tuple[Entry, float, float, list[str]]  # entry, score, coverage, filled benchmarks
+
+
+def _best_per_base(scored: list[Scored]) -> list[Scored]:
     seen: set[str] = set()
     out = []
-    for e, s, c in sorted(scored, key=lambda x: (-x[1], x[0].aa_id)):
-        if e.base not in seen:
-            seen.add(e.base)
-            out.append((e, s, c))
+    for x in sorted(scored, key=lambda x: (-x[1], x[0].aa_id)):
+        if x[0].base not in seen:
+            seen.add(x[0].base)
+            out.append(x)
     return out
 
 
-def _pick(e: Entry, s: float, c: float, **extra: Any) -> Pick:
+def _pick(e: Entry, s: float, c: float, filled: list[str], **extra: Any) -> Pick:
     return Pick(
         aa_id=e.aa_id,
         name=e.name,
@@ -299,6 +321,7 @@ def _pick(e: Entry, s: float, c: float, **extra: Any) -> Pick:
         score=s,
         coverage=c,
         price=e.price,
+        filled=filled,
         # score per dollar for every pick (the founder compares it across tiers); None unpriced
         value=round(s / e.price, 1) if e.price else None,
         speed=e.speed,
@@ -319,14 +342,19 @@ def rank(
 ) -> Ranking:
     """`free`: AA id -> where it is offered free (see `free_offers`)."""
     weights = PROFILES[profile] if profile in PROFILES else general_weights(mix)
-    best = {k: max((e.bench[k] for e in entries if k in e.bench), default=0.0) for k in weights}
-    scored, partial = [], 0
+    best = {
+        k: max((e.bench[k] for e in entries if k in e.bench), default=0.0)
+        for k in (*weights, INDEX)
+    }
+    least = MIN_COVERAGE.get(profile, MIN_COVERAGE["general"])
+    scored: list[Scored] = []
+    partial = 0
     for e in entries:
-        s, c = e.composite(weights, best)
-        if c < MIN_COVERAGE:
+        s, c, filled = e.composite(weights, best)
+        if s is None or c < least:
             partial += 1  # measured on too little of this profile (or the retired suite)
             continue
-        scored.append((e, s, c))
+        scored.append((e, s, c, filled))
     priced = [x for x in scored if x[0].price is not None]
     t1 = _best_per_base([x for x in priced if x[0].price <= ceiling])[:picks]
     top = t1[0][1] if t1 else 0.0
@@ -345,13 +373,13 @@ def rank(
     unpriced = _best_per_base([x for x in scored if x[0].price is None and x[1] >= floor])[:picks]
     return Ranking(
         profile=profile,
-        tier1=[_pick(e, s, c) for e, s, c in t1],
-        tier2=[_pick(e, s, c) for e, s, c in t2],
-        tier3=[_pick(e, s, c, free_at=free[e.aa_id]) for e, s, c in t3],
+        tier1=[_pick(*x) for x in t1],
+        tier2=[_pick(*x) for x in t2],
+        tier3=[_pick(*x, free_at=free[x[0].aa_id]) for x in t3],
         floor=floor,
         considered=len(entries),
         partial=partial,
-        unpriced=[_pick(e, s, c) for e, s, c in unpriced],
+        unpriced=[_pick(*x) for x in unpriced],
         weights=weights,
         mix=(mix or DEFAULT_MIX) if profile not in PROFILES else {},
     )

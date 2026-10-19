@@ -56,3 +56,22 @@ token, where OpenRouter passes three indices.
 - AA's price is per token: a high-effort variant spends more reasoning tokens, which AA does not
   report, so its cost-benefit is optimistic. The page says so.
 - Attribution to Artificial Analysis is shown; the free API allows 100 requests a day.
+
+## Amendment (2026-10-19): a missing benchmark takes the intelligence index
+
+Decided with the Founder on 15/10 and built on 19/10. In the tamagotchi factory the general profile
+put Agnes 2.5 Pro Beta first (76.3) ahead of MiMo-V2.6-Pro (75.7), although MiMo leads it on every
+benchmark both have and on the intelligence index (46 vs 35). Agnes was never run on Terminal-Bench
+v4.0: its 35.6% of the weight was spread over easier benchmarks.
+
+- A missing benchmark is filled with the model's own AA intelligence index, scaled against the best
+  index (`intel / best_intel * 100`), instead of spreading its weight. With a gap and no index, the
+  entry is left out (`partial`).
+- `MIN_COVERAGE` is per profile and counts only the weight really measured: 70% for general and
+  engineering (without Terminal-Bench v4.0 the rest sums to at most 64.45%, so no model untested as
+  an agent in a terminal competes there), 60% for strategy and routine.
+- Each pick lists the benchmarks filled (`filled`); the asterisk on the score names them.
+- The house score stays consultative: shown, never in the score or the order.
+
+On the 19/10 cache, tier 1 of the general profile is MiMo-V2.6-Pro (76.9), DeepSeek V4.1 Flash
+1017 Max (72.8), GLM-5.3-Flash (72.3, everything measured), Claude Haiku 5.5 Max (71.7).

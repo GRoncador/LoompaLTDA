@@ -67,6 +67,34 @@ def test_the_single_cluster_mixes_the_three_by_the_factorys_work():
     assert r.weights == PROFILES["engineering"] and r.mix == {"engineering": 1.0}
 
 
+def test_a_missing_benchmark_takes_the_models_own_intelligence_index():
+    """15/10: spreading a missing benchmark's weight put a model never run on Terminal-Bench
+    v4.0 first in the general profile; now the gap is filled with its AA index, scaled."""
+    ix = "artificial_analysis_intelligence_index"
+    some = dict(terminalbench_v4_0=0.5, scicode=0.6, lcr=0.8, hle=0.4)  # no tau_banking
+    entries = parse(
+        [
+            entry("full", "Full", 0.5, **some, tau_banking=0.4, **{ix: 50}),
+            # strong on the easy ones, never on the terminal test: it used to lead
+            entry("noterm", "No terminal", 0.5, scicode=0.6, lcr=0.8, tau_banking=0.4, **{ix: 30}),
+            entry("gap", "Gap", 0.5, **some, **{ix: 40}),
+            entry("noindex", "No index", 0.5, **some),
+        ]
+    )
+    eng = rank(entries, "engineering")
+    # 0.55 measured is under the 70% of engineering and general; reasoning profiles keep 60%
+    assert [p.aa_id for p in eng.tier1] == ["acme/full", "acme/gap"]
+    assert eng.partial == 2  # no terminal test, and a gap with no index to fill it
+    gap = eng.tier1[1]
+    assert gap.filled == ["tau_banking"] and gap.coverage == 0.85
+    # tau_banking (0.15) filled with 40/50 of the best index: 80 points
+    assert gap.score == round(0.45 * 100 + 0.25 * 100 + 0.15 * 100 + 0.15 * 80, 1)
+    assert "acme/noterm" not in [p.aa_id for p in rank(entries, "general").tier1]
+    routine = rank(entries, "routine")  # 0.75 of routine's weight measured: still ranked
+    assert "acme/noterm" in [p.aa_id for p in routine.tier1]
+    assert next(p for p in routine.tier1 if p.aa_id == "acme/noterm").filled == ["hle"]
+
+
 async def test_a_weekly_refresh_tells_the_founder_only_when_the_top_picks_change(factory):  # noqa: F811
     import json
     import time
