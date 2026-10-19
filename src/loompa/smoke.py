@@ -143,6 +143,16 @@ LAYOUT_PROBE = """(() => {
       .filter(([, x, y]) => !inside(x, y, b, rr)).map(([k]) => k);
     if (cut.length) out.sticking.push({el: name(el), box: name(box), corners: cut});
   }
+  // children of the body laid side by side: one that shows nothing can still take the width of
+  // the content next to it (tamagotchi SX-004: an <svg> of sprite definitions beside <main>)
+  const kids = [...document.body.children].map((e) => [e, e.getBoundingClientRect()])
+    .filter(([e, r]) => r.width >= 1 && r.height >= 1
+      && !['fixed', 'absolute'].includes(getComputedStyle(e).position));
+  const top = kids.slice().sort((a, b) => b[1].width - a[1].width)[0];
+  const beside = top ? kids.filter(([e, r]) => e !== top[0]
+    && r.top < top[1].bottom && r.bottom > top[1].top) : [];
+  if (beside.length) out.squeezed = {el: name(top[0]), width: Math.round(top[1].width),
+    by: beside.map(([e]) => name(e))};
   return JSON.stringify(out);
 })()"""
 
@@ -156,6 +166,14 @@ def layout_problems(viewport: str, seen: dict) -> dict[str, str]:
         out[f"{viewport}:scroll"] = (
             f"at {width} px wide the page scrolls sideways: its content is "
             f"{seen['content']} px wide"
+        )
+    squeezed = seen.get("squeezed") or {}
+    # a phone screen is one column: the main content beside another block, using less than
+    # 70% of the width, leaves the rest of the screen empty or crammed
+    if viewport == "mobile" and squeezed and width and squeezed.get("width", width) < 0.7 * width:
+        out[f"{viewport}:squeezed"] = (
+            f"at {width} px wide, {squeezed['el']} is only {squeezed['width']} px wide: "
+            f"{', '.join(squeezed.get('by') or [])} sits beside it in the same row"
         )
     for item in seen.get("sticking") or []:
         el, box = item.get("el"), item.get("box")

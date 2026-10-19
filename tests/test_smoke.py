@@ -226,3 +226,31 @@ async def test_a_delivery_carries_the_screenshots_and_the_base_is_measured_once(
     assert msg.executive_audit() == []
     assert (shots_dir(ctx.slug, sid) / "mobile.png").is_file()
     await ctx.aclose()
+
+
+def test_a_block_beside_the_content_on_a_phone_is_a_problem_only_on_a_phone():
+    from loompa.smoke import layout_problems
+
+    seen = {"width": 390, "content": 390, "sticking": [],
+            "squeezed": {"el": "main.pagina", "width": 204, "by": ["svg"]}}
+    out = layout_problems("mobile", seen)
+    assert "svg sits beside it" in out["mobile:squeezed"]
+    assert layout_problems("desktop", {**seen, "width": 1280}) == {}
+    wide = {**seen, "squeezed": {"el": "main", "width": 370, "by": ["aside"]}}
+    assert layout_problems("mobile", wide) == {}
+
+
+@needs_chrome
+async def test_sprite_definitions_beside_main_squeeze_the_drawing(tmp_path: Path):
+    from loompa.design.render import file_url, look_at
+
+    page = tmp_path / "ficha.html"
+    page.write_text(
+        "<!doctype html><meta name=viewport content='width=device-width'>"
+        "<body style='display:flex;justify-content:center;margin:0'>"
+        "<svg width=200 height=20><defs><symbol id=s viewBox='0 0 8 8'></symbol></defs></svg>"
+        "<main style='width:100%;max-width:960px;background:#eee'><p>Ficha do Álbum</p></main>",
+        encoding="utf-8",
+    )
+    (look,) = await look_at([(file_url(page), tmp_path / "ficha")], accessibility=False)
+    assert "mobile:squeezed" in look.layout and "desktop:squeezed" not in look.layout
