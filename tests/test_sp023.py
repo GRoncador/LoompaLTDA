@@ -228,3 +228,29 @@ def test_a_standard_bugfix_plans_tests_under_the_same_ceiling_as_a_simple_story(
     assert "criterion 1 has 3 tests" in problem and "STANDARD bugfix" in problem
     assert "two tests per acceptance criterion" in SMALL_BUGFIX_NOTE
     assert "not COMPLEX" in SMALL_BUGFIX_NOTE
+
+
+async def test_the_meeting_counts_every_story_of_the_last_sprint_and_its_week_from_local_monday(
+    factory: Factory,  # noqa: F811
+    monkeypatch,
+):
+    """C-062 (finding 57) opened on Sunday 21:09 in São Paulo with "11 de 11 entregues" for an
+    11-of-12 sprint and "US$ 0,02" spent in the week: the week had turned at UTC midnight."""
+    from datetime import UTC, datetime, timedelta
+
+    from loompa import meeting_status
+    from loompa.finance import week_start_iso
+
+    ctx = make_ctx(factory, dry_run=True)
+    totals = {"stories": 12, "planned": 11, "joined": 1, "delivered": 11, "cancelled": 1}
+    monkeypatch.setattr(
+        meeting_status, "_last_report", lambda _c: {"sprint": {"id": "SP-022"}, "totals": totals}
+    )
+    text = meeting_status._numbers_block(ctx, [])
+    assert "• Último sprint (SP-022): 11 de 12 entregues (1 cancelada ou retirada)" in text
+    start = datetime.fromisoformat(week_start_iso())
+    local = start.astimezone()
+    assert local.weekday() == 0 and (local.hour, local.minute) == (0, 0)
+    assert start.tzinfo == UTC and datetime.now(UTC) - start < timedelta(days=7)
+    assert f"• Gasto nesta semana (desde {local:%d/%m}): " in text
+    await ctx.aclose()

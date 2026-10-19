@@ -28,18 +28,26 @@ def cost_source_scope(source: str):
         _COST_SOURCE.reset(token)
 
 
+# Days, weeks and months start at the founder's midnight (the machine's time zone), written in UTC
+# like every `created_at`. At UTC midnight the week turned on Sunday at 21:00 in São Paulo, and
+# the Sunday-night meeting of tamagotchi SP-023 read "US$ 0,02 this week" with SP-022's US$ 1.60
+# spent that weekend (finding 57).
+def _local_midnight(now: datetime | None = None) -> datetime:
+    return (now or datetime.now().astimezone()).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
 def today_start_iso() -> str:
-    return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    return _local_midnight().astimezone(UTC).isoformat()
 
 
 def month_start_iso() -> str:
-    return datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+    return _local_midnight().replace(day=1).astimezone(UTC).isoformat()
 
 
 def week_start_iso() -> str:
-    """Monday 00:00 UTC of the current week: the founder reads a week as Monday to Sunday."""
-    now = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    return (now - timedelta(days=now.weekday())).isoformat()
+    """Monday 00:00 of the current week: the founder reads a week as Monday to Sunday."""
+    day = _local_midnight()
+    return (day - timedelta(days=day.weekday())).astimezone(UTC).isoformat()
 
 
 def period_start_iso(period: str) -> str:
@@ -112,7 +120,7 @@ class CostTracker:
     @property
     def _warned_key(self) -> str:
         """One alert per budget period: a new week (or month) starts a new key."""
-        now = datetime.now(UTC)
+        now = _local_midnight()
         if self.config.budget.period == "monthly":
             return f"finance:warned:{now:%Y-%m}"
         monday = now - timedelta(days=now.weekday())

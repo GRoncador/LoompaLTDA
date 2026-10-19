@@ -193,8 +193,13 @@ def _numbers_block(ctx: EngineContext, rows: list[dict[str, Any]]) -> str:
     if report is not None:
         t = report.get("totals") or {}
         sid = (report.get("sprint") or {}).get("id", "")
-        planned = int(t.get("planned") or t.get("stories") or 0)
-        line = f"• Último sprint ({sid}): {int(t.get('delivered') or 0)} de {planned} entregues"
+        # every story the sprint had, the ones that joined it too: "11 of 11" hid SP-022's
+        # cancelled twelfth (finding 57)
+        total = int(t.get("stories") or t.get("planned") or 0)
+        line = f"• Último sprint ({sid}): {int(t.get('delivered') or 0)} de {total} entregues"
+        gone = int(t.get("cancelled") or 0) + int(t.get("withdrawn") or 0)
+        if gone:
+            line += f" ({gone} {'cancelada ou retirada' if gone == 1 else 'canceladas ou retiradas'})"
         if t.get("cost_usd") is not None:
             line += f", {_usd(float(t['cost_usd']))}"
         if t.get("duration_s"):
@@ -210,7 +215,13 @@ def _numbers_block(ctx: EngineContext, rows: list[dict[str, Any]]) -> str:
     except Exception:  # noqa: BLE001
         budget = None
     if budget is not None:
-        spent = f"• Gasto no período ({budget.period_label}): {_usd(budget.period_cost_usd)}"
+        from loompa.finance import period_start_iso
+
+        start = datetime.fromisoformat(period_start_iso(budget.period)).astimezone()
+        spent = (
+            f"• Gasto {'neste mês' if budget.period == 'monthly' else 'nesta semana'} "
+            f"(desde {start:%d/%m}): {_usd(budget.period_cost_usd)}"
+        )
         lines.append(spent + (f" de {_usd(budget.cap_usd)}." if budget.cap_usd else "."))
     return "\n".join(lines)
 
