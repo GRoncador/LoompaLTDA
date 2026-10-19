@@ -464,7 +464,7 @@ class ModelWatch:
                 context=(
                     f"O provedor {name} recusou as chamadas por falta de saldo na conta. A "
                     "fábrica seguiu com os outros modelos da lista e volta a tentar este a cada "
-                    "poucas horas."
+                    "meia hora."
                 ),
                 impact=(
                     "Enquanto o saldo não for recarregado, o trabalho pode sair mais caro ou mais "

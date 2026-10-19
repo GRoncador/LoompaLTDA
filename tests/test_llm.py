@@ -1139,3 +1139,47 @@ async def test_an_answer_that_fills_the_output_room_on_a_tool_call_is_a_cut():
     router._rested.clear()
     rc = await router.complete("worker", [Message("user", "x")])
     assert rc.response.output_tokens == 1000
+
+
+async def test_a_failed_first_candidate_hands_the_call_on_at_once_and_rests():
+    """The Founder, 19/10: the first in line that fails is not retried while another is ready.
+    The call goes to the next one on the first error, and the first is tried again after a rest."""
+    cfg = two_provider_matrix()
+    down = MockProvider(
+        "gemini", script=lambda *a: LLMError("gemini: 503 upstream down", retryable=True)
+    )
+    router = ModelRouter(
+        cfg,
+        providers={"gemini": down, "deepseek": MockProvider("deepseek", script=scripted)},
+        max_retries=2,
+    )
+    rc = await router.complete("worker", [Message("user", "x")])
+    assert rc.candidate.provider == "deepseek" and len(down.calls) == 1  # no retries on it
+    await router.complete("worker", [Message("user", "x")])
+    assert len(down.calls) == 1  # resting
+    router._cooldown.clear()  # the rest is over
+    await router.complete("worker", [Message("user", "x")])
+    assert len(down.calls) == 2
+
+
+async def test_the_last_candidate_still_retries_its_own_errors():
+    cfg = two_provider_matrix()
+    flaky = iter([LLMError("deepseek: conexão encerrada", retryable=True)])
+
+    def once(*a):
+        return next(flaky, None) or scripted(*a)
+
+    gone = MockProvider("gemini", script=lambda *a: LLMError("gemini: 400 bad", status=400))
+    deep = MockProvider("deepseek", script=once)
+    router = ModelRouter(cfg, providers={"gemini": gone, "deepseek": deep}, max_retries=2)
+    rc = await router.complete("worker", [Message("user", "x")])
+    assert rc.candidate.provider == "deepseek" and len(deep.calls) == 2
+
+
+def test_revision_nine_drops_the_six_hour_billing_pause_but_keeps_a_choice():
+    from loompa.config.store import _upgrade
+
+    old = _upgrade({"revision": 8, "models": {"billing_pause_s": 21600.0}})
+    assert "billing_pause_s" not in old["models"]
+    chosen = _upgrade({"revision": 8, "models": {"billing_pause_s": 7200.0}})
+    assert chosen["models"]["billing_pause_s"] == 7200.0

@@ -33,6 +33,10 @@ All traffic went through OpenRouter (and into §2), and the founder never heard 
 **Decision.**
 
 - A 402 pauses every model of that provider for `models.billing_pause_s` (6 h).
+  *Amended 2026-10-19 (Founder):* 30 min. The call already went on through the next candidate
+  (OpenRouter) at once; 6 h only kept a topped-up account idle. Any other error of a candidate with
+  another one ready after it is no longer retried there: the call goes on at once and the failed
+  one rests `models.error_rest_s` (5 min). The last candidate keeps its retries.
 - It emits `llm.billing` and sends one FINANCE note per provider (`ModelWatch.billing_refused`).
 - The note's flag is cleared when a call through that provider answers again.
 - Saving the settings tries the provider again at once.

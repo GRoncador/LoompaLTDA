@@ -123,6 +123,8 @@ def _upgrade(data: dict) -> dict:
                 declared = ROLE_TASKS_BY_KEY.get(key)
                 if declared is not None and tasks[key] == declared.default_tier:
                     del tasks[key]
+    if int(data.get("revision") or 0) < 9 and models.get("billing_pause_s") == 21600.0:
+        del models["billing_pause_s"]  # 2026-10-19: a 402 rests the provider 30 min, not 6 h
     data["revision"] = max(int(data.get("revision") or 0), CONFIG_REVISION)
     return data
 

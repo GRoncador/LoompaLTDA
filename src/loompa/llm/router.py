@@ -705,8 +705,12 @@ class ModelRouter:
             cands,
             key=lambda c: self._rested.get((f"{c.provider}/{c.model}", role), 0) > loop.time(),
         )
-        for cand in cands:
+        for i, cand in enumerate(cands):
             key = f"{cand.provider}/{cand.model}"
+            # Another candidate is ready after this one: an error goes to it at once instead of
+            # retrying here (the Founder, 19/10: a direct API that fails hands the call to
+            # OpenRouter on the first error, and is tried again only after a rest).
+            backup = any(self._resting_until(c) <= loop.time() for c in cands[i + 1 :])
             if self._unpaid.get(cand.provider, 0) > loop.time():
                 calls.errors.append(f"{key}: conta sem saldo")
                 continue
@@ -857,7 +861,7 @@ class ModelRouter:
                         # The provider does not have this id. Retrying cannot fix a name, so the
                         # founder hears about it once and the candidate is skipped meanwhile.
                         self.on_model_gone(cand, str(exc))
-                    if exc.retryable and retry < self.max_retries:
+                    if exc.retryable and retry < self.max_retries and not backup:
                         # said, not silent: a stream the provider dropped after 15 min of
                         # reasoning restarted from zero with no trace of why (contas Sprint 2)
                         self._event(
@@ -881,6 +885,8 @@ class ModelRouter:
                         reason="error",
                         status=exc.status,
                     )
+                    if backup:
+                        self._cooldown[key] = loop.time() + self.config.models.error_rest_s
                     resp = None
                     break
                 cost = self._record(resp, cand, tier, role, agent, story_id)

@@ -415,9 +415,14 @@ class ModelsConfig(BaseModel):
     stream_token_idle_s: float = Field(900.0, ge=10)
     # Wall-clock limit for a call to a provider that is not streamed.
     call_timeout_s: float = Field(600.0, ge=10)
-    # A provider that answers 402 (no credit left) is skipped, every model of it, this long: a
-    # 5-minute pause retried it 256 times in two days on tamagotchi (ADR-0036 §1).
-    billing_pause_s: float = Field(21600.0, ge=60)
+    # A provider that answers 402 (no credit left) is skipped, every model of it, this long; the
+    # call goes on at once through the next candidate (OpenRouter). 6 h (ADR-0036 §1) kept a
+    # topped-up account idle for hours (the Founder, 19/10); a retry costs one instant refusal,
+    # and the inbox note is sent once until a call through it answers again.
+    billing_pause_s: float = Field(1800.0, ge=60)
+    # A candidate that failed with another one ready after it is skipped this long: the call went
+    # to the next one on the first error, not after retries here.
+    error_rest_s: float = Field(300.0, ge=10)
     # Off: every role shares the `general` cluster, one 3-tier list instead of three.
     clusters_enabled: bool = True
     tier1_ceiling: float = Field(1.25, ge=0.0)
@@ -874,7 +879,7 @@ RETIRED_PROVIDERS: tuple[str, ...] = ("groq",)
 
 # Bumped when a default changes in a way an existing config.yaml must pick up (every save writes
 # the whole config, so an old default would otherwise stay forever); see config/store.py.
-CONFIG_REVISION = 8
+CONFIG_REVISION = 9
 
 
 class LoompaConfig(BaseModel):
