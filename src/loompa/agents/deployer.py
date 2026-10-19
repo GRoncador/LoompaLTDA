@@ -524,10 +524,13 @@ class DeployerAgent(LoompaAgent):
         )
 
     async def _summary(self, state: StoryState, stat: str, log: list[str]) -> str:
-        fallback = sanitize_for_founder(
-            # a task's summary may now carry a whole inventory (worker TASK_NOTES_KEY): not for the founder
-            f"{state.worker_summary if 0 < len(state.worker_summary) <= 400 else state.title}. "
-            f"{len(log)} passos concluídos e verificados pelos testes automáticos."
+        # a task's summary may now carry a whole inventory (worker TASK_NOTES_KEY): not for the
+        # founder. Nor the title: the note's subject line shows it as the founder wrote it, and
+        # in the body the founder-text swap rewrote it ("Save sem um valor do código", SB-010)
+        done = f"{len(log)} passos concluídos e verificados pelos testes automáticos."
+        worker = state.worker_summary
+        fallback = (
+            f"{sanitize_for_founder(worker).rstrip('.')}. {done}" if 0 < len(worker) <= 400 else done
         )
         if self.ctx.dry_run:
             return fallback

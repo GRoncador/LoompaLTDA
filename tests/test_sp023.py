@@ -116,3 +116,25 @@ async def test_a_card_answered_at_intake_runs_again(factory: Factory):  # noqa: 
     # the founder answers from another process (`loompa inbox reply`): only the saved state counts
     state = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="research"))
     assert state.phase == "intake" and state.stage == Stage.SPEC
+
+
+async def test_a_delivery_note_without_a_summary_never_rewrites_the_title(factory: Factory):  # noqa: F811
+    """SB-010's delivery read "Save sem um valor do código faz o álbum montar vazio": the
+    fallback summary repeated the title and the founder-text swap rewrote `estagio_vida`."""
+    from loompa.agents.deployer import DeployerAgent
+    from loompa.comms.executive import compose_delivery_message
+    from loompa.engine.state import StoryState
+
+    def broken(model, messages, tools):  # the summary call fails: the fallback is used
+        raise RuntimeError("no summary")
+
+    ctx = make_ctx(factory, broken)
+    title = '[Bug colateral] Save sem estagio_vida faz o álbum montar vazio ("Obtidos: 0 de 9")'
+    state = StoryState(story_id="SB-010", title=title)
+    summary = await DeployerAgent(ctx)._summary(state, "", ["a", "b"])
+    msg = compose_delivery_message(
+        factory=ctx.slug, story_id="SB-010", story_title=title, summary=summary, pr_url=None
+    )
+    assert f"“{title}”" in msg.context
+    assert "valor do código" not in msg.context
+    assert "2 passos concluídos" in msg.context
