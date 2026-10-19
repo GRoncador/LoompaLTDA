@@ -754,6 +754,10 @@ class OpenAICompatibleProvider(LLMProvider):
             skip = sorted({*self.cfg.ignore_upstreams, *(ignore_upstreams or [])})
             if skip:
                 payload["provider"] = {"ignore": skip}
+            if model.startswith("anthropic/"):
+                # Claude caches only on request: OpenRouter's top-level `cache_control` moves
+                # the breakpoint to the last cacheable block as a tool loop grows
+                payload["cache_control"] = {"type": "ephemeral"}
         headers = {"Content-Type": "application/json", **self.cfg.extra_headers}
         if _session.get() and is_openrouter_endpoint(self.base_url):
             headers["x-session-id"] = _session.get()

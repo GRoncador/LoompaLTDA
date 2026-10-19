@@ -385,3 +385,17 @@ async def test_the_founders_ignored_upstreams_go_in_every_openrouter_call(monkey
         "ignore": ["io-net", "makora"]
     }
     await p.aclose()
+
+
+@respx.mock
+async def test_claude_through_openrouter_asks_for_the_prompt_cache(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    cfg = default_config().providers["openrouter"]
+    route = respx.post(URL).mock(return_value=httpx.Response(200, headers=SSE, content=ANSWER))
+    p = OpenAICompatibleProvider("openrouter", cfg)
+    await p.complete("anthropic/claude-haiku-5.5", [Message("user", "u")])
+    await p.complete("xiaomi/mimo-v2.6-flash", [Message("user", "u")])
+    first, second = (json.loads(c.request.content) for c in route.calls)
+    assert first["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in second
+    await p.aclose()
