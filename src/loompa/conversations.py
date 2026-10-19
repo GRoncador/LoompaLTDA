@@ -352,6 +352,7 @@ class DeliveredCard:
     title: str
     summary: str = ""
     kind: str = ""
+    older: bool = False  # past the newest `DELIVERED_LIMIT`: listed by id and title only
 
 
 def to_scale(stored: int) -> int:
@@ -1175,8 +1176,13 @@ def render_delivered(cards: Sequence[DeliveredCard]) -> str:
         "it again, and use the names it uses):"
     ]
     for c in cards:
+        if c.older:
+            continue
         tag = f" · {c.kind}" if c.kind not in ("", "feature", "code") else ""
         lines.append(f'- {c.id}{tag} · "{c.title}"' + (f" — {c.summary}" if c.summary else ""))
+    older = [f"{c.id} {c.title[:50]}" for c in cards if c.older]
+    if older:
+        lines.append("Delivered earlier (also built): " + "; ".join(older))
     return "\n".join(lines)
 
 
@@ -1277,4 +1283,7 @@ class ConversationBoard:
                     kind=str((row.get("state") or {}).get("kind") or ""),
                 )
             )
+        # the older ones by id and title only: the Product Owner called S-079 "not built yet",
+        # delivered 53 stories back, and kept a report waiting on it (tamagotchi C-062, SP-023)
+        out += [DeliveredCard(id=r["id"], title=r["title"], older=True) for r in rows[limit:]]
         return out

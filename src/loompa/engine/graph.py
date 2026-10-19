@@ -539,6 +539,19 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
     for m in getattr(verdict, "markers", []):
         state.add_marker(m)
 
+    # A kind already decided (by the card's id or by the founder) wins over the `analytics`
+    # marker, which only says "Metrics owns it" for a report: SB-007 (SP-023), a fix to the
+    # metrics code, asked the founder for its kind, and "code" came back to the same question
+    decided = (triaged and triaged in {k.value for k in StoryKind}) or filed is not None
+    if (
+        decided
+        and "analytics" in state.markers
+        and not has_route(state.kind, state.markers)
+        and has_route(state.kind, [m for m in state.markers if m != "analytics"])
+    ):
+        state.markers = [m for m in state.markers if m != "analytics"]
+        ctx.emit("intake.marker_dropped", story_id=state.story_id, marker="analytics")
+
     # Validate that the kind is valid and has a route for its markers (ADR-0052 §4)
     if not has_route(state.kind, state.markers):
         # Self-heal retry: ask MasterAgent to reclassify with feedback before escalating to founder
@@ -578,8 +591,8 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
                 title=f"Definir o tipo de entrega: {state.title}",
                 context=with_subject(
                     state.title,
-                    f"O tipo '{state.kind}' não possui uma rota compatível com os marcadores "
-                    f"desta história ({', '.join(state.markers) or 'sem marcadores'}). Escolha o tipo de entrega:",
+                    "A equipe não conseguiu decidir sozinha que tipo de entrega é esta "
+                    "história. Escolha o tipo:",
                 ),
                 impact="A história aguarda sua escolha na Caixa de Entrada antes de seguir na esteira.",
                 options=options,
