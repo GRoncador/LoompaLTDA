@@ -50,3 +50,28 @@ async def test_a_fix_to_metrics_code_runs_as_a_fix_and_never_asks_its_kind(facto
     assert state.blocked_reason is None
     assert state.kind == StoryKind.BUGFIX and "analytics" not in state.markers
     assert "dev" in state.route
+
+
+def test_an_approved_screen_too_long_for_the_brief_is_cut_at_a_line_and_says_where_it_is(
+    factory: Factory,  # noqa: F811
+):
+    """SF-027 got SX-003's style rules cut in the middle of one and asked the founder for the
+    whole drawing: the cut falls on a whole rule and names the folder to read."""
+    import json
+
+    from loompa.design import DesignPaths
+    from loompa.design.approved import cited_screens_brief
+
+    ctx = make_ctx(factory)
+    folder = DesignPaths.of(ctx.root).approved("SX-003")
+    (folder / "som").mkdir(parents=True)
+    rules = "\n".join(f".regra-{n} {{ color: #0f380f; padding: {n}px }}" for n in range(300))
+    html = f'<html><style>{rules}</style><body><main id="som">Som</main></body></html>'
+    (folder / "som" / "main.html").write_text(html)
+    (folder / "manifest.json").write_text(
+        json.dumps({"story_id": "SX-003", "screens": [{"id": "som", "dir": "som", "title": "Som", "states": ["main"]}]})
+    )
+    brief = cited_screens_brief(ctx.root, "SF-027", "conforme a SX-003", limit=2000)
+    assert "[cut here; the whole screen is in" in brief
+    body = brief.split("Style rules:\n", 1)[-1].split("\n[cut here", 1)[0]
+    assert all(line.rstrip().endswith("}") for line in body.splitlines() if line.strip())

@@ -67,6 +67,25 @@ def _approved_css(root: Path, story_id: str) -> str:
     )
 
 
+def _cut(text: str, limit: int, where: str) -> str:
+    """`text` within `limit`, cut at a whole line and saying so: SF-027 (SP-023) read SX-003's
+    rules cut in the middle of one and asked the founder for "the whole drawing"."""
+    if len(text) <= limit:
+        return text
+    note = f"\n[cut here; the whole screen is in {where}, read it with your tools]"
+    head = text[: max(0, limit - len(note))]
+    head = head.rsplit("\n", 1)[0] if "\n" in head else head
+    return head + note
+
+
+def _approved_where(root: Path, story_id: str) -> str:
+    folder = DesignPaths.of(root).approved(story_id)
+    try:
+        return str(folder.relative_to(root))
+    except ValueError:
+        return str(folder)
+
+
 _TAGGED = re.compile(
     r"<(?P<tag>[a-z][a-z0-9]*)\b(?P<attrs>[^>]*\bid=[\"'](?P<id>[\w-]+)[\"'][^>]*)>"
     r"(?P<inner>[^<]{0,120})",
@@ -148,7 +167,8 @@ def cited_screens_brief(root: Path, story_id: str, text: str, limit: int = 4000)
         elements = _approved_elements(root, sid)
         if elements:
             body = f"Elements, in order, with their text:\n{elements}\n\nStyle rules:\n{body}"
-        chunk = f"### {sid} ({titles})\n{body[:left]}"
+        head = f"### {sid} ({titles})\n"
+        chunk = head + _cut(body, left - len(head), _approved_where(root, sid))
         left -= len(chunk)
         parts.append(chunk)
     if not parts:
@@ -171,7 +191,8 @@ def _main_html(root: Path, story_id: str, limit: int) -> str:
         if f["html"].is_file():
             html = f["html"].read_text(encoding="utf-8", errors="ignore")
             body = _STYLE.sub("", html.split("<body", 1)[-1].split("</body>", 1)[0])
-            return re.sub(r"\n\s*\n+", "\n", body).strip()[:limit]
+            body = re.sub(r"\n\s*\n+", "\n", body).strip()
+            return _cut(body, limit, _approved_where(root, story_id))
     return ""
 
 
@@ -204,7 +225,7 @@ def cited_screens_reference(root: Path, story_id: str, text: str, limit: int = 6
         html = _main_html(root, sid, 2500)
         if html:
             chunk += f"Main screen's markup:\n{html}\n"
-        chunk = chunk[:left]
+        chunk = _cut(chunk, left, _approved_where(root, sid))
         left -= len(chunk)
         parts.append(chunk)
     if not parts:
