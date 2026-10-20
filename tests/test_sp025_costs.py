@@ -266,6 +266,7 @@ async def test_a_part_the_founder_keeps_inside_goes_back_to_the_spec(factory: Fa
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="inside"))
     st = load_state(ctx, story)
     assert st.phase == "spec" and st.extra[DEFERRED_KEY][0]["status"] == "inside"
+    assert st.spec_review_rounds == 1  # one more review, not two (finding 102)
     assert any("Finais feliz e triste" in n for n in st.founder_notes)
     assert len(ctx.store.list_stories(ctx.slug)) == 1
     await ctx.aclose()

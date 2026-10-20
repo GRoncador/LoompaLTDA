@@ -3151,7 +3151,9 @@ def apply_founder_answer(
                 + "; ".join(d["title"] for d in proposed)
                 + (f". {said}" if said else "")
             )
-            state.spec_review_rounds = 0
+            # one more review for the rewrite, not two: a reset to 0 paid two more tier-1 rounds
+            # on top of every "inside" (SF-030, SP-026, finding 102)
+            state.spec_review_rounds = 1
             state.spec_check_rounds = 0
             goto(state, "spec")
         else:
