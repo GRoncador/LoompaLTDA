@@ -48,6 +48,7 @@ from loompa.agents.architect import (
 )
 from loompa.agents.base import AgentResult
 from loompa.agents.inspector import test_origin
+from loompa.agents.product import DEFERRED_KEY
 from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY, CRITERIA_REVIEW_KEY
 from loompa.agents.worker import FOUNDER_CHANGES, unfinished
 from loompa.backlog import OUTCOME_KEY, TRIAGE_KEY
@@ -725,6 +726,16 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             }
         )
     ctx.emit("spec.approved", story_id=state.story_id, rounds=state.spec_review_rounds)
+    if proposed := [d for d in state.extra.get(DEFERRED_KEY) or [] if d.get("status") == "proposed"]:
+        # a part of the request left for later is the founder's to place (finding 82)
+        return await block(
+            ctx,
+            state,
+            BlockedReason.DEFERRED,
+            "spec left part of the request for later: " + "; ".join(d["title"] for d in proposed),
+            resume="spec_review",
+            message=deferred_message(ctx, state, proposed),
+        )
     return advance(state)
 
 
@@ -2750,6 +2761,37 @@ def prerequisite_message(
     )
 
 
+def deferred_message(
+    ctx: EngineContext, state: StoryState, parts: list[dict[str, Any]]
+) -> FounderMessage:
+    """The founder decides what a part of the request the spec left out becomes (finding 82)."""
+    lines = "\n".join(
+        f"• {sanitize_for_founder(str(d.get('title') or ''), max_chars=160)}" for d in parts
+    )
+    body = (
+        "Para caber em uma entrega, a especificação deixou de fora uma parte do que foi pedido:\n"
+        f"{lines}\n\nSem um card, essa parte não seria feita."
+    )
+    return FounderMessage(
+        factory=ctx.slug,
+        story_id=state.story_id,
+        kind=MessageKind.BLOCKED,
+        sender="Analyst Loompa",
+        title="Parte do pedido ficou para depois",
+        context=with_subject(state.title, body),
+        impact="A história espera a sua decisão antes do plano; as demais seguem normalmente.",
+        options=[
+            Option(
+                key="unfold",
+                label="Criar um card no backlog para essa parte",
+                recommended=True,
+            ),
+            Option(key="inside", label="Fazer tudo dentro desta história"),
+            Option(key="drop", label="Deixar de fora, sem card"),
+        ],
+    )
+
+
 def _drop_gone_dependencies(ctx: EngineContext, state: StoryState) -> list[tuple[str, str]]:
     """Forget the dependencies that were cancelled or went back to the backlog; returns them
     as `(id, title)`. The relation is the Product Owner's to write (ADR-0021)."""
@@ -2986,6 +3028,41 @@ def apply_founder_answer(
             )
         state.extra[PREREQ_KEY] = prereq
         goto(state, "plan")
+    elif reason == BlockedReason.DEFERRED:  # finding 82
+        parts = state.extra.get(DEFERRED_KEY) or []
+        proposed = [d for d in parts if d.get("status") == "proposed"]
+        said = (answer.text or "").strip()
+        if key == "unfold":
+            po = ProductOwnerAgent(ctx)
+            for d in proposed:
+                d.update(status="unfolded", card=po.unfold_deferred(state, d, said))
+            state.note(
+                "Ficaram para outros cards, que não fazem parte desta história: "
+                + "; ".join(f"{d['card']} ({d['title']})" for d in proposed)
+            )
+            state.extra[DEFERRED_KEY] = parts
+            goto(state, "spec_review")
+            advance(state)  # the spec was approved: on to what follows its review
+        elif key == "inside":
+            for d in proposed:
+                d["status"] = "inside"
+            state.extra[DEFERRED_KEY] = parts
+            state.note(
+                "Faça dentro desta história o que a especificação tinha deixado para depois: "
+                + "; ".join(d["title"] for d in proposed)
+                + (f". {said}" if said else "")
+            )
+            state.spec_review_rounds = 0
+            state.spec_check_rounds = 0
+            goto(state, "spec")
+        else:
+            for d in proposed:
+                d["status"] = "dropped"
+            state.extra[DEFERRED_KEY] = parts
+            if said:
+                state.note(said)
+            goto(state, "spec_review")
+            advance(state)
     elif reason in (BlockedReason.COST_CAP, BlockedReason.STACK):
         # the decision itself is the answer; only what the founder wrote is guidance
         if answer.text and answer.text.strip():

@@ -726,6 +726,26 @@ class ProductOwnerAgent(LoompaAgent):
         )
         return sid
 
+    def unfold_deferred(self, state: StoryState, part: Mapping[str, Any], said: str = "") -> str:
+        """The founder asked for a card for a part of the request the spec left for later
+        (finding 82). It goes to the backlog citing the story it came from and depends on it: it
+        builds on what that story delivers. Returns the card's id."""
+        row = self.ctx.store.get_story(state.story_id) or {}
+        lead = (
+            f"Desdobramento de {state.story_id} (“{state.title}”): parte do pedido que a "
+            "especificação dela deixou para depois."
+        )
+        added = self.add_item(
+            str(part.get("title") or "")[:120] or f"Continuação de {state.story_id}",
+            "\n\n".join(p for p in (lead, str(part.get("why") or "").strip()) if p),
+            epic=str(row.get("epic") or ""),
+            priority=int(row.get("priority") or DEFAULT_PRIORITY),
+            founder_notes=[said] if said.strip() else None,
+        )
+        self.set_dependencies(added.story_id, [state.story_id])
+        self.ctx.emit("backlog.unfolded", story_id=added.story_id, parent=state.story_id, deferred=True)
+        return added.story_id
+
     def _open_story_cited(self, story_id: str, prereq: Mapping[str, Any]) -> str:
         """An open story the prerequisite names by id ("SF-021 · Build the card…"), or the one of
         the story's own open dependencies whose title it repeats."""
