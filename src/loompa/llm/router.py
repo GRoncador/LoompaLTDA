@@ -61,6 +61,7 @@ CUT_TAIL_CHARS = 600
 # detector (ADR-0016 §3) is decided on what long reasoning looked like (a judge thought 50k+ tokens
 # about a one-line command in the second smoke run, and nothing of it was kept).
 LONG_REASONING_TOKENS = 16384
+BILLING_PAUSE_MAX_S = 6 * 3600.0
 
 
 RUNAWAY_REST_S = 3600.0  # a candidate that ran away for a role goes last for that role this long
@@ -191,6 +192,7 @@ class ModelRouter:
         # provider name -> loop time until which none of its models is tried: it answered 402.
         # Per provider, not per model: Xiaomi's empty account refused both MiMo models.
         self._unpaid: dict[str, float] = {}
+        self._refusals: dict[str, int] = {}  # 402s in a row per provider: each pause doubles
         # (provider name, upstream slug) -> loop time until which OpenRouter is told to skip that
         # upstream (`provider.ignore`): it wrote a tool-call storm. The model stays; another
         # upstream serves it (ADR-0036 §2).
@@ -279,6 +281,7 @@ class ModelRouter:
             n: p for n, p in self._providers.items() if getattr(p, "cfg", None) is None
         }
         self._cooldown.clear()
+        self._refusals.clear()
         self._unpaid.clear()  # a new key or a topped-up account is worth a try at once
 
     def direct_first(
@@ -657,7 +660,11 @@ class ModelRouter:
         founder hears it once (`on_billing`). The calls go on through the other providers."""
         loop = asyncio.get_running_loop()
         first = self._unpaid.get(provider, 0) <= loop.time()
-        self._unpaid[provider] = loop.time() + self.config.models.billing_pause_s
+        # An empty account stays empty until someone tops it up: on tamagotchi (SP-024) Xiaomi
+        # refused every half hour for a whole day. Each refusal in a row doubles the pause.
+        n = self._refusals[provider] = self._refusals.get(provider, 0) + 1
+        pause = min(self.config.models.billing_pause_s * 2 ** (n - 1), BILLING_PAUSE_MAX_S)
+        self._unpaid[provider] = loop.time() + pause
         if not first:
             return
         self._event(
@@ -665,7 +672,7 @@ class ModelRouter:
             story_id,
             who,
             provider=provider,
-            paused_s=self.config.models.billing_pause_s,
+            paused_s=pause,
             error=detail[:300],
         )
         if self.on_billing is not None:
@@ -900,6 +907,7 @@ class ModelRouter:
                     break
                 cost = self._record(resp, cand, tier, role, agent, story_id)
                 calls.spent += cost
+                self._refusals.pop(cand.provider, None)  # it answered: the account has credit
                 # The output room ran out even when the provider calls it `tool_calls`: a storm on
                 # tamagotchi ended at exactly 96000 tokens that way (ADR-0036 §2). An answer that
                 # says it stopped is believed: some providers leave reasoning out of `max_tokens`.

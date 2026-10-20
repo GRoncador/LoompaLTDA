@@ -1071,6 +1071,33 @@ async def test_an_account_with_no_credit_is_skipped_for_hours_and_told_once():
     assert len(empty.calls) == 2
 
 
+
+async def test_each_refusal_in_a_row_doubles_the_no_credit_pause():
+    """tamagotchi SP-024: Xiaomi refused every half hour all day long. The pause doubles while the
+    account keeps refusing, up to six hours, and a saved setting still tries it at once."""
+    cfg = _one_account_two_models()
+    events: list[tuple[str, dict]] = []
+    empty = MockProvider(
+        "xiaomi",
+        script=lambda *a: QuotaExhausted("cota/limite (402): Insufficient balance", status=402),
+    )
+    router = ModelRouter(
+        cfg,
+        providers={"xiaomi": empty, "deepseek": MockProvider("deepseek", script=scripted)},
+        on_event=lambda t, **kw: events.append((t, kw)),
+        max_retries=0,
+    )
+    for _ in range(6):
+        await router.complete("worker", [Message("user", "x")])
+        router._unpaid["xiaomi"] = 0.0  # the pause is over
+    pauses = [kw["paused_s"] for t, kw in events if t == "llm.billing"]
+    base = cfg.models.billing_pause_s
+    assert pauses == [base, base * 2, base * 4, base * 8, 6 * 3600.0, 6 * 3600.0]
+    router.reset_providers()
+    router._providers["xiaomi"] = empty
+    await router.complete("worker", [Message("user", "x")])
+    assert [kw["paused_s"] for t, kw in events if t == "llm.billing"][-1] == base
+
 @respx.mock
 async def test_the_key_check_tells_an_empty_account_from_a_rate_limit():
     from loompa.llm import probe_provider
