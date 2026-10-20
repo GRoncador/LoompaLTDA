@@ -228,3 +228,51 @@ async def test_an_old_test_the_worker_names_goes_to_the_architect_before_the_fou
     blocks = [m for m in ctx.store.list_messages(factory.slug) if m.kind == "blocked"]
     assert not [m for m in blocks if "lista" in (m.context or "")]  # the founder was not asked
     await ctx.aclose()
+
+
+async def test_a_second_refusal_after_the_widened_run_also_goes_to_the_architect(
+    factory: Factory,
+):
+    """tamagotchi S-112 (SP-024): the Architect opened one test file, the Worker ran again and
+    stopped at three others, and that second stop went straight to the founder."""
+    for name in ("ui.py", "cli.py"):
+        (factory.root / "app" / name).write_text("X = 1\n")
+    git("add", ".", cwd=factory.root)
+    git("commit", "-qm", "feat: ui", cwd=factory.root)
+    amends: list[str] = []
+    runs: list[int] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        role = role_of(messages)
+        last = messages[-1].content
+        if role == "architect" and "## The Worker's request" in last:
+            amends.append(last)
+            wanted = "app/cli.py" if "app/cli.py" in last else "app/ui.py"
+            return json.dumps({"files": [wanted], "tasks": [], "reason": "a tarefa precisa"})
+        if role == "worker":
+            results = tool_results(messages)
+            if not results:
+                runs.append(1)
+            if results and "outside the plan's paths" in results[-1]:
+                which = "app/cli.py" if len(results) > 1 else "app/ui.py"
+                return [ToolCall("b", "blocked", {"reason": f"preciso mudar {which}"})]
+            if len(results) == 0:
+                return [ToolCall("w1", "write_file", {"path": "app/ui.py", "content": "X = 2\n"})]
+            if len(results) == 1:
+                return [ToolCall("w2", "write_file", {"path": "app/cli.py", "content": "X = 2\n"})]
+            return [ToolCall("d", "done", {"summary": "ajustado"})]
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Ajustar UI e CLI")
+    await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    assert len(amends) == 2, len(amends)
+    assert {"app/ui.py", "app/cli.py"} <= set(state.allowed_paths)
+    events = ctx.store.events_since(0, limit=10_000)
+    assert not [
+        e
+        for e in events
+        if e["type"] == "story.blocked" and e["payload"].get("reason") == "question"
+    ]
+    await ctx.aclose()

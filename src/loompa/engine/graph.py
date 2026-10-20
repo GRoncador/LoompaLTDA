@@ -1351,6 +1351,7 @@ async def _reorder_tasks(ctx: EngineContext, state: StoryState, res: AgentResult
     return True
 
 
+PLAN_FIXES_PER_RUN = 3  # the Architect's reviews of one dev step before the founder hears
 _PATHISH = re.compile(r"[\w./-]+\.\w{1,5}")
 
 
@@ -1513,11 +1514,15 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
     )
     worker = worker_cls(ctx, name=label)
     res = await worker.run(state, wt)
-    if (
-        await _widen_fence(ctx, state, res)
-        or await _drop_records_task(ctx, state, res)
-        or await _reorder_tasks(ctx, state, res)
-    ):
+    # Each stop is the Architect's first, every time: tamagotchi S-112's second run stopped at
+    # three other test files and went to the founder. Each file is reviewed once, so it ends.
+    for _ in range(PLAN_FIXES_PER_RUN):
+        if not (
+            await _widen_fence(ctx, state, res)
+            or await _drop_records_task(ctx, state, res)
+            or await _reorder_tasks(ctx, state, res)
+        ):
+            break
         res = await worker.run(state, wt)
     await KaizenAgent(ctx).capture(state)
     if (res.data or {}).get("cost_cap"):
