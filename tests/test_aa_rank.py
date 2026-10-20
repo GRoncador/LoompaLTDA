@@ -251,3 +251,9 @@ def test_the_founder_hears_once_when_a_used_models_real_cost_moves_it_in_the_ran
     assert "• Used: custo real US$ 0,03, estimado US$ 0,07" in text and "3º → 1º" in text
     assert ctx.sent[0].settings_tab == "models"  # the note opens Modelos e papéis
     assert aa_rank.notify_measured(ctx) is False and len(ctx.sent) == 1  # same change: once
+    # a move that changes no tier's first place is no notice at all (Gustavo, 20/10)
+    below = [{"profile": "engineering", "tier": "tier2", "name": "Used", "before": 3, "after": 2,
+              "price": 0.03, "price_est": 0.07}]  # fmt: skip
+    monkeypatch.setattr(aa_rank, "measured_shifts", lambda *a: below)
+    Ctx.kv.clear()
+    assert aa_rank.notify_measured(ctx) is False and len(ctx.sent) == 1

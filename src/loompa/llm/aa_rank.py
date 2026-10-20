@@ -884,7 +884,13 @@ def notify_measured(ctx: Any) -> bool:
     usage = token_costs(ctx.store, ctx.slug)
     if not usage or not load().get("data"):
         return False
-    shifts = measured_shifts(ctx.config, work_mix(ctx.store, ctx.slug, ctx.config), usage)
+    shifts = [
+        r
+        for r in measured_shifts(ctx.config, work_mix(ctx.store, ctx.slug, ctx.config), usage)
+        # only what changes a tier's first place is worth a notice: moves below it changed no
+        # suggestion the founder acts on (Gustavo, 20/10)
+        if 1 in (r["before"], r["after"])
+    ]
     now = [[r["profile"], r["tier"], r["name"], r["before"], r["after"]] for r in shifts]
     before = ctx.store.get(MEASURED_KEY)
     ctx.store.set(MEASURED_KEY, json.dumps(now))
@@ -910,9 +916,9 @@ def notify_measured(ctx: Any) -> bool:
             factory=ctx.slug,
             kind=MessageKind.INFO,
             sender="Master Loompa",
-            title="O custo real mudou a posição de modelos em uso",
-            context="Com o custo medido nas chamadas desta fábrica, estes modelos em uso mudaram "
-            "de posição na sugestão de modelos:\n" + "\n".join(lines),
+            title="O custo real mudou o 1º lugar de um tier",
+            context="Com o custo medido nas chamadas desta fábrica, o 1º lugar da sugestão de "
+            "modelos mudou:\n" + "\n".join(lines),
             impact="Nada mudou na fábrica. Veja a aba Sugestão de modelos nas Configurações e "
             "troque o que quiser.",
             allow_free_text=False,
