@@ -122,3 +122,25 @@ Correções:
   história também conta. Com a spec aprovada, o fundador decide no inbox: card no backlog
   (dependendo desta história), fazer dentro, ou deixar de fora.
 - Card **SF-031** (dividir o `casca.js`) gravado pelo Product Owner.
+
+## 7. Contexto dos laços: investigação e correções (20/10)
+
+- A compactação existia e funcionava como escrita. O problema era o limite, contado em
+  caracteres: 200 mil caracteres, supondo 4 por token. Nos rastros da tamagotchi, o código com
+  números de linha e o português dão de 2 a 3 caracteres por token (GLM 2,9; GPT-6.1 3,2;
+  MiMo 2,1 a 2,8; Haiku 2,1). Os históricos chegavam a ~100 mil tokens sem nada ser compactado:
+  no SF-027, 40 de 265 chamadas do Worker passaram de 80 mil tokens; no SF-010, 140 de 439.
+- O MiMo direto (provedor xiaomi) contou 221 mil tokens de entrada para 199 mil caracteres
+  (SF-010, 15/10), menos de 1 caractere por token. A causa não está verificada: o raciocínio não
+  é reenviado pela fábrica.
+- Não havia tratamento para o erro de contexto excedido: ele caía para o próximo modelo, que
+  recebia o mesmo pedido.
+
+Correções:
+- `context_compact_tokens` (64 mil): o limite vale também em tokens, convertido pela proporção
+  medida na própria chamada (2,5 até a primeira resposta). Vale o que chegar primeiro.
+- A cada compactação, uma nota de progresso montada em código, sem chamada de modelo, vai no
+  resultado mais novo: arquivos alterados e lidos, última execução de testes e lint, causa
+  declarada.
+- `ContextOverflow`: o roteador não troca de modelo nesse erro. O laço compacta tudo menos os 2
+  últimos resultados, põe a nota e chama de novo uma vez.

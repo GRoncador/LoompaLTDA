@@ -79,10 +79,14 @@ class ScheduleConfig(BaseModel):
     tier1_max_attempts: int = Field(2, ge=1)
     worker_max_iterations: int = Field(40, ge=1)
     worker_keep_tool_results: int = Field(6, ge=1)
-    # A tool loop's history stays whole up to this many characters (~4 per token), so the prompt
-    # cache hits on every round; past it the old results are compacted once. 0 = compact every
-    # round, as before (contas Sprint 2: the 16k file budget sent the Worker back to re-read).
+    # A tool loop's history stays whole up to this many characters, so the prompt cache hits on
+    # every round; past it the old results are compacted once. 0 = compact every round, as
+    # before (contas Sprint 2: the 16k file budget sent the Worker back to re-read).
     context_compact_chars: int = Field(200_000, ge=0)
+    # The same ceiling in the model's own tokens, whichever comes first. Code with line numbers
+    # and Portuguese measured 2 to 3 characters per token, not 4: 200k characters let Worker
+    # histories reach 100k tokens before anything was compacted (tamagotchi, 20/10).
+    context_compact_tokens: int = Field(64_000, ge=0)
     # The streak of reads without a change after which the Worker is told to stop exploring.
     worker_explore_nudge: int = Field(10, ge=0)  # 0 = never
     # Lookups with no write in a task, runs in between included, after which the Worker is told

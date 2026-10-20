@@ -45,6 +45,24 @@ class LLMError(RuntimeError):
         self.retryable = retryable
 
 
+class ContextOverflow(LLMError):
+    """The request is longer than the model's context window. Another model or a retry gets the
+    same request, so the caller compacts its history and calls again (20/10)."""
+
+
+# How providers word it: OpenAI `context_length_exceeded`, Anthropic "prompt is too long",
+# OpenRouter "maximum context length", Google "input token count … exceeds the maximum"
+_OVERFLOW = re.compile(
+    r"context[_ ]length|context window|maximum context|prompt is too long|input is too long|"
+    r"too many (?:input )?tokens|reduce the length|exceeds the maximum|token count .* exceeds",
+    re.IGNORECASE,
+)
+
+
+def context_overflow(exc: LLMError) -> bool:
+    return exc.status in (None, 400, 413, 422) and bool(_OVERFLOW.search(str(exc)))
+
+
 class LoopDetected(LLMError):
     """A streamed answer caught repeating itself (ADR-0016 §3): cut on strong evidence only.
     `partial` is what was written up to the cut, so the attempt is still metered and traced.

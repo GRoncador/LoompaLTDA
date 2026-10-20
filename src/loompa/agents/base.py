@@ -17,6 +17,8 @@ from loompa.agents.toolbox import (
     EXPLORE_TOOLS,
     RESTRICTED_KINDS,
     Toolbox,
+    add_progress_note,
+    history_size,
     profile_for,
     prune_tool_history,
 )
@@ -31,7 +33,7 @@ from loompa.decider import (
 from loompa.engine.context import EngineContext
 from loompa.engine.state import Stage, StoryState
 from loompa.lessons import touch_precedents
-from loompa.llm import LLMError, LLMResponse, Message
+from loompa.llm import ContextOverflow, LLMError, LLMResponse, Message
 from loompa.llm.providers import ToolCall, extract_json, llm_session
 from loompa.reuse import signature_map
 from loompa.worktrees import WorktreeManager
@@ -42,6 +44,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_TOOL_RESULT_CHARS = 12000
+# Until a loop's first answer says how many tokens its request was: code with line numbers and
+# Portuguese measured 2 to 3 characters per token on tamagotchi (20/10)
+DEFAULT_CHARS_PER_TOKEN = 2.5
 JSON_ONLY = (
     "Answer again with ONLY the JSON object the instructions ask for: no prose, no code fences."
 )
@@ -443,14 +448,13 @@ class LoompaAgent:
         # (SP-025, finding 87) spent its rounds paging one file in 120-line windows.
         free = 0
         last_read: set[str] = set()
+        chars_per_token = DEFAULT_CHARS_PER_TOKEN
         i = -1
         while (i := i + 1) < max_iterations + free:
             with tracer.span(
                 "round", str(i + 1), story_id=story_id, agent=self.name, label=label or None
             ) as round_span:
-                routed = await self.ctx.router.complete(
-                    self.role,
-                    messages,
+                call = dict(
                     agent=self.name,
                     story_id=story_id,
                     tools=toolbox.spec() or None,
@@ -461,7 +465,28 @@ class LoompaAgent:
                     reasoning_effort=effort,
                     lift=lifted(story),
                 )
+                sent = sum(history_size(m) for m in messages)
+                try:
+                    routed = await self.ctx.router.complete(self.role, messages, **call)
+                except ContextOverflow:
+                    # the history does not fit the model: compact it all but the last results,
+                    # with a note of the progress, and call once more (20/10)
+                    pruned = prune_tool_history(messages, keep_last=2)
+                    if not pruned:
+                        raise
+                    add_progress_note(messages, toolbox)
+                    self.ctx.emit(
+                        "llm.history_compacted",
+                        story_id=story_id,
+                        agent=self.name,
+                        pruned=pruned,
+                        reason="overflow",
+                    )
+                    sent = sum(history_size(m) for m in messages)
+                    routed = await self.ctx.router.complete(self.role, messages, **call)
                 resp = routed.response
+                if resp.input_tokens > 1000 and sent:
+                    chars_per_token = sent / resp.input_tokens  # measured, model by model
                 last_text = resp.text or last_text
                 # A call with no tool name (seen from mimo-v2.6-flash) is refused by every
                 # provider once it is part of the history ("tool_calls[1] is missing a function
@@ -601,13 +626,18 @@ class LoompaAgent:
                 last_read = read
                 if trimmed:
                     messages.append(Message("user", trimmed))
-                budget = self.ctx.config.schedule.context_compact_chars
-                prune_tool_history(
+                sched = self.ctx.config.schedule
+                budget = sched.context_compact_chars
+                if sched.context_compact_tokens:
+                    in_chars = int(sched.context_compact_tokens * chars_per_token)
+                    budget = min(budget, in_chars) if budget else in_chars
+                if prune_tool_history(
                     messages,
                     keep_last=keep_tool_results,
                     keep_files_chars=budget // 4,
                     budget_chars=budget,
-                )
+                ):
+                    add_progress_note(messages, toolbox)
         if final_prompt:
             messages.append(Message("user", final_prompt))
             with tracer.span(

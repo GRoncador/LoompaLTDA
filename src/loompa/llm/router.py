@@ -20,6 +20,7 @@ from loompa.config.schema import ROLE_TASKS_BY_KEY, LoompaConfig, ModelCandidate
 from loompa.finance import CostTracker, UsageRecord
 from loompa.llm.modelsdev import byok_table
 from loompa.llm.providers import (
+    ContextOverflow,
     EnginePaused,
     LLMError,
     LLMProvider,
@@ -28,6 +29,7 @@ from loompa.llm.providers import (
     Message,
     QuotaExhausted,
     build_provider,
+    context_overflow,
     has_images,
     is_openrouter_endpoint,
     model_not_found,
@@ -874,6 +876,13 @@ class ModelRouter:
                         error=str(exc)[:300],
                         ms=int((loop.time() - started) * 1000),
                     )
+                    if context_overflow(exc):
+                        # the request does not fit: the next model gets the same one; the caller
+                        # compacts its history and calls again
+                        self._event(
+                            "llm.context_overflow", story_id, who, model=key, role=role
+                        )
+                        raise ContextOverflow(str(exc), status=exc.status) from exc
                     if model_not_found(exc) and self.on_model_gone:
                         # The provider does not have this id. Retrying cannot fix a name, so the
                         # founder hears about it once and the candidate is skipped meanwhile.

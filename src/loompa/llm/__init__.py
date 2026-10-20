@@ -1,6 +1,7 @@
 from loompa.llm.probe import ProbeResult, probe_provider, probe_tavily
 from loompa.llm.providers import (
     AnthropicProvider,
+    ContextOverflow,
     EnginePaused,
     LLMError,
     LLMProvider,
@@ -18,6 +19,7 @@ from loompa.llm.providers import (
 from loompa.llm.router import ModelRouter, RoutedCall, outlast_pause
 
 __all__ = [
+    "ContextOverflow",
     "AnthropicProvider",
     "EnginePaused",
     "LLMError",

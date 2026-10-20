@@ -634,6 +634,53 @@ def prune_tool_history(
     return pruned
 
 
+PROGRESS = "[progress so far, kept by the factory]"
+
+
+def add_progress_note(messages: list[Message], toolbox: Toolbox | None = None) -> None:
+    """After a compaction, what the removed results were for, in a few lines the factory writes
+    from the history itself (no model call): the files read and changed, the last test and lint
+    runs, the cause stated. It goes on the newest tool result, so the cached prefix before it is
+    not rewritten, and is left out when there is nothing to say."""
+    calls = _calls_by_id(messages)
+    read: list[str] = []
+    changed: list[str] = []
+    runs: dict[str, str] = {}
+    for m in messages:
+        if m.role != "tool":
+            continue
+        name, args = calls.get(m.tool_call_id or "", ("", {}))
+        path = str(args.get("path") or "")
+        if name == "read_file" and path and path not in read:
+            read.append(path)
+        elif name in WRITE_TOOLS and path and path not in changed:
+            changed.append(path)
+        elif name in RUN_TOOLS and not m.content.startswith(PRUNED):
+            runs[name] = m.content.strip().splitlines()[0][:200] if m.content.strip() else ""
+    if toolbox is not None and toolbox.aci is not None:
+        changed += [p for p in sorted(toolbox.aci.touched) if p not in changed]
+    lines = []
+    if changed:
+        lines.append(f"- Files you changed: {', '.join(changed[:20])}")
+    if read:
+        lines.append(f"- Files you read (results above may be removed): {', '.join(read[:20])}")
+    lines += [f"- Last {name}: {first}" for name, first in runs.items() if first]
+    if toolbox is not None and toolbox.diagnosis:
+        lines.append(f"- Cause you stated: {toolbox.diagnosis[:300]}")
+    last = next((m for m in reversed(messages) if m.role == "tool"), None)
+    if last is None or not lines:
+        return
+    last.content += (
+        f"\n\n{PROGRESS} Older tool results were removed to keep the context small. What "
+        "this task did so far:\n" + "\n".join(lines)
+    )
+
+
+def history_size(m: Message) -> int:
+    """`_size`, for the loop that measures what it sends."""
+    return _size(m)
+
+
 def _size(m: Message) -> int:
     """What a message weighs in the request: its text and the arguments of its tool calls. A
     Worker that writes whole files sends them as arguments; counted by text alone, tamagotchi

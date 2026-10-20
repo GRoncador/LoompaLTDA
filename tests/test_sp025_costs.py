@@ -10,7 +10,7 @@ from typing import Any
 
 from loompa.aci import ACI
 from loompa.agents import MasterAgent, ProductOwnerAgent
-from loompa.agents.base import routing_complexity
+from loompa.agents.base import LoompaAgent, routing_complexity
 from loompa.agents.dryrun import dry_run_script, role_of
 from loompa.agents.loopguard import REPEAT_PREFIX, LoopGuard
 from loompa.agents.preload import (
@@ -23,13 +23,15 @@ from loompa.agents.preload import (
     task_files,
 )
 from loompa.agents.product import DEFERRED_KEY, record_deferred
-from loompa.agents.toolbox import PRUNED
+from loompa.agents.toolbox import PROGRESS, PRUNED, add_progress_note
 from loompa.comms import FounderAnswer
 from loompa.engine import Scheduler, Stage, load_state
 from loompa.engine.state import Complexity, StoryState
 from loompa.factory import Factory
-from loompa.llm import Message
+from loompa.llm import LLMError, Message, ToolCall
+from loompa.llm.providers import context_overflow
 from test_engine import factory, make_ctx  # noqa: F401
+from test_tools import scripted_loop
 
 # ------------------------------------------------------------ tiers: story complexity outside DEV
 
@@ -265,3 +267,84 @@ async def test_a_part_the_founder_keeps_inside_goes_back_to_the_spec(factory: Fa
     assert any("Finais feliz e triste" in n for n in st.founder_notes)
     assert len(ctx.store.list_stories(ctx.slug)) == 1
     await ctx.aclose()
+
+
+# ------------------------------------------------------------ the history in tokens, overflow
+
+
+class _Prober(LoompaAgent):
+    role = "architect"
+    display = "Prober"
+
+
+def _reads(n: int) -> list[Any]:
+    return [[ToolCall(f"c{i}", "read_file", {"path": f"app/big{i}.py"})] for i in range(n)]
+
+
+def _big_files(root: Path, n: int) -> None:
+    for i in range(n):
+        (root / "app" / f"big{i}.py").write_text("".join(f"x{k} = {k}\n" for k in range(150)))
+
+
+def test_an_overflow_error_is_told_apart_from_other_errors():
+    assert context_overflow(LLMError("This model's maximum context length is 128000", status=400))
+    assert context_overflow(LLMError("prompt is too long: 210000 tokens > 200000", status=400))
+    assert not context_overflow(LLMError("tool_calls[1] is missing a function name", status=400))
+    assert not context_overflow(LLMError("maximum context length", status=500))
+
+
+async def test_the_history_is_compacted_by_tokens_before_the_character_budget(factory: Factory):
+    """Worker histories reached 100k tokens under the 200k-character budget (2-3 chars/token)."""
+    _big_files(factory.root, 4)
+    script, _ = scripted_loop([*_reads(4), "pronto"])
+    ctx = make_ctx(factory, script)
+    ctx.config.schedule.context_compact_chars = 10_000_000
+    ctx.config.schedule.context_compact_tokens = 1_000
+    agent = _Prober(ctx)
+    messages = [Message("system", "s"), Message("user", "u")]
+    await agent.tool_loop(messages, agent.explore_tools(), max_iterations=6, keep_tool_results=1)
+    tools = [m for m in messages if m.role == "tool"]
+    assert any(t.content.startswith(PRUNED) for t in tools)
+    assert PROGRESS in tools[-1].content and "app/big0.py" in tools[-1].content
+    await ctx.aclose()
+
+
+async def test_an_overflow_compacts_the_history_and_calls_again(factory: Factory):
+    _big_files(factory.root, 4)
+    replies = [*_reads(4), "pronto"]
+    seen: list[int] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        seen.append(len(messages))
+        if len(seen) == 4:
+            raise LLMError("This model's maximum context length is 128000 tokens", status=400)
+        return replies[min(len(seen) - 1 - (len(seen) > 4), len(replies) - 1)]
+
+    ctx = make_ctx(factory, script)
+    agent = _Prober(ctx)
+    messages = [Message("system", "s"), Message("user", "u")]
+    res = await agent.tool_loop(messages, agent.explore_tools(), max_iterations=8)
+    assert res.ended_by == "text"
+    tools = [m for m in messages if m.role == "tool"]
+    assert tools[0].content.startswith(PRUNED) and any(PROGRESS in t.content for t in tools)
+    kinds = [e["type"] for e in ctx.store.events_since(0, limit=500)]
+    assert "llm.context_overflow" in kinds and "llm.history_compacted" in kinds
+    await ctx.aclose()
+
+
+def test_the_progress_note_says_what_was_read_changed_and_run():
+    calls = [
+        ToolCall("1", "read_file", {"path": "src/a.js"}),
+        ToolCall("2", "edit_file", {"path": "src/b.js"}),
+        ToolCall("3", "run_tests", {}),
+    ]
+    messages = [
+        Message("assistant", "", tool_calls=calls),
+        Message("tool", f"{PRUNED} earlier read_file", tool_call_id="1"),
+        Message("tool", "ok", tool_call_id="2"),
+        Message("tool", "[node] FAIL (2 failed)\n- t1", tool_call_id="3"),
+    ]
+    add_progress_note(messages)
+    note = messages[-1].content
+    assert "Files you changed: src/b.js" in note and "src/a.js" in note
+    assert "Last run_tests: [node] FAIL (2 failed)" in note
