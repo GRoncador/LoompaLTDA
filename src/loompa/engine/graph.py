@@ -717,12 +717,29 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
         )
         ctx.emit("spec.checked", story_id=state.story_id, problems=problems[:6])
         return goto(state, "spec")
-    review = await ProductOwnerAgent(ctx).review_spec(state)
-    state.spec_review_rounds += 1
-    if not review.ok and state.spec_review_rounds < 2:
+    accepted_gaps = state.extra.pop(SPEC_GAPS_KEY, None)
+    if accepted_gaps is not None:  # the founder chose to go on with what the review found missing
+        review = AgentResult(ok=False, summary="Faltando: " + "; ".join(accepted_gaps[:5]))
+    else:
+        review = await ProductOwnerAgent(ctx).review_spec(state)
+        state.spec_review_rounds += 1
+    if not review.ok and state.spec_review_rounds < 2 and accepted_gaps is None:
         state.hand_off(review.summary, phase="spec_review")
         ctx.emit("spec.rejected", story_id=state.story_id, issues=review.summary[:500])
         return goto(state, "spec")
+    missing = [str(m) for m in (review.data or {}).get("missing") or [] if str(m).strip()]
+    if not review.ok and missing and accepted_gaps is None:
+        # a spec still missing part of the request after its rounds does not go on with concerns:
+        # tamagotchi SF-030 (SP-026) left out the freeze and the welcome the card is about, the
+        # review said so twice, and it was found only in DEV after US$ 3 (finding 108)
+        return await block(
+            ctx,
+            state,
+            BlockedReason.SPEC_GAPS,
+            "spec still misses part of the request: " + "; ".join(missing[:5]),
+            resume="spec_review",
+            message=spec_gaps_message(ctx, state, missing),
+        )
     if not review.ok:
         state.review_notes = (state.review_notes + "\n" + review.summary).strip()
         state.learnings.append(
@@ -2801,6 +2818,33 @@ def prerequisite_message(
     )
 
 
+SPEC_GAPS_KEY = "spec_gaps_accepted"  # what the founder accepted the spec goes on without
+
+
+def spec_gaps_message(ctx: EngineContext, state: StoryState, missing: list[str]) -> FounderMessage:
+    """The spec still misses part of the request after its review rounds (finding 108)."""
+    state.extra["spec_gaps"] = missing[:8]
+    lines = "\n".join(f"• {sanitize_for_founder(m, max_chars=160)}" for m in missing[:5])
+    body = (
+        "A especificação ainda não cobre uma parte do pedido, mesmo depois das revisões:\n"
+        f"{lines}\n\nSe seguir assim, essa parte não será feita nesta entrega."
+    )
+    return FounderMessage(
+        factory=ctx.slug,
+        story_id=state.story_id,
+        kind=MessageKind.BLOCKED,
+        sender="Product Owner Loompa",
+        title="A especificação ainda não cobre o pedido",
+        context=with_subject(state.title, body),
+        impact="A história espera a sua decisão antes das telas e do plano; as demais seguem.",
+        options=[
+            Option(key="rewrite", label="Refazer a especificação com essa parte", recommended=True),
+            Option(key="accept", label="Seguir sem essa parte"),
+            Option(key="skip", label="Deixar para depois (volta ao backlog)"),
+        ],
+    )
+
+
 def deferred_message(
     ctx: EngineContext, state: StoryState, parts: list[dict[str, Any]]
 ) -> FounderMessage:
@@ -3068,6 +3112,21 @@ def apply_founder_answer(
             )
         state.extra[PREREQ_KEY] = prereq
         goto(state, "plan")
+    elif reason == BlockedReason.SPEC_GAPS:  # finding 108
+        missing = list(state.extra.pop("spec_gaps", None) or [])
+        if answer.text and answer.text.strip():
+            state.note(answer.text.strip())
+        if key == "accept":
+            state.extra[SPEC_GAPS_KEY] = missing
+            goto(state, "spec_review")
+        else:  # one more round, with only what is missing to fix
+            state.spec_review_rounds = 1
+            state.hand_off(
+                "These parts of the request are still missing; add them and change nothing else: "
+                + "; ".join(missing),
+                phase="spec_review",
+            )
+            goto(state, "spec")
     elif reason == BlockedReason.DEFERRED:  # finding 82
         parts = state.extra.get(DEFERRED_KEY) or []
         proposed = [d for d in parts if d.get("status") == "proposed"]

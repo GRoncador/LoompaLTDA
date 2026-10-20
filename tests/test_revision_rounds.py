@@ -171,3 +171,53 @@ async def test_an_amend_sees_what_the_branch_already_holds(factory: Factory):  #
     )
     assert "811d8f7" in briefs[-1] and "tests/helpers/falsos.js" in briefs[-1]
     await ctx.aclose()
+
+
+async def test_a_spec_still_missing_the_request_goes_to_the_founder_not_on(factory: Factory):  # noqa: F811
+    """SF-030 (SP-026, finding 108): the review said twice the freeze and the welcome were
+    missing, the spec went on and the gap showed up in DEV after US$ 3."""
+    import json as _json
+
+    from loompa.comms import FounderAnswer, audit_executive_text
+    from loompa.engine.graph import apply_founder_answer, node_spec_review
+    from loompa.engine.state import BlockedReason
+
+    reviews = {"n": 0}
+
+    def script(model, messages, tools):  # noqa: ANN001
+        reviews["n"] += 1
+        return _json.dumps(
+            {
+                "approved": False,
+                "unsupported": [],
+                "missing": ["congelamento de 1–2 dias"],
+                "notes": "",
+            }
+        )
+
+    ctx = make_ctx(factory, script)
+    state = StoryState(story_id="SF-030", title="Congelamento e bem-vindo de volta")
+    folder = factory.root / ".loompa" / "specs" / "SF-030"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "spec.md").write_text(
+        "# Spec\n## Acceptance criteria\n1. Dado X, quando Y, então Z.\n"
+    )
+    state.spec_review_rounds = 1  # the first round was already sent back
+    state = await node_spec_review(ctx, state)
+    assert state.blocked_reason == BlockedReason.SPEC_GAPS
+    msg = ctx.store.get_message(state.blocked_message_id)
+    assert "congelamento" in msg.context and not audit_executive_text(msg.context)
+    assert [o.key for o in msg.options][:2] == ["rewrite", "accept"]
+
+    again = apply_founder_answer(
+        ctx, state.model_copy(deep=True), msg, FounderAnswer(option_key="rewrite")
+    )
+    assert again.phase == "spec" and again.spec_review_rounds == 1
+    assert "congelamento" in again.handoff["spec_review"]
+
+    on = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="accept"))
+    assert on.phase == "spec_review"
+    calls = reviews["n"]
+    on = await node_spec_review(ctx, on)
+    assert reviews["n"] == calls and on.blocked_reason is None  # no second review was paid
+    await ctx.aclose()

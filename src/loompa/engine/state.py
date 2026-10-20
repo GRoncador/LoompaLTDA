@@ -51,6 +51,7 @@ class BlockedReason(StrEnum):
     PREREQUISITE = "prerequisite"
     # the spec left part of the request for later: a card of its own, or back inside (82)
     DEFERRED = "deferred"
+    SPEC_GAPS = "spec_gaps"  # the spec still misses part of the request after its review rounds
     # the design gate (ADR-0039): the visual base to choose, the front-end questions, the screens
     DESIGN_BASE = "design_base"
     DESIGN_LOGO = "design_logo"  # the logo's drafts, in the visual base (ADR-0040)
