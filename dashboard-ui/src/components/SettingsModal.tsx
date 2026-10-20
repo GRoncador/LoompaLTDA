@@ -302,7 +302,7 @@ function ImagePicksTable({ picks, onUse, sortBy }: { picks: ImagePick[]; onUse?:
           <tr key={m.id} className="border-t border-line/40">
             <td className="py-0.5 text-slate-300"><Tip text={m.id}>{m.name}</Tip></td>
             <td className={`text-right tabular-nums ${tint("elo")}`}>{Math.round(m.elo)}</td>
-            <td className="text-right tabular-nums text-slate-300">{m.price.toFixed(3)}</td>
+            <td className="text-right tabular-nums text-slate-300"><ImagePrice m={m} /></td>
             <td className={`text-right tabular-nums ${tint("value")}`}>{Math.round(m.value)}</td>
             <td className="text-right tabular-nums text-slate-300">{m.edit_elo ? Math.round(m.edit_elo) : "—"}</td>
             {onUse && <td className="text-right"><button type="button" className="text-brand hover:underline" onClick={() => onUse(m)}>usar</button></td>}
@@ -313,9 +313,27 @@ function ImagePicksTable({ picks, onUse, sortBy }: { picks: ImagePick[]; onUse?:
   );
 }
 
+/** $/imagem: the real cost here in bold with the list price in parentheses; else the list price,
+ *  with † when it is billed per token (an estimate at a 1024 px picture's tokens). */
+function ImagePrice({ m }: { m: ImagePick }) {
+  if (m.observed) {
+    return (
+      <span className="whitespace-nowrap">
+        <Tip text={`Custo real nesta fábrica: média de ${m.observed_images ?? 0} imagens dos últimos 30 dias. Ordena a lista.`}><span className="font-bold">{m.price.toFixed(3)}</span></Tip>
+        {m.price_list != null && <span className="pl-1 text-slate-500"><Tip text="Preço de lista da OpenRouter para uma imagem de 1024 px.">({m.price_list.toFixed(3)})</Tip></span>}
+      </span>
+    );
+  }
+  return m.billing === "token" ? (
+    <Tip text="Estimativa: este modelo cobra por token, e o preço supõe 1.290 tokens por imagem de 1024 px; o real muda com tamanho, qualidade e o texto e as referências enviados.">{m.price.toFixed(3)}<span className="pl-0.5 opacity-70">†</span></Tip>
+  ) : (
+    <Tip text="Preço fixo por imagem na OpenRouter, no tamanho de 1024 px que a fábrica recebe.">{m.price.toFixed(3)}</Tip>
+  );
+}
+
 const IMAGE_PRICE_NOTE =
-  "Preço da OpenRouter pela menor variante de uma imagem. Quem cobra por imagem tem preço fixo por tamanho; quem cobra por token " +
-  "é estimado em 1.290 tokens (1024×1024), e o valor real muda com tamanho, qualidade e o texto e as referências enviados.";
+  "Uma imagem de 1024 px, o tamanho que a fábrica recebe. Em negrito, o custo real aqui (ordena), com o preço de lista entre parênteses; " +
+  "com †, estimado por token; sem marca, preço fixo por imagem.";
 
 /** The reading slot's candidates: the factory's vision bench when it ran (the share it got right
  *  orders), else AA's general index per price (it does not measure reading a screen). */

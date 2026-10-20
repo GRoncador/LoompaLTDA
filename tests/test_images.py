@@ -56,6 +56,35 @@ def test_the_slots_rank_value_for_drafts_and_quality_under_the_cap():
     assert out["final"][0]["edit_elo"] == 1100
 
 
+def test_a_picture_is_priced_at_the_size_the_factory_gets_and_at_its_real_cost_once_known():
+    """The Founder, 20/10: the Designer asks only for 1:1, so the provider draws at ~1024 px; the
+    cheapest line (768 px) undercounted it. A model drawn MIN_IMAGES times here ranks at its real
+    cost (gpt-image-2: listed 0.0387, paid 0.0198 on average)."""
+    lines = [
+        {"billable": "output_image", "unit": "image", "cost_usd": 0.041, "variant": "768"},
+        {"billable": "output_image", "unit": "image", "cost_usd": 0.048, "variant": "1k"},
+    ]
+    assert image_catalog.price_per_image(lines) == 0.048
+    assert image_catalog.billing(lines) == "image"
+    assert image_catalog.billing([{"billable": "output_image", "unit": "token"}]) == "token"
+    catalog = [
+        {"id": "a/one", "name": "A: One", "price": 0.04, "vector": False},
+        {"id": "b/two", "name": "B: Two", "price": 0.03, "vector": False},
+    ]
+    ratings = {"generation": [{"slug": "one", "elo": 1200}, {"slug": "two", "elo": 1200}]}
+    n = image_catalog.MIN_IMAGES
+    out = image_catalog.rank(
+        catalog,
+        ratings,
+        final_ceiling=1.0,
+        observed={"a/one": (n, 0.02 * n), "b/two": (n - 1, 1.0)},
+    )
+    one, two = out["draft"]
+    assert one["id"] == "a/one" and one["observed"] and one["price"] == 0.02
+    assert one["price_list"] == 0.04 and one["value"] == 60000.0
+    assert not two["observed"] and two["price"] == 0.03
+
+
 async def test_the_image_api_is_called_with_references_and_metered_cost():
     png = base64.b64encode(b"\x89PNG fake").decode()
     seen = {}

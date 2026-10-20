@@ -426,7 +426,7 @@ export type ModelMatrix = Record<string, Record<string, Candidate[]>>;
 export type FactoryKind = "personal" | "commercial";
 export type DesignGate = "auto" | "full" | "light" | "off";
 export interface ImagesSettings { draft: string[]; final: string[]; final_ceiling_usd: number; vector_model: string; per_story: number; logo: "auto" | "on" | "off" }
-export interface ImagePick { id: string; name: string; price: number; elo: number; edit_elo: number | null; value: number; references: number }
+export interface ImagePick { id: string; name: string; price: number; elo: number; edit_elo: number | null; value: number; references: number; price_list?: number | null; observed?: boolean; observed_images?: number; billing?: "image" | "token" | "" }
 export interface ImageSuggestion { draft: ImagePick[]; final: ImagePick[]; fetched_at?: number; note: string; attribution: string }
 
 /** The vision slot's suggestion: the factory's vision bench when it ran, else AA's general index

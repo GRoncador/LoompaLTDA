@@ -33,18 +33,48 @@ CACHE_NAME = "image_catalog.json"
 STALE_S = 7 * 24 * 3600
 
 
+# The Designer asks only for an aspect ratio, so the provider draws at its default, about 1024 px:
+# the price line of that size, not the cheapest one (Flux 3: 768 px US$ 0.041, 1k 0.048, 4k 0.607)
+DEFAULT_VARIANTS = ("1k", "1024", "1024x1024", "1mp", "1 mp")
+MIN_IMAGES = 5  # pictures made here before their real cost prices a model
+
+
+def billing(pricing: list[dict[str, Any]]) -> str:
+    """"image" when the output picture is billed per picture, "token" when per token."""
+    units = {p.get("unit") for p in pricing or [] if p.get("billable") == "output_image"}
+    return "image" if "image" in units else "token" if "token" in units else ""
+
+
 def price_per_image(pricing: list[dict[str, Any]]) -> float | None:
-    """The cheapest output picture among a model's price lines (per picture, or per token times a
-    1k picture's tokens). None when it bills in a way not listed here."""
-    out = []
+    """One output picture at the size the factory gets (the 1k line when the model lists sizes),
+    or per token times a 1k picture's tokens. None when it bills in a way not listed here."""
+    per_image: list[tuple[str, float]] = []
+    per_token = []
     for p in pricing or []:
         if p.get("billable") != "output_image" or not isinstance(p.get("cost_usd"), int | float):
             continue
         if p.get("unit") == "image":
-            out.append(float(p["cost_usd"]))
+            per_image.append((str(p.get("variant") or "").lower(), float(p["cost_usd"])))
         elif p.get("unit") == "token":
-            out.append(float(p["cost_usd"]) * TOKENS_PER_IMAGE)
+            per_token.append(float(p["cost_usd"]) * TOKENS_PER_IMAGE)
+    default = [c for v, c in per_image if v in DEFAULT_VARIANTS]
+    out = default or [c for _, c in per_image] or per_token
     return round(min(out), 4) if out else None
+
+
+def observed_costs(store: Any, factory: str, days: int = 30) -> dict[str, tuple[int, float]]:
+    """Model id -> (pictures, USD) the factory's Designer paid in the last `days`."""
+    from datetime import UTC, datetime, timedelta
+
+    end = datetime.now(UTC)
+    rows = store.usage_window(factory, (end - timedelta(days=days)).isoformat(), end.isoformat())
+    out: dict[str, tuple[int, float]] = {}
+    for r in rows:
+        if r.get("role") != "designer" or not r.get("cost_usd"):
+            continue
+        n, c = out.get(r["model"], (0, 0.0))
+        out[r["model"]] = (n + 1, c + float(r["cost_usd"]))
+    return out
 
 
 def _norm(text: str) -> str:
@@ -67,15 +97,18 @@ async def fetch_openrouter(client: httpx.AsyncClient, base: str = OPENROUTER) ->
     async def one(m: dict) -> dict:
         try:
             ends = (await client.get(f"{base}/images/models/{m['id']}/endpoints")).json()
-            prices = [price_per_image(e.get("pricing") or []) for e in ends.get("endpoints") or []]
+            lines = [e.get("pricing") or [] for e in ends.get("endpoints") or []]
+            prices = [price_per_image(p) for p in lines]
             price = min((p for p in prices if p is not None), default=None)
+            billed = next((b for b in map(billing, lines) if b), "")
         except (httpx.HTTPError, ValueError):
-            price = None
+            price, billed = None, ""
         params = m.get("supported_parameters") or {}
         return {
             "id": m["id"],
             "name": m.get("name") or m["id"],
             "price": price,
+            "billing": billed,
             "references": int((params.get("input_references") or {}).get("max") or 0),
             "params": sorted(params),
             "vector": "vector" in m["id"] or "svg" in json.dumps(params.get("output_format", "")),
@@ -95,19 +128,39 @@ async def fetch_ratings(client: httpx.AsyncClient, base: str, key: str) -> dict[
 
 
 def rank(
-    catalog: list[dict[str, Any]], ratings: dict[str, list], *, final_ceiling: float
+    catalog: list[dict[str, Any]],
+    ratings: dict[str, list],
+    *,
+    final_ceiling: float,
+    observed: dict[str, tuple[int, float]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """The candidates of each slot, best first. A model with no price or no rating is left out:
-    a suggestion is only as good as the numbers it stands on."""
+    a suggestion is only as good as the numbers it stands on. A model the factory drew at least
+    MIN_IMAGES pictures with is priced at what they really cost (Founder, 20/10); the list price
+    stays beside it."""
     rows = []
     for m in catalog:
         if m.get("vector"):
             continue  # vectorising is a step in code; the vector model is its configured reserve
         elo = match_elo(m["id"], m["name"], ratings.get("generation") or [])
-        if elo is None or not m.get("price"):
+        n, paid = (observed or {}).get(m["id"], (0, 0.0))
+        real = round(paid / n, 4) if n >= MIN_IMAGES and paid > 0 else None
+        price = real or m.get("price")
+        if elo is None or not price:
             continue
         edit = match_elo(m["id"], m["name"], ratings.get("editing") or [])
-        rows.append({**m, "elo": elo, "edit_elo": edit, "value": round(elo / m["price"], 1)})
+        rows.append(
+            {
+                **m,
+                "price": price,
+                "price_list": m.get("price"),
+                "observed": real is not None,
+                "observed_images": n if real is not None else 0,
+                "elo": elo,
+                "edit_elo": edit,
+                "value": round(elo / price, 1),
+            }
+        )
     draft = sorted(rows, key=lambda r: -r["value"])[:8]
     final = sorted((r for r in rows if r["price"] <= final_ceiling), key=lambda r: -r["elo"])[:8]
     return {"draft": draft, "final": final}

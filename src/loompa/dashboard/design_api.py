@@ -235,6 +235,7 @@ def register(app: FastAPI, hub: Any) -> None:
             cached_list.get("catalog") or [],
             cached_list.get("ratings") or {},
             final_ceiling=images.final_ceiling_usd,
+            observed=image_catalog.observed_costs(ctx.store, ctx.slug),
         )
         return {
             **ranked,
