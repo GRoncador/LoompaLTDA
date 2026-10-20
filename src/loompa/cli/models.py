@@ -213,12 +213,12 @@ def models_aa(
     store = Store(db) if db.is_file() else None
     mix = aa_rank.work_mix(store, f.slug, f.config) if store else None
     house = house_for(store, f.slug, f.config) if store else {}
-    usage = aa_rank.token_ratios(store, f.slug) if store else None
+    usage = aa_rank.token_costs(store, f.slug) if store else None
     result = aa_rank.suggest(f.config, mix=mix, house=house, usage=usage)
     if not result["entries"]:
         console.print("Ainda não há dados da Artificial Analysis: use --refresh.")
         return
-    console.print(f"[dim]{result['price_note']}[/dim]")
+    console.print(f"[dim]{result['price_note']} † = estimativa.[/dim]")
     console.print(
         f"{result['entries']} modelos avaliados · teto do tier 1 US$ {result['ceiling']:.2f}/mi "
         f"· piso do tier 2 {result['floor_share']:.0%} do melhor · {result['attribution']}"
@@ -256,16 +256,10 @@ def models_aa(
                     x["name"],
                     {"none": "sem raciocínio", "": "padrão"}.get(x["effort"], x["effort"]),
                     f"{x['score']:.1f}",
-                    (
-                        f"{x['price']:.2f}"
-                        + (f" ({x['ratio']:g}:1)" if x.get("ratio") else "")
-                        + (f" ({x['price_mix']:.2f})" if x.get("price_mix") else "")
-                    )
-                    if x["price"]
-                    else "—",
-                    (f"{x['value']:.0f}" + (f" ({x['value_mix']:.0f})" if x.get("value_mix") else ""))
-                    if x.get("value")
-                    else "—",
+                    (f"{x['price']:.2f}" if x.get("observed") else "–")
+                    + (f" ({x['price_aa']:.2f})†" if x.get("price_aa") else ""),
+                    (f"{x['value']:.0f}" if x.get("observed") and x.get("value") else "–")
+                    + (f" ({x['value_aa']:.0f})" if x.get("value_aa") else ""),
                     f"{x['speed']:.0f}" if x.get("speed") else "—",
                     ", ".join(x["free_at"]) if tier == "tier3" else "",
                 )

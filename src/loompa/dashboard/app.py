@@ -1411,7 +1411,7 @@ def create_app(
                 ctx.config,
                 mix=aa_rank.work_mix(ctx.store, ctx.slug, ctx.config),
                 house=house,
-                usage=aa_rank.token_ratios(ctx.store, ctx.slug),
+                usage=aa_rank.token_costs(ctx.store, ctx.slug),
             ),
             "key": bool(ctx.secrets.get(tool.api_key_env)),
             "stale": aa_rank.stale(),

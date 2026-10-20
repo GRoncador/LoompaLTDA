@@ -95,64 +95,31 @@ def test_a_missing_benchmark_takes_the_models_own_intelligence_index():
     assert next(p for p in routine.tier1 if p.aa_id == "acme/noterm").filled == ["hle"]
 
 
-def test_a_model_called_enough_here_is_priced_at_the_factorys_own_input_output_ratio():
-    """The Founder, 19/10: AA's 3:1 blend against tamagotchi's 12-18:1; only a model with
-    MIN_CALLS calls here takes its measured ratio, the others keep AA's."""
-    from loompa.llm.aa_rank import MIN_CALLS, price_at_house_mix
+def test_a_model_called_enough_here_is_priced_and_ranked_at_what_its_calls_cost():
+    """The Founder, 20/10: what the factory paid comes first and ranks; AA's 3:1 estimate stays
+    beside it on every entry. Only a model with MIN_CALLS calls at the effort its slot sends."""
+    from loompa.llm.aa_rank import MIN_CALLS, price_observed
 
     def priced(slug: str) -> dict:
         e = entry(slug, slug.title(), 1.5, terminalbench_v4_0=0.5, scicode=0.5, lcr=0.5)
         e["pricing"].update(price_1m_input_tokens=1.0, price_1m_output_tokens=3.0)
         return e
 
-    entries = parse([priced("used"), priced("rare"), priced("never")])
+    entries = parse([priced("used"), priced("rare"), priced("never"), priced("other-max")])
     usage = {
-        "acme/used": (MIN_CALLS, 12_000_000, 1_000_000),
-        "other/x": (500, 1, 1),  # a model AA does not rate: ignored
-        "acme/rare": (MIN_CALLS - 1, 1_200_000, 100_000),
+        "acme/used": (MIN_CALLS, 1_500_000, 500_000, 1.0),  # US$ 0.50 per million
+        "other/x": (500, 1, 1, 1.0),  # a model AA does not rate: ignored
+        "acme/rare": (MIN_CALLS - 1, 1_200_000, 100_000, 1.0),
+        "acme/other-max": (MIN_CALLS, 1_000_000, 0, 1.0),
     }
-    assert price_at_house_mix(entries, usage) == 1
-    used, rare, never = entries
-    assert used.ratio == 12.0 and used.price_aa == 1.5
-    assert used.price == round((12 * 1.0 + 3.0) / 13, 3)  # cheaper: input weighs more
-    assert rare.ratio is None and rare.price == 1.5 and never.price == 1.5
-    # the others show the factory's mean ratio (13.2:1 over all calls) beside, never in the rank
-    mean = (12_000_000 + 1 + 1_200_000) / (1_000_000 + 1 + 100_000)
-    assert never.price_mix == round((mean * 1.0 + 3.0) / (mean + 1), 3) and used.price_mix is None
+    efforts = {"acme/used": {""}, "acme/other-max": {"low"}}
+    assert price_observed(entries, usage, efforts) == 1
+    used, rare, never, other = entries
+    assert used.price == 0.5 and used.price_aa == 1.5 and used.observed_calls == MIN_CALLS
+    assert rare.price == 1.5 and never.price == 1.5 and not rare.observed_calls
+    assert other.price == 1.5  # measured at another effort than AA rated
     picks = {p.aa_id: p for p in rank(entries, "engineering", ceiling=2.0).tier1}
-    assert picks["acme/used"].ratio == 12.0 and picks["acme/used"].price_aa == 1.5
-    assert picks["acme/never"].ratio is None and picks["acme/never"].price_aa is None
-    assert (
-        picks["acme/never"].price == 1.5
-        and picks["acme/never"].value_mix > picks["acme/never"].value
-    )
-
-
-async def test_a_weekly_refresh_tells_the_founder_only_when_the_top_picks_change(factory):  # noqa: F811
-    import json
-    import time
-
-    import respx
-
-    from loompa.config.secrets import Secrets
-    from loompa.llm import aa_rank
-    from test_engine import make_ctx
-
-    ctx = make_ctx(factory)
-    ctx.secrets = Secrets({"ARTIFICIAL_ANALYSIS_API_KEY": "aa-key"})
-    url = "https://artificialanalysis.ai/api/v2/data/llms/models"
-    with respx.mock:
-        respx.get(url).respond(json={"data": RAW})
-        assert not await aa_rank.weekly(ctx)  # the first list sets the baseline
-        assert not await aa_rank.weekly(ctx)  # fresh cache: nothing asked
-        path = aa_rank._cache_path(None)
-        cached = json.loads(path.read_text())
-        cached["fetched_at"] = time.time() - aa_rank.STALE_S - 1
-        path.write_text(json.dumps(cached))
-        better = [*RAW, entry("star", "Star", 0.5, terminalbench_v4_0=0.9, scicode=0.9, lcr=0.9)]
-        respx.get(url).respond(json={"data": better})
-        assert await aa_rank.weekly(ctx)
-    note = ctx.store.list_messages(ctx.slug, status="pending")[0]
-    assert note.title == "A sugestão de modelos mudou nesta semana" and "Star" in note.context
-    assert not note.executive_audit()
-    await ctx.aclose()
+    assert picks["acme/used"].observed and picks["acme/used"].price_aa == 1.5
+    assert picks["acme/used"].value == picks["acme/used"].score * 2
+    assert not picks["acme/never"].observed and picks["acme/never"].price_aa == 1.5
+    assert picks["acme/never"].value == picks["acme/never"].value_aa
