@@ -163,3 +163,25 @@ depois das otimizações dos fluxos de volta, para comparar antes e depois com o
 
 - `2c4e8c7` fix: respostas de antes das telas viram notas do fundador e chegam aos critérios (99)
 - `2c78971` fix: depois de "fazer dentro", um corte com outras palavras volta à spec (101)
+
+## 7. Depois do sprint: otimização dos fluxos de volta (20/10, ADR-0065)
+
+Pedido do Gustavo: nenhum fluxo de volta refaz do zero nas primeiras voltas, e cada volta recebe o
+que tem, o trecho errado e só as ferramentas de que precisa.
+
+| Fluxo | Antes | Agora | Commit |
+| --- | --- | --- | --- |
+| Spec devolvida (checagem, PO, Compliance, plano recusado) | sessão nova, crítica no meio, spec do zero | continua a conversa da rodada (cache), muda só o que foi apontado, arquivos mudados nomeados | `c97ca14` |
+| Plano devolvido (checagem, revisão, espera por arquivo) | idem; 4 planos da SF-030 = US$ 1,37 | idem | `c97ca14` |
+| Reescrita da pesquisa | já guardava as fontes; sessão nova | continua a rodada | `487253e` |
+| Documento devolvido | escrito de novo **sem ver o anterior** | recebe o documento julgado e mantém o resto | `487253e` |
+| Rodadas de tela | já recebiam a rodada anterior | o que muda vai para o fim (imagens: sem continuar) | `401b565` |
+| Replanejamento no DEV | não via o que a branch tinha (105) | vê commits, diff e arquivos | `401b565` |
+| Correção do Worker após o Inspector | já amiga do cache | sem mudança | — |
+| Juiz e reinspeção | já reaproveitavam (`0137143`) | sem mudança | — |
+| Crítica velha | `spec_review`, `compliance_review` e `plan` nunca eram limpas | consumidas pela spec escrita | `c97ca14` |
+
+Correções de achados: 92 `4875e30`, 102 `c495052`, 108 `8716e8d`, 111 `5dcd3ad`, 113/114
+`15d67f3`; aviso de ranking só no 1º lugar `64fa6b8`. Ficam para decisão do Gustavo: 98, 104
+(esforço ou troca do GLM), 109 e 110. A 114 não tem teste automático (precisa do motor rodando no
+painel): verificar ao vivo no SP-027.
