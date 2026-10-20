@@ -190,6 +190,9 @@ class Scheduler:
             return
         self.pausing, self.pause_reason, self._paused_said = True, reason, False
         self.ctx.router.holding = True
+        # the founder's pause holds the stories, not the founder: a Sprint Meeting held while the
+        # line is still answered 500 (SP-026, finding 113). A budget pause holds every call.
+        self.ctx.router.founder_calls = reason == "founder"
         self.ctx.emit("engine.pausing", reason=reason, running=sorted(self.running))
 
     def resume(self) -> None:
@@ -197,6 +200,7 @@ class Scheduler:
             return
         self.pausing, self.pause_reason = False, ""
         self.ctx.router.holding = False
+        self.ctx.router.founder_calls = False
         self.ctx.emit("engine.resumed")
 
     @property

@@ -63,3 +63,21 @@ async def test_an_exhausted_budget_pauses_the_same_way_and_lifts_itself(factory:
     sched._dispatch()
     assert not sched.pausing and not ctx.router.holding
     await ctx.aclose()
+
+
+async def test_the_founders_pause_holds_the_stories_but_not_the_founders_meeting(factory: Factory):  # noqa: F811
+    """SP-026 (finding 113): with the line paused, the Sprint Meeting's Product Owner answered 500."""
+    import pytest
+
+    ctx = make_ctx(factory)
+    sched = Scheduler(ctx)
+    sched.pause("founder")
+    hi = [Message("user", "oi")]
+    await ctx.router.complete("product_owner", hi)  # a meeting turn: no story
+    with pytest.raises(EnginePaused):
+        await ctx.router.complete("worker", hi, story_id="S-1")
+    sched.resume()
+    sched.pause("budget")
+    with pytest.raises(EnginePaused):
+        await ctx.router.complete("product_owner", hi)
+    await ctx.aclose()

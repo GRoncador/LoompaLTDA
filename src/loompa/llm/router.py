@@ -159,6 +159,7 @@ class ModelRouter:
         self.tracker = tracker
         self.secrets = secrets
         self.holding = False  # paused: no new call starts (the engine's pause)
+        self.founder_calls = False  # ...except a call for no story, while the founder paused it
         self.on_call = on_call
         # A candidate the provider says it does not have: a typo or a model that left the air.
         # The Ops Loompa turns it into one inbox note (loompa.models_sync.ModelWatch).
@@ -440,7 +441,7 @@ class ModelRouter:
         task: str | None = None,
         lift: bool = False,
     ) -> RoutedCall:
-        if self.holding:
+        if self.holding and not (self.founder_calls and story_id is None):
             raise EnginePaused(role)
         tier, cands = self.candidates(role, tier_override, complexity, task, lift)
         if has_images(messages) and self.config.models.vision:

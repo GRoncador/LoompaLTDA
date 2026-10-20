@@ -1226,7 +1226,15 @@ def create_app(
             with _chat_errors():
                 # taking out, restarting or cancelling a story that may be executing needs the
                 # engine stopped; this dashboard's own engine is paused and resumed around it
-                paused = chats.touches_work_in_flight(conversation_id) and hub.engine_running(slug)
+                # a line the founder already paused, with nothing in flight, has no work to race:
+                # stopping and starting it again lifted the pause (SP-026, finding 114)
+                sched = rt.scheduler
+                still = sched is not None and sched.pausing and not sched.running
+                paused = (
+                    chats.touches_work_in_flight(conversation_id)
+                    and hub.engine_running(slug)
+                    and not still
+                )
                 if paused:
                     await hub.stop_engine(slug)
                 try:
