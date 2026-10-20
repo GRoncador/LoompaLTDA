@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { AAPick, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
+import type { SettingsTab, AAPick, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
 import { KindPicker } from "./KindPicker";
 import { Modal } from "./Modal";
 import { PROVIDER_NAMES, ProviderBadge, ProviderIcon, cleanModelName, cleanModelId } from "./ProviderIcon";
@@ -10,11 +10,11 @@ import { Icon, type IconName } from "./Icon";
 const input = "w-full rounded-md border border-line bg-ink px-2 py-1 text-sm";
 const select = "rounded-md border border-line bg-ink px-2 py-1 text-sm";
 
-export default function SettingsModal({ slug, onClose }: { slug: string; onClose: () => void }) {
+export default function SettingsModal({ slug, onClose, initialTab = "providers" }: { slug: string; onClose: () => void; initialTab?: SettingsTab }) {
   const [s, setS] = useState<Settings | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
-  const [tab, setTab] = useState<"factory" | "providers" | "models" | "budget" | "benchmark">("providers");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const load = () => api.settings(slug).then(setS).catch((e) => setErr(String(e)));
   useEffect(() => { load(); }, [slug]);
   const save = async (patch: SettingsPatch) => {

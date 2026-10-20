@@ -1,3 +1,4 @@
+import type { SettingsTab } from "../types";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Message } from "../types";
 import { api } from "../api";
@@ -23,6 +24,7 @@ export default function Inbox(props: {
   onOpenStory: (id: string) => void;
   onOpenSprint: (id: string) => void;
   onOpenMeeting?: (id: string) => void;
+  onOpenSettings?: (tab: SettingsTab) => void;
   windowButton?: ReactNode;
 }) {
   const { messages } = props;
@@ -222,7 +224,7 @@ function GuideBox({ m, closed }: { m: Message; closed: boolean }) {
   );
 }
 
-export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArchive, onOpenStory, onOpenSprint, onOpenMeeting }: { m: Message; unread?: boolean; onOpen?: () => void; onClose?: () => void } &Pick<Parameters<typeof Inbox>[0], "onReply" | "onArchive" | "onOpenStory" | "onOpenSprint" | "onOpenMeeting">) {
+export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArchive, onOpenStory, onOpenSprint, onOpenMeeting, onOpenSettings }: { m: Message; unread?: boolean; onOpen?: () => void; onClose?: () => void } &Pick<Parameters<typeof Inbox>[0], "onReply" | "onArchive" | "onOpenStory" | "onOpenSprint" | "onOpenMeeting" | "onOpenSettings">) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
@@ -302,6 +304,7 @@ export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArc
               {m.title.toLowerCase().includes("brainstorm") ? <><Icon name="lightbulb" /> Abrir o brainstorm</> : <><Icon name="calendar" /> Abrir a reunião</>}
             </button>
           )}
+          {m.settings_tab && onOpenSettings && <button className="btn-primary mt-2 mr-2 text-xs" onClick={() => onOpenSettings(m.settings_tab!)}><Icon name="settings" /> Gerenciar modelos</button>}
           {m.sprint_id && <button className="btn-ghost mt-2 text-xs" onClick={() => onOpenSprint(m.sprint_id!)}><Icon name="barChart" /> Ver o relatório do {m.sprint_id}</button>}
           {m.decisions.length > 0 && (
             <div className="mt-3 space-y-2 rounded-md border border-line bg-panel/60 p-2">

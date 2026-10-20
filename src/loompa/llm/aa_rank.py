@@ -916,6 +916,7 @@ def notify_measured(ctx: Any) -> bool:
             impact="Nada mudou na fábrica. Veja a aba Sugestão de modelos nas Configurações e "
             "troque o que quiser.",
             allow_free_text=False,
+            settings_tab="models",
         )
     )
     ctx.emit("models.aa_measured", changed=len(lines))

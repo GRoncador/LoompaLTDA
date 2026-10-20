@@ -1,3 +1,4 @@
+import type { SettingsTab } from "./types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, BackendOfflineError } from "./api";
 import { useSocket } from "./useSocket";
@@ -31,7 +32,7 @@ export default function App() {
   const [ready, setReady] = useState<{ id: string; kind?: ConversationKind; failed: boolean } | null>(null);
   const [chat, setChat] = useState<{ kind: ConversationKind; resumeId?: string; text?: string } | null>(null);
   const [newFactoryOpen, setNewFactoryOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<false | SettingsTab>(false);
   const [financeOpen, setFinanceOpen] = useState(false);
   const [factoryOpen, setFactoryOpen] = useState(false); // the factory's self-diagnosis (8.4)
   const [design, setDesign] = useState<{ story?: string | null } | null>(null); // the design gate (ADR-0039)
@@ -136,7 +137,7 @@ export default function App() {
       )}
       <Header
         factories={factories} slug={slug} overview={overview} connected={connected}
-        onSwitch={switchFactory} onNewFactory={() => setNewFactoryOpen(true)} onEngine={engineAction} onSettings={() => setSettingsOpen(true)} onFinance={() => setFinanceOpen(true)} onSprints={() => setSprintsAt("")} onFactory={() => setFactoryOpen(true)} onDesign={() => setDesign({})} onDocuments={() => setVaultOpen(true)} onGrowth={overview?.factory.kind === "commercial" ? () => setGrowthOpen(true) : undefined} onPublish={() => setPublishOpen(true)}
+        onSwitch={switchFactory} onNewFactory={() => setNewFactoryOpen(true)} onEngine={engineAction} onSettings={() => setSettingsOpen("providers")} onFinance={() => setFinanceOpen(true)} onSprints={() => setSprintsAt("")} onFactory={() => setFactoryOpen(true)} onDesign={() => setDesign({})} onDocuments={() => setVaultOpen(true)} onGrowth={overview?.factory.kind === "commercial" ? () => setGrowthOpen(true) : undefined} onPublish={() => setPublishOpen(true)}
         designPending={(overview?.inbox ?? []).filter((m) => m.status === "pending" && ((m.screens?.length ?? 0) > 0 || (m.questions?.length ?? 0) > 0)).length}
       />
       {ready && (
@@ -163,7 +164,7 @@ export default function App() {
           <PanelStrip active={panels.fold("office") === "strip"} icon="building" title="Escritório" label="o Escritório" onClick={() => panels.toggle("office")} />
         </section>
         <section ref={panels.refs.inbox} data-fold={panels.fold("inbox") ?? undefined} className="panel card relative flex min-h-[320px] flex-col overflow-hidden lg:min-h-0">
-          <Inbox windowButton={<WindowButton on={panels.max === "inbox"} label="a Caixa de Entrada" onClick={() => panels.toggle("inbox")} />} messages={overview?.inbox ?? []} onReply={reply} onArchive={async (m) => { if (slug) { await api.archive(slug, m.id); refresh(); } }} onOpenStory={setStoryId} onOpenSprint={setSprintsAt} onOpenMeeting={resumeConversation} />
+          <Inbox windowButton={<WindowButton on={panels.max === "inbox"} label="a Caixa de Entrada" onClick={() => panels.toggle("inbox")} />} messages={overview?.inbox ?? []} onReply={reply} onArchive={async (m) => { if (slug) { await api.archive(slug, m.id); refresh(); } }} onOpenStory={setStoryId} onOpenSprint={setSprintsAt} onOpenMeeting={resumeConversation} onOpenSettings={setSettingsOpen} />
           <PanelStrip active={panels.fold("inbox") === "strip"} icon="inbox" title="Caixa de Entrada" label="a Caixa de Entrada" onClick={() => panels.toggle("inbox")} />
         </section>
         <section ref={panels.refs.kanban} data-fold={panels.fold("kanban") ?? undefined} className="panel card flex min-h-[260px] flex-col overflow-hidden lg:col-span-2 lg:min-h-0">
@@ -199,7 +200,7 @@ export default function App() {
       {productOpen2 && slug && <ProductModal slug={slug} onBrainstorm={(text) => { setProductOpen2(false); setChat({ kind: "brainstorm", text }); }} onClose={() => { setProductOpen2(false); refresh(); }} />}
       {design && slug && <DesignModal slug={slug} story={design.story} onReply={reply} onOpenStory={setStoryId} onClose={() => { setDesign(null); refresh(); }} />}
       {sprintsAt !== null && slug && <SprintsModal slug={slug} initial={sprintsAt || null} onClose={() => setSprintsAt(null)} onOpenStory={setStoryId} />}
-      {settingsOpen && slug && <SettingsModal slug={slug} onClose={() => { setSettingsOpen(false); refresh(); }} />}
+      {settingsOpen && slug && <SettingsModal slug={slug} initialTab={settingsOpen} onClose={() => { setSettingsOpen(false); refresh(); }} />}
       {newFactoryOpen && <NewFactoryModal onClose={async (created) => { setNewFactoryOpen(false); await loadFactories(); if (created) setSlug(created); }} />}
       {agentName && slug && <AgentDrawer slug={slug} name={agentName} onClose={() => setAgentName(null)} onOpenStory={setStoryId} />}
       {storyId && slug && <StoryDrawer slug={slug} id={storyId} stories={storiesById} onOpenStory={setStoryId} onClose={() => setStoryId(null)} onOpenSprint={(id) => { setStoryId(null); setSprintsAt(id); }} onOpenDesign={(id) => { setStoryId(null); setDesign({ story: id }); }} />}

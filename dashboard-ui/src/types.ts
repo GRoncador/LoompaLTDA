@@ -101,6 +101,7 @@ export interface Message {
   answer?: { option_key: string | null; text: string | null; answers?: Record<string, string>; answered_at: string } | null;
   sprint_id?: string | null; // a note about a sprint opens its report (8.2)
   conversation_id?: string | null; // a note about a meeting reopens it
+  settings_tab?: SettingsTab | null; // a note about settings opens that tab
   images?: string[]; // screenshots of the page with a delivery (ADR-0030)
   questions?: Question[]; // answered together (plan 15.4)
   screens?: DesignScreen[]; // a design approval (ADR-0039): paths under .loompa/design/
@@ -631,3 +632,5 @@ export interface DayUsage {
   output_tokens?: number;
   breakdown?: DayBreakdown;
 }
+
+export type SettingsTab = "factory" | "providers" | "models" | "budget" | "benchmark";
