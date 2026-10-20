@@ -696,6 +696,11 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
     problems, notes = gates.split(ctx.store, ctx.slug, "spec", problems)
     if notes:
         ctx.emit("spec.check_notes", story_id=state.story_id, notes=notes[:6])
+    for d in state.extra.get(DEFERRED_KEY) or []:
+        if d.pop("recut", False):  # the founder already put every cut part inside (finding 101)
+            problems.append(
+                f"the founder asked for all of the request in this story; put this back in scope: {d['title']}"
+            )
     if problems and state.spec_check_rounds < 1:
         # its own counter: sharing the Product Owner's let one false alarm of the code gate
         # spend the review round, and a spec the Product Owner refused went on (S-103, 13/10)

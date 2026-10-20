@@ -269,6 +269,36 @@ async def test_a_part_the_founder_keeps_inside_goes_back_to_the_spec(factory: Fa
     await ctx.aclose()
 
 
+async def test_after_all_inside_a_reworded_cut_goes_back_to_the_spec_not_to_the_founder(
+    factory: Factory,
+):
+    """SF-030 (20/10): the founder said "all of it here", the rewrite cut the card's own core in
+    other words and the founder got the same question again."""
+    words = iter(["Finais feliz e triste", "Os dois finais por cuidado", "Os dois finais por cuidado"])
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        out = dry_run_script(model, messages, tools)
+        if role_of(messages) == "product" and isinstance(out, str) and '"acceptance"' in out:
+            data = json.loads(out)
+            data["deferred"] = [{"title": next(words, ""), "why": "não cabe"}]
+            return json.dumps(data)
+        return out
+
+    ctx = make_ctx(factory, script)
+    story = ProductOwnerAgent(ctx).add_item("Destinos finais por cuidado").story_id
+    MasterAgent(ctx).start_sprint([story])
+    await Scheduler(ctx).run()
+    first = load_state(ctx, story).blocked_message_id
+    await Scheduler(ctx).aanswer(first, FounderAnswer(option_key="inside"))
+    await Scheduler(ctx).run()
+    st = load_state(ctx, story)
+    assert st.blocked_message_id in (None, first) or st.blocked_reason != "deferred"
+    parts = st.extra[DEFERRED_KEY]
+    assert [d["status"] for d in parts] == ["inside", "inside"] and not parts[1].get("recut")
+    assert any("Os dois finais por cuidado" in n for n in st.founder_notes)
+    await ctx.aclose()
+
+
 # ------------------------------------------------------------ the history in tokens, overflow
 
 

@@ -112,11 +112,17 @@ def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -
             found.append({"title": line.strip()[:160], "why": "listed out of scope as a later slice"})
     known = state.extra.get(DEFERRED_KEY) or []
     seen = {" ".join(d["title"].lower().split()) for d in known}
+    # once the founder said "all of it here", a rewrite that words a cut part differently is not
+    # asked again: tamagotchi SF-030 (20/10) got the same question twice, the second time for
+    # the card's own core
+    inside = any(d.get("status") == "inside" for d in known)
     for d in found:
         key = " ".join(d["title"].lower().split())
         if key not in seen:
             seen.add(key)
-            known.append(d | {"status": "proposed"})
+            known.append(d | ({"status": "inside", "recut": True} if inside else {"status": "proposed"}))
+            if inside:
+                state.note(f"Faça também dentro desta história: {d['title']}")
     if known:
         state.extra[DEFERRED_KEY] = known
     return known
