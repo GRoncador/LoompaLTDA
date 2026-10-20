@@ -93,6 +93,10 @@ Use the network keys exactly as given. Write `title`, `text`, `hashtags` and `no
 """
 
 
+DOC_TARGET_KEY = "doc_target"  # where the last round wrote its document
+DOC_ROOM = 24_000  # chars of the previous document a rewrite gets back
+
+
 class StorytellerAgent(LoompaAgent):
     role = "storyteller"
     display = "Storyteller Loompa"
@@ -100,6 +104,16 @@ class StorytellerAgent(LoompaAgent):
     async def write(self, state: StoryState) -> AgentResult:
         """Write company documents, copy, README or runbooks (ADR-0052)."""
         self.set_state("WORKING", state, detail="escrevendo documento")
+        # a rewrite the review asked for starts from the document it judged: written again from
+        # nothing, what the review had accepted was redone and could be lost (SP-026 review)
+        before = DOC_TARGET_KEY in state.extra and state.handoff.get("docs_review")
+        previous_file = self.ctx.root / ".loompa" / str(state.extra.get(DOC_TARGET_KEY) or "")
+        previous = (
+            previous_file.read_text(encoding="utf-8")[:DOC_ROOM]
+            if before and previous_file.is_file()
+            else ""
+        )
+        # what stays the same first, what a round changes last (the prompt cache's prefix)
         user = (
             f"# Story {state.story_id}: {state.title}\n\n{state.description or ''}\n\n"
             + (
@@ -107,13 +121,21 @@ class StorytellerAgent(LoompaAgent):
                 if state.acceptance
                 else ""
             )
+            + f"{self.grounding(4000)}\n\n"
             + (
                 "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
                 if state.founder_notes
                 else ""
             )
             + (f"## Handoff from spec\n{state.handoff_from('spec', 'spec_review', 'docs_review')}\n\n")
-            + f"{self.grounding(4000)}"
+            + (
+                "## Your previous document (the review judged it)\n"
+                "Keep every part the review did not flag, word for word, and change only what it "
+                "names: the rest was already accepted.\n"
+                f"{previous}\n\n"
+                if previous
+                else ""
+            )
         )
         try:
             data = await self.ask_json(
@@ -131,6 +153,7 @@ class StorytellerAgent(LoompaAgent):
         target_path = str(
             data.get("target_path") or f"docs/{state.story_id.lower()}.md"
         ).strip().lstrip("/")
+        state.extra[DOC_TARGET_KEY] = target_path
         doc_file = self.ctx.root / ".loompa" / target_path
         doc_file.parent.mkdir(parents=True, exist_ok=True)
         doc_file.write_text(content, encoding="utf-8")

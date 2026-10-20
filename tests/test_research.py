@@ -62,7 +62,8 @@ def searching_analyst(final: str, prompts: list[str] | None = None):
     """Searches the web once, then answers with `final`."""
 
     def analyst(model: str, messages: list[Message]) -> Any:
-        if prompts is not None and not tool_results(messages):
+        # the brief of a first round, or the correction a rewrite continues the round with
+        if prompts is not None and messages[-1].role == "user":
             prompts.append(messages[-1].content)
         if not tool_results(messages):
             return [ToolCall("a1", "tavily_search", {"query": "gateways de pagamento Pix"})]

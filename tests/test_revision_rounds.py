@@ -104,3 +104,31 @@ async def test_the_spec_written_consumes_every_critique_it_read(factory: Factory
     await node_spec(ctx, state)
     assert not {"spec_review", "plan", "compliance_review", "spec_check"} & set(state.handoff)
     await ctx.aclose()
+
+
+async def test_a_document_sent_back_is_rewritten_from_the_one_the_review_judged(factory: Factory):  # noqa: F811
+    import json as _json
+
+    from loompa.agents.storyteller import DOC_TARGET_KEY, StorytellerAgent
+
+    briefs: list[str] = []
+
+    def script(model, messages, tools):  # noqa: ANN001
+        briefs.append(messages[-1].content)
+        return _json.dumps(
+            {
+                "title": "Guia",
+                "content": "# Guia\nPasso 1.\nPasso 2.",
+                "target_path": "docs/guia.md",
+            }
+        )
+
+    ctx = make_ctx(factory, script)
+    state = StoryState(story_id="SD-1", title="Guia do testador")
+    await StorytellerAgent(ctx).write(state)
+    assert state.extra[DOC_TARGET_KEY] == "docs/guia.md" and "previous document" not in briefs[-1]
+    state.hand_off("o passo 2 está vago", phase="docs_review")
+    await StorytellerAgent(ctx).write(state)
+    last = briefs[-1]
+    assert "Your previous document" in last and "Passo 2." in last
+    await ctx.aclose()

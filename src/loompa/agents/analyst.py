@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from loompa.aci.tools import ToolResult
 from loompa.agents.base import AgentResult, LoompaAgent
+from loompa.agents.revision import Revision
 from loompa.agents.toolbox import EXPLORE_TOOLS, MEMORY_TOOL, READ_TOOLS, normalize_url
 from loompa.comms import backstage_remarks, drop_backstage
 from loompa.decider import RELATION, Answer, build_decider, claim_state, keeps, nearest_section
@@ -335,6 +336,11 @@ class AnalystAgent(LoompaAgent):
                 story=state,
                 max_iterations=budget,
                 max_tokens=3500,
+                # a rewrite continues the research that came back (agents/revision.py)
+                revision=Revision(
+                    "research",
+                    self._rewrite(state, previous) if state.handoff_from("research_review") else "",
+                ),
             )
             seen = set(prior.get("seen") or []) | set(box.seen_urls)
             used_web = box.used_web or bool(prior.get("used_web"))
@@ -448,16 +454,27 @@ class AnalystAgent(LoompaAgent):
 
     # ------------------------------------------------------------------ prompt
     def _brief(self, state: StoryState, web_line: str, previous: str, precedents: str) -> str:
-        feedback = state.handoff_from("research_review")
+        # what stays the same from round to round first, what a rewrite brings last (the prompt
+        # cache holds the longest equal prefix; the critique used to sit in the middle)
         return (
             f"# Story {state.story_id}: {state.title}\n\n"
             f"## Founder's request\n{state.description or state.title}\n\n"
-            + (
+            + self._built_on(state)
+            + f"## Tools\n{web_line}\nRepository tools (read-only): list_dir, search, find_symbol, read_file.\n\n"
+            f"{self.grounding(2500)}\n\n{precedents}\n\n"
+            + self._rewrite(state, previous)
+        )
+
+    @staticmethod
+    def _rewrite(state: StoryState, previous: str) -> str:
+        """What changes between rounds: the founder's notes, the review, the previous report."""
+        feedback = state.handoff_from("research_review")
+        return (
+            (
                 "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
                 if state.founder_notes
                 else ""
             )
-            + self._built_on(state)
             + (f"## Review feedback (fix these first)\n{feedback}\n\n" if feedback else "")
             + (
                 "## Previous report (keep what is sound, fix what was flagged)\n"
@@ -467,8 +484,6 @@ class AnalystAgent(LoompaAgent):
                 if previous
                 else ""
             )
-            + f"## Tools\n{web_line}\nRepository tools (read-only): list_dir, search, find_symbol, read_file.\n\n"
-            f"{self.grounding(2500)}\n\n{precedents}"
         )
 
     def _built_on(self, state: StoryState) -> str:
