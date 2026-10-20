@@ -39,6 +39,8 @@ from loompa.speckit.artifacts import RESEARCH_FOR_REDOING, RESEARCH_ROOM, fit_se
 if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
 
+REWRITE_MIN_ITERATIONS = 4
+
 SYSTEM = """<!-- role:analyst -->
 You are the Analyst Loompa of an autonomous software factory. The founder asked a question that
 needs knowledge, not code. Write a short, honest research report that a founder can decide from.
@@ -296,6 +298,13 @@ class AnalystAgent(LoompaAgent):
             if paths.research.is_file()
             else ""
         )
+        # A rewrite after the review fixes what it flagged: the sources the first round verified
+        # stay verified, and it gets a third of the lookups. tamagotchi SR-007 redid all 23
+        # searches (40 min) because a source not seen again could no longer be cited.
+        prior = (state.extra.get("research_raw") or {}) if state.handoff_from("research_review") else {}
+        budget = self.ctx.config.schedule.research_max_iterations
+        if prior:
+            budget = max(REWRITE_MIN_ITERATIONS, budget // 3)
         async with self._web() as web:
             box = self.toolbox(offered=EXPLORE_TOOLS, mcp=web)
             user = self._brief(state, web.describe(), previous, precedents)
@@ -304,11 +313,12 @@ class AnalystAgent(LoompaAgent):
                 user,
                 box,
                 story=state,
-                max_iterations=self.ctx.config.schedule.research_max_iterations,
+                max_iterations=budget,
                 max_tokens=3500,
             )
-            seen, used_web = set(box.seen_urls), box.used_web
-            source_text = dict(box.source_text)
+            seen = set(prior.get("seen") or []) | set(box.seen_urls)
+            used_web = box.used_web or bool(prior.get("used_web"))
+            source_text = dict(prior.get("source_text") or {}) | dict(box.source_text)
             unavailable = dict(web.unavailable)
             web_available = web.available
 
@@ -329,7 +339,7 @@ class AnalystAgent(LoompaAgent):
             "used_web": used_web,
             "unavailable": unavailable,
             "source_text": source_text,
-            "web_calls": box.mcp.calls_ok if box.mcp else 0,
+            "web_calls": (box.mcp.calls_ok if box.mcp else 0) + int(prior.get("web_calls") or 0),
         }
         self.set_state("IDLE")
         return AgentResult(ok=True, summary="pesquisa e levantamento de fontes concluídos")
@@ -429,7 +439,10 @@ class AnalystAgent(LoompaAgent):
             + self._built_on(state)
             + (f"## Review feedback (fix these first)\n{feedback}\n\n" if feedback else "")
             + (
-                f"## Previous report (keep what is sound, fix what was flagged)\n{previous}\n\n"
+                "## Previous report (keep what is sound, fix what was flagged)\n"
+                "The sources it cites were verified and may be cited again without fetching them; "
+                "look up only what the review flagged.\n"
+                f"{previous}\n\n"
                 if previous
                 else ""
             )

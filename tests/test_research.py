@@ -408,3 +408,43 @@ async def test_planning_roles_are_offered_only_read_tools(factory: Factory, role
         "search_memory",
     }
     await ctx.aclose()
+
+
+async def test_a_rewrite_keeps_the_sources_the_first_round_verified(factory: Factory):
+    """tamagotchi SR-007: the rewrite redid all 23 searches, because a source not fetched again
+    could no longer be cited. A rewrite that looks nothing up still cites the verified source."""
+    reviews = {"n": 0}
+
+    def po(model: str, messages: list[Message]) -> Any:
+        reviews["n"] += 1
+        approved = reviews["n"] > 1
+        return json.dumps(
+            {
+                "approved": approved,
+                "unsupported": [] if approved else ["B parece mais rápido"],
+                "missing": [],
+                "notes": "",
+            }
+        )
+
+    first = searching_analyst(report())
+
+    def analyst(model: str, messages: list[Message]) -> Any:
+        if "Review feedback (fix these first)" in messages[-1].content and not tool_results(
+            messages
+        ):
+            return report()  # no lookups at all
+        return first(model, messages)
+
+    ctx = with_web(
+        make_ctx(
+            factory,
+            scripted({"master": classify_as_research, "analyst": analyst, "product_owner": po}),
+        )
+    )
+    sid = await story_of(ctx)
+    state = load_state(ctx, sid)
+    assert state.research_review_rounds == 2
+    assert VERIFIED in state.extra["research_raw"]["seen"]
+    assert state.extra["research"]["sourced"] >= 1
+    await ctx.aclose()
