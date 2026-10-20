@@ -44,27 +44,34 @@ tier 1 GPT-6.1-sol, Architect MiMo-v2.6-pro. O Haiku saiu da configuração.
   mesmo critério reprovou em todas as rodadas, inclusive no tier 1, enquanto os 1824 testes passavam.
   Agora o teto é 60 mil e, acima dele, o espaço se divide entre os arquivos (`fit_diff`): cada arquivo
   mantém o seu começo.
-- **[84 — média, não corrigida]** O desenho aprovado do SF-024 mostra um dia **escolhido** no campo
+- **[84 — média, corrigida 20/10]** O desenho aprovado do SF-024 mostra um dia **escolhido** no campo
   (estado depois de uma interação). O `setup` só sabe `storage`, `clock` e `at_ms`, então a foto da
   página construída nunca alcança esse estado, e a comparação mostra estados diferentes. Opções:
   ações no `setup` (`fill`/`click`) ou recusar, na rodada, um estado que o `setup` não reproduz.
-- **[85 — média, não corrigida]** O texto da regra contra bastidor (`048bfdf`) está só no prompt, e o
+- **[85 — média, corrigida 20/10]** O texto da regra contra bastidor (`048bfdf`) está só no prompt, e o
   GLM-flash ignorou nas 3 versões ("Esta rodada recuperou…", "o rascunho anterior"). Proposta: uma
   checagem em código das frases de bastidor no texto ao fundador, com uma nova tentativa.
-- **[86 — média, não corrigida]** A pergunta de escopo do brainstorm ("só retorno ou também abandono?")
+- **[86 — média, corrigida 20/10]** A pergunta de escopo do brainstorm ("só retorno ou também abandono?")
   chega ao inbox solta, e o card começa sem a resposta. Deveria ir junto com o card (nota do
   fundador) ou segurar o card até a resposta.
 - **[87 — média, corrigida 20/10]** A T5 do SF-024 bateu no teto de 49 chamadas lendo `read_file` em
   janelas de 60–130 linhas (8 leituras de 120 linhas). A mensagem diz "Calls it kept repeating:
   read_file … (x1)", o que não descreve repetição nenhuma.
-- **[88 — média, não corrigida]** A T5 se recusou a mexer em 9 falhas dos testes **da própria
+- **[88 — média, corrigida `0137143`]** A T5 se recusou a mexer em 9 falhas dos testes **da própria
   história** (de outra tarefa do mesmo plano) e perguntou ao fundador como agir. É uma decisão de
   orquestração: deveria ir ao Architect/reordenação, não ao inbox.
-- **[89 — baixa]** Texto ao fundador com ponto decimal: "US$ 0.01", "US$ 1.61", "teto de US$ 1.50"
+- **[89 — baixa, corrigida 20/10]** Texto ao fundador com ponto decimal: "US$ 0.01", "US$ 1.61", "teto de US$ 1.50"
   e o relatório do sprint inteiro. Em pt-BR é vírgula.
-- **[90 — baixa]** Cada reinício do painel cancelou a etapa de dev em curso do S-080 (4 min + 13 min
+- **[90 — baixa, corrigida 20/10]** Cada reinício do painel cancelou a etapa de dev em curso do S-080 (4 min + 13 min
   perdidos), o que ajudou a passar o teto de US$ 1,50. Reiniciar só com a fila parada, ou retomar a
   tarefa em vez de cancelá-la.
+- **Correções de 84–90 (20/10).** 84: o `setup` aceita `actions` (`click`, `fill`, `select`); a
+  foto da página construída executa as ações, e uma ação que não acha o elemento vira nota na
+  comparação. 85: código acha as frases de bastidor no relatório, pede uma reescrita e corta o que
+  sobrar. 86: a pergunta do brainstorm vai num recado que nomeia os cards; eles só começam depois
+  da resposta, que entra como nota do fundador. 89: todo valor em US$ de um recado e do relatório
+  sai com vírgula. 90: uma tarefa retomada depois de um reinício recebe a lista do que a execução
+  interrompida deixou sem commit e continua dali.
 - **[64 — recorrente]** Uma chamada do Architect no MiMo-v2.6-pro levou 37 min (40 mil de saída) no
   plano do SF-024.
 

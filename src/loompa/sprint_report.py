@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from loompa.comms.executive import pt_money
 from loompa.engine.state import KANBAN_COLUMNS, kanban_column
 from loompa.sprints import Sprint, SprintBoard, SprintStatus
 from loompa.store import Store, now_iso
@@ -908,7 +909,7 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
             for f in factory
         ]
         lines += ["", "Detalhes e evidências na aba Fábrica do painel.", ""]
-    return "\n".join(lines)
+    return pt_money("\n".join(lines))  # "US$ 1,61" in pt-BR (finding 89)
 
 
 def _cell(text: str) -> str:
@@ -1132,6 +1133,7 @@ def save(reports_dir: Path, report: dict[str, Any], summary: str) -> Path:
             "# Loompa sprint reports: the factory's own records, never committed\n*\n"
         )
     md, js = report_paths(reports_dir, report["sprint"]["id"])
+    summary = pt_money(summary)
     md.write_text(render_markdown(report, summary), encoding="utf-8")
     js.write_text(
         json.dumps({**report, "summary": summary}, ensure_ascii=False, indent=1),

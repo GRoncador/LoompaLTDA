@@ -41,7 +41,7 @@ from loompa.conversations import (
     from_scale,
     to_scale,
 )
-from loompa.dependencies import missing_from, rows_by_id
+from loompa.dependencies import QUESTION_HOLD, missing_from, rows_by_id
 from loompa.engine.state import KIND_RULE, TERMINAL, Complexity, Stage, StoryKind, StoryState
 from loompa.llm import EnginePaused
 from loompa.sprints import Sprint, SprintBoard, SprintError, SprintStatus, running_message
@@ -993,18 +993,8 @@ class MasterAgent(LoompaAgent):
             result = CommitResult()
         store = self.ctx.store
         created = [row for sid in result.created if (row := store.get_story(sid)) is not None]
-        for q in turn.questions[:3]:
-            self.ctx.inbox(
-                FounderMessage(
-                    factory=self.ctx.slug,
-                    kind=MessageKind.DECISION,
-                    sender="Product Manager Loompa",  # who hosted the brainstorm (ADR-0062)
-                    title="Uma pergunta sobre as metas de hoje",
-                    context=sanitize_for_founder(q, max_chars=600)
-                    + "\n\nSurgiu ao planejar as metas de hoje. Enquanto isso, as outras histórias seguem.",
-                    options=[Option(key="answer", label="Responder abaixo", recommended=True)],
-                )
-            )
+        if turn.questions:
+            self._ask_before_start(turn.questions[:3], created)
         self.ctx.emit(
             "meeting.done",
             agent=self.name,
@@ -1023,6 +1013,31 @@ class MasterAgent(LoompaAgent):
             ],
             "clarifications": turn.questions,
         }
+
+    def _ask_before_start(self, questions: list[str], created: list[dict[str, Any]]) -> None:
+        """The brainstorm's open questions, in one note that names the cards they shape. Those
+        cards wait for the answer before they run, and the answer joins them as a founder's note
+        (tamagotchi SP-025, finding 86: "only return or also abandonment?" reached the inbox
+        after SR-008 had already started without it)."""
+        asked = "\n".join(f"• {sanitize_for_founder(q, max_chars=600)}" for q in questions)
+        if created:
+            names = ", ".join(f"“{r['title']}”" for r in created)
+            wait = f"Estas histórias esperam a sua resposta para começar: {names}."
+        else:
+            wait = "Surgiu ao planejar as metas de hoje. Enquanto isso, as outras histórias seguem."
+        msg = self.ctx.inbox(
+            FounderMessage(
+                factory=self.ctx.slug,
+                story_id=created[0]["id"] if len(created) == 1 else None,
+                kind=MessageKind.DECISION,
+                sender="Product Manager Loompa",  # who hosted the brainstorm (ADR-0062)
+                title="Uma pergunta antes de começar" if created else "Uma pergunta sobre as metas",
+                context=f"{asked}\n\n{wait}",
+                options=[Option(key="answer", label="Responder abaixo", recommended=True)],
+            )
+        )
+        for row in created:
+            self.ctx.store.set(f"{QUESTION_HOLD}{row['id']}", msg.id)
 
     @staticmethod
     def _split_goals(goals: str) -> list[dict[str, Any]]:

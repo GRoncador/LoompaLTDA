@@ -535,3 +535,26 @@ def delivered_brief(store: Any, story_id: str, *, limit: int = 4000) -> str:
         + (text if len(text) <= limit else text[:limit] + "\n…")
         + "\n\n"
     )
+
+
+# kv `question_hold:<story id>` = the inbox note whose answer the card waits for: a brainstorm
+# question about the card (tamagotchi SP-025, finding 86).
+QUESTION_HOLD = "question_hold:"
+
+
+def held_for_answer(store: Any, story_id: str) -> bool:
+    """The card waits for the founder's answer to a question about it, while that note is open."""
+    message_id = store.get(f"{QUESTION_HOLD}{story_id}")
+    if not message_id:
+        return False
+    msg = store.get_message(message_id)
+    return msg is not None and msg.status.value == "pending"
+
+
+def held_by(store: Any, slug: str, message_id: str) -> list[str]:
+    """The cards of `slug` that wait for the answer to `message_id`."""
+    return [
+        row["id"]
+        for row in store.list_stories(slug)
+        if store.get(f"{QUESTION_HOLD}{row['id']}") == message_id
+    ]

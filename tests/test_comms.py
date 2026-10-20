@@ -75,7 +75,7 @@ def test_delivery_message_includes_cost_and_pr():
         pr_url="https://x/pr/1",
         cost_usd=0.4321,
     )
-    assert "US$ 0.43" in msg.impact and "https://x/pr/1" in msg.impact
+    assert "US$ 0,43" in msg.impact and "https://x/pr/1" in msg.impact
     assert not msg.requires_action  # deliveries are informational until founder acts
 
 

@@ -274,6 +274,12 @@ async def check_design(
         out.notes.append("no browser: the screens were not compared")
         return out
     for f, look in zip(screens, looks, strict=False):
+        if missed := getattr(look, "setup_missed", None):  # another state: say why it differs
+            out.notes.append(
+                f"“{f['title']}”: the setup's actions found no element for "
+                + ", ".join(missed)
+                + ", so the built page was photographed without reaching the approved state"
+            )
         for v in ("desktop", "mobile"):
             built, approved = look.shots.get(v), f[v]
             if built is None or not approved.is_file():

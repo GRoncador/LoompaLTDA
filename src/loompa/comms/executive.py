@@ -119,6 +119,47 @@ class FounderAnswer(BaseModel):
     answered_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+# Money in founder text is pt-BR: "US$ 1,61", never "US$ 1.61" (tamagotchi SP-025, finding 89:
+# the inbox, the cost ceiling and the whole sprint report read dot decimals).
+_DOT_MONEY = re.compile(r"((?:US|R)\$\s?\d{1,3}(?:,\d{3})*|(?:US|R)\$\s?\d+)\.(\d{1,4})\b")
+
+
+def pt_money(text: str) -> str:
+    """Write every `US$`/`R$` amount in `text` with a decimal comma (and a dot for thousands)."""
+
+    def fix(m: re.Match[str]) -> str:
+        return f"{m.group(1).replace(',', '.')},{m.group(2)}"
+
+    return _DOT_MONEY.sub(fix, text or "")
+
+
+# A remark about how a text was made, not about its subject: "Esta rodada recuperou…", "o
+# rascunho anterior", "a revisão apontou". The rule lived only in the Analyst's prompt and
+# GLM-flash ignored it in all 3 versions of tamagotchi SR-008 (SP-025, finding 85).
+_BACKSTAGE = re.compile(
+    r"\b(?:(?:n?esta|na|da|a|outra)\s+(?:rodada|iteração)"
+    r"|(?:rodada|iteração|rascunho|relatório|checagem|revisão)\s+anterior"
+    r"|(?:o|do|no)\s+rascunho"
+    r"|a\s+(?:revisão|crítica|checagem)\s+(?:apontou|pediu|indicou|levantou|sinalizou)"
+    r"|(?:ponto|pendência)\s+(?:aberto|aberta)\s+(?:da|na)\s+(?:revisão|checagem))\b",
+    re.I,
+)
+_SENTENCE = re.compile(r"[^.!?\n]+[.!?]?")
+
+
+def backstage_remarks(text: str) -> list[str]:
+    """The sentences of `text` that talk about how it was made (rounds, drafts, reviews)."""
+    return [
+        m.group(0).strip() for m in _SENTENCE.finditer(text or "") if _BACKSTAGE.search(m.group(0))
+    ]
+
+
+def drop_backstage(text: str) -> str:
+    """`text` without its backstage sentences; the last resort after a rewrite that kept one."""
+    kept = [m.group(0) for m in _SENTENCE.finditer(text or "") if not _BACKSTAGE.search(m.group(0))]
+    return re.sub(r"[ \t]{2,}", " ", "".join(kept)).strip()
+
+
 class FounderMessage(BaseModel):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])
     factory: str = ""
@@ -151,6 +192,13 @@ class FounderMessage(BaseModel):
 
     @model_validator(mode="after")
     def _short_title(self) -> FounderMessage:
+        self.title, self.context, self.impact = (
+            pt_money(self.title),
+            pt_money(self.context),
+            pt_money(self.impact),
+        )
+        for opt in self.options:
+            opt.label, opt.description = pt_money(opt.label), pt_money(opt.description)
         self.tidy_title()
         return self
 

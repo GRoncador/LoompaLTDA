@@ -489,7 +489,7 @@ async def _check_round(
             # page was photographed on a first visit without it, and the comparison showed nothing
             problems.append(
                 f"{s['id']}: a first visit to {s['route']} does not show this screen, and it has no "
-                "`setup` to reach it: give the saved data, clock or `at_ms` that shows it"
+                "`setup` to reach it: give the saved data, clock, `at_ms` or `actions` that show it"
             )
     allowed = token_colours(load_tokens(ctx.root)) | {"#00000000"}
     files = screen_files(folder, result)

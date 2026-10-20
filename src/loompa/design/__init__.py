@@ -267,9 +267,12 @@ def approve_round(factory_root: Path, story_id: str, n: int, *, alternative: str
     return dst
 
 
+SETUP_ACTIONS = ("click", "fill", "select")
+
+
 def screen_setup(raw: Any) -> dict[str, Any]:
-    """A screen's `setup`, kept to what the page loader understands: string storage entries and
-    an ISO clock. Anything else is dropped (the manifest is the model's output)."""
+    """A screen's `setup`, kept to what the page loader understands: string storage entries, an
+    ISO clock, an animation's moment and up to 8 actions (click, fill or select an element). Anything else is dropped (the manifest is the model's output)."""
     if not isinstance(raw, dict):
         return {}
     out: dict[str, Any] = {}
@@ -290,6 +293,18 @@ def screen_setup(raw: Any) -> dict[str, Any]:
     at = raw.get("at_ms")
     if isinstance(at, int | float) and not isinstance(at, bool) and 0 <= at <= 60_000:
         out["at_ms"] = int(at)
+    # what the founder does on the page to get there: tamagotchi SF-024's approved screen showed
+    # a day picked in the field, and storage and clock alone never reach it (SP-025, finding 84)
+    actions = []
+    for a in raw.get("actions") or []:
+        if not isinstance(a, dict) or a.get("do") not in SETUP_ACTIONS:
+            continue
+        selector = str(a.get("selector") or "").strip()[:200]
+        if selector:
+            value = str(a.get("value") or "")[:200]
+            actions.append({"do": a["do"], "selector": selector, "value": value})
+    if actions:
+        out["actions"] = actions[:8]
     return out
 
 

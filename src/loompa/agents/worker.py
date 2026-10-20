@@ -443,6 +443,7 @@ class WorkerAgent(LoompaAgent):
         plan = paths.plan.read_text(encoding="utf-8") if paths.plan.is_file() else ""
         aci = self.ctx.aci_for(wt.path, allowed_paths=self._fence(state, wt), diff_base=wt.base)
         outline = repo_outline(wt.path)  # once per run: the same text keeps the prefix cached
+        leftover = self._leftover(state, wt, pending[0].number)
         summaries: list[str] = []
         for task in pending:
             task_tier = self._task_tier(state, task)
@@ -462,6 +463,7 @@ class WorkerAgent(LoompaAgent):
                     outline,
                     tier=task_tier,
                     task_item=task,
+                    leftover=leftover if task is pending[0] else "",
                 )
                 mark["outcome"] = _outcome(result)
             if result.blocked_reason or unfinished(result):
@@ -569,6 +571,25 @@ class WorkerAgent(LoompaAgent):
                 duration_s=round(time.monotonic() - started, 1),
             )
 
+    def _leftover(self, state: StoryState, wt: Worktree, number: int) -> str:
+        """Uncommitted changes at the start of a run: every finished task is committed, so they
+        are what an interrupted run of task `number` had written (tamagotchi SP-025, finding 90:
+        each panel restart threw away 4 and 13 minutes of S-080's dev). The task goes on from
+        them instead of starting over."""
+        diff = self.ctx.worktrees.diff_working(wt, max_chars=200_000)
+        files = sorted(set(re.findall(r"^diff --git a/(\S+) b/", diff, flags=re.M)))
+        if not files:
+            return ""
+        self.ctx.emit("worker.resumed", story_id=state.story_id, task=number, files=files[:20])
+        return (
+            "\n## Left in the working tree by an interrupted run of this task (not committed)\n"
+            "An earlier run of this task stopped before it finished and these changes are still "
+            "there. Read them and go on from them: keep what is sound, fix or finish the rest, "
+            "and do not rewrite them from scratch.\n"
+            + "\n".join(f"- {f}" for f in files[:20])
+            + "\n"
+        )
+
     async def _one_task(
         self,
         state: StoryState,
@@ -583,6 +604,7 @@ class WorkerAgent(LoompaAgent):
         *,
         tier: str | None = None,
         task_item: TaskItem | None = None,
+        leftover: str = "",
     ) -> AgentResult:
         """One checklist task: its pass, the reproducer's proof, hygiene and self-check (with a
         follow-up pass when something is missing) and its commit."""
@@ -610,6 +632,7 @@ class WorkerAgent(LoompaAgent):
             red_tests_ok=reproducer,
             tier=tier,
             task_item=task_item,
+            leftover=leftover,
         )
         if unfinished(result) and not reproducer:
             result = await self._salvage(state, wt, task_aci, number, text, result)
@@ -1123,6 +1146,7 @@ class WorkerAgent(LoompaAgent):
         red_tests_ok: bool = False,
         tier: str | None = None,
         task_item: TaskItem | None = None,
+        leftover: str = "",
     ) -> AgentResult:
         started = time.monotonic()
         aci.task_started = started  # the test tool says how long the task has been running
@@ -1218,7 +1242,7 @@ class WorkerAgent(LoompaAgent):
         )
         # the files the task names, whole when they fit: the reads every task opened with
         named = task_files(text, guard, aci.max_read_lines)
-        user = f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{done_before}{earlier}{base_red}{named}\n## Checklist\n{tasks_md[:2000]}\n"
+        user = f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{done_before}{leftover}{earlier}{base_red}{named}\n## Checklist\n{tasks_md[:2000]}\n"
         messages = [Message("system", stable, cache=True), Message("user", user)]
         # a fix (the Inspector's findings, a bug) starts from a diagnosis, stated with the edit
         toolbox = Toolbox(

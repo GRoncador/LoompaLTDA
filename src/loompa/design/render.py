@@ -42,6 +42,8 @@ class PageLook:
     errors: list[str] = field(default_factory=list)  # JavaScript errors in the page
     a11y: list[dict] = field(default_factory=list)  # axe-core violations, serious and critical
     fonts: dict[str, str] = field(default_factory=dict)  # element -> computed font-family
+    # selectors of the setup's actions that matched nothing: the approved state was not reached
+    setup_missed: list[str] = field(default_factory=list)
 
     @property
     def problems(self) -> list[str]:
@@ -92,16 +94,19 @@ async def look_at(
                 )
                 script_id = str(added.get("identifier") or "")
             at_ms = (setup or {}).get("at_ms")
+            actions = (setup or {}).get("actions") or []
             await page.call("Page.navigate", url=url)
             await page.settle(
                 at_ms / 1000 if at_ms is not None else PAGE_SETTLE_S if settle_s is None else settle_s
             )
+            missed = await _act(page, actions)
             for viewport, width, height, mobile in VIEWPORTS:
                 await page.viewport(width, height, mobile)
                 if at_ms is not None:
                     # an animation's moment: each width loads again and is photographed there
                     await page.call("Page.navigate", url=url)
                     await page.settle(at_ms / 1000)
+                    missed |= await _act(page, actions)
                 else:
                     await page.settle(smoke.LAYOUT_SETTLE_S)
                 seen = await page.evaluate(LAYOUT_PROBE)
@@ -125,6 +130,8 @@ async def look_at(
                     found = []
                 look.a11y = [v for v in found if v.get("impact") in AXE_IMPACTS]
             look.errors = list(page.errors)
+            # a state the setup does not reach is said, not photographed as if it were reached
+            look.setup_missed = sorted(missed)
             if script_id:
                 await page.call("Page.removeScriptToEvaluateOnNewDocument", identifier=script_id)
                 # the next page starts from a clean origin, not from this screen's saved data
@@ -159,6 +166,25 @@ def setup_script(setup: dict[str, Any]) -> str:
             " globalThis.Date = Fixed; })();"
         )
     return "\n".join(lines)
+
+
+# one setup action on the loaded page, as the founder would do it: a click, a value typed into a
+# field or picked in a list, with the events the page's code listens to. "" when it was done.
+ACT_SCRIPT = """((a) => { const el = document.querySelector(a.selector); if (!el) return a.selector;
+  if (a.do === 'click') { el.click(); return ''; }
+  el.focus(); el.value = a.value;
+  el.dispatchEvent(new Event('input', {bubbles: true}));
+  el.dispatchEvent(new Event('change', {bubbles: true})); return ''; })"""
+
+
+async def _act(page: Any, actions: list[dict[str, Any]]) -> set[str]:
+    """Run a screen's setup actions in order; the selectors that matched no element."""
+    missed: set[str] = set()
+    for a in actions:
+        if found := await page.evaluate(f"{ACT_SCRIPT}({json.dumps(a)})"):
+            missed.add(str(found))
+        await page.settle(smoke.LAYOUT_SETTLE_S)
+    return missed
 
 
 def file_url(path: Path) -> str:

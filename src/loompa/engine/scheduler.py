@@ -40,7 +40,10 @@ from loompa.comms import (
 )
 from loompa.company import ensure_templates
 from loompa.dependencies import (
+    QUESTION_HOLD,
     WAIT_KEY,
+    held_by,
+    held_for_answer,
     in_chain,
     spec_passed,
     still_waiting,
@@ -234,6 +237,7 @@ class Scheduler:
             and not still_waiting(rows, s)  # parked before `plan` or before `review` (11.5)
             and not waits_for_base_spec(rows, s)  # its base's spec first (ADR-0063 §7)
             and not waits_its_turn(rows, s["id"], self.running)  # the merge queue, head first
+            and not held_for_answer(self.ctx.store, s["id"])  # a brainstorm question about it
         ]
         return sorted(out, key=lambda s: 0 if in_chain(rows, s["id"]) and not spec_passed(s) else 1)
 
@@ -669,6 +673,7 @@ class Scheduler:
             task = asyncio.create_task(work)
             SIDE_TASKS.add(task)
             task.add_done_callback(SIDE_TASKS.discard)
+        self._release_held(msg, answer)
         if not msg.story_id:
             return None
         state = load_state(self.ctx, msg.story_id)
@@ -678,6 +683,21 @@ class Scheduler:
         save_state(self.ctx, state, "founder_answer")
         await runtime_for(self.ctx).inject_founder_answer(state)
         return state
+
+    def _release_held(self, msg: FounderMessage, answer: FounderAnswer) -> None:
+        """The cards a brainstorm question held start with the answer as a founder's note."""
+        held = held_by(self.ctx.store, self.ctx.slug, msg.id)
+        if not held:
+            return
+        chosen = next((o.label for o in msg.options if o.key == answer.option_key), "")
+        reply = (answer.text or "").strip() or (chosen if answer.option_key != "answer" else "")
+        for sid in held:
+            if reply:
+                state = load_state(self.ctx, sid)
+                state.note(f"{msg.context.split(chr(10) + chr(10))[0]}\nResposta: {reply}")
+                save_state(self.ctx, state, "founder_answer")
+            self.ctx.store.set(f"{QUESTION_HOLD}{sid}", "")
+        self.ctx.emit("inbox.released", message_id=msg.id, stories=held)
 
     async def reopen_delivery(self, story_id: str, reason: str) -> StoryState | None:
         """A reviewer other than the founder (CodeRabbit on the PR) asked for changes on a
