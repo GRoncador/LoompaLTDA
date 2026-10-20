@@ -188,7 +188,9 @@ def test_a_helper_that_does_not_fit_stays_out_instead_of_being_cut(tmp_path: Pat
     from loompa.agents import preload
 
     aci = _project(tmp_path)
-    (tmp_path / "tests" / "helpers" / "falsos.js").write_text("x" * (preload.HELPERS_BUDGET_CHARS + 1))
+    (tmp_path / "tests" / "helpers" / "falsos.js").write_text(
+        "x" * (preload.HELPERS_BUDGET_CHARS + 1)
+    )
     guard = LoopGuard(aci)
     out = repository_context("worker", "", guard)
     assert HELPERS_HEADING not in out and not guard._preloaded.get("tests/helpers/falsos.js")
@@ -274,7 +276,9 @@ async def test_after_all_inside_a_reworded_cut_goes_back_to_the_spec_not_to_the_
 ):
     """SF-030 (20/10): the founder said "all of it here", the rewrite cut the card's own core in
     other words and the founder got the same question again."""
-    words = iter(["Finais feliz e triste", "Os dois finais por cuidado", "Os dois finais por cuidado"])
+    words = iter(
+        ["Finais feliz e triste", "Os dois finais por cuidado", "Os dois finais por cuidado"]
+    )
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         out = dry_run_script(model, messages, tools)
@@ -378,3 +382,14 @@ def test_the_progress_note_says_what_was_read_changed_and_run():
     note = messages[-1].content
     assert "Files you changed: src/b.js" in note and "src/a.js" in note
     assert "Last run_tests: [node] FAIL (2 failed)" in note
+
+
+def test_a_part_left_for_later_that_is_the_cards_own_title_stays_inside():
+    """SF-030 (SP-026, finding 92): the spec cut half of the card's title and asked the founder."""
+    title = "Camada de retorno: congelamento de 1–2 dias e bem-vindo de volta a partir do 3º dia"
+    st = StoryState(story_id="SF-030", title=title)
+    got = record_deferred(
+        st, [{"title": "Bem-vindo de volta a partir do 3º dia"}, "Ranking semanal"], []
+    )
+    assert [d["status"] for d in got] == ["inside", "proposed"] and got[0]["recut"]
+    assert any("O próprio card pede isto" in n for n in st.founder_notes)

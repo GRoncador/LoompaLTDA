@@ -22,7 +22,8 @@ from loompa.spec_rules import FACT_RULE, NFR_RULE, OBSERVABLE_RULE, REGRESSION_R
 from loompa.speckit import SpecArtifacts, story_dir
 from loompa.speckit.artifacts import DEPENDENCY_ROOM, SPEC_FOR_DEPENDENTS, fit_sections
 
-SYSTEM = """<!-- role:product -->
+SYSTEM = (
+    """<!-- role:product -->
 You are the Spec Loompa of an autonomous software factory. Turn the story below into a precise,
 minimal specification in the GitHub Spec Kit style: the Architect plans from it and the Inspector
 judges the code against its criteria.
@@ -36,11 +37,21 @@ Rules:
   code happens to do.
 - `nfrs`: the non-functional requirements the story has (latency ceiling, query limits / no N+1,
   security and authorization, data volume), under the rule below.
-""" + NFR_RULE + """
-""" + FACT_RULE + """
-""" + REGRESSION_RULE + """
-""" + SIZE_RULE + """
-""" + OBSERVABLE_RULE + """
+"""
+    + NFR_RULE
+    + """
+"""
+    + FACT_RULE
+    + """
+"""
+    + REGRESSION_RULE
+    + """
+"""
+    + SIZE_RULE
+    + """
+"""
+    + OBSERVABLE_RULE
+    + """
 - `deferred`: each part of the request (its title, its description, the founder's answers) that
   this spec leaves for a later story to stay one story, as {{"title": a short card title,
   "why": one sentence}}. Never leave such a part only in `out_of_scope`, which is for what the
@@ -85,6 +96,7 @@ Respond with JSON only:
   "questions": [str], "needs_decision": bool, "question": str, "context": str, "options": [str]}}
 Write the text values in {language}.
 """
+)
 
 
 DEFERRED_KEY = "deferred"
@@ -114,6 +126,63 @@ def spec_feedback(state: StoryState) -> str:
     )
 
 
+_WORD = re.compile(r"[\wº]+(?:-[\wº]+)*", re.UNICODE)
+_SMALL = frozenset(
+    [
+        "a",
+        "o",
+        "as",
+        "os",
+        "e",
+        "de",
+        "da",
+        "do",
+        "das",
+        "dos",
+        "em",
+        "no",
+        "na",
+        "nos",
+        "nas",
+        "um",
+        "uma",
+        "uns",
+        "umas",
+        "por",
+        "para",
+        "com",
+        "sem",
+        "que",
+        "ao",
+        "aos",
+        "à",
+        "às",
+        "se",
+        "ou",
+        "the",
+        "of",
+        "and",
+        "to",
+        "in",
+        "for",
+        "with",
+        "on",
+    ]
+)
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in _WORD.findall(text.lower()) if w not in _SMALL and len(w) > 1}
+
+
+def names_the_card(part: str, title: str) -> bool:
+    """A part left for later that is the card's own title: tamagotchi SF-030 (SP-026) cut "bem-vindo
+    de volta a partir do 3º dia" out of "congelamento de 1–2 dias e bem-vindo de volta a partir do
+    3º dia", and the founder was asked whether to make a card for it."""
+    words = _words(part)
+    return len(words) >= 3 and len(words & _words(title)) >= 0.7 * len(words)
+
+
 def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -> list[dict]:
     """Keep what the spec left for later in the story, each part once, as `proposed` until the
     founder decides. Declared parts come first; an out-of-scope line naming a slice of this story
@@ -121,13 +190,17 @@ def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -
     found: list[dict[str, str]] = []
     for item in declared if isinstance(declared, list) else []:
         if isinstance(item, dict) and str(item.get("title") or "").strip():
-            found.append({"title": str(item["title"]).strip()[:160], "why": str(item.get("why") or "")[:400]})
+            found.append(
+                {"title": str(item["title"]).strip()[:160], "why": str(item.get("why") or "")[:400]}
+            )
         elif isinstance(item, str) and item.strip():
             found.append({"title": item.strip()[:160], "why": ""})
     own_slice = re.compile(rf"\b{re.escape(state.story_id)}[A-Z]\b")
     for line in out_of_scope:
         if own_slice.search(line) or SLICE_WORDS.search(line):
-            found.append({"title": line.strip()[:160], "why": "listed out of scope as a later slice"})
+            found.append(
+                {"title": line.strip()[:160], "why": "listed out of scope as a later slice"}
+            )
     known = state.extra.get(DEFERRED_KEY) or []
     seen = {" ".join(d["title"].lower().split()) for d in known}
     # once the founder said "all of it here", a rewrite that words a cut part differently is not
@@ -138,8 +211,18 @@ def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -
         key = " ".join(d["title"].lower().split())
         if key not in seen:
             seen.add(key)
-            known.append(d | ({"status": "inside", "recut": True} if inside else {"status": "proposed"}))
-            if inside:
+            core = names_the_card(d["title"], state.title)
+            known.append(
+                d
+                | (
+                    {"status": "inside", "recut": True}
+                    if inside or core
+                    else {"status": "proposed"}
+                )
+            )
+            if core:  # the card's own title asks for it: never the founder's call (finding 92)
+                state.note(f"O próprio card pede isto; faça dentro desta história: {d['title']}")
+            elif inside:
                 state.note(f"Faça também dentro desta história: {d['title']}")
     if known:
         state.extra[DEFERRED_KEY] = known
