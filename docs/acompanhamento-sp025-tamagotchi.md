@@ -1,0 +1,98 @@
+# Acompanhamento do SP-025 — Tamagotchi retrô (20/10/2026)
+
+Sprint montado e acompanhado no papel de fundador, pela API do painel (:8765) e por `loompa inbox
+reply`, para validar ao vivo as correções feitas depois do SP-024 (`18b521c..1e02f22`). Primeiro
+sprint feito com a skill `/founder-sprint` (`.claude/skills/founder-sprint/SKILL.md`). O painel foi
+reiniciado a cada correção (logs `~/.loompa/dashboard-1020a..c.log`).
+
+**Resultado:** 3/3 entregues, 02:24 → 06:51 (4h26, −41% em relação ao SP-024). Histórias: US$ 3,57
+(−13%). Retrabalho 9 (antes 1), 6 bloqueios, 13 respostas do fundador. Modelos: tier 2 GLM-5.3-flash,
+tier 1 GPT-6.1-sol, Architect MiMo-v2.6-pro. O Haiku saiu da configuração.
+
+| Card | Rota | Custo | Desfecho |
+| --- | --- | --- | --- |
+| SR-008 mecânicas de retorno depois do 7º dia | research | US$ 0,06 | 3 pedidos de ajuste; a 3ª versão saiu boa, com fontes |
+| S-080 destinos finais por cuidado | code | US$ 2,57 | entregue só a 1ª fatia (histórico de cuidados); os finais não têm card (falha 82) |
+| SF-024 ler dias passados no resumo | code com tela | US$ 0,94 | 1 ajuste de posição, depois aprovado |
+
+## 1. Montagem
+
+- Brainstorm (`POST /meeting`): 1 card novo, o `SR-008`, mais 1 pergunta de escopo, que foi para o
+  inbox **depois** que o card já tinha entrado no sprint (falha 86).
+- Sprint Meeting C-068: o PO propôs os 3 cards pedidos. **[baixa]** No mesmo turno, ele mandou antes
+  uma mensagem não pedida, propondo dividir o S-072 em 3.
+
+## 2. Falhas e correções
+
+- **[80 — alta, corrigida `97bfb54`]** Depois de o fundador pedir aprofundamento, a reescrita perdeu as 16
+  fontes que a 1ª rodada tinha verificado e entregou "não consegui verificar as fontes". A
+  `b91282e` só guardava as fontes quando a rodada vinha da revisão. Agora qualquer reescrita guarda
+  as fontes.
+- **[81 — alta, corrigida `513108c`]** Depois do pedido do fundador, o brief ainda trazia a crítica
+  **antiga** da revisão como "fix these first", e a rodada recebia um terço das consultas (o
+  `handoff["research_review"]` nunca era limpo). O Analyst gastou as 4 iterações relendo arquivos e
+  rebaixou os próprios achados. Agora o pedido do fundador substitui a crítica. A 3ª versão fez 21
+  buscas e saiu "mais forte que a anterior".
+- **[82 — alta, não corrigida]** A spec do S-080 dividiu o pedido em "S-080A" (registrar o histórico
+  de cuidados) e "S-080B" (finais feliz e triste, a decisão que o fundador tomou no inbox) e mandou o
+  S-080B para `out_of_scope`. **Nenhum card foi criado** e a entrega não avisou o fundador. O núcleo
+  do pedido se perdeu em silêncio. Proposta: um corte da spec que tire do escopo uma parte do
+  título/pedido vira uma nota no inbox com opções (desdobrar com `parent` / manter dentro), como a
+  ADR-0062 já faz com o `prerequisite` do Architect.
+- **[83 — alta, corrigida `72d6f85`]** O juiz de aceite recebia o diff cortado em 16 mil caracteres. Os
+  testes de "Novo ovo"/"Recomeçar", no fim de um arquivo de 661 linhas, nunca chegavam a ele, e o
+  mesmo critério reprovou em todas as rodadas, inclusive no tier 1, enquanto os 1824 testes passavam.
+  Agora o teto é 60 mil e, acima dele, o espaço se divide entre os arquivos (`fit_diff`): cada arquivo
+  mantém o seu começo.
+- **[84 — média, não corrigida]** O desenho aprovado do SF-024 mostra um dia **escolhido** no campo
+  (estado depois de uma interação). O `setup` só sabe `storage`, `clock` e `at_ms`, então a foto da
+  página construída nunca alcança esse estado, e a comparação mostra estados diferentes. Opções:
+  ações no `setup` (`fill`/`click`) ou recusar, na rodada, um estado que o `setup` não reproduz.
+- **[85 — média, não corrigida]** O texto da regra contra bastidor (`048bfdf`) está só no prompt, e o
+  GLM-flash ignorou nas 3 versões ("Esta rodada recuperou…", "o rascunho anterior"). Proposta: uma
+  checagem em código das frases de bastidor no texto ao fundador, com uma nova tentativa.
+- **[86 — média, não corrigida]** A pergunta de escopo do brainstorm ("só retorno ou também abandono?")
+  chega ao inbox solta, e o card começa sem a resposta. Deveria ir junto com o card (nota do
+  fundador) ou segurar o card até a resposta.
+- **[87 — média, não corrigida]** A T5 do SF-024 bateu no teto de 49 chamadas lendo `read_file` em
+  janelas de 60–130 linhas (8 leituras de 120 linhas). A mensagem diz "Calls it kept repeating:
+  read_file … (x1)", o que não descreve repetição nenhuma.
+- **[88 — média, não corrigida]** A T5 se recusou a mexer em 9 falhas dos testes **da própria
+  história** (de outra tarefa do mesmo plano) e perguntou ao fundador como agir. É uma decisão de
+  orquestração: deveria ir ao Architect/reordenação, não ao inbox.
+- **[89 — baixa]** Texto ao fundador com ponto decimal: "US$ 0.01", "US$ 1.61", "teto de US$ 1.50"
+  e o relatório do sprint inteiro. Em pt-BR é vírgula.
+- **[90 — baixa]** Cada reinício do painel cancelou a etapa de dev em curso do S-080 (4 min + 13 min
+  perdidos), o que ajudou a passar o teto de US$ 1,50. Reiniciar só com a fila parada, ou retomar a
+  tarefa em vez de cancelá-la.
+- **[64 — recorrente]** Uma chamada do Architect no MiMo-v2.6-pro levou 37 min (40 mil de saída) no
+  plano do SF-024.
+
+## 3. Correções verificadas
+
+| Commit | Exercitada? | Funcionou? |
+| --- | --- | --- |
+| `b91282e` reescrita guarda as fontes | Sim, SR-008 | **Não** no caminho do fundador → `97bfb54` + `513108c`; depois sim |
+| `048bfdf` sem bastidor no relatório | Sim | **Não** (só prompt; falha 85) |
+| `672a846` toda parada passa pelo Architect | Sim, SF-024 T5 | Sim: revisões de cerca antes do inbox |
+| `e039d81` UX com foto da página construída | Sim, SF-024 | Sim: o brief traz "The product as it is built today" e o desenho reproduz a página |
+| `1e02f22` `first_visit:false` sem setup recusado | Em parte | O desenho veio com `setup` e `first_visit:false`; o estado precisa de interação (84) |
+| `18b521c` vaga com limite próprio (128k) | Não | o Haiku saiu da configuração; 0 cortes |
+| `fe661bd` 402 dobra a pausa | Não | nenhum 402 neste sprint |
+| ADR-0061 sobreposição espera e replaneja | Sim | SF-024 esperou o S-080 e ajustou o plano |
+
+## 4. Oportunidades
+
+1. **82** é a maior: uma entrega "verde" sem o que o título promete. Vale também um sinal no
+   relatório: critérios sem relação com o título.
+2. Leitura de arquivos: `read_file` sem `lines` devolver o arquivo inteiro até N linhas, e o teto de
+   chamadas contar leituras seguidas do mesmo arquivo como uma só.
+3. O juiz de aceite agora lê 60 mil caracteres. Medir no próximo sprint quanto isso custa no tier 1.
+4. Custos de 7 dias no `loompa costs` mostram US$ 24,32 em 11.555 chamadas, bem acima dos sprints
+   somados: conferir o que entra em "Histórias" fora dos sprints.
+
+## 5. Commits desta sessão
+
+`97bfb54` reescrita do fundador guarda as fontes · `513108c` pedido do fundador tira a crítica
+antiga · `72d6f85` juiz lê o começo de cada arquivo. Testes em `tests/test_research.py` e
+`tests/test_sp025.py`.

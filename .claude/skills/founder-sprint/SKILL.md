@@ -1,0 +1,63 @@
+---
+name: founder-sprint
+description: Act as the founder of a Loompa factory (default tamagotchi-retro) - build the next sprint so it exercises the most fixes not yet seen live, follow its execution through the panel API and inbox, review the result, log findings and improvement opportunities. Use when Gustavo says "siga como founder", "monte o próximo sprint e acompanhe", or runs /founder-sprint.
+---
+
+# Founder sprint (follow-as-founder validation run)
+
+Argument (optional): factory slug (default `tamagotchi-retro`) and extra goals in free text.
+
+You play the **founder**: you only touch the factory the way a founder can — panel API on
+`localhost:8765`, `loompa inbox reply`, `loompa meeting`. Never edit the factory's store, cards or
+repo by hand, never call `store.upsert_story` (CLAUDE.md authority rules). Founder-facing words you
+type are pt-BR and about the product, never about factory internals.
+
+## 1. Find what is unverified
+
+1. Read the newest `memory/loompa-sp0NN-validation.md` and `docs/acompanhamento-sp0NN-*.md`
+   (sections "Próximos passos", "abertas", "sem caso ao vivo").
+2. `git log --oneline <last validated commit>..HEAD` — every `fix:`/`feat:` touching the engine
+   since the last followed sprint is a candidate. Build a table: commit → what live situation
+   exercises it (route: code/design/research/bugfix; screen not on first visit; report rewrite;
+   402; cut; fence review…).
+3. Check the panel runs the latest code: `pgrep -fl "loompa dashboard"`, `ps -o lstart= -p <pid>`
+   vs `git log -1 --format=%cd`. If older: kill pid, wait for exit, `nohup loompa dashboard >
+   ~/.loompa/dashboard-MMDDx.log 2>&1 &` from the factory folder, then
+   `POST /api/factories/<slug>/engine/start`.
+
+## 2. Build the sprint
+
+- Backlog: `GET /api/factories/<slug>/overview` → `columns[key=BACKLOG]`.
+- Pick cards (and, if missing, ask for new ones) so each candidate fix gets a live case. Aim for
+  3–5 cards mixing routes; prefer cards a founder would really want.
+- New ideas: `POST /api/factories/<slug>/meeting {"goals": "..."}` (PM brainstorm, PO files
+  cards; ~10–20 min, run in background with `curl -m 1800`).
+- Sprint Meeting: `POST /conversations {"kind":"meeting"}` → `/messages {"text"}` (PO turn) →
+  new idea mid-meeting via `/pm` + `/pm/decide` → `/propose` → `/commit`. Only cards in the PO's
+  proposal enter (ADR-0017/0018/0062).
+
+## 3. Follow it
+
+- Poll every 10–20 min (Monitor/until-loop, not foreground sleep): `overview` (columns, sprint,
+  inbox), `GET /stories/<id>/trace`, `loompa trace <id>`, `~/.loompa/*.log`,
+  `GET /sprints/<id>/report`.
+- Answer inbox items as the founder would (`loompa inbox reply` or `POST /inbox/<id>/reply`);
+  design approvals: look at the shots (`/stories/<id>/shots/<name>`) before approving.
+- If the engine is silent: check `pmset -g log | tail` (Mac sleep), then the log.
+- For each candidate fix record: exercised? worked? evidence (trace span, log line, cost).
+- Fix a defect live only when it blocks the sprint or wastes money; instrument first, never ship
+  a guess as "the fix" (memory: verify-before-claiming-fixed). Run the touched tests, commit
+  semantic on `dev`, stage by name, restart the panel.
+
+## 4. Review and report
+
+At sprint close write `docs/acompanhamento-sp0NN-<factory>.md` (pt-BR, same layout as previous
+ones): result table (card, route, cost, outcome), numbered findings continuing the global
+numbering with severity `[alta|média|baixa]` and status (corrigida `<sha>` / não corrigida), a
+"Correções verificadas" table (commit → exercised? → worked?), cost/time breakdown
+(`loompa costs`), bugs found, and **optimization opportunities** (speed, cost, founder
+interruptions, prompt/gate false positives). Then save memory `loompa-sp0NN-validation.md`
++ index line in MEMORY.md, and commit the doc (`docs:`).
+
+Ask Gustavo only for spend decisions (model swaps, raising caps) or product choices that are
+truly his; otherwise decide as founder and note the choice in the doc.
