@@ -119,6 +119,15 @@ def lifted(story: StoryState | None) -> bool:
     return bool(story is not None and story.extra.get(TIER_LIFT_KEY))
 
 
+def routing_complexity(story: StoryState | None) -> str | None:
+    """The story complexity a model call is routed by. A COMPLEX story lifts the steps that
+    specify, review and plan it, never the ones that build it: in DEV (code, a design story's
+    screens, a report, docs) each agent follows the complexity of its own task (Gustavo, 20/10)."""
+    if story is None or story.stage == Stage.DEV:
+        return None
+    return str(story.complexity)
+
+
 NAMELESS_NOTE = (
     "error: your last tool call had no tool name, so nothing ran. Call the tool again with its "
     "name, or answer if you are done."
@@ -359,6 +368,21 @@ class LoompaAgent:
         story = kw.get("story")
         key = f"{story.story_id if story else '-'}:{self.name}:{uuid.uuid4().hex[:12]}"
         toolbox.story = story
+        guard = kw.get("guard") or LoopGuard(toolbox.aci)
+        kw["guard"] = guard
+        if (
+            toolbox.aci is not None
+            and messages
+            and messages[0].role == "system"
+            and toolbox.allowed & {"read_file", "list_dir"}
+        ):
+            # the outline, the config and the test helpers: rounds every loop opened with
+            from loompa.agents.preload import repository_context
+
+            extra = repository_context(self.role, messages[0].content, guard)
+            if extra:
+                first = messages[0]
+                messages[0] = Message("system", first.content + extra, cache=first.cache)
         browses = (
             toolbox.mcp is None
             and not self.ctx.dry_run
@@ -410,11 +434,17 @@ class LoompaAgent:
         raised = ""
         errors = 0
         story_id = story.story_id if story else None
-        complexity = str(story.complexity) if story else None
+        complexity = routing_complexity(story)
         tracer = self.ctx.tracer
         last_text = ""
         calls = 0
-        for i in range(max_iterations):
+        # A round that only reads on in the file(s) the round before read is one look at that
+        # file, not another round of the budget, up to half the budget again: SF-024's T5
+        # (SP-025, finding 87) spent its rounds paging one file in 120-line windows.
+        free = 0
+        last_read: set[str] = set()
+        i = -1
+        while (i := i + 1) < max_iterations + free:
             with tracer.span(
                 "round", str(i + 1), story_id=story_id, agent=self.name, label=label or None
             ) as round_span:
@@ -472,7 +502,7 @@ class LoompaAgent:
                         )
                 round_span.set(tool_calls=len(resp.tool_calls), asked=asked if trimmed else None)
                 if not resp.tool_calls:
-                    if nudge and i < max_iterations - 1 and "done" not in (resp.text or "").lower():
+                    if nudge and i < max_iterations + free - 1 and "done" not in (resp.text or "").lower():
                         messages += [Message("assistant", resp.text), Message("user", nudge)]
                         continue
                     return LoopResult("text", last_text, tool_calls=calls, raised=raised)
@@ -560,6 +590,15 @@ class LoompaAgent:
                         )
                     if guard.stuck:  # going in circles: stop here, the caller reads the guard
                         return LoopResult("loop", last_text, tool_calls=calls, raised=raised)
+                read = {
+                    str(c.arguments.get("path"))
+                    for c in resp.tool_calls
+                    if c.name == "read_file" and isinstance(c.arguments, dict)
+                }
+                only_reads = all(c.name == "read_file" for c in resp.tool_calls)
+                if only_reads and read and read <= last_read and free < max_iterations // 2:
+                    free += 1
+                last_read = read
                 if trimmed:
                     messages.append(Message("user", trimmed))
                 budget = self.ctx.config.schedule.context_compact_chars
@@ -652,7 +691,7 @@ class LoompaAgent:
                 task=task,
                 json_mode=True,
                 max_tokens=max_tokens,
-                complexity=str(story.complexity) if story else None,
+                complexity=routing_complexity(story),
                 reasoning_effort=reasoning_effort,
                 lift=lifted(story),
             )
@@ -689,7 +728,7 @@ class LoompaAgent:
                 task=task,
                 json_mode=True,
                 max_tokens=max_tokens,
-                complexity=str(story.complexity) if story else None,
+                complexity=routing_complexity(story),
                 reasoning_effort=reasoning_effort,
                 lift=lifted(story),
             )

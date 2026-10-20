@@ -23,8 +23,16 @@ from loompa.agents.architect import (
     task_origin,
     writable_tests,
 )
-from loompa.agents.base import AgentResult, LoompaAgent, founder_guidance, lifted, repo_outline
+from loompa.agents.base import (
+    AgentResult,
+    LoompaAgent,
+    founder_guidance,
+    lifted,
+    repo_outline,
+    routing_complexity,
+)
 from loompa.agents.loopguard import LoopGuard
+from loompa.agents.preload import task_files
 from loompa.agents.toolbox import PROFILES, Toolbox, prune_tool_history  # noqa: F401 (re-exported)
 from loompa.design import approved_html
 from loompa.duplication import ADVISORY, duplication_issues
@@ -1115,20 +1123,22 @@ class WorkerAgent(LoompaAgent):
             if found
             else ""
         )
-        user = f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{done_before}{earlier}{base_red}\n## Checklist\n{tasks_md[:2000]}\n"
-        messages = [Message("system", stable, cache=True), Message("user", user)]
         sched = self.ctx.config.schedule
         aci.begin_task()
         aci.require_read = True
-        # a fix (the Inspector's findings, a bug) starts from a diagnosis, stated with the edit
-        toolbox = Toolbox(
-            aci, PROFILES["worker"], diagnosis=diagnosis or state.kind == StoryKind.BUGFIX
-        )
         guard = LoopGuard(
             aci,
             explore_nudge=sched.worker_explore_nudge,
             repeat_limit=sched.worker_repeat_limit,
             write_budget=sched.worker_write_budget,
+        )
+        # the files the task names, whole when they fit: the reads every task opened with
+        named = task_files(text, guard, aci.max_read_lines)
+        user = f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{done_before}{earlier}{base_red}{named}\n## Checklist\n{tasks_md[:2000]}\n"
+        messages = [Message("system", stable, cache=True), Message("user", user)]
+        # a fix (the Inspector's findings, a bug) starts from a diagnosis, stated with the edit
+        toolbox = Toolbox(
+            aci, PROFILES["worker"], diagnosis=diagnosis or state.kind == StoryKind.BUGFIX
         )
         loop = await self.tool_loop(
             messages,
@@ -1253,7 +1263,7 @@ class WorkerAgent(LoompaAgent):
                 tier_override=self.tier_override,
                 json_mode=True,
                 max_tokens=600,
-                complexity=str(state.complexity),
+                complexity=routing_complexity(state),
                 reasoning_effort="low",  # ADR-0016: a checklist check; the judge looks again
                 lift=lifted(state),
             )

@@ -1,0 +1,267 @@
+"""SP-025 cost review (20/10): story complexity lifts only outside DEV, lookups answered from what
+is still in the context, the prompt carries the files every loop opened with, and a part of the
+request the spec leaves for later goes to the founder (finding 82)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from loompa.aci import ACI
+from loompa.agents import MasterAgent, ProductOwnerAgent
+from loompa.agents.base import routing_complexity
+from loompa.agents.dryrun import dry_run_script, role_of
+from loompa.agents.loopguard import REPEAT_PREFIX, LoopGuard
+from loompa.agents.preload import (
+    CONFIG_HEADING,
+    HELPERS_HEADING,
+    OUTLINE_HEADING,
+    TASK_FILES_HEADING,
+    helper_paths,
+    repository_context,
+    task_files,
+)
+from loompa.agents.product import DEFERRED_KEY, record_deferred
+from loompa.agents.toolbox import PRUNED
+from loompa.comms import FounderAnswer
+from loompa.engine import Scheduler, Stage, load_state
+from loompa.engine.state import Complexity, StoryState
+from loompa.factory import Factory
+from loompa.llm import Message
+from test_engine import factory, make_ctx  # noqa: F401
+
+# ------------------------------------------------------------ tiers: story complexity outside DEV
+
+
+def _story(stage: Stage) -> StoryState:
+    st = StoryState(story_id="S-1", title="t", complexity=Complexity.COMPLEX)
+    st.stage = stage
+    return st
+
+
+def test_a_complex_story_lifts_its_spec_and_plan_but_not_what_builds_it():
+    assert routing_complexity(_story(Stage.SPEC)) == "COMPLEX"
+    assert routing_complexity(_story(Stage.PLAN)) == "COMPLEX"
+    assert routing_complexity(_story(Stage.REVIEW)) == "COMPLEX"
+    assert routing_complexity(_story(Stage.DEV)) is None  # code, screens, a report, docs
+    assert routing_complexity(None) is None
+
+
+def test_the_ux_of_a_complex_design_story_stays_on_its_default_while_it_draws(factory: Factory):
+    ctx = make_ctx(factory, dry_run_script)
+    router = ctx.router
+    default = ctx.config.models.tier_for("ux")
+    drawing, _ = router.candidates("ux", complexity=routing_complexity(_story(Stage.DEV)))
+    planning, _ = router.candidates("ux", complexity=routing_complexity(_story(Stage.SPEC)))
+    assert drawing == default and planning != default
+
+
+# ------------------------------------------------------------ lookups answered from the context
+
+
+def _repo(tmp_path: Path, lines: int = 50) -> ACI:
+    (tmp_path / "a.py").write_text("".join(f"x{n} = {n}\n" for n in range(lines)))
+    (tmp_path / "b.py").write_text("y = 1\n")
+    return ACI(tmp_path)
+
+
+async def _read(guard: LoopGuard, aci: ACI, args: dict[str, Any]) -> tuple[str, Message]:
+    result = guard.before("read_file", args) or await aci.call("read_file", args)
+    msg = Message("tool", result.output[:12000])
+    guard.after("read_file", args, result, msg)
+    return result.output, msg
+
+
+async def test_a_window_inside_an_earlier_whole_read_points_back_at_it(tmp_path: Path):
+    aci = _repo(tmp_path)
+    guard = LoopGuard(aci)
+    await _read(guard, aci, {"path": "a.py"})
+    out, _ = await _read(guard, aci, {"path": "a.py", "start": 10, "lines": 5})
+    assert out.startswith(REPEAT_PREFIX) and "Lines 10-14 of a.py" in out
+
+
+async def test_a_write_to_another_file_does_not_make_a_read_stale(tmp_path: Path):
+    aci = _repo(tmp_path)
+    guard = LoopGuard(aci)
+    await _read(guard, aci, {"path": "a.py"})
+    aci._known.add("b.py")
+    await aci.call("write_file", {"path": "b.py", "content": "y = 2\n"})
+    out, _ = await _read(guard, aci, {"path": "a.py"})
+    assert out.startswith(REPEAT_PREFIX)
+
+
+async def test_a_changed_file_is_read_again(tmp_path: Path):
+    aci = _repo(tmp_path)
+    guard = LoopGuard(aci)
+    await _read(guard, aci, {"path": "a.py"})
+    (tmp_path / "a.py").write_text("changed = 1\n")
+    out, _ = await _read(guard, aci, {"path": "a.py"})
+    assert not out.startswith(REPEAT_PREFIX) and "changed = 1" in out
+
+
+async def test_a_pruned_or_cut_result_is_never_pointed_at(tmp_path: Path):
+    """Gustavo, 20/10: a pointer only while the whole result is still in the context."""
+    aci = _repo(tmp_path)
+    guard = LoopGuard(aci)
+    _, msg = await _read(guard, aci, {"path": "a.py"})
+    msg.content = f"{PRUNED} earlier read_file result"
+    out, _ = await _read(guard, aci, {"path": "a.py", "start": 5, "lines": 3})
+    assert not out.startswith(REPEAT_PREFIX)
+    # cut to the result limit: the message holds less than the result
+    _, msg = await _read(guard, aci, {"path": "a.py", "start": 1, "lines": 40})
+    msg.content = msg.content[:100]
+    out, _ = await _read(guard, aci, {"path": "a.py", "start": 2, "lines": 3})
+    assert not out.startswith(REPEAT_PREFIX)
+
+
+async def test_a_preloaded_file_is_pointed_at_and_may_be_edited_without_a_read(tmp_path: Path):
+    aci = _repo(tmp_path)
+    aci.require_read = True
+    guard = LoopGuard(aci)
+    text = guard.preload("b.py", "Test helpers")
+    assert text == "y = 1\n"
+    edited = await aci.call("edit_file", {"path": "b.py", "old": "y = 1", "new": "y = 3"})
+    assert edited.ok, edited.output
+    # changed since the prompt was built: a read gives the file, not a pointer
+    out, _ = await _read(guard, aci, {"path": "b.py"})
+    assert not out.startswith(REPEAT_PREFIX) and "y = 3" in out
+
+
+async def test_an_unchanged_preloaded_file_answers_a_read_with_a_pointer(tmp_path: Path):
+    aci = _repo(tmp_path)
+    guard = LoopGuard(aci)
+    guard.preload("b.py", "Test helpers")
+    out, _ = await _read(guard, aci, {"path": "b.py"})
+    assert out.startswith(REPEAT_PREFIX) and "Test helpers" in out
+
+
+def test_a_call_made_once_is_not_named_as_a_repetition():
+    """SP-025, finding 87: "Calls it kept repeating: read_file … (x1)"."""
+    guard = LoopGuard(None)
+    guard.repeated["read_file path=a.py"] += 1
+    assert guard.summary() == ""
+    guard.repeated["read_file path=a.py"] += 1
+    assert "(x2)" in guard.summary()
+
+
+# ------------------------------------------------------------ what the prompt carries
+
+
+def _project(tmp_path: Path) -> ACI:
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "node --test"}}\n')
+    (tmp_path / "loompa.run.yaml").write_text("start: node servidor.js\n")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "casca.js").write_text(
+        "".join(f"function f{n}() {{}}\n" for n in range(500))
+    )
+    (tmp_path / "src" / "small.js").write_text("export const a = 1;\n")
+    helpers = tmp_path / "tests" / "helpers"
+    helpers.mkdir(parents=True)
+    (helpers / "falsos.js").write_text("export function relogioFalso() {}\n")
+    (helpers / "falsos.test.js").write_text("test('x', () => {});\n")
+    (tmp_path / "tests" / "big_helpers").mkdir()
+    return ACI(tmp_path)
+
+
+def test_every_exploring_role_gets_the_outline_and_the_config_whole(tmp_path: Path):
+    aci = _project(tmp_path)
+    out = repository_context("analyst", "system", LoopGuard(aci))
+    assert OUTLINE_HEADING in out and "src/casca.js" in out
+    assert CONFIG_HEADING in out and '"test": "node --test"' in out and "servidor.js" in out
+    assert HELPERS_HEADING not in out  # the helpers go to the roles that write or plan tests
+
+
+def test_the_worker_gets_the_test_helpers_whole_and_not_the_tests(tmp_path: Path):
+    aci = _project(tmp_path)
+    assert helper_paths(tmp_path) == ["tests/helpers/falsos.js"]
+    guard = LoopGuard(aci)
+    out = repository_context("worker", f"{OUTLINE_HEADING}\n…", guard)
+    assert OUTLINE_HEADING not in out  # the Worker's prompt has it already
+    assert "relogioFalso" in out and "falsos.test.js" not in out
+    assert "tests/helpers/falsos.js" in guard._preloaded
+
+
+def test_a_helper_that_does_not_fit_stays_out_instead_of_being_cut(tmp_path: Path):
+    from loompa.agents import preload
+
+    aci = _project(tmp_path)
+    (tmp_path / "tests" / "helpers" / "falsos.js").write_text("x" * (preload.HELPERS_BUDGET_CHARS + 1))
+    guard = LoopGuard(aci)
+    out = repository_context("worker", "", guard)
+    assert HELPERS_HEADING not in out and not guard._preloaded.get("tests/helpers/falsos.js")
+
+
+def test_a_task_gets_the_files_it_names_whole_or_their_outline(tmp_path: Path):
+    aci = _project(tmp_path)
+    guard = LoopGuard(aci)
+    out = task_files("feat: ligar src/small.js a src/casca.js e src/nao_existe.js", guard)
+    assert TASK_FILES_HEADING in out
+    assert "export const a = 1;" in out and "src/small.js" in guard._preloaded
+    assert "src/casca.js (500 lines, outline" in out and "f59" in out
+    assert "src/casca.js" not in guard._preloaded  # an outline is not the file
+    assert "nao_existe" not in out
+
+
+# ------------------------------------------------------------ finding 82: a part left for later
+
+
+def test_the_spec_keeps_what_it_left_for_later_once():
+    st = StoryState(story_id="S-080", title="Destinos finais")
+    got = record_deferred(
+        st,
+        [{"title": "Finais feliz e triste", "why": "não cabe numa entrega"}],
+        ["S-080B: finais feliz e triste", "outros jogos de pet"],
+    )
+    assert [d["title"] for d in got] == ["Finais feliz e triste", "S-080B: finais feliz e triste"]
+    assert all(d["status"] == "proposed" for d in got)
+    got[0]["status"] = "unfolded"
+    again = record_deferred(st, [{"title": "finais  feliz e TRISTE"}], [])
+    assert len(again) == 2 and again[0]["status"] == "unfolded"  # decided: not asked again
+    assert record_deferred(StoryState(story_id="S-1", title="t"), [], ["outra coisa"]) == []
+
+
+def deferred_script(model: str, messages: list[Message], tools: Any) -> Any:
+    out = dry_run_script(model, messages, tools)
+    if role_of(messages) == "product" and isinstance(out, str) and '"acceptance"' in out:
+        data = json.loads(out)
+        data["deferred"] = [{"title": "Finais feliz e triste", "why": "não cabe numa entrega"}]
+        return json.dumps(data)
+    return out
+
+
+async def test_a_part_left_for_later_becomes_a_card_on_the_founders_yes(factory: Factory):
+    """tamagotchi S-080 (SP-025): the spec moved the endings, the core of the request, to
+    out_of_scope as "S-080B"; no card was filed and the delivery did not say."""
+    ctx = make_ctx(factory, deferred_script)
+    story = ProductOwnerAgent(ctx).add_item("Destinos finais por cuidado").story_id
+    MasterAgent(ctx).start_sprint([story])
+    await Scheduler(ctx).run()
+    st = load_state(ctx, story)
+    assert st.stage == Stage.AWAITING_FOUNDER and st.blocked_reason == "deferred"
+    msg = ctx.store.get_message(st.blocked_message_id)
+    assert "Finais feliz e triste" in msg.context and not msg.executive_audit()
+    assert [o.key for o in msg.options] == ["unfold", "inside", "drop"]
+    await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="unfold"))
+    st = load_state(ctx, story)
+    part = st.extra[DEFERRED_KEY][0]
+    assert part["status"] == "unfolded"
+    row = ctx.store.get_story(part["card"])
+    assert row["description"].startswith(f"Desdobramento de {story}")
+    assert row["depends_on"] == [story] and row["stage"] == Stage.BACKLOG
+    assert st.phase != "spec_review"  # on past the approved spec
+    await ctx.aclose()
+
+
+async def test_a_part_the_founder_keeps_inside_goes_back_to_the_spec(factory: Factory):
+    ctx = make_ctx(factory, deferred_script)
+    story = ProductOwnerAgent(ctx).add_item("Destinos finais por cuidado").story_id
+    MasterAgent(ctx).start_sprint([story])
+    await Scheduler(ctx).run()
+    msg = ctx.store.get_message(load_state(ctx, story).blocked_message_id)
+    await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="inside"))
+    st = load_state(ctx, story)
+    assert st.phase == "spec" and st.extra[DEFERRED_KEY][0]["status"] == "inside"
+    assert any("Finais feliz e triste" in n for n in st.founder_notes)
+    assert len(ctx.store.list_stories(ctx.slug)) == 1
+    await ctx.aclose()

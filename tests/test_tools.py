@@ -202,10 +202,14 @@ async def test_loop_nudges_once_and_reports_the_limit(factory: Factory):
 async def test_loop_prunes_old_tool_results_only_past_the_budget(
     factory: Factory, budget: int, pruned: bool
 ):
-    (factory.root / "app" / "big.py").write_text("\n".join(f"x{i} = {i}" for i in range(150)))
+    # four files: rounds paging one file in a row would not spend the budget (SP-025, 87)
+    for i in (1, 2, 3, 4):
+        (factory.root / "app" / f"big{i}.py").write_text(
+            "\n".join(f"x{n} = {n}" for n in range(150))
+        )
     script, _ = scripted_loop(
         [
-            [ToolCall(f"c{i}", "read_file", {"path": "app/big.py", "start": i, "lines": 140})]
+            [ToolCall(f"c{i}", "read_file", {"path": f"app/big{i}.py", "lines": 140})]
             for i in (1, 2, 3, 4)
         ]
     )
@@ -215,7 +219,7 @@ async def test_loop_prunes_old_tool_results_only_past_the_budget(
     messages = [Message("system", "s"), Message("user", "u")]
     await agent.tool_loop(messages, agent.explore_tools(), max_iterations=4, keep_tool_results=1)
     tools = [m for m in messages if m.role == "tool"]
-    assert tools[-1].content.startswith("app/big.py [")
+    assert tools[-1].content.startswith("app/big4.py [")
     assert all(t.content.startswith("[pruned]") == pruned for t in tools[:-1])
     await ctx.aclose()
 

@@ -44,8 +44,9 @@ async def test_a_streak_of_repeats_with_nothing_changed_stops_the_task(tmp_path:
     await read()
     await read()  # 1st repeat
     assert not guard.stuck
-    await aci.call("write_file", {"path": "app/other.py", "content": "x = 1\n"})
-    await read()  # the tree changed: a real read, and the streak starts over
+    aci._known.add("app/calc.py")
+    await aci.call("write_file", {"path": "app/calc.py", "content": "x = 1\n"})
+    await read()  # the file changed: a real read, and the streak starts over
     assert guard.streak == 0
     await read()
     await read()
@@ -231,8 +232,9 @@ async def test_a_task_cut_by_the_tool_call_limit_stays_pending(factory: Factory)
     reads = iter(range(1, 1000))
     ctx, sid, _ = run_story(
         factory,
-        # a different page each time: no repeat, the loop simply runs out of rounds
-        lambda msgs: [ToolCall("c", "read_file", {"path": "app/calc.py", "start": next(reads)})],
+        # a different lookup each time: no repeat, the loop simply runs out of rounds (another
+        # page of a file already whole in the history is answered from it now)
+        lambda msgs: [ToolCall("c", "search", {"pattern": f"name{next(reads)}"})],
     )
     await Scheduler(ctx).run(until_idle=True)
     state = load_state(ctx, sid)

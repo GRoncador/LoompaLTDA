@@ -24,13 +24,14 @@ Notes ride on the tool result instead of a new user turn: every provider accepts
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
 from loompa.aci import ACI
 from loompa.aci.tools import ToolResult
-from loompa.agents.toolbox import LOOKUP_TOOLS, PRUNED, RUN_TOOLS, WRITE_TOOLS
+from loompa.agents.toolbox import LOOKUP_TOOLS, RUN_TOOLS, WRITE_TOOLS
 from loompa.llm import Message
 
 REPEAT_PREFIX = "[repeated]"
@@ -75,6 +76,29 @@ WRITE_FAIL_HINT = {
 GENERIC_FAIL_HINT = (
     "[guidance] {tool} failed {n} times in a row: read the error again and change approach."
 )
+
+
+# `path [first-last of total]`, the header of every `read_file` result
+_WINDOW = re.compile(r"\[(\d+)-(\d+) of \d+\]\n")
+
+
+@dataclass
+class _Read:
+    """A `read_file` result: which lines of which content, and the message that holds it."""
+
+    sha: int
+    first: int
+    last: int
+    outline: bool
+    output: str
+    message: Message | None
+    at: int
+
+
+def intact(message: Message | None, output: str) -> bool:
+    """The whole result is still verbatim in the history: not pruned, not cut to the result
+    limit. Only then may a lookup be answered by pointing back at it."""
+    return message is not None and message.content.startswith(output)
 
 
 @dataclass
@@ -122,6 +146,97 @@ class LoopGuard:
         self._version_seen = self._version
         # re-reads of a lookup whose result was pruned, with nothing changed (per call key)
         self._rereads: Counter[str] = Counter()
+        self._reads: dict[str, list[_Read]] = {}  # read_file results, by file
+        # files whose whole text the prompt carries: path -> (content hash, where it is)
+        self._preloaded: dict[str, tuple[int, str]] = {}
+        self._pointed: Counter[str] = Counter()
+
+    def preload(self, path: str, where: str) -> str | None:
+        """Note that the prompt carries `path` whole, under `where`; a read of it is answered
+        with a pointer while the file is unchanged. Returns the text to put in the prompt (read
+        at the same moment as its hash), or None when it is not a readable file. The caller
+        must put that text whole in a message that is never pruned or cut."""
+        if self.aci is None:
+            return None
+        fp = self.aci.fingerprint(path)
+        if fp is None:
+            return None
+        rel, sha = fp
+        try:
+            raw = (self.aci.root / rel).read_bytes()
+        except OSError:
+            return None
+        if hash(raw) != sha:  # changed between the two reads: do not promise anything
+            return None
+        self._preloaded[rel] = (sha, where)
+        self.aci.mark_read(rel)  # its text is in the prompt: editing it needs no read first
+        return raw.decode("utf-8", errors="replace")
+
+    def _from_context(self, args: dict[str, Any]) -> ToolResult | None:
+        """A `read_file` whose lines are in the model's context, unchanged and whole: in the
+        prompt, or in an earlier result that is still verbatim in the history. Any write to
+        another file does not make it stale; a change to this file does."""
+        if self.aci is None:
+            return None
+        path = str(args.get("path") or "")
+        fp = self.aci.fingerprint(path)
+        if fp is None:
+            return None
+        rel, sha = fp
+        pre = self._preloaded.get(rel)
+        if pre is not None and pre[0] == sha:
+            self.aci.mark_read(rel)
+            self._pointed[rel] += 1
+            if self._pointed[rel] > 1:
+                self._count_repeat("read_file", args)
+            return ToolResult(
+                True,
+                f"{REPEAT_PREFIX} The whole current text of {rel} is already in your prompt, "
+                f"under {pre[1]}, and the file has not changed since. Use it: you may edit the "
+                "file without reading it again.",
+            )
+        try:
+            first, last, wants_outline = self.aci.read_window(
+                path, args.get("start") or 1, args.get("lines")
+            )
+        except Exception:  # noqa: BLE001 - a bad range is the tool's error to report
+            return None
+        for r in reversed(self._reads.get(rel, [])):
+            if (
+                r.sha == sha
+                and r.first <= first
+                and last <= r.last
+                and (r.outline or not wants_outline)
+                and intact(r.message, r.output)
+            ):
+                self.aci.mark_read(rel)
+                self._count_repeat("read_file", args)
+                ago = self.calls + 1 - r.at
+                return ToolResult(
+                    True,
+                    f"{REPEAT_PREFIX} Lines {first}-{last} of {rel} have not changed since you "
+                    f"read lines {r.first}-{r.last} {ago} call(s) ago, and that result is still "
+                    "above in your history, whole. Use it.",
+                )
+        return None
+
+    def _record_read(self, args: dict[str, Any], output: str, message: Message | None) -> None:
+        m = _WINDOW.search(output)
+        fp = self.aci.fingerprint(str(args.get("path") or "")) if self.aci is not None else None
+        if m is None or fp is None:
+            return
+        rel, sha = fp
+        self._reads.setdefault(rel, []).append(
+            _Read(
+                sha,
+                int(m.group(1)),
+                int(m.group(2)),
+                output.startswith("Outline of"),
+                output,
+                message,
+                self.calls,
+            )
+        )
 
     @property
     def _version(self) -> int:
@@ -134,6 +249,8 @@ class LoopGuard:
         write at all was stopped."""
         if name not in LOOKUP_TOOLS and name not in RUN_TOOLS:
             return None
+        if name == "read_file" and (hit := self._from_context(args)) is not None:
+            return hit
         if (
             name in LOOKUP_TOOLS
             and self.write_budget
@@ -152,7 +269,9 @@ class LoopGuard:
                 f"ago, so the result is the same:\n{prev.output[:2000]}\n"
                 "Change the code before running it again, or call `done`/`blocked`.",
             )
-        if prev.message is not None and not prev.message.content.startswith(PRUNED):
+        # a read was checked against the file's own content above; the tree version misses a
+        # change made outside the tools (a formatter, a test run)
+        if name != "read_file" and intact(prev.message, prev.output):
             self._count_repeat(name, args)
             return ToolResult(
                 True,
@@ -191,7 +310,10 @@ class LoopGuard:
 
     def summary(self, limit: int = 4) -> str:
         """The calls repeated most, for the diagnosis the next attempt reads."""
-        repeated = ", ".join(f"{call} (x{n})" for call, n in self.repeated.most_common(limit))
+        # a call made once is not a repetition (SP-025, finding 87: "read_file … (x1)")
+        repeated = ", ".join(
+            f"{call} (x{n})" for call, n in self.repeated.most_common(limit) if n > 1
+        )
         if self.exploring:
             lead = f"{self.reads_in_a_row} lookups in a row without writing anything"
             return f"{lead}; {repeated}" if repeated else lead
@@ -212,6 +334,8 @@ class LoopGuard:
             self._seen[call_key(name, args)] = _Seen(
                 self._version, result.output, message, self.calls
             )
+            if name == "read_file":
+                self._record_read(args, result.output, message)
         notes: list[str] = []
         if name in LOOKUP_TOOLS and self._rereads.get(call_key(name, args), 0) >= REREAD_LIMIT:
             notes.append(REREAD_NOTE.format(n=self._rereads[call_key(name, args)] + 1))

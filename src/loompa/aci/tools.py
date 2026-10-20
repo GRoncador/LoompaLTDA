@@ -354,6 +354,36 @@ class ACI:
     def _rel(self, p: Path) -> str:
         return str(p.relative_to(self.root))
 
+    def fingerprint(self, path: str) -> tuple[str, int] | None:
+        """The repository-relative path and a hash of a file's current text, or None when it is
+        not a readable file: a read answered from the history must be of the same content."""
+        try:
+            p = self._resolve(path)
+            if not p.is_file():
+                return None
+            return self._rel(p), hash(p.read_bytes())
+        except (ToolError, OSError):
+            return None
+
+    def read_window(
+        self, path: str, start: int = 1, lines: int | None = None
+    ) -> tuple[int, int, bool]:
+        """The lines `tool_read_file` would return for these arguments, as (first, last), and
+        whether the result starts with the file's outline."""
+        p = self._resolve(path)
+        total = len(p.read_text(encoding="utf-8", errors="replace").splitlines())
+        start = max(1, int(start))
+        big = lines is None and start == 1 and total > self.max_read_lines
+        if lines is None:
+            lines = HEAD_LINES if big else self.max_read_lines
+        lines = max(1, min(int(lines), self.max_read_lines))
+        return start, min(total, start + lines - 1), big
+
+    def mark_read(self, rel: str) -> None:
+        """The file's current text is in the model's context (in its prompt, or a result still
+        verbatim in the history): it may be edited without another read."""
+        self._known.add(rel)
+
     def _check_read(self, p: Path, path: str) -> None:
         if self.require_read and p.is_file() and self._rel(p) not in self._known:
             raise ToolError(

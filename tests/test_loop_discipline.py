@@ -61,7 +61,11 @@ async def test_a_repeated_read_points_back_to_the_history_until_something_change
     assert guard.before("read_file", args) is None
     msg.content = first.output
     await aci.call("write_file", {"path": "app/other.py", "content": "z = 1\n"})
-    assert guard.before("read_file", args) is None  # the tree changed
+    # another file changed: this one did not, and its result is still whole above (20/10)
+    assert guard.before("read_file", args) is not None
+    aci._known.add("app/calc.py")
+    await aci.call("write_file", {"path": "app/calc.py", "content": "z = 2\n"})
+    assert guard.before("read_file", args) is None  # the file itself changed
 
 
 def test_a_repeated_test_run_with_nothing_changed_is_not_run_again():

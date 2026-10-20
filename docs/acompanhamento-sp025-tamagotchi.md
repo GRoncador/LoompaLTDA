@@ -33,7 +33,7 @@ tier 1 GPT-6.1-sol, Architect MiMo-v2.6-pro. O Haiku saiu da configuração.
   `handoff["research_review"]` nunca era limpo). O Analyst gastou as 4 iterações relendo arquivos e
   rebaixou os próprios achados. Agora o pedido do fundador substitui a crítica. A 3ª versão fez 21
   buscas e saiu "mais forte que a anterior".
-- **[82 — alta, não corrigida]** A spec do S-080 dividiu o pedido em "S-080A" (registrar o histórico
+- **[82 — alta, corrigida 20/10]** A spec do S-080 dividiu o pedido em "S-080A" (registrar o histórico
   de cuidados) e "S-080B" (finais feliz e triste, a decisão que o fundador tomou no inbox) e mandou o
   S-080B para `out_of_scope`. **Nenhum card foi criado** e a entrega não avisou o fundador. O núcleo
   do pedido se perdeu em silêncio. Proposta: um corte da spec que tire do escopo uma parte do
@@ -54,7 +54,7 @@ tier 1 GPT-6.1-sol, Architect MiMo-v2.6-pro. O Haiku saiu da configuração.
 - **[86 — média, não corrigida]** A pergunta de escopo do brainstorm ("só retorno ou também abandono?")
   chega ao inbox solta, e o card começa sem a resposta. Deveria ir junto com o card (nota do
   fundador) ou segurar o card até a resposta.
-- **[87 — média, não corrigida]** A T5 do SF-024 bateu no teto de 49 chamadas lendo `read_file` em
+- **[87 — média, corrigida 20/10]** A T5 do SF-024 bateu no teto de 49 chamadas lendo `read_file` em
   janelas de 60–130 linhas (8 leituras de 120 linhas). A mensagem diz "Calls it kept repeating:
   read_file … (x1)", o que não descreve repetição nenhuma.
 - **[88 — média, não corrigida]** A T5 se recusou a mexer em 9 falhas dos testes **da própria
@@ -96,3 +96,29 @@ tier 1 GPT-6.1-sol, Architect MiMo-v2.6-pro. O Haiku saiu da configuração.
 `97bfb54` reescrita do fundador guarda as fontes · `513108c` pedido do fundador tira a crítica
 antiga · `72d6f85` juiz lê o começo de cada arquivo. Testes em `tests/test_research.py` e
 `tests/test_sp025.py`.
+
+## 6. Análise de custo e correções (20/10, depois do sprint)
+
+O S-080 custou US$ 2,57. Cerca de US$ 1,2 disso foi retrabalho: tentativas perdidas nos reinícios
+do painel (90), três rodadas do juiz que reprovava sem ver os testes (83) e duas tentativas da T4
+no tier 2. O Worker foi para o tier 1 porque o Architect marcou as tarefas 1, 2 e 3 como COMPLEX,
+e não por causa da história. Desde 15/10, o `src/casca.js` (1.920 linhas) foi lido 605 vezes, o
+`tests/helpers/falsos.js` 215 vezes, e o Analyst, o Architect e o UX abriram 44 histórias com
+`list_dir .`.
+
+Correções:
+- **Tiers:** a complexidade da história sobe o tier só fora da etapa DEV (`routing_complexity`).
+  Na DEV, todo agente (Worker, UX de história de desenho, Analyst no relatório) segue a sua tarefa.
+- **Contexto inicial:** todo laço com ferramentas de leitura recebe o contorno do repositório e os
+  arquivos de configuração inteiros. O Worker e o Architect recebem também os ajudantes de teste
+  inteiros (`agents/preload.py`), e cada tarefa recebe os arquivos que cita: inteiros se cabem,
+  senão o contorno.
+- **Releitura:** uma leitura cujo trecho já está no contexto é respondida com um ponteiro, mas só
+  enquanto o arquivo não mudou (hash do conteúdo) e o resultado anterior continua inteiro, sem poda
+  nem corte. Escrever em outro arquivo não invalida mais a leitura. Um arquivo que vai no prompt
+  entra inteiro ou fica de fora. Rodadas seguidas que só leem o mesmo arquivo não gastam o teto
+  (até +50%). "(x1)" saiu do diagnóstico (87).
+- **82:** a spec declara `deferred`, e uma linha do `out_of_scope` que cita uma fatia da própria
+  história também conta. Com a spec aprovada, o fundador decide no inbox: card no backlog
+  (dependendo desta história), fazer dentro, ou deixar de fora.
+- Card **SF-031** (dividir o `casca.js`) gravado pelo Product Owner.
