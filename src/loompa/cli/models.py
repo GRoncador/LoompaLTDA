@@ -245,8 +245,8 @@ def models_aa(
                 "modelo",
                 "esforço",
                 "nota",
-                "US$/mi (API 3:1)",
-                "pts/$ (API 3:1)",
+                "$/M tok (API 3:1)",
+                "nota/$ (API 3:1)",
                 "tok/s",
                 "onde é grátis" if tier == "tier3" else "",
             ):
