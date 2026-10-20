@@ -60,6 +60,8 @@ from loompa.engine.context import EngineContext
 from loompa.engine.phases import Phase, advance, goto, register
 from loompa.engine.state import TERMINAL, BlockedReason, Stage, StoryKind, StoryState
 from loompa.factory_kind import design_gate, profile
+from loompa.run_contract import ContractError, resolve
+from loompa.smoke import served
 
 DESIGN_KEY = "design"  # state.extra: the story's progress through the gate
 BASE_KEY = "design_base"  # state.extra: "asked" while this story's base proposal waits
@@ -353,6 +355,7 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     result = await ux.draw(
         state,
         n,
+        current=await _current_pictures(ctx, state),
         mode=str(d.get("mode") or "light"),
         answers=list(d.get("answers") or []),
         feedback=str(d.get("feedback") or ""),
@@ -407,6 +410,41 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     if not result["screens"]:
         raise RuntimeError("the UX Loompa drew no screen")
     return advance(state)
+
+
+CURRENT_DIR = "current"  # the product's page as built, photographed once per story
+
+
+async def _current_pictures(ctx: EngineContext, state: StoryState) -> list[Path]:
+    """The product's home page as it is built today, at both widths, photographed once per story
+    with the product's run contract. tamagotchi S-112 (SP-024): the UX read index.html and still
+    drew another game, with no shell and the buttons beside the screen, because it never saw the
+    page it was changing. Empty when the product has no page to open or no browser."""
+    folder = DesignPaths.of(ctx.root).story(state.story_id) / CURRENT_DIR
+    shots = [folder / "home.desktop.png", folder / "home.mobile.png"]
+    if all(p.is_file() for p in shots):
+        return shots
+    if ctx.dry_run:
+        return []
+    try:
+        run = resolve(ctx.root, ctx.config.quality.smoke_command)
+    except ContractError:
+        return []
+    if run is None or not run.opens:
+        return []
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        async with served(ctx.root, run.start, ready=run.ready) as app:
+            if not app.base:
+                return []
+            looks = await look_at([(app.base, folder / "home")], accessibility=False)
+    except Exception:  # noqa: BLE001 - a picture for the UX, never a reason to stop drawing
+        ctx.emit("design.current_skipped", story_id=state.story_id)
+        return []
+    found = [p for p in shots if p.is_file()] if looks else []
+    if found:
+        ctx.emit("design.current", story_id=state.story_id, pictures=len(found))
+    return found
 
 
 _PIECE_REF = re.compile(r"""src=["']((?:\.\./)*pieces/[^"']+)["']""")

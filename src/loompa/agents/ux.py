@@ -338,6 +338,7 @@ class UXAgent(LoompaAgent):
         *,
         mode: str,
         answers: list[str],
+        current: list[Path] | None = None,
         feedback: str = "",
         alternatives: bool = False,
         pieces: int = 4,
@@ -376,13 +377,21 @@ class UXAgent(LoompaAgent):
             + (f"## Review of the previous round (fix this)\n{feedback}\n\n" if feedback else "")
             + self.grounding(4000)
         )
+        now = self._pictures(current or [])
+        if now:
+            user += (
+                "\n\n## The product as it is built today\nThe last pictures show the product's "
+                "home page as it runs now, at computer then phone width. A screen the story "
+                "changes starts from that page: keep its frame, layout and controls where they "
+                "are, unless the spec or the founder changes them.\n"
+            )
         data = await self.ask_json_with_tools(
             SCREENS_SYSTEM.format(language=self.language, mode=how, max_pieces=pieces)
             + EXPLORE_HINT,
             user,
             self.explore_tools(),
             story=state,
-            images=self._pictures(reference_pictures(self.ctx.root, state.story_id)),
+            images=self._pictures(reference_pictures(self.ctx.root, state.story_id)) + now,
         )
         paths = DesignPaths.of(self.ctx.root)
         folder = paths.round(state.story_id, n)

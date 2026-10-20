@@ -53,3 +53,34 @@ def test_the_analyst_writes_a_revision_as_a_first_report():
     from loompa.agents.analyst import SYSTEM
 
     assert "no mention of the review, a previous round" in SYSTEM
+
+
+async def test_the_ux_gets_a_picture_of_the_product_as_built(tmp_path):
+    """S-112 (SP-024): the UX drew another game, never having seen the page it changed. The
+    home page is photographed once per story with the run contract, at both widths."""
+    import sys
+    from types import SimpleNamespace
+
+    import pytest
+
+    from loompa.engine.design_gate import _current_pictures
+    from loompa.smoke import find_chrome
+
+    if find_chrome() is None:
+        pytest.skip("no Chrome or Chromium here")
+    (tmp_path / "index.html").write_text("<!doctype html><title>t</title><h1>Jogo</h1>")
+    (tmp_path / "loompa.run.yaml").write_text(
+        f'interface: web\nstart: ["{sys.executable}", "-m", "http.server", "{{port}}"]\n'
+    )
+    events: list[str] = []
+    ctx = SimpleNamespace(
+        root=tmp_path,
+        dry_run=False,
+        config=SimpleNamespace(quality=SimpleNamespace(smoke_command=None)),
+        emit=lambda t, **kw: events.append(t),
+    )
+    state = SimpleNamespace(story_id="S-1")
+    shots = await _current_pictures(ctx, state)
+    assert [p.name for p in shots] == ["home.desktop.png", "home.mobile.png"]
+    assert events == ["design.current"]
+    assert await _current_pictures(ctx, state) == shots and events == ["design.current"]
