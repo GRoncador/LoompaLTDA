@@ -677,11 +677,13 @@ def suggest(
     house: dict[str, dict[str, dict[str, Any]]] | None = None,
     usage: dict[str, tuple[int, int, int, float, int]] | None = None,
     hub: bool = False,
+    observe: bool = True,
 ) -> dict[str, Any]:
     """Every profile's ranking from the cached AA list (no network). `house`: role -> OpenRouter
     id -> record (`house_roles_for`), shown next to the AA rating for the roles of each profile and
     never used to order it; `usage`: `token_costs`, which
-    prices the models the factory called enough at what their calls really cost."""
+    prices the models the factory called enough at what their calls really cost (`observe` off:
+    every model at its estimate, as if nothing had been measured)."""
     cached = load(cache_dir)
     entries = parse(cached.get("data") or [])
     if catalog is None:
@@ -692,7 +694,7 @@ def suggest(
         except (OSError, ValueError, KeyError, TypeError):
             catalog = []
     efforts = slot_efforts(config)
-    repriced = price_observed(entries, usage or {}, efforts)
+    repriced = price_observed(entries, usage or {} if observe else {}, efforts)
     mix_now, mix_source = house_mix(usage or {}, efforts), "factory"
     if not mix_now and hub:
         # a new factory: the other factories' mix before AA's 3:1 (`hub` off in tests)
@@ -810,4 +812,111 @@ async def weekly(ctx: Any) -> bool:
         )
     )
     ctx.emit("models.aa_changed", changed=len(lines))
+    return True
+
+
+MEASURED_KEY = "aa:measured"
+
+
+def _lists(result: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    return {f"{p['profile']}.{t}": p[t] for p in result["profiles"] for t in ("tier1", "tier2")}
+
+
+def measured_shifts(config: Any, mix: Any, usage: dict[str, Any]) -> list[dict[str, Any]]:
+    """The models in use whose place in a list moved (or that entered or left it) because the
+    ranking prices them at what their calls really cost here instead of at the estimate."""
+    real = _lists(suggest(config, mix=mix, usage=usage))
+    listed = _lists(suggest(config, mix=mix, usage=usage, observe=False))
+    in_use = set(slot_efforts(config))
+    out = []
+    for key, picks in real.items():
+        after = {x["name"]: (i, x) for i, x in enumerate(picks, 1)}
+        before = {x["name"]: (i, x) for i, x in enumerate(listed[key], 1)}
+        tier = key.split(".")[1]
+        for name in after.keys() | before.keys():
+            new, old = after.get(name), before.get(name)
+            pick = (new or old)[1]
+            if old and not new:
+                pick = {**pick, "observed": bool(real_pick(real, name))}
+            if pick.get("openrouter_id") not in in_use or (new and old and new[0] == old[0]):
+                continue
+            if not pick["observed"] and not (new and new[1]["observed"]):
+                continue  # moved only because a measured neighbour did
+            if tier == "tier1" and new and old:
+                continue  # tier 1 is ordered by rating: the price only lets a model in or out
+            profile = key.split(".")[0]
+            out.append(
+                {
+                    "profile": profile,
+                    "tier": tier,
+                    "name": name,
+                    "before": old[0] if old else None,
+                    "after": new[0] if new else None,
+                    "price": new[1]["price"] if new else None,
+                    "price_est": pick.get("price_est"),
+                }
+            )
+    return sorted(out, key=lambda r: (r["profile"], r["tier"], r["name"]))
+
+
+def real_pick(real: dict[str, list[dict[str, Any]]], name: str) -> dict[str, Any] | None:
+    """`name` as the measured ranking priced it in any list (None when it was not measured)."""
+    for picks in real.values():
+        for x in picks:
+            if x["name"] == name and x["observed"]:
+                return x
+    return None
+
+
+def _place(n: int | None) -> str:
+    return f"{n}º" if n else "fora da lista"
+
+
+def _usd_br(v: float | None) -> str:
+    return f"US$ {v:.2f}".replace(".", ",") if v is not None else "–"
+
+
+def notify_measured(ctx: Any) -> bool:
+    """At engine start: tell the founder when the real cost of a model in use moved it in the
+    ranking, once per change (information only, ADR-0011). True when a notice was sent."""
+    from loompa.comms import FounderMessage, MessageKind
+
+    usage = token_costs(ctx.store, ctx.slug)
+    if not usage or not load().get("data"):
+        return False
+    shifts = measured_shifts(ctx.config, work_mix(ctx.store, ctx.slug, ctx.config), usage)
+    now = [[r["profile"], r["tier"], r["name"], r["before"], r["after"]] for r in shifts]
+    before = ctx.store.get(MEASURED_KEY)
+    ctx.store.set(MEASURED_KEY, json.dumps(now))
+    if not shifts or (before and json.loads(before) == now):
+        return False
+    by_model: dict[str, list[dict[str, Any]]] = {}
+    for r in shifts:
+        by_model.setdefault(r["name"], []).append(r)
+    lines = []
+    for name, rows in sorted(by_model.items()):
+        priced = next((r for r in rows if r["price"] is not None), rows[0])
+        moves = "; ".join(
+            f"{PROFILE_LABEL.get(r['profile'], r['profile']).split(' (')[0]} "
+            f"{r['tier'].replace('tier', 'tier ')} {_place(r['before'])} → {_place(r['after'])}"
+            for r in rows
+        )
+        lines.append(
+            f"• {name}: custo real {_usd_br(priced['price'])}, estimado "
+            f"{_usd_br(priced['price_est'])} por milhão de tokens\n  {moves}"
+        )
+    ctx.inbox(
+        FounderMessage(
+            factory=ctx.slug,
+            kind=MessageKind.INFO,
+            sender="Master Loompa",
+            title="O custo real mudou a posição de modelos em uso",
+            context="Com o custo medido nas chamadas desta fábrica, estes modelos em uso mudaram "
+            "de posição na sugestão de modelos:\n" + "\n".join(lines),
+            impact="Nada mudou na fábrica. Veja a aba Sugestão de modelos nas Configurações e "
+            "troque o que quiser.",
+            allow_free_text=False,
+        )
+    )
+    ctx.emit("models.aa_measured", changed=len(lines))
     return True

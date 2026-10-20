@@ -1580,7 +1580,7 @@ function ModelsPanel({
                                       className={`rounded border px-1 ${info.house.flagged ? "border-amber-700/60 bg-amber-950/40 text-amber-300" : "border-line text-slate-300"}`}
                                       title={info.house.enough ? "Medido nesta fábrica; pesa na sugestão" : "Medido nesta fábrica; amostra pequena, ainda não pesa na sugestão"}
                                     >
-                                      na casa: {Math.round((info.house.done_rate ?? 0) * 100)}% de {info.house.tasks} tarefas
+                                      na casa: {Math.round((info.house.done_rate ?? 0) * 100)}% de {steps(info.house.tasks)} tarefas
                                       {info.house.flagged ? " ▼" : ""}
                                     </span>
                                   )}
@@ -1872,7 +1872,7 @@ const LEGEND: [string, string][] = [
   ["–", "sem custo real nem estimativa: ordena o preço da API"],
   ["( )", "preço da Artificial Analysis, 3 tokens de entrada para 1 de saída, sem cache"],
   ["*", "na nota: um benchmark não medido, substituído pelo Índice de Inteligência do modelo"],
-  ["°", "na casa: amostra pequena, menos de 8 etapas"],
+  ["*", "na casa: amostra pequena, menos de 8 etapas"],
   ["▼", "na casa: bem abaixo do melhor modelo deste papel (só consulta); em negrito, um bom resultado"],
   ["amarelo", "a coluna que ordena o tier: a nota nos tiers 1 e 3, nota/$ no tier 2"],
   ["—", "a fonte não informa"],
@@ -1894,6 +1894,10 @@ function AALegend() {
 const HOUSE_ROLE: Record<string, string> = { worker: "Programador", ux: "UX", architect: "Arquiteto", analyst: "Analista" };
 const HOUSE_STEP: Record<string, string> = { worker: "tarefas concluídas", ux: "rodadas de tela aprovadas", architect: "planos aprovados de primeira", analyst: "relatórios aprovados" };
 
+/** Steps a model did: a step two models shared counts for each by its share of the calls, so a
+ * model with only a share of one shows "<1", never a fraction like 0.1. */
+const steps = (n: number) => (n < 1 ? "<1" : String(Math.round(n)));
+
 /** The house record of each judged role of the profile, one line each (information only). */
 function HouseCell({ house }: { house?: AAPick["house"] }) {
   const rows = Object.entries(house ?? {}).filter(([, h]) => h.tasks > 0);
@@ -1902,11 +1906,11 @@ function HouseCell({ house }: { house?: AAPick["house"] }) {
     <span className="flex flex-col text-slate-500">
       {rows.map(([role, h]) => {
         const tiers = Object.entries(h.tiers ?? {}).map(([t, n]) => `${t.replace("tier", "tier ")}: ${n}`).join(", ");
-        const note = `${HOUSE_ROLE[role] ?? role}, ${HOUSE_STEP[role] ?? role}: ${Math.round((h.done_rate ?? 0) * 100)}% de ${h.tasks} etapas${tiers ? ` (${tiers})` : ""}${h.enough ? "" : "; amostra pequena"}${h.flagged ? "; bem abaixo do melhor deste papel" : ""}. Só consulta: não muda a ordem.`;
+        const note = `${HOUSE_ROLE[role] ?? role}, ${HOUSE_STEP[role] ?? role}: ${Math.round((h.done_rate ?? 0) * 100)}% de ${steps(h.tasks)} etapas${h.tasks % 1 ? " (etapas divididas com outros modelos contam pela parte das chamadas)" : ""}${tiers ? ` (${tiers})` : ""}${h.enough ? "" : "; * = amostra pequena"}${h.flagged ? "; bem abaixo do melhor deste papel" : ""}. Só consulta: não muda a ordem.`;
         const good = h.enough && !h.flagged;
         return (
           <span key={role} className={`whitespace-nowrap ${good ? "font-bold" : ""}`}>
-            <Tip text={note}>{Math.round((h.done_rate ?? 0) * 100)}% de {h.tasks}{h.enough ? "" : "°"}{h.flagged ? " ▼" : ""}</Tip>
+            <Tip text={note}>{Math.round((h.done_rate ?? 0) * 100)}% de {steps(h.tasks)}{h.enough ? "" : "*"}{h.flagged ? " ▼" : ""}</Tip>
           </span>
         );
       })}

@@ -258,6 +258,10 @@ class Hub:
 
                 await refresh_if_stale()
                 await aa_rank.weekly(rt.ctx)
+                try:
+                    aa_rank.notify_measured(rt.ctx)
+                except Exception:  # noqa: BLE001 - a notice never keeps the line from starting
+                    pass
             sched = Scheduler(rt.ctx)
             rt.scheduler = sched
             rt.ctx.emit("engine.started")
