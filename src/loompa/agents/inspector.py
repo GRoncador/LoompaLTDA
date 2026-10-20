@@ -655,7 +655,7 @@ class InspectorAgent(LoompaAgent):
     async def _judge(
         self, state: StoryState, wt: Worktree, checks: str = "", full_diff: str | None = None
     ) -> dict:
-        diff = self.ctx.worktrees.diff(wt, max_chars=16000)
+        diff = self.ctx.worktrees.diff(wt, max_chars=60000)
         if not diff.strip():
             return {
                 "verdict": "FAIL",

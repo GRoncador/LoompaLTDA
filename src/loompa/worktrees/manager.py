@@ -466,14 +466,14 @@ class WorktreeManager:
 
     def diff(self, wt: Worktree, *, max_chars: int = 20000) -> str:
         text = self.git("diff", f"{wt.base}...HEAD", cwd=wt.path, check=False)
-        return text if len(text) <= max_chars else text[:max_chars] + "\n… (diff truncado)"
+        return fit_diff(text, max_chars)
 
     def diff_working(self, wt: Worktree, *, max_chars: int = 20000) -> str:
         """Uncommitted changes (modified and new files) against HEAD — what a task produced
         before its commit. Intent-to-add makes untracked files show up with their content."""
         self.git("add", "-A", "-N", "--", ".", *self.JUNK, cwd=wt.path, check=False)
         text = self.git("diff", "HEAD", "--", ".", *self.JUNK, cwd=wt.path, check=False)
-        return text if len(text) <= max_chars else text[:max_chars] + "\n… (diff truncado)"
+        return fit_diff(text, max_chars)
 
     JUNK = (
         ":!**/__pycache__/**",
@@ -887,3 +887,24 @@ class WorktreeManager:
             text=True,
         ).stdout
         return "<<<<<<<" in out or "changed in both" in out
+
+
+def fit_diff(text: str, max_chars: int) -> str:
+    """A diff over `max_chars` keeps the head of every file, each one's share of the room, not
+    only the first files: tamagotchi S-080's judge never saw the tests at the end of a 661-line
+    test file and failed the same criterion on every round, the senior tier included."""
+    if len(text) <= max_chars:
+        return text
+    files = re.split(r"(?m)^(?=diff --git )", text)
+    files = [f for f in files if f]
+    room, left = {}, max_chars
+    pending = sorted(range(len(files)), key=lambda i: len(files[i]))
+    while pending:
+        share = left // len(pending)
+        i = pending.pop(0)
+        room[i] = min(len(files[i]), share)
+        left -= room[i]
+    return "".join(
+        f if room[i] >= len(f) else f[: room[i]] + "\n… (arquivo cortado)\n"
+        for i, f in enumerate(files)
+    )
