@@ -268,3 +268,16 @@ def test_the_spec_writer_is_the_analyst_in_an_older_database(tmp_path):
     assert [a["name"] for a in s.list_agents()] == ["Analyst Loompa"]
     assert [r["key"] for r in s.usage_by("agent", "f")] == ["Analyst Loompa"]
     assert sorted(r["key"] for r in s.usage_by("role", "f")) == ["analyst", "product"]
+
+
+def test_story_activity_says_whose_model_the_card_shows():
+    """SP-016: the Architect amending a plan in DEV showed under the Worker's last model."""
+    s = Store(":memory:")
+    s.upsert_story({"id": "S-001", "factory": "f", "title": "x", "stage": "DEV"})
+    s.emit("f", "llm.call", story_id="S-001", agent="Worker Loompa", model="w/flash", tier="tier2")
+    a = s.story_activity("S-001")
+    assert (a["model"], a["model_agent"], a["tier"]) == ("w/flash", "Worker Loompa", "tier2")
+    # the Architect's call is still streaming: it is the current one
+    s.emit("f", "llm.progress", story_id="S-001", agent="Architect Loompa", model="a/pro", tokens=900)
+    a = s.story_activity("S-001")
+    assert (a["model"], a["model_agent"]) == ("a/pro", "Architect Loompa") and "tier" not in a

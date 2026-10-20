@@ -63,6 +63,7 @@ export interface StoryActivity {
   last_target?: string | null;
   detail?: string | null; // what the Loompa says it is doing, in its own words
   model?: string | null; // the model the last call on this story used
+  model_agent?: string | null; // whose call that was: a model is shown only on its own Loompa
   tier?: string | null; // and its tier: a COMPLEX task runs on tier 1 in a tier-2 story
   thinking?: number | null; // tokens a streamed call has written so far
   stage?: string | null; // the stage the clock below counts in

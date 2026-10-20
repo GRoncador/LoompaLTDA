@@ -1095,16 +1095,20 @@ class Store:
             p = json.loads(said[0]["payload_json"] or "{}")
             if p.get("state") in ("WORKING", "TESTING") and p.get("detail"):
                 out["detail"] = str(p["detail"])
-        # the model actually used last on this story: the tier is a choice, this is the answer
+        # the model actually used last on this story: the tier is a choice, this is the answer.
+        # A call still streaming counts, and the card says whose model it is: while the
+        # Architect amended a plan in DEV, the card showed the Worker's last finished call
+        # ("(T2) Programador", tamagotchi SP-016, 13/10)
         used = self._q(
-            "SELECT payload_json FROM events WHERE story_id = ? AND type = 'llm.call' "
-            "ORDER BY id DESC LIMIT 1",
+            "SELECT type, agent, payload_json FROM events WHERE story_id = ? "
+            "AND type IN ('llm.call', 'llm.progress') ORDER BY id DESC LIMIT 1",
             (story_id,),
         )
         if used:
             call = json.loads(used[0]["payload_json"] or "{}")
             if call.get("model"):
                 out["model"] = str(call["model"])
+                out["model_agent"] = used[0]["agent"] or ""
             # a COMPLEX task runs on tier 1 while the story stays on tier 2: the card showed
             # "(T2)" over SB-011's tier-1 Worker (SP-023)
             if call.get("tier"):

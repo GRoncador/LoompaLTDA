@@ -446,7 +446,7 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
             <span className="flex-1" />
             {stalled ? (
               <span className="shrink-0 rounded bg-red-900/60 px-1 text-red-200" title="Nenhum sinal da fábrica há muito tempo: o Ops foi avisado"><Icon name="pause" className="h-3 w-3" /></span>
-            ) : agent && !parked ? <Avatar agent={agent} tier={activity?.tier ?? s.current_tier} model={activity?.model} /> : null}
+            ) : agent && !parked ? <Avatar agent={agent} tier={ownCall(agent, activity) ? activity?.tier ?? s.current_tier : s.current_tier} model={ownCall(agent, activity) ? activity?.model : null} /> : null}
           </div>
         )}
       </button>
@@ -522,6 +522,12 @@ function holder(agents: Agent[], s: StoryCard, activity: StoryActivity | null): 
   // the row's detail is about this card only when the row is
   const mine = base.story_id === s.id; // the row's model and detail are about this card only when the row is
   return { ...base, state: "WORKING", story_id: s.id, detail: mine ? base.detail : "", model: mine ? base.model : "" } as Agent;
+}
+
+/** The last model call on the card is this Loompa's: another one's model on its avatar read as
+ * the wrong Loompa at work (SP-016, the Architect amending a plan under "(T2) Programador"). */
+function ownCall(agent: Agent, activity?: StoryActivity | null): boolean {
+  return !activity?.model_agent || activity.model_agent === agent.name;
 }
 
 /** The newer of the server's snapshot and what live events said since. */

@@ -234,7 +234,11 @@ function advance(base: StoryActivity | undefined, e: LoompaEvent): StoryActivity
   } else if (e.type === "tool.call") {
     Object.assign(next, { calls: (next.calls ?? 0) + 1, last_tool: String(p.tool ?? ""), last_target: String(p.path ?? p.query ?? "") || null });
   }
-  if (e.type === "llm.call" && p.model) next.model = String(p.model);
+  if ((e.type === "llm.call" || e.type === "llm.progress") && p.model) {
+    // a streaming call is the current one: the card follows whoever makes it (SP-016)
+    if ((e.agent ?? "") !== (next.model_agent ?? "")) next.tier = null;
+    Object.assign(next, { model: String(p.model), model_agent: e.agent ?? "" });
+  }
   if (e.type === "llm.call" && p.tier) next.tier = String(p.tier);
   next.thinking = e.type === "llm.progress" ? Number(p.tokens ?? 0) : null;
   return next;
