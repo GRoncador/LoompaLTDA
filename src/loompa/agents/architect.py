@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from loompa.agents.base import EXPLORE_HINT, AgentResult, LoompaAgent, repo_outline
+from loompa.agents.revision import Revision, founder_guidance
 from loompa.callers import callers_of_plan
 from loompa.comms.executive import clip
 from loompa.dependencies import delivered_brief
@@ -803,24 +804,17 @@ class ArchitectAgent(LoompaAgent):
             )
         else:
             bug_note = ""
-        user = (
-            f"# Story {state.story_id}: {state.title}\n\n## Spec\n{fit_sections(spec, 16000, SPEC_FOR_REVIEW)}\n\n"
-            + approved_html(self.ctx.root, state.story_id, 10_000)
-            + (
-                "## Guidance from the founder (follow it)\n"
-                + "\n".join(f"- {n}" for n in state.founder_notes)
-                + "\n\n"
-                if state.founder_notes
-                else ""
-            )
-            + (
-                "## What the plan review sent back (fix these before anything else)\n"
-                + state.handoff["plan_review"]
-                + "\n\n"
-                if state.handoff.get("plan_review")
-                else ""
-            )
-            + (
+        sent_back = (
+            "## What the plan review sent back (fix these before anything else)\n"
+            + state.handoff["plan_review"]
+            + "\n\n"
+            if state.handoff.get("plan_review")
+            else ""
+        )
+        # what a round changes goes last, after what stays the same: the provider's prompt cache
+        # holds the longest equal prefix, and the critique used to sit right after the spec
+        changing = (
+            (
                 "## Files already opened for this story (by the founder or a plan review; they "
                 "stay allowed, list them in `files` where a task needs them)\n"
                 + "\n".join(f"- {g}" for g in state.extra[GRANTED_KEY])
@@ -828,6 +822,8 @@ class ArchitectAgent(LoompaAgent):
                 if state.extra.get(GRANTED_KEY)
                 else ""
             )
+            + founder_guidance(state)
+            + sent_back
             + (
                 "## Earlier failures (filtered)\n"
                 + "\n".join(state.failure_history[-2:])
@@ -836,6 +832,10 @@ class ArchitectAgent(LoompaAgent):
                 if state.failure_history
                 else ""
             )
+        )
+        user = (
+            f"# Story {state.story_id}: {state.title}\n\n## Spec\n{fit_sections(spec, 16000, SPEC_FOR_REVIEW)}\n\n"
+            + approved_html(self.ctx.root, state.story_id, 10_000)
             + delivered_brief(self.ctx.store, state.story_id)
             + self._waiting_cards(state)
             + (
@@ -844,8 +844,12 @@ class ArchitectAgent(LoompaAgent):
                 else ""
             )
             + bug_note
-            + f"## Repository outline\n{outline}\n\n{self.grounding(4000)}\n\n{precedents}"
+            + f"## Repository outline\n{outline}\n\n{self.grounding(4000)}\n\n{precedents}\n\n"
+            + changing
         )
+        # a plan sent back by its checks, its review or a wait on shared files continues the round
+        # that wrote it; a re-plan after failures in DEV starts over on a tree that moved on
+        revise = sent_back and not state.extra.get(REPLANNED_KEY)
         # A SIMPLE story gets the short form (ADR-0028): same `files`, `tasks` and traceability —
         # everything the engine reads — without the alternatives, impact, rollback, constitution
         # table and ADR proposal that a one-file change has nothing to put in. A story that failed
@@ -870,6 +874,7 @@ class ArchitectAgent(LoompaAgent):
             task="architect.plan",
             # the re-plan of an escalated story is part of its tier-1 attempt (ADR-0016 §5)
             tier_override="tier1" if state.current_tier == "tier1" else None,
+            revision=Revision("plan", founder_guidance(state) + sent_back if revise else ""),
         )
         blocker = str(data.get("blocker") or "").strip()
         if blocker and blocker.lower() not in NONE_WORDS and not state.extra.get(BOUNCED_KEY):

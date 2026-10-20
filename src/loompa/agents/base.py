@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from loompa.agents import revision as revision_mod
 from loompa.agents.loopguard import REPEAT_PREFIX, LoopGuard
+from loompa.agents.revision import Revision
 from loompa.agents.toolbox import (
     EXPLORE_TOOLS,
     RESTRICTED_KINDS,
@@ -385,7 +387,7 @@ class LoompaAgent:
             from loompa.agents.preload import repository_context
 
             extra = repository_context(self.role, messages[0].content, guard)
-            if extra:
+            if extra and extra not in messages[0].content:  # a continued round has it already
                 first = messages[0]
                 messages[0] = Message("system", first.content + extra, cache=first.cache)
         browses = (
@@ -398,7 +400,7 @@ class LoompaAgent:
                 return await self._tool_loop(messages, toolbox, **kw)
             async with self._web() as web:
                 toolbox.mcp = web
-                if messages and messages[0].role == "system":
+                if messages and messages[0].role == "system" and WEB_NOTE not in messages[0].content:
                     messages[0] = Message("system", messages[0].content + WEB_NOTE)
                 try:
                     return await self._tool_loop(messages, toolbox, **kw)
@@ -674,10 +676,12 @@ class LoompaAgent:
         task: str | None = None,
         tier_override: str | None = None,
         images: list[str] | None = None,
+        revision: Revision | None = None,
     ) -> dict[str, Any]:
         """Like `ask_json`, but the model may use `toolbox` first. Falls back to the one-shot
         call when there is nothing to offer or `schedule.agent_tool_iterations` is 0. `task`
-        and `tier_override` work as in `ask_json`."""
+        and `tier_override` work as in `ask_json`. With `revision`, the round is kept and a
+        correction (`revision.note`) continues it instead of starting over (`agents/revision.py`)."""
         rounds = (
             max_iterations
             if max_iterations is not None
@@ -694,7 +698,26 @@ class LoompaAgent:
                 reasoning_effort=reasoning_effort,
                 images=images,
             )
-        messages = [Message("system", system), Message("user", user, images=list(images or []))]
+        keep = revision is not None and story is not None and toolbox.aci is not None
+        saved = (
+            revision_mod.resumable(
+                self.ctx.root, story.story_id, revision.key, system, has_images=bool(images)
+            )
+            if keep and revision.note.strip()
+            else None
+        )
+        if saved is not None:
+            messages = revision_mod.continue_with(saved, revision.note)
+            rounds = min(rounds, revision_mod.ITERATIONS)
+            self.ctx.emit(
+                "round.continued",
+                story_id=story.story_id,
+                agent=self.name,
+                step=revision.key,
+                round=int(saved.get("rounds") or 0) + 1,
+            )
+        else:
+            messages = [Message("system", system), Message("user", user, images=list(images or []))]
         loop = await self.tool_loop(
             messages,
             toolbox,
@@ -707,6 +730,16 @@ class LoompaAgent:
             task=task,
             tier_override=tier_override,
         )
+        if keep and loop.text:
+            revision_mod.save(
+                self.ctx.root,
+                story.story_id,
+                revision.key,
+                # the out-of-budget prompt would forbid the reads a correction may need
+                [*(m for m in messages if m.content != FINAL_JSON), Message("assistant", loop.text)],
+                rounds=int(saved.get("rounds") or 0) + 1 if saved is not None else 0,
+                files_root=toolbox.aci.root,
+            )
         try:
             return _as_dict(extract_json(loop.text))
         except ValueError:

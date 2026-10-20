@@ -48,7 +48,7 @@ from loompa.agents.architect import (
 )
 from loompa.agents.base import AgentResult
 from loompa.agents.inspector import test_origin
-from loompa.agents.product import DEFERRED_KEY
+from loompa.agents.product import DEFERRED_KEY, SPEC_FEEDBACK
 from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY, CRITERIA_REVIEW_KEY
 from loompa.agents.worker import FOUNDER_CHANGES, later_tests, unfinished
 from loompa.backlog import OUTCOME_KEY, TRIAGE_KEY
@@ -654,7 +654,10 @@ async def node_spec(ctx: EngineContext, state: StoryState) -> StoryState:
             options=res.blocked_options,
             resume="spec",
         )
-    state.handoff.pop("spec_check", None)  # read by the spec just written
+    # every critique the spec just written read: kept, a later rewrite got the old one again as
+    # "fix these first" (tamagotchi SF-030, SP-026: the spec review's from three rounds before)
+    for read in SPEC_FEEDBACK:
+        state.handoff.pop(read, None)
     if bad := records_in_criteria(state.acceptance):
         # ADR-0037 §5, tamagotchi S-094: ten criteria asked to create two decision documents
         # and to change no test, and the plan gate could only refuse the tasks that followed

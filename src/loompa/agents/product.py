@@ -13,6 +13,7 @@ import re
 from typing import Any
 
 from loompa.agents.base import EXPLORE_HINT, AgentResult, LoompaAgent
+from loompa.agents.revision import Revision, founder_guidance
 from loompa.dependencies import delivered_brief
 from loompa.design.approved import cited_screens_brief, story_text
 from loompa.engine.state import StoryState
@@ -96,6 +97,23 @@ SLICE_WORDS = re.compile(
 )
 
 
+# what sends a spec back, in the order it is read: each is consumed by the spec written next
+SPEC_FEEDBACK: dict[str, str] = {
+    "spec_check": "The factory's checks refused these criteria (fix this first)",
+    "plan": "The Architect could not plan this spec (fix this first)",
+    "compliance_review": "Compliance review of personal data (fix these before anything else)",
+    "spec_review": "Review feedback from the Product Owner (fix these before anything else)",
+}
+
+
+def spec_feedback(state: StoryState) -> str:
+    return "".join(
+        f"## {heading}\n{state.handoff[key]}\n\n"
+        for key, heading in SPEC_FEEDBACK.items()
+        if state.handoff.get(key)
+    )
+
+
 def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -> list[dict]:
     """Keep what the spec left for later in the story, each part once, as `proposed` until the
     founder decides. Declared parts come first; an out-of-scope line naming a slice of this story
@@ -173,55 +191,26 @@ class ProductAgent(LoompaAgent):
             f"{state.title}\n{state.description}",
             kinds=("constitution", "adr", "learning", "spec", "doc"),
         )
+        # what stays the same from round to round first, what a round changes last: a provider's
+        # prompt cache holds the longest equal prefix, and the critique used to sit in the middle
+        changing = founder_guidance(state) + spec_feedback(state)
         user = (
             f"# Story {state.story_id}: {state.title}\n\n{state.description or '(no further description)'}\n\n"
             + request_block(state.extra)
-            + (
-                "## Guidance from the founder (follow it)\n"
-                + "\n".join(f"- {n}" for n in state.founder_notes)
-                + "\n\n"
-                if state.founder_notes
-                else ""
-            )
-            + (
-                "## Review feedback from the Product Owner (fix these before anything else)\n"
-                + state.handoff["spec_review"]
-                + "\n\n"
-                if state.handoff.get("spec_review")
-                else ""
-            )
-            + (
-                "## Compliance review of personal data (fix these before anything else)\n"
-                + state.handoff["compliance_review"]
-                + "\n\n"
-                if state.handoff.get("compliance_review")
-                else ""
-            )
             + self._study(state)
-            + (
-                "## The factory's checks refused these criteria (fix this first)\n"
-                + state.handoff["spec_check"]
-                + "\n\n"
-                if state.handoff.get("spec_check")
-                else ""
-            )
-            + (
-                "## The Architect could not plan this spec (fix this first)\n"
-                + state.handoff["plan"]
-                + "\n\n"
-                if state.handoff.get("plan")
-                else ""
-            )
             + self._builds_on(state)
             + cited_screens_brief(self.ctx.root, state.story_id, story_text(state))
             + delivered_brief(self.ctx.store, state.story_id)
-            + f"{self.grounding(4000)}\n\n{precedents}"
+            + f"{self.grounding(4000)}\n\n{precedents}\n\n"
+            + changing
         )
         data = await self.ask_json_with_tools(
             SYSTEM.format(language=self.language) + EXPLORE_HINT,
             user,
             self.explore_tools(),
             story=state,
+            # a spec sent back continues the round that wrote it (agents/revision.py)
+            revision=Revision("spec", changing if spec_feedback(state) else ""),
         )
         if data.get("needs_decision") and not state.founder_notes:
             self.set_state("BLOCKED", state, detail="decisão de produto pendente")
