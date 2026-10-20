@@ -2910,6 +2910,9 @@ def apply_founder_answer(
             state.note(guidance or "Founder pediu mais aprofundamento na pesquisa.")
             state.research_review_rounds = 0  # the new report gets its own review rounds
             state.extra.pop(FIRST_REPORT_KEY, None)
+            # the founder's words replace the last review's: tamagotchi SR-008 got the old
+            # critique as "fix these first" and a third of the lookups, and demoted its findings
+            state.handoff.pop("research_review", None)
             goto(state, "research")
         elif state.kind == StoryKind.DESIGN:
             state.note(guidance or "Founder pediu ajustes no design.")

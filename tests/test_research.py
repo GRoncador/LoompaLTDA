@@ -333,6 +333,47 @@ async def test_more_depth_keeps_the_sources_the_first_round_verified(factory: Fa
     await ctx.aclose()
 
 
+async def test_more_depth_drops_the_last_reviews_critique(factory: Factory):
+    """tamagotchi SR-008: the founder's request for depth went out with the old review's critique
+    as "fix these first" and a third of the lookups, and the report demoted its own findings."""
+    prompts: list[str] = []
+    reviews = {"n": 0}
+
+    def po(model: str, messages: list[Message]) -> Any:
+        reviews["n"] += 1
+        approved = reviews["n"] != 1
+        return json.dumps(
+            {
+                "approved": approved,
+                "unsupported": [] if approved else ["B parece mais rápido"],
+                "missing": [],
+                "notes": "",
+            }
+        )
+
+    ctx = with_web(
+        make_ctx(
+            factory,
+            scripted(
+                {
+                    "master": classify_as_research,
+                    "analyst": searching_analyst(report(), prompts),
+                    "product_owner": po,
+                }
+            ),
+        )
+    )
+    sid = await story_of(ctx)
+    msg = ctx.store.get_message(load_state(ctx, sid).blocked_message_id)
+    await Scheduler(ctx).aanswer(
+        msg.id, FounderAnswer(option_key="changes", text="Compare também o custo de suporte")
+    )
+    await Scheduler(ctx).run()
+    asked = [p for p in prompts if "Compare também o custo de suporte" in p]
+    assert asked and "Review feedback" not in asked[0]
+    await ctx.aclose()
+
+
 async def test_an_ambiguous_request_asks_the_founder_first(factory: Factory):
     calls = {"n": 0}
 
