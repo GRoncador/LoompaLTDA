@@ -276,3 +276,17 @@ async def test_a_second_refusal_after_the_widened_run_also_goes_to_the_architect
         if e["type"] == "story.blocked" and e["payload"].get("reason") == "question"
     ]
     await ctx.aclose()
+
+
+async def test_each_task_and_plan_records_the_models_that_ran_it(factory: Factory):
+    """The house record (Founder, 20/10): a task and a plan say which models answered their
+    calls, at which tier, instead of being guessed from a time window."""
+    ctx = make_ctx(factory, lambda model, messages, tools: dry_run_script(model, messages, tools))
+    seed_story(ctx, "Somar em centavos")
+    await Scheduler(ctx).run()
+    events = ctx.store.events_since(0, limit=10_000)
+    tasks = [e["payload"] for e in events if e["type"] == "worker.task"]
+    assert tasks and all(t["calls"] and t["calls"][0]["tier"] for t in tasks)
+    plans = [e["payload"] for e in events if e["type"] == "step.outcome"]
+    assert any(p["step"] == "plan" and p["role"] == "architect" and p["calls"] for p in plans)
+    await ctx.aclose()

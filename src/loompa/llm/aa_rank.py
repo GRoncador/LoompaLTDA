@@ -72,6 +72,13 @@ PROFILES: dict[str, dict[str, float]] = {
 # in the last 30 days (`work_mix`), this default without data (contas: Worker and Inspector ~78% of
 # the cost). Not the intelligence index alone: that is AA's mix, heavier on knowledge and science.
 DEFAULT_MIX = {"engineering": 0.65, "strategy": 0.30, "routine": 0.05}
+# The judged roles whose house record each profile shows (information, never the order)
+HOUSE_ROLES_OF: dict[str, tuple[str, ...]] = {
+    "engineering": ("worker", "ux"),
+    "strategy": ("architect", "analyst"),
+    "routine": (),
+    "general": ("worker", "ux", "architect", "analyst"),
+}
 PROFILE_LABEL = {
     "strategy": "Estratégia & Produto (Master, Architect, Spec, PO, Analyst)",
     "engineering": "Engenharia (Worker, Inspector)",
@@ -538,11 +545,12 @@ def suggest(
     catalog: list[dict[str, Any]] | None = None,
     *,
     mix: dict[str, float] | None = None,
-    house: dict[str, dict[str, Any]] | None = None,
+    house: dict[str, dict[str, dict[str, Any]]] | None = None,
     usage: dict[str, tuple[int, int, int, float]] | None = None,
 ) -> dict[str, Any]:
-    """Every profile's ranking from the cached AA list (no network). `house`: the Worker's record
-    by OpenRouter id (plan 9.5), shown next to the AA rating; `usage`: `token_costs`, which
+    """Every profile's ranking from the cached AA list (no network). `house`: role -> OpenRouter
+    id -> record (`house_roles_for`), shown next to the AA rating for the roles of each profile and
+    never used to order it; `usage`: `token_costs`, which
     prices the models the factory called enough at what their calls really cost."""
     cached = load(cache_dir)
     entries = parse(cached.get("data") or [])
@@ -557,11 +565,12 @@ def suggest(
     free = free_offers(entries, catalog)
     route = routes(entries, catalog)
     known = {e.aa_id for e in entries} | {e.base for e in entries}
-    by_aa: dict[str, dict[str, Any]] = {}
-    for oid, record in (house or {}).items():
-        aid = aa_id_of(oid, known)
-        if aid:
-            by_aa[aid] = {**record, "openrouter_id": oid}
+    by_aa: dict[str, dict[str, dict[str, Any]]] = {}
+    for role, records in (house or {}).items():
+        for oid, record in records.items():
+            aid = aa_id_of(oid, known)
+            if aid:
+                by_aa.setdefault(aid, {})[role] = {**record, "openrouter_id": oid}
     base_of = {e.aa_id: e.base for e in entries}
     ceiling = config.models.tier1_ceiling
     floor = config.models.tier2_floor
@@ -579,7 +588,9 @@ def suggest(
                 if key == "tier3" and pick.get("free_at"):
                     oid = pick["free_at"][0].removeprefix("OpenRouter (").removesuffix(")")
                 pick["openrouter_id"] = oid
-                pick["house"] = by_aa.get(pick["aa_id"]) or by_aa.get(base)
+                record = by_aa.get(pick["aa_id"]) or by_aa.get(base) or {}
+                roles = HOUSE_ROLES_OF.get(prof["profile"], ())
+                pick["house"] = {r: record[r] for r in roles if r in record} or None
     return {
         "fetched_at": cached.get("fetched_at"),
         "entries": len(entries),

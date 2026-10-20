@@ -668,8 +668,8 @@ def build_proposal(
     today: date,
     house: Mapping[str, dict[str, Any]] | None = None,
 ) -> Proposal:
-    """`house`: the Worker's record per model id (plan 9.5). A flagged model, measured on enough
-    tasks and clearly below the best one, goes to the end of its tier; every row shows its record."""
+    """`house`: the Worker's record per model id (plan 9.5), shown on every row; information
+    only, it never changes the order (Founder, 20/10)."""
     house = house or {}
     # three clusters: composite scores per cluster; one cluster: the intelligence index alone
     composite = config.models.clusters_enabled
@@ -681,10 +681,7 @@ def build_proposal(
     if not configured:
         raise CatalogError("esta fábrica não usa a OpenRouter em nenhum tier")
 
-    def house_last(ms: list[CatalogModel]) -> list[CatalogModel]:
-        return sorted(ms, key=lambda m: bool((house.get(m.id) or {}).get("flagged")))  # stable
-
-    picked = {"tier1": house_last(ranking.tier1), "tier2": house_last(ranking.tier2)}
+    picked = {"tier1": list(ranking.tier1), "tier2": list(ranking.tier2)}
     tiers: dict[str, list[ModelCandidate]] = {}
     summary: dict[str, list[dict[str, Any]]] = {}
     for tier, current in config.models.tiers.items():

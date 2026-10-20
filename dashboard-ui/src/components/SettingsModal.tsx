@@ -1760,6 +1760,28 @@ function Measured({ real, estimate, digits, calls }: { real: number | null | und
   );
 }
 
+const HOUSE_ROLE: Record<string, string> = { worker: "Programador", ux: "UX", architect: "Arquiteto", analyst: "Analista" };
+const HOUSE_STEP: Record<string, string> = { worker: "tarefas concluídas", ux: "rodadas de tela aprovadas", architect: "planos aprovados de primeira", analyst: "relatórios aprovados" };
+
+/** The house record of each judged role of the profile, one line each (information only). */
+function HouseCell({ house }: { house?: AAPick["house"] }) {
+  const rows = Object.entries(house ?? {}).filter(([, h]) => h.tasks > 0);
+  if (rows.length === 0) return <>—</>;
+  return (
+    <span className="flex flex-col">
+      {rows.map(([role, h]) => {
+        const tiers = Object.entries(h.tiers ?? {}).map(([t, n]) => `${t.replace("tier", "tier ")}: ${n}`).join(", ");
+        return (
+          <span key={role} className={`whitespace-nowrap ${h.flagged ? "text-amber-300" : ""}`}
+            title={`${HOUSE_STEP[role] ?? role}: ${Math.round((h.done_rate ?? 0) * 100)}% de ${h.tasks} etapas${tiers ? ` (${tiers})` : ""}${h.enough ? "" : "; amostra pequena"}${h.flagged ? "; bem abaixo do melhor deste papel" : ""}. Só consulta: não muda a ordem.`}>
+            {HOUSE_ROLE[role] ?? role} {Math.round((h.done_rate ?? 0) * 100)}% de {h.tasks}{h.enough ? "" : "*"}{h.flagged ? " ▼" : ""}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 /** One tier of the Artificial Analysis ranking (ADR-0025): the same table in the popup of a slot and
  *  in the Benchmark tab. `onUse` adds the "usar" column (the popup only). */
 function AATable({ picks, onUse }: { picks: AAPick[]; onUse?: (p: AAPick) => void }) {
@@ -1772,7 +1794,7 @@ function AATable({ picks, onUse }: { picks: AAPick[]; onUse?: (p: AAPick) => voi
             <th className="py-1 pr-2">#</th><th className="pr-2">modelo</th><th className="pr-2">esforço</th><th className="pr-2">nota</th>
             <th className="pr-2" title="Custo real nesta fábrica por milhão de tokens; entre parênteses, a estimativa da Artificial Analysis">US$/mi</th><th className="pr-2" title="Pontos de nota por dólar: real nesta fábrica; entre parênteses, na estimativa">pts/$</th>
             <th className="pr-2" title="Velocidade de saída medida pela Artificial Analysis (mediana, tokens por segundo); — quando ela não informa">tok/s</th>
-            <th className="pr-2">na casa (Programador)</th><th className="pr-2">rota OpenRouter</th>{onUse && <th />}
+            <th className="pr-2" title="Só consulta, não muda a ordem: em quantas etapas julgadas cada papel acertou com este modelo nesta fábrica (tarefa concluída, plano aprovado, tela aprovada, relatório aprovado). Uma etapa feita por dois modelos conta para cada um na proporção das chamadas.">na casa</th><th className="pr-2">rota OpenRouter</th>{onUse && <th />}
           </tr>
         </thead>
         <tbody>
@@ -1785,9 +1807,7 @@ function AATable({ picks, onUse }: { picks: AAPick[]; onUse?: (p: AAPick) => voi
               <td className="pr-2 font-mono text-slate-300"><Measured real={p.observed ? p.price : null} estimate={p.price_aa} digits={2} calls={p.observed_calls} /></td>
               <td className="pr-2 font-mono text-emerald-300"><Measured real={p.observed ? p.value : null} estimate={p.value_aa} digits={0} calls={p.observed_calls} /></td>
               <td className="pr-2 font-mono text-slate-300">{p.speed ? Math.round(p.speed) : "—"}</td>
-              <td className={`pr-2 ${p.house?.flagged ? "text-amber-300" : "text-slate-300"}`}>
-                {p.house && p.house.tasks > 0 ? `${Math.round((p.house.done_rate ?? 0) * 100)}% de ${p.house.tasks}${p.house.enough ? "" : " (amostra pequena)"}` : "—"}
-              </td>
+              <td className="pr-2 text-slate-300"><HouseCell house={p.house} /></td>
               <td className="pr-2 font-mono text-[10px] text-slate-400">{p.openrouter_id ?? "configure à mão"}</td>
               {onUse && (
                 <td className="text-right">

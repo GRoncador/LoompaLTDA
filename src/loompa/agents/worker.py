@@ -441,6 +441,7 @@ class WorkerAgent(LoompaAgent):
         in the trace. The origin says who put it in the checklist (Fase 8.1). The caller sets
         `outcome` on the dict it gets (finished, unfinished, blocked)."""
         origin = origin or task_origin(state, number)
+        self.ctx.take_calls(state.story_id, role="worker")  # earlier calls are not this task's
         self.ctx.emit(
             "worker.task_started",
             story_id=state.story_id,
@@ -1171,6 +1172,7 @@ class WorkerAgent(LoompaAgent):
             prompt_ab=prompt_arm or None,  # the prompt experiment's arm (ADR-0035)
             cost_usd=round(story_spent(self.ctx, state.story_id) - spent_before, 6),
             raised=loop.raised or None,
+            calls=self.ctx.take_calls(state.story_id, role="worker"),
         )
         if loop.ended_by == "done":
             return AgentResult(ok=True, summary=str(loop.args.get("summary", ""))[:3000])

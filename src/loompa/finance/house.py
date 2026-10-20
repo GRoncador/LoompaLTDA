@@ -1,22 +1,20 @@
 """The house score (plan 9.5): what this factory measured with each model in each role.
 
 Beside the external index (Artificial Analysis), the factory's own record: calls, cost, answers cut
-at the output limit, and for the Worker the tasks it ran and how they ended. A Worker task carries
-no model, so it is tied to the model that did most of its calls: the usage rows of the same story
-and role inside the task's window (tasks of one story run one after the other). Calls on a maker's
-own API count under the OpenRouter id of the same model (the identity table of plan 9.3), so one
-model is one row whatever the route.
+at the output limit, and every judged step with how it ended: a Worker task (done or not), a plan
+(passed its review), a design round (the founder approved it) and a research report (passed its
+review). Each step records the calls each model answered in it (`calls`, Founder 20/10), so a step
+two models shared, at different tiers, credits each with its share of the calls. Worker tasks from
+before that record are tied to the model that did most of the calls in the task's window. Calls on
+a maker's own API count under the OpenRouter id of the same model (plan 9.3).
 
-With enough tasks (`MIN_TASKS`) the score weighs on the model suggestion: a model that finished
-clearly fewer tasks than the best measured one goes to the end of its tier and is flagged. Before
-that it is only shown. The AA scale stays untouched, so the tier-1 ceiling and the tier-2 floor
-keep their meaning.
+The record is information only: it never changes the order of a ranking (Founder, 20/10).
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -24,6 +22,7 @@ from loompa.config.schema import LoompaConfig
 from loompa.store import Store
 
 MIN_TASKS = 8
+HOUSE_ROLES = ("worker", "ux", "architect", "analyst")  # the roles whose steps have a verdict
 # A model below this share of the best measured done rate is the house's "worse" (flagged).
 FLAG_SHARE = 0.8
 DONE = ("done", "salvaged")
@@ -36,11 +35,12 @@ class HouseScore:
     calls: int = 0
     cost_usd: float = 0.0
     cut: int = 0  # answers cut at the output limit
-    tasks: int = 0
-    done: int = 0
-    tool_calls: int = 0
+    tasks: float = 0.0  # steps, each split between its models by their share of its calls
+    done: float = 0.0
+    tool_calls: float = 0.0
     seconds: float = 0.0
     flagged: bool = False
+    tiers: dict[str, float] = field(default_factory=dict)  # the steps' share run at each tier
 
     @property
     def done_rate(self) -> float | None:
@@ -57,6 +57,9 @@ class HouseScore:
     def as_dict(self) -> dict[str, Any]:
         return {
             **asdict(self),
+            "tasks": round(self.tasks, 1),
+            "done": round(self.done, 1),
+            "tiers": {k: round(v, 1) for k, v in sorted(self.tiers.items())},
             "done_rate": self.done_rate,
             "enough": self.enough,
             "cost_per_done": self.cost_per_done,
@@ -106,12 +109,35 @@ def house_scores(
         for e in events
         if e["type"] == "worker.salvaged"
     }
+
+    def credit(role: str, calls: list[dict[str, Any]], ok: bool, tools: int, secs: float) -> None:
+        total = sum(int(c.get("calls") or 0) for c in calls)
+        for c in calls:
+            share = int(c.get("calls") or 0) / total if total else 0.0
+            provider, _, model = str(c.get("model") or "").partition("/")
+            s = score(role, _openrouter_id(config, provider, model))
+            s.tasks += share
+            s.done += share * ok
+            s.tool_calls += share * tools
+            s.seconds += share * secs
+            tier = str(c.get("tier") or "")
+            s.tiers[tier] = s.tiers.get(tier, 0.0) + share
+
     for e in events:
+        p = e.get("payload") or {}
+        if e["type"] == "step.outcome" and p.get("calls"):
+            credit(str(p.get("role") or p.get("step")), p["calls"], bool(p.get("ok")), 0, 0.0)
+            continue
         if e["type"] != "worker.task" or not e["story_id"]:
             continue
-        p = e.get("payload") or {}
+        ended = "salvaged" if (e["story_id"], p.get("task")) in salvaged else p.get("ended_by")
+        tools, secs = int(p.get("tool_calls") or 0), float(p.get("duration_s") or 0)
+        if p.get("calls"):
+            credit("worker", p["calls"], ended in DONE, tools, secs)
+            continue
+        # before 20/10 a task did not say what it ran on: the model with most calls in its window
         finished = _ts(e["created_at"])
-        began = finished - timedelta(seconds=float(p.get("duration_s") or 0) + 1)
+        began = finished - timedelta(seconds=secs + 1)
         inside = [
             r for r in by_story.get(e["story_id"], []) if began <= _ts(r["created_at"]) <= finished
         ]
@@ -122,19 +148,24 @@ def house_scores(
             weight[model_of[r["id"]]] += 1
         s = score("worker", max(weight, key=lambda m: (weight[m], m)))
         s.tasks += 1
-        ended = "salvaged" if (e["story_id"], p.get("task")) in salvaged else p.get("ended_by")
         s.done += ended in DONE
-        s.tool_calls += int(p.get("tool_calls") or 0)
-        s.seconds += float(p.get("duration_s") or 0)
+        s.tool_calls += tools
+        s.seconds += secs
+        tier = str(inside[-1].get("tier") or "")
+        s.tiers[tier] = s.tiers.get(tier, 0.0) + 1
     return _finish(list(scores.values()))
 
 
 def _finish(scores: list[HouseScore]) -> list[HouseScore]:
-    """Flag the clearly worse Worker models (enough tasks, below FLAG_SHARE of the best) and sort."""
-    workers = [s for s in scores if s.role == "worker" and s.enough]
-    best = max((s.done_rate or 0.0 for s in workers), default=0.0)
+    """Flag, per role, the clearly worse models (enough steps, below FLAG_SHARE of the best done
+    rate measured in that role): shown to the founder, never used to order a ranking."""
+    for role in {s.role for s in scores}:
+        measured = [s for s in scores if s.role == role and s.enough]
+        best = max((s.done_rate or 0.0 for s in measured), default=0.0)
+        for s in scores:
+            if s.role == role:
+                s.flagged = s in measured and best > 0 and (s.done_rate or 0.0) < FLAG_SHARE * best
     for s in scores:
-        s.flagged = s in workers and best > 0 and (s.done_rate or 0.0) < FLAG_SHARE * best
         s.cost_usd = round(s.cost_usd, 6)
     return sorted(scores, key=lambda s: (s.role, -s.calls, s.model))
 
@@ -167,10 +198,20 @@ def hub_house_scores(days: int = 30) -> list[HouseScore]:
             m = merged.setdefault((h.role, h.model), HouseScore(role=h.role, model=h.model))
             for name in ("calls", "cost_usd", "cut", "tasks", "done", "tool_calls", "seconds"):
                 setattr(m, name, getattr(m, name) + getattr(h, name))
+            for tier, share in h.tiers.items():
+                m.tiers[tier] = m.tiers.get(tier, 0.0) + share
     return _finish(list(merged.values()))
 
 
 def worker_house(scores: list[HouseScore]) -> dict[str, dict[str, Any]]:
-    """The Worker's record by model id: what the model suggestion reads (the role that does most
-    of the work and the one whose tasks have an outcome)."""
-    return {s.model: s.as_dict() for s in scores if s.role == "worker"}
+    """The Worker's record by model id."""
+    return house_by_role(scores).get("worker", {})
+
+
+def house_by_role(scores: list[HouseScore]) -> dict[str, dict[str, dict[str, Any]]]:
+    """Role -> model id -> record, for the roles whose steps have a verdict and were measured."""
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    for s in scores:
+        if s.role in HOUSE_ROLES and s.tasks:
+            out.setdefault(s.role, {})[s.model] = s.as_dict()
+    return out

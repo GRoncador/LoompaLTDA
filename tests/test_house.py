@@ -77,7 +77,8 @@ def test_each_task_counts_for_the_model_that_did_most_of_its_calls_on_any_route(
     assert worker_house(list(scores.values()))["z-ai/glm-5.3-flash"]["cost_per_done"] == 0.1
 
 
-def test_a_flagged_model_goes_to_the_end_of_its_tier_without_touching_the_scale():
+def test_a_flagged_model_is_shown_but_keeps_its_place():
+    """The Founder, 20/10: the house record is information only, never the order."""
     from datetime import date
 
     from loompa.config.schema import ModelCandidate
@@ -106,9 +107,8 @@ def test_a_flagged_model_goes_to_the_end_of_its_tier_without_touching_the_scale(
     plain = build_proposal(cfg, models, Policy(tier1_ceiling=5), date(2026, 10, 3))
     weighed = build_proposal(cfg, models, Policy(tier1_ceiling=5), date(2026, 10, 3), house=house)
     assert [m["id"] for m in plain.summary["tier2"]] == ["a/strong", "b/weak", "c/third"]
-    assert [m["id"] for m in weighed.summary["tier2"]] == ["b/weak", "c/third", "a/strong"]
-    assert [c["model"] for c in weighed.tiers["tier2"]] == ["b/weak", "c/third", "a/strong"]
-    strong = weighed.summary["tier2"][-1]
+    assert [m["id"] for m in weighed.summary["tier2"]] == ["a/strong", "b/weak", "c/third"]
+    strong = weighed.summary["tier2"][0]
     assert strong["house"]["flagged"] and strong["score"] == plain.summary["tier2"][0]["score"]
 
 
@@ -155,3 +155,47 @@ def test_house_for_falls_back_to_the_factory_alone_without_a_hub():
         call(store, f"S-{i:03}", "openrouter", "z-ai/glm-5.3-flash")
         task(store, f"S-{i:03}", 1, "done")
     assert house_for(store, "f", default_config())["z-ai/glm-5.3-flash"]["tasks"] == MIN_TASKS
+
+
+def test_a_step_two_models_shared_credits_each_with_its_share_of_the_calls():
+    """The Founder, 20/10: a task that fell from one model to another at a higher tier is not all
+    the first one's; a plan, a design round and a report are judged steps too."""
+    from loompa.finance.house import house_by_role
+
+    store = Store(":memory:")
+    store.emit(
+        "f",
+        "worker.task",
+        story_id="S-1",
+        task=1,
+        ended_by="done",
+        tool_calls=10,
+        duration_s=60,
+        calls=[
+            {"model": "openrouter/a/one", "tier": "tier2", "calls": 3},
+            {"model": "openrouter/b/two", "tier": "tier1", "calls": 1},
+        ],
+    )
+    store.emit(
+        "f",
+        "step.outcome",
+        story_id="S-1",
+        step="design",
+        role="ux",
+        ok=False,
+        calls=[{"model": "openrouter/a/one", "tier": "tier2", "calls": 5}],
+    )
+    store.emit(
+        "f",
+        "step.outcome",
+        story_id="S-1",
+        step="design",
+        role="ux",
+        ok=True,
+        calls=[{"model": "openrouter/a/one", "tier": "tier2", "calls": 4}],
+    )
+    roles = house_by_role(house_scores(store, "f", default_config()))
+    one, two = roles["worker"]["a/one"], roles["worker"]["b/two"]
+    assert (one["tasks"], one["done"], one["tiers"]) == (0.8, 0.8, {"tier2": 0.8})
+    assert (two["tasks"], two["tiers"]) == (0.2, {"tier1": 0.2})
+    assert roles["ux"]["a/one"]["tasks"] == 2 and roles["ux"]["a/one"]["done_rate"] == 0.5

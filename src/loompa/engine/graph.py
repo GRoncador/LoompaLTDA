@@ -1060,8 +1060,13 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
     _promote_from_plan(ctx, state, report.signals)
     state.handoff.pop("plan_review", None)  # consumed by the re-plan that just passed
     if not _plan_needs_review(state, report):
+        calls = ctx.take_calls(state.story_id, role="architect")
+        ctx.step_outcome(state, "plan", "architect", True, calls)
         return advance(state)
     review = await ProductOwnerAgent(ctx).review_plan(state, report.problems)
+    ctx.step_outcome(
+        state, "plan", "architect", review.ok, ctx.take_calls(state.story_id, role="architect")
+    )
     if not review.ok and state.plan_review_rounds < 2:
         state.hand_off(review.summary, phase="plan_review")
         ctx.emit("plan.rejected", story_id=state.story_id, issues=review.summary[:500])
@@ -2289,6 +2294,13 @@ async def node_report(ctx: EngineContext, state: StoryState) -> StoryState:
     return advance(state)
 
 
+def _analyst_calls(ctx: EngineContext, state: StoryState) -> list[dict]:
+    """The report's calls: the Analyst's, or Metrics' for an analytics story."""
+    return ctx.take_calls(state.story_id, agent="Analyst") or ctx.take_calls(
+        state.story_id, agent="Metrics"
+    )
+
+
 FIRST_REPORT_KEY = "research_first"  # the report the first review refused, with its flags
 
 
@@ -2326,6 +2338,7 @@ async def node_research_review(ctx: EngineContext, state: StoryState) -> StorySt
         }
         state.hand_off(_research_feedback(review), phase="research_review")
         ctx.emit("research.rejected", story_id=state.story_id, issues=review.summary[:500])
+        ctx.step_outcome(state, "research", "analyst", False, _analyst_calls(ctx, state))
         return goto(state, "research")
     first = state.extra.pop(FIRST_REPORT_KEY, None)
     if not review.ok and isinstance(first, dict) and flagged > int(first.get("flagged") or 0):
@@ -2348,6 +2361,7 @@ async def node_research_review(ctx: EngineContext, state: StoryState) -> StorySt
     else:
         report.pop("review_concerns", None)
     ctx.emit("research.approved", story_id=state.story_id, rounds=state.research_review_rounds)
+    ctx.step_outcome(state, "research", "analyst", review.ok, _analyst_calls(ctx, state))
     await KaizenAgent(ctx).capture(state)  # follow-ups become cards the founder decides on
     author = (MetricsAgent if "analytics" in state.markers else AnalystAgent).display
     story = ctx.store.get_story(state.story_id) or {}

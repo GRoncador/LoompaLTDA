@@ -46,6 +46,11 @@ class EngineContext:
     _mcp: McpHub | None = field(default=None, repr=False)
     # `ask_analyst` calls per story (or per tool loop outside a story): two at most
     analyst_asks: dict[str, int] = field(default_factory=dict, repr=False)
+    # Answered calls per story, by (role, agent, provider/model, tier), until a step takes its own:
+    # what each task or round really ran on, for the house record (Founder, 20/10)
+    step_calls: dict[str, dict[tuple[str, str, str, str], int]] = field(
+        default_factory=dict, repr=False
+    )
 
     @property
     def mcp(self) -> McpHub:
@@ -181,6 +186,11 @@ class EngineContext:
             log.exception("could not report the missing credit of %s", provider)
 
     def _on_llm_call(self, role: str, agent: str, routed: Any) -> None:
+        if routed.story_id:
+            c = routed.candidate
+            key = (role, agent, f"{c.provider}/{c.model}", routed.tier)
+            calls = self.step_calls.setdefault(routed.story_id, {})
+            calls[key] = calls.get(key, 0) + 1
         self._watch_aliases(role, agent, routed)
         self._credit_back(routed.candidate.provider)
         resp = routed.response
@@ -202,6 +212,29 @@ class EngineContext:
             **({"cuts": routed.cuts} if routed.cuts else {}),
             **({"served_by": resp.served_by} if resp.served_by else {}),
         )
+
+    def take_calls(
+        self, story_id: str, *, role: str = "", agent: str = ""
+    ) -> list[dict[str, Any]]:
+        """The calls of `story_id` made by `role` (or an agent whose name starts with `agent`)
+        since the last take, per model and tier; they are taken, so the next step starts at 0."""
+        calls = self.step_calls.get(story_id) or {}
+        out: dict[tuple[str, str], int] = {}
+        for key in list(calls):
+            r, a, model, tier = key
+            if (role and r != role) or (agent and not a.startswith(agent)):
+                continue
+            out[(model, tier)] = out.get((model, tier), 0) + calls.pop(key)
+        return [{"model": m, "tier": t, "calls": n} for (m, t), n in sorted(out.items())]
+
+    def step_outcome(
+        self, state: Any, step: str, role: str, ok: bool, calls: list[dict[str, Any]]
+    ) -> None:
+        """One judged step (a plan, a design round, a report) and the models that made it."""
+        if calls:
+            self.emit(
+                "step.outcome", story_id=state.story_id, step=step, role=role, ok=ok, calls=calls
+            )
 
     def _on_model_gone(self, candidate: Any, detail: str) -> None:
         from loompa.models_sync import ModelWatch

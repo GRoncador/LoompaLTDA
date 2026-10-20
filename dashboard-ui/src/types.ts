@@ -555,7 +555,8 @@ export interface AAPick {
   aa_id: string; name: string; creator: string; effort_tag: string; effort: string; score: number;
   coverage: number; filled?: string[]; price: number | null; price_aa?: number | null; observed?: boolean; observed_calls?: number; value_aa?: number | null; value?: number | null; speed?: number | null; ttft?: number | null;
   free_at: string[]; openrouter_id?: string | null;
-  house?: { tasks: number; done_rate: number | null; enough: boolean; flagged: boolean } | null;
+  /** role -> its house record: information only, never the order (Founder, 20/10) */
+  house?: Record<string, { tasks: number; done_rate: number | null; enough: boolean; flagged: boolean; tiers?: Record<string, number> }> | null;
 }
 export interface AAProfile {
   profile: string; label: string; weights: Record<string, number>; mix: Record<string, number>;

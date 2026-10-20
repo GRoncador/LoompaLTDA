@@ -208,11 +208,11 @@ def models_aa(
     from loompa.store import Store
 
     db = f.paths.state_db
-    from loompa.models_sync import house_for
+    from loompa.models_sync import house_roles_for
 
     store = Store(db) if db.is_file() else None
     mix = aa_rank.work_mix(store, f.slug, f.config) if store else None
-    house = house_for(store, f.slug, f.config) if store else {}
+    house = house_roles_for(store, f.slug, f.config) if store else {}
     usage = aa_rank.token_costs(store, f.slug) if store else None
     result = aa_rank.suggest(f.config, mix=mix, house=house, usage=usage)
     if not result["entries"]:

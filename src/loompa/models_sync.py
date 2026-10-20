@@ -76,12 +76,19 @@ def plan(
 
 
 def house_for(store: Any, factory: str, config: LoompaConfig) -> dict[str, dict[str, Any]]:
-    """The Worker's house record for the suggestion, over every factory of the hub (04/10); this
-    factory's own when the hub has none. Empty when nothing was measured."""
-    from loompa.finance.house import house_scores, hub_house_scores, worker_house
+    """The Worker's house record (see `house_roles_for`)."""
+    return house_roles_for(store, factory, config).get("worker", {})
+
+
+def house_roles_for(
+    store: Any, factory: str, config: LoompaConfig
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Each judged role's house record, over every factory of the hub (04/10); this factory's own
+    when the hub has none. Empty when nothing was measured."""
+    from loompa.finance.house import house_by_role, house_scores, hub_house_scores
 
     try:
-        return worker_house(hub_house_scores()) or worker_house(
+        return house_by_role(hub_house_scores()) or house_by_role(
             house_scores(store, factory, config)
         )
     except Exception:  # noqa: BLE001 - the suggestion stands on the external index alone

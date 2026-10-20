@@ -704,6 +704,13 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
 # ----------------------------------------------------------------------- the answers
 
 
+def _judged_round(ctx: EngineContext, state: StoryState, approved: bool) -> None:
+    """The founder's verdict on a round, for the UX's house record (its calls since the last)."""
+    if hasattr(ctx, "take_calls"):  # the answer's state logic also runs on a bare context
+        calls = ctx.take_calls(state.story_id, role="ux")
+        ctx.step_outcome(state, "design", "ux", approved, calls)
+
+
 def apply_design_answer(
     ctx: EngineContext,
     state: StoryState,
@@ -751,10 +758,12 @@ def apply_design_answer(
             _align_later(state, text)
         d["approved"] = n
         ctx.emit("design.approved", story_id=state.story_id, round=n, alternative=alt)
+        _judged_round(ctx, state, True)
         goto(state, state.next_phase("design_review") or "plan")
         return
     # every adjustment the founder asked still holds: replaced round by round, round 3 of
     # SF-003 forgot round 2's "the buttons are not greyed" and drew them greyed again (14/10)
+    _judged_round(ctx, state, False)
     if text or guidance:
         _align_later(state, text or guidance)
     asked = [*(d.get("adjustments") or []), f"Round {n}: {text or guidance}"]

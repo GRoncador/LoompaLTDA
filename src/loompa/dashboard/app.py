@@ -1401,10 +1401,10 @@ def create_app(
         weekly cache. The factory's work mix weighs the single cluster; the house record and an
         OpenRouter id are shown next to each pick (help to fill a slot, never a filter)."""
         from loompa.llm import aa_rank
-        from loompa.models_sync import house_for
+        from loompa.models_sync import house_roles_for
 
         ctx = hub.get(slug).ctx
-        house = house_for(ctx.store, ctx.slug, ctx.config)  # every factory of the hub
+        house = house_roles_for(ctx.store, ctx.slug, ctx.config)  # every factory of the hub
         tool = ctx.config.tools.artificial_analysis
         return {
             **aa_rank.suggest(
