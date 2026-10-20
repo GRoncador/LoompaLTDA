@@ -191,10 +191,9 @@ class LoopGuard:
                 self._count_repeat("read_file", args)
             return ToolResult(
                 True,
-                f"{REPEAT_PREFIX} Not read again: nobody has changed {rel} since your prompt "
-                f"was built, so its whole current text is the one under {pre[1]}. Reading it "
-                "again would return exactly the same text. Use it; you may edit the file "
-                "without reading it again.",
+                f"{REPEAT_PREFIX} The whole current text of {rel} is already in your prompt, "
+                f"under {pre[1]}, and the file has not changed since. Use it: you may edit the "
+                "file without reading it again.",
             )
         try:
             first, last, wants_outline = self.aci.read_window(
@@ -215,10 +214,9 @@ class LoopGuard:
                 ago = self.calls + 1 - r.at
                 return ToolResult(
                     True,
-                    f"{REPEAT_PREFIX} Not read again: nobody has changed {rel} since you read "
-                    f"lines {r.first}-{r.last} {ago} call(s) ago, and that result is still above "
-                    f"in your history, whole. Reading lines {first}-{last} again would return "
-                    "exactly the same text. Use it.",
+                    f"{REPEAT_PREFIX} Lines {first}-{last} of {rel} have not changed since you "
+                    f"read lines {r.first}-{r.last} {ago} call(s) ago, and that result is still "
+                    "above in your history, whole. Use it.",
                 )
         return None
 
@@ -277,9 +275,8 @@ class LoopGuard:
             self._count_repeat(name, args)
             return ToolResult(
                 True,
-                f"{REPEAT_PREFIX} Not run again: you made this exact lookup {ago} call(s) ago and "
-                "nothing changed since, so it would return exactly the same result, which is "
-                "still above in your history, whole. Use it.",
+                f"{REPEAT_PREFIX} You made this exact lookup {ago} call(s) ago and nothing changed "
+                "since: the full result is still above in your history. Use it.",
             )
         # The earlier result was pruned from the history: reading again is fair, once or twice.
         # Past that it is the loop of contas Sprint 2 (S-045 T3: 40 rounds, no write, the same

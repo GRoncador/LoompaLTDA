@@ -78,7 +78,7 @@ async def test_a_window_inside_an_earlier_whole_read_points_back_at_it(tmp_path:
     guard = LoopGuard(aci)
     await _read(guard, aci, {"path": "a.py"})
     out, _ = await _read(guard, aci, {"path": "a.py", "start": 10, "lines": 5})
-    assert out.startswith(REPEAT_PREFIX) and "Reading lines 10-14 again would return exactly the same text" in out
+    assert out.startswith(REPEAT_PREFIX) and "Lines 10-14 of a.py" in out
 
 
 async def test_a_write_to_another_file_does_not_make_a_read_stale(tmp_path: Path):
