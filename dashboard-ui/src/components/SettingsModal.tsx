@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { AAPick, AASuggestion, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
+import type { AAPick, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
 import { KindPicker } from "./KindPicker";
 import { Modal } from "./Modal";
 import { PROVIDER_NAMES, ProviderBadge, ProviderIcon, cleanModelName, cleanModelId } from "./ProviderIcon";
@@ -113,8 +113,8 @@ function FactoryPanel({ s, onSave }: { s: Settings; onSave: (p: SettingsPatch) =
  * picture, so they never share a list with the text models: the cluster stands beside the general
  * one and beside the three split ones alike. */
 const IMAGE_SLOTS = [
-  { key: "draft", label: "Rascunho", sublabel: "Explorar barato", rankedBy: "ELO por dólar", badgeColor: "text-cyan-300 border-cyan-800/60 bg-cyan-950/40" },
   { key: "final", label: "Final", sublabel: "A peça aprovada", rankedBy: "melhor ELO até o teto por imagem", badgeColor: "text-amber-300 border-amber-800/60 bg-amber-950/40" },
+  { key: "draft", label: "Rascunho", sublabel: "Explorar barato", rankedBy: "ELO por dólar", badgeColor: "text-cyan-300 border-cyan-800/60 bg-cyan-950/40" },
 ] as const;
 type ImageSlot = (typeof IMAGE_SLOTS)[number]["key"];
 const MAX_MODELS_PER_SLOT = 4;
@@ -203,7 +203,7 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
               <div className="space-y-1 rounded border border-brand/40 bg-panel p-1.5">
                 <div className="text-[10px] text-slate-400">Sugestão · {slot.rankedBy}{slot.key === "final" ? ` (US$ ${ceiling.toFixed(2)})` : ""}</div>
                 {sug?.note && <p className="text-[10px] text-amber-300">{sug.note}</p>}
-                <ImagePicksTable picks={picks.slice(0, 5)} onUse={(p) => { add(slot.key, p.id, true); setOpen(null); }} />
+                <ImagePicksTable picks={picks.slice(0, 5)} sortBy={slot.key === "final" ? "elo" : "value"} onUse={(p) => { add(slot.key, p.id, true); setOpen(null); }} />
               </div>
             )}
           </div>
@@ -274,21 +274,7 @@ function VisionSlot({ slug, vision, setVision }: { slug: string; vision: Candida
         <div className="space-y-1 rounded border border-brand/40 bg-panel p-1.5">
           <div className="text-[10px] text-slate-400">Sugestão · {sug?.basis === "bench" ? "bancada de visão da fábrica" : "índice geral da Artificial Analysis por preço"}</div>
           {sug?.note && <p className="text-[10px] text-amber-300">{sug.note}</p>}
-          {!sug || sug.picks.length === 0 ? <p className="text-[10px] text-slate-500">Sem modelos com preço e nota: atualize as listas na aba Benchmark de modelos.</p> : (
-            <table className="w-full text-[11px]">
-              <thead className="text-slate-500"><tr><th className="text-left font-normal">modelo</th><th className="font-normal">US$/mi entrada · saída</th><th className="font-normal">{sug.basis === "bench" ? "acertos" : "índice AA"}</th><th /></tr></thead>
-              <tbody>
-                {sug.picks.slice(0, 6).map((m) => (
-                  <tr key={m.openrouter_id} className="border-t border-line/40">
-                    <td className="py-0.5 text-slate-300" title={m.openrouter_id}>{m.name}</td>
-                    <td className="text-center tabular-nums">{m.price_in.toFixed(2)} · {m.price_out != null ? m.price_out.toFixed(2) : "—"}</td>
-                    <td className="text-center tabular-nums">{m.bench ? `${m.bench.correct}/${m.bench.cases}` : m.aa_index ?? "—"}</td>
-                    <td className="text-right"><button type="button" className="text-brand hover:underline" onClick={() => { add(m.openrouter_id, true); setOpen(false); }}>usar</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          {sug ? <VisionPicksTable sug={sug} limit={6} onUse={(m) => { add(m.openrouter_id, true); setOpen(false); }} /> : <p className="text-[10px] text-slate-500">carregando…</p>}
           {sug && <p className="text-[9px] text-slate-500">{sug.attribution}</p>}
         </div>
       )}
@@ -297,18 +283,81 @@ function VisionSlot({ slug, vision, setVision }: { slug: string; vision: Candida
   );
 }
 
-function ImagePicksTable({ picks, onUse }: { picks: ImagePick[]; onUse?: (p: ImagePick) => void }) {
+function ImagePicksTable({ picks, onUse, sortBy }: { picks: ImagePick[]; onUse?: (p: ImagePick) => void; sortBy: "elo" | "value" }) {
   if (picks.length === 0) return <p className="text-[10px] text-slate-500">Sem modelos com preço e nota: atualize a lista na aba Benchmark de modelos.</p>;
+  // the column that orders the slot is yellow: ELO in the final slot, ELO per dollar in the draft
+  const tint = (col: "elo" | "value") => (col === sortBy ? "text-amber-300" : "text-slate-100");
   return (
     <table className="w-full text-[11px]">
-      <thead className="text-slate-500"><tr><th className="text-left font-normal">modelo</th><th className="font-normal">US$/imagem</th><th className="font-normal">ELO</th><th className="font-normal">ELO edição</th>{onUse && <th />}</tr></thead>
+      <thead className="text-slate-500"><tr>
+        <th className="text-left font-normal">modelo</th>
+        <th className="text-right font-normal"><Tip text="Nota na arena de geração de imagens da Artificial Analysis (ELO).">ELO</Tip></th>
+        <th className="text-right font-normal"><Tip text={IMAGE_PRICE_NOTE}>$/imagem</Tip></th>
+        <th className="text-right font-normal"><Tip text="ELO por dólar de uma imagem.">ELO/$</Tip></th>
+        <th className="text-right font-normal"><Tip text="Nota na arena de edição de imagens (ELO); — quando o modelo não foi avaliado lá.">ELO edição</Tip></th>
+        {onUse && <th />}
+      </tr></thead>
       <tbody>
         {picks.map((m) => (
           <tr key={m.id} className="border-t border-line/40">
-            <td className="py-0.5 text-slate-300" title={m.id}>{m.name}</td>
-            <td className="text-center tabular-nums">{m.price.toFixed(3)}</td>
-            <td className="text-center tabular-nums">{Math.round(m.elo)}</td>
-            <td className="text-center tabular-nums">{m.edit_elo ? Math.round(m.edit_elo) : "—"}</td>
+            <td className="py-0.5 text-slate-300"><Tip text={m.id}>{m.name}</Tip></td>
+            <td className={`text-right tabular-nums ${tint("elo")}`}>{Math.round(m.elo)}</td>
+            <td className="text-right tabular-nums text-slate-300">{m.price.toFixed(3)}</td>
+            <td className={`text-right tabular-nums ${tint("value")}`}>{Math.round(m.value)}</td>
+            <td className="text-right tabular-nums text-slate-300">{m.edit_elo ? Math.round(m.edit_elo) : "—"}</td>
+            {onUse && <td className="text-right"><button type="button" className="text-brand hover:underline" onClick={() => onUse(m)}>usar</button></td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const IMAGE_PRICE_NOTE =
+  "Preço da OpenRouter pela menor variante de uma imagem. Quem cobra por imagem tem preço fixo por tamanho; quem cobra por token " +
+  "é estimado em 1.290 tokens (1024×1024), e o valor real muda com tamanho, qualidade e o texto e as referências enviados.";
+
+/** The reading slot's candidates: the factory's vision bench when it ran (the share it got right
+ *  orders), else AA's general index per price (it does not measure reading a screen). */
+function VisionPicksTable({ sug, onUse, limit = 8 }: { sug: VisionSuggestion; onUse?: (p: VisionPick) => void; limit?: number }) {
+  if (sug.picks.length === 0) return <p className="text-[10px] text-slate-500">Sem modelos com preço e nota: atualize as listas na aba Benchmark de modelos.</p>;
+  const bench = sug.basis === "bench";
+  return (
+    <table className="w-full text-[11px]">
+      <thead className="text-slate-500"><tr>
+        <th className="text-left font-normal">modelo</th>
+        {bench ? (
+          <>
+            <th className="text-right font-normal"><Tip text="Casos da bancada de visão da fábrica (telas reais com resposta conhecida) que o modelo acertou: veredito certo, problema real nomeado, nada inventado.">acertos</Tip></th>
+            <th className="text-right font-normal"><Tip text="Casos em que apontou um problema que a tela não tinha.">inventou</Tip></th>
+            <th className="text-right font-normal"><Tip text="Custo real médio por caso na bancada.">$/caso</Tip></th>
+          </>
+        ) : (
+          <>
+            <th className="text-right font-normal"><Tip text="Índice de Inteligência geral da Artificial Analysis. Não mede leitura de tela: rode a bancada de visão para a fábrica medir.">índice AA</Tip></th>
+            <th className="text-right font-normal"><Tip text="Preço por milhão de tokens na OpenRouter, 3 de entrada para 1 de saída.">$/M tok (API 3:1)</Tip></th>
+            <th className="text-right font-normal"><Tip text="Índice por dólar; só entre os modelos com índice de pelo menos 80% do melhor.">índice/$</Tip></th>
+          </>
+        )}
+        {onUse && <th />}
+      </tr></thead>
+      <tbody>
+        {sug.picks.slice(0, limit).map((m) => (
+          <tr key={m.openrouter_id} className="border-t border-line/40">
+            <td className="py-0.5 text-slate-300"><Tip text={m.openrouter_id}>{m.name}</Tip></td>
+            {bench ? (
+              <>
+                <td className="text-right tabular-nums text-amber-300">{m.bench ? `${m.bench.correct}/${m.bench.cases}` : "—"}</td>
+                <td className="text-right tabular-nums text-slate-300">{m.bench ? m.bench.invented : "—"}</td>
+                <td className="text-right tabular-nums text-slate-300">{m.bench ? m.bench.cost_per_case_usd.toFixed(4) : "—"}</td>
+              </>
+            ) : (
+              <>
+                <td className="text-right tabular-nums text-slate-100">{m.aa_index ?? "—"}</td>
+                <td className="text-right tabular-nums text-slate-300">{((3 * m.price_in + (m.price_out ?? m.price_in)) / 4).toFixed(2)}</td>
+                <td className="text-right tabular-nums text-amber-300">{m.value != null ? Math.round(m.value) : "—"}</td>
+              </>
+            )}
             {onUse && <td className="text-right"><button type="button" className="text-brand hover:underline" onClick={() => onUse(m)}>usar</button></td>}
           </tr>
         ))}
@@ -1971,6 +2020,8 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
   const [img, setImg] = useState<ImageSuggestion | null>(null);
   const [imgBusy, setImgBusy] = useState(false);
   useEffect(() => { api.imageSuggest(slug).then(setImg).catch(() => {}); }, [slug]);
+  const [vis, setVis] = useState<VisionSuggestion | null>(null);
+  useEffect(() => { api.visionSuggest(slug).then(setVis).catch(() => {}); }, [slug]);
   const refreshImg = async () => {
     setImgBusy(true);
     try { setImg(await api.imageSuggest(slug, true)); } catch (e) { setErr(String(e)); } finally { setImgBusy(false); }
@@ -2037,15 +2088,23 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
           Modelos que desenham, à parte dos de texto: cobrados por imagem e ranqueados pelo ELO da arena de imagens. A lâmpada de cada vaga do cluster Imagem em Modelos e papéis põe um deles na vaga.
         </p>
         {img?.note && <p className="text-[11px] text-amber-300">{img.note}</p>}
-        {!img ? <p className="text-xs text-slate-400">carregando…</p> : (["draft", "final"] as const).map((slot) => (
+        {!img ? <p className="text-xs text-slate-400">carregando…</p> : (["final", "draft"] as const).map((slot) => (
           <div key={slot}>
             <div className="mb-1 mt-2 text-[10px] uppercase tracking-wide text-slate-500">
               {slot === "draft" ? "Rascunho · " : "Final · "}
               <span className="normal-case">{slot === "draft" ? "ELO por dólar" : `melhor ELO até US$ ${imgCeiling.toFixed(2)} por imagem`}</span>
             </div>
-            <ImagePicksTable picks={img[slot]} />
+            <ImagePicksTable picks={img[slot]} sortBy={slot === "final" ? "elo" : "value"} />
           </div>
         ))}
+        {vis && (
+          <div>
+            <div className="mb-1 mt-2 text-[10px] uppercase tracking-wide text-slate-500">
+              Leitura · <span className="normal-case">{vis.basis === "bench" ? "acertos na bancada de visão da fábrica" : "índice geral da Artificial Analysis por dólar (não mede leitura de tela)"}</span>
+            </div>
+            <VisionPicksTable sug={vis} />
+          </div>
+        )}
         {img && <p className="text-[11px] text-slate-500">{img.attribution}</p>}
       </div>
       <AALegend />
