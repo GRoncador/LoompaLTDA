@@ -13,6 +13,7 @@ import shlex
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from pathlib import Path
 
 from loompa import gates
 from loompa.aci import ACI, run_command, summarize_tests
@@ -242,6 +243,62 @@ permanent test that passes by construction costs every later run and proves noth
 _BROKEN_TEST = ("ImportError", "ModuleNotFoundError", "SyntaxError", "NameError", "fixture '")
 
 
+_TEST_PATH = re.compile(r"[\w./-]+\.\w{1,5}")
+
+
+_TRACE_LINE = re.compile(r"^\W*Crit[ée]rio (\d+) → (.+)$", re.M)
+_QUOTED_NAME = re.compile(r"[`'\"“]([^`'\"”\n]{4,160})[`'\"”]")
+
+
+def untraced(plan: str, task_text: str, root: Path) -> list[str]:
+    """The planned tests of the plan's traceability ("Critério N → file 'test name'") that live in
+    a file this task names and are not there: the file is missing, or no test in it carries the
+    quoted name. A name the plan did not quote is not checked: only what can be told for sure."""
+    from loompa.hygiene import is_test_path
+
+    named = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(task_text)}
+    missing: list[str] = []
+    for m in _TRACE_LINE.finditer(plan):
+        for ref in m.group(2).split(";"):
+            files = [p.strip("`'\".,;:()") for p in _TEST_PATH.findall(ref)]
+            file = next((f for f in files if is_test_path(f) and f in named), "")
+            if not file:
+                continue
+            path = root / file
+            if not path.is_file():
+                missing.append(
+                    f"Traceability: the plan proves criterion {m.group(1)} with {file}, which "
+                    "does not exist yet"
+                )
+                continue
+            body = " ".join(path.read_text(encoding="utf-8", errors="replace").split()).lower()
+            for name in _QUOTED_NAME.findall(ref.replace(file, "")):
+                if " ".join(name.split()).lower() not in body:
+                    missing.append(
+                        f"Traceability: the plan proves criterion {m.group(1)} with the test "
+                        f"“{name}” in {file}, and that file has no test with that name"
+                    )
+    return missing[:5]
+
+
+def later_tests(tasks_md: str, number: int) -> dict[str, int]:
+    """Test files the open tasks after `number` name and task `number` does not: their failures
+    belong to those tasks (SP-025, finding 88). The first later task that names a file owns it."""
+    from loompa.hygiene import is_test_path
+
+    tasks = tasks_from_markdown(tasks_md)
+    mine = next((t.text for t in tasks if t.number == number), "")
+    own = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(mine)}
+    owners: dict[str, int] = {}
+    for t in tasks:
+        if t.number <= number or t.done:
+            continue
+        for p in (m.strip("`'\".,;:()") for m in _TEST_PATH.findall(t.text)):
+            if is_test_path(p) and p not in own:
+                owners.setdefault(p, t.number)
+    return owners
+
+
 def unfinished(result: AgentResult) -> bool:
     """A task pass that ended before `done` (tool-call limit, or a loop the guard stopped)."""
     return not result.ok and not result.blocked_reason and "unfinished" in (result.data or {})
@@ -306,6 +363,19 @@ def actionable_issues(state: StoryState, issues: list) -> list:
 def planned_removals_of(state: StoryState, tasks_md: str) -> set[str]:
     """Test files the plan, the criteria or the founder ask to remove."""
     return planned_removals([tasks_md, *state.acceptance, *state.founder_notes])
+
+
+# SP-025 (S-080): the judge failed the same criterion three rounds in a row while every test was
+# green, so "run the tests until they are green" could not tell the pass whether it had fixed it
+RED_FIRST = (
+    " For a failure about behaviour (a criterion not met, a finding about what the code does), "
+    "first write or extend a test that fails because of it and run it to see it fail; then fix "
+    "the code until that test passes with the rest. Why: the suite was already green when the "
+    "Inspector failed the story, so green tests alone do not show the failure is gone. A failure "
+    "a test cannot show (a missing file, a lint error, a test the Inspector says is wrong) is "
+    "fixed directly."
+)
+CLIMB_ATTEMPT = 3  # the attempt `ladder_tier` puts on the tier above the base
 
 
 def ladder_tier(base: str, attempt: int) -> str:
@@ -407,7 +477,14 @@ class WorkerAgent(LoompaAgent):
                 # half-built story never reaches the Inspector (`contas` S-031 spent a tier-2
                 # attempt that way). The run stops here: later tasks usually build on this one.
                 task_attempts = state.extra.setdefault("task_attempts", {})
-                task_attempts[str(task.number)] = task_attempts.get(str(task.number), 1) + 1
+                # a try on the base tier that wrote nothing gets no second one there: the next is
+                # the tier above (SP-025: S-080's T4 ran 28 minutes twice on tier 2 before
+                # climbing). Above the base, its tries go on as before.
+                tried = task_attempts.get(str(task.number), 1)
+                wrote = (result.data or {}).get("writes", 1)
+                task_attempts[str(task.number)] = (
+                    CLIMB_ATTEMPT if not wrote and tried < CLIMB_ATTEMPT else tried + 1
+                )
                 self._flush_learnings(state, aci)
                 self.set_state("IDLE")
                 state.worker_summary = "\n".join([*summaries, f"T{task.number}: não concluída"])
@@ -519,6 +596,7 @@ class WorkerAgent(LoompaAgent):
         elif repro.get("status") == "red":
             # red on purpose until the fix: the tasks in between are told so by the test tool
             task_aci.expected_red = set(repro.get("failing") or [])
+        task_aci.later_tests = later_tests(tasks_md, number)
         result = await self._run_task(
             state,
             task_aci,
@@ -586,6 +664,10 @@ class WorkerAgent(LoompaAgent):
                 "worker.tests_trim", story_id=state.story_id, agent=self.name, task=number
             )
             missing.append(trim)
+        # the plan's traceability, checked in code: a criterion's planned test in a file this task
+        # writes is there by its end, not found missing by the judge on tier 1 (SP-025)
+        if not reproducer and not self.ctx.dry_run:  # the simulation writes no planned test
+            missing += untraced(plan, text, wt.path)
         # a red test is the reproducer's goal; a yolo story trusts hygiene and the Inspector
         if not reproducer and state.autonomy != Autonomy.YOLO:
             missing += self._keep_fenced_changes(
@@ -839,6 +921,8 @@ class WorkerAgent(LoompaAgent):
         )
         # who asked for this pass: the founder's changes on a delivery, or the quality gate
         origin = "founder" if state.failure_history[-1].startswith(FOUNDER_CHANGES) else "inspector"
+        if origin == "inspector":
+            text += RED_FIRST
         with self._task_span(state, 0, text, tier_label, origin=origin) as mark:
             result = await self._run_task(
                 state,
@@ -1218,7 +1302,9 @@ class WorkerAgent(LoompaAgent):
             "task and finish it; call `blocked` if only a person can decide."
         )
         return AgentResult(
-            ok=False, summary=diagnosis, data={"unfinished": number, "ended_by": loop.ended_by}
+            ok=False,
+            summary=diagnosis,
+            data={"unfinished": number, "ended_by": loop.ended_by, "writes": guard.writes},
         )
 
     async def _dod_check(

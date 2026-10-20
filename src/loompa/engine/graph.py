@@ -50,7 +50,7 @@ from loompa.agents.base import AgentResult
 from loompa.agents.inspector import test_origin
 from loompa.agents.product import DEFERRED_KEY
 from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY, CRITERIA_REVIEW_KEY
-from loompa.agents.worker import FOUNDER_CHANGES, unfinished
+from loompa.agents.worker import FOUNDER_CHANGES, later_tests, unfinished
 from loompa.backlog import OUTCOME_KEY, TRIAGE_KEY
 from loompa.comms import (
     FounderAnswer,
@@ -1367,6 +1367,37 @@ async def _reorder_tasks(ctx: EngineContext, state: StoryState, res: AgentResult
     return True
 
 
+LATER_KEY = "later_task_stops"  # test files a Worker stopped over that a later task owns
+
+
+def _later_task_stop(ctx: EngineContext, state: StoryState, res: AgentResult) -> bool:
+    """The Worker stopped over failing tests that a later task of the plan writes or fixes: it is
+    the plan's order, not a decision for the founder (SP-025, finding 88: SF-024's T5 asked the
+    founder about 9 failures of another task). The Worker runs again, told whose they are. Once
+    per file, so a stop that is real still reaches the founder."""
+    reason = res.blocked_reason or ""
+    task = _open_task(ctx, state)
+    paths = story_dir(ctx.root, state.story_id)
+    if not reason or task is None or not paths.tasks.is_file():
+        return False
+    owners = later_tests(paths.tasks.read_text(encoding="utf-8"), task.number)
+    named = [m.strip("`'\".,;:()") for m in _PATHISH.findall(reason)]
+    seen = set(state.extra.get(LATER_KEY) or [])
+    hit = {f: owners[f] for f in dict.fromkeys(named) if f in owners and f not in seen}
+    if not hit:
+        return False
+    state.extra[LATER_KEY] = sorted(seen | set(hit))
+    state.failure_history.append(
+        f"Task T{task.number} stopped over failing tests that later tasks of this plan write or "
+        "fix: "
+        + ", ".join(f"{f} (T{n})" for f, n in hit.items())
+        + f". They are not T{task.number}'s: finish it without them; it is done when its own "
+        "work is in and nothing else fails."
+    )
+    ctx.emit("story.later_task_stop", story_id=state.story_id, task=task.number, files=sorted(hit))
+    return True
+
+
 PLAN_FIXES_PER_RUN = 3  # the Architect's reviews of one dev step before the founder hears
 _PATHISH = re.compile(r"[\w./-]+\.\w{1,5}")
 
@@ -1534,7 +1565,8 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
     # three other test files and went to the founder. Each file is reviewed once, so it ends.
     for _ in range(PLAN_FIXES_PER_RUN):
         if not (
-            await _widen_fence(ctx, state, res)
+            _later_task_stop(ctx, state, res)
+            or await _widen_fence(ctx, state, res)
             or await _drop_records_task(ctx, state, res)
             or await _reorder_tasks(ctx, state, res)
         ):

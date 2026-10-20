@@ -265,7 +265,8 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                 "contracts": "",
                 "risks": ["simulação: nenhum código real é gerado"],
                 "traceability": [
-                    {"criterion": n, "test": "tests/test_dryrun.py::test_simulacao"}
+                    # no file: the simulated Worker writes none, and a traced file is checked
+                    {"criterion": n, "test": "test_simulacao (simulação)"}
                     for n in range(1, _criteria_count(messages) + 1)
                 ],
                 "tasks": [

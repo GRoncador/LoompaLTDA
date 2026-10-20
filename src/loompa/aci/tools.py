@@ -39,6 +39,12 @@ EXPECTED_RED_NOTE = (
     "when its own work is in and nothing else fails."
 )
 
+LATER_TASK_NOTE = (
+    "[later task] Every failure is in tests a later task of this story writes or fixes ({owners}). "
+    "Do not chase them and do not ask about them: this task is done when its own work is in and "
+    "nothing else fails."
+)
+
 SHRINK_MIN_LINES = 100  # a whole-file rewrite of a file this long may not drop below a fifth
 HEAD_LINES = 80  # what a large file read without a range shows after its outline
 OUTLINE_SYMBOLS = 120
@@ -321,6 +327,9 @@ class ACI:
         # a bugfix's reproducer, red on purpose until the fix task: named so a task in between
         # does not chase it (tamagotchi SB-003 looped 1h40, tier 1 included, on a finished task)
         self.expected_red: set[str] = set()
+        # test files a later task of the plan names, and which task: their failures are not this
+        # task's (tamagotchi SF-024 T5, SP-025 finding 88: it asked the founder about 9 of them)
+        self.later_tests: dict[str, int] = {}
         self.task_started: float | None = None  # time.monotonic() when the Worker's task began
 
     # ------------------------------------------------------------------ helpers
@@ -353,6 +362,19 @@ class ACI:
 
     def _rel(self, p: Path) -> str:
         return str(p.relative_to(self.root))
+
+    def _later_owners(self, failures: list) -> dict[str, int]:
+        """The later tasks that own every failure, by test file; empty when any failure is not
+        in a test file a later task names."""
+        if not self.later_tests or not failures:
+            return {}
+        owners: dict[str, int] = {}
+        for f in failures:
+            where = (f.nodeid or f.location or "").split("::")[0].split(":")[0]
+            if where not in self.later_tests:
+                return {}
+            owners[where] = self.later_tests[where]
+        return owners
 
     def fingerprint(self, path: str) -> tuple[str, int] | None:
         """The repository-relative path and a hash of a file's current text, or None when it is
@@ -697,6 +719,11 @@ class ACI:
             minutes = int((time.monotonic() - self.task_started) // 60)
             if minutes >= LONG_TASK_MIN:
                 note += "\n\n" + LONG_TASK_NOTE.format(minutes=minutes)
+        owners = self._later_owners(summary.failures)
+        if owners:
+            note += "\n\n" + LATER_TASK_NOTE.format(
+                owners=", ".join(f"{f} (T{n})" for f, n in owners.items())
+            )
         if (
             self.expected_red
             and summary.failures

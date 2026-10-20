@@ -144,3 +144,22 @@ Correções:
   declarada.
 - `ContextOverflow`: o roteador não troca de modelo nesse erro. O laço compacta tudo menos os 2
   últimos resultados, põe a nota e chama de novo uma vez.
+
+## 8. Menos rodadas de correção (20/10)
+
+1. **Reinspeção:** a comparação com as telas aprovadas só roda de novo quando a correção mexeu em
+   código que não é teste (`product_diff_key`). As fotos ficam numa pasta própria, porque cada
+   rodada limpa a pasta de capturas. O juiz já reavaliava só os critérios abertos.
+2. **Teste vermelho primeiro:** a correção pedida pelo Inspector começa com um teste que falha por
+   causa do achado de comportamento (`RED_FIRST`).
+3. **Evidência do juiz:** cada critério reprovado traz `needs` (a evidência que o provaria). Se o
+   diff já tem essa evidência, um segundo olhar lê só aqueles arquivos, inteiros, antes de
+   reprovar (`_second_look`, até 3 por julgamento). O `needs` também vai para a correção.
+4. **Rastreabilidade em código:** ao fim de cada tarefa, os testes do plano ("Critério N → arquivo
+   'nome'") que ficam num arquivo que a tarefa cita precisam existir. Só os nomes entre aspas são
+   conferidos. O que faltar entra na rodada de complemento que a autoverificação já abre.
+5. **Tentativa sem progresso:** uma tarefa que parou sem escrever nada no tier base vai direto
+   para o tier de cima. Acima do base, as tentativas seguem como antes.
+6. **Falha 88:** os testes que uma tarefa posterior cita são dela. O `run_tests` avisa quando
+   todas as falhas são desses testes, e uma parada do Worker que os cita volta para ele com essa
+   informação (uma vez por arquivo), sem ir ao fundador.

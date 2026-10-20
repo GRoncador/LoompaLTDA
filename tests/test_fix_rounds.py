@@ -1,0 +1,143 @@
+"""Fewer fix rounds (20/10, after SP-025): re-inspect only what a fix changed, a judged failure
+names its evidence and gets a second look when the change has it, the plan's traceability is
+checked at the end of each task, and a failure a later task owns is not the founder's question."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from loompa.aci import ACI
+from loompa.aci.filters import Failure
+from loompa.agents.inspector import InspectorAgent, evidence_in_diff, product_diff_key
+from loompa.agents.worker import RED_FIRST, later_tests, untraced
+from loompa.engine.state import StoryState
+from loompa.factory import Factory
+from test_engine import factory, make_ctx  # noqa: F401
+
+
+def _file_diff(path: str, body: str) -> str:
+    lines = "".join(f"+{line}\n" for line in body.splitlines())
+    return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{lines}"
+
+
+# ------------------------------------------------------------ 1. the design check on a test-only fix
+
+
+def test_the_product_key_ignores_test_files():
+    product = _file_diff("src/casca.js", "const a = 1;")
+    before = product + _file_diff("tests/casca.test.js", "it('a')")
+    after = product + _file_diff("tests/casca.test.js", "it('a'); it('b')")
+    assert product_diff_key(before) == product_diff_key(after)
+    assert product_diff_key(before) != product_diff_key(_file_diff("src/casca.js", "const a = 2;"))
+
+
+# ------------------------------------------------------------ 2. a behaviour fix starts red
+
+
+def test_the_inspectors_fix_starts_from_a_failing_test():
+    assert "first write or extend a test that fails because of it" in RED_FIRST
+    assert "fixed directly" in RED_FIRST  # a lint error or a missing file needs no test
+
+
+# ------------------------------------------------------------ 3. the evidence the judge names
+
+
+def test_the_evidence_a_failed_criterion_names_is_found_in_the_change():
+    diff = _file_diff("src/a.js", "x") + _file_diff(
+        "tests/historico.test.js", "it('novo ovo zera o histórico', () => {})"
+    )
+    got = evidence_in_diff("a test 'novo ovo zera o histórico' in tests/historico.test.js", diff)
+    assert "tests/historico.test.js" in got and "src/a.js" not in got
+    assert evidence_in_diff("a test 'recomeçar apaga tudo'", diff) == ""
+    assert evidence_in_diff("", diff) == ""
+
+
+async def test_a_criterion_whose_evidence_is_in_the_change_gets_a_second_look(factory: Factory):
+    """S-080 (SP-025): the same criterion failed three rounds while its tests sat at the end of a
+    long test file the judge never saw."""
+    seen: list[str] = []
+
+    def script(model: str, messages: list[Any], tools: Any) -> Any:
+        seen.append(messages[-1].content)
+        return json.dumps({"pass": True, "reason": "o teste cobre o critério"})
+
+    ctx = make_ctx(factory, script)
+    diff = _file_diff("tests/historico.test.js", "it('novo ovo zera o histórico', () => {})")
+    criteria = [
+        {"text": "Novo ovo zera", "pass": False, "reason": "sem teste", "needs": "'novo ovo zera o histórico'"},
+        {"text": "Outro", "pass": False, "reason": "sem teste", "needs": "'nada disso existe'"},
+    ]
+    await InspectorAgent(ctx)._second_look(StoryState(story_id="S-1", title="t"), criteria, diff)
+    assert criteria[0]["pass"] is True and criteria[1]["pass"] is False
+    assert len(seen) == 1 and "novo ovo zera o histórico" in seen[0]
+    await ctx.aclose()
+
+
+# ------------------------------------------------------------ 4. traceability at the end of a task
+
+
+PLAN = """## Rastreabilidade
+- Critério 1 → tests/historico.test.js 'novo ovo zera o histórico'
+- Critério 2 → tests/historico.test.js 'recomeçar apaga tudo'
+- Critério 3 → tests/outro.test.js 'não é desta tarefa'
+- Critério 4 → teste manual
+"""
+
+
+def test_a_planned_test_missing_from_a_file_the_task_writes_is_named(tmp_path: Path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "historico.test.js").write_text("it('Novo ovo  zera o histórico')\n")
+    got = untraced(PLAN, "test: completar tests/historico.test.js", tmp_path)
+    assert len(got) == 1 and "criterion 2" in got[0] and "recomeçar apaga tudo" in got[0]
+    assert untraced(PLAN, "feat: src/casca.js", tmp_path) == []  # names no traced file
+
+
+def test_a_planned_test_file_that_does_not_exist_is_named(tmp_path: Path):
+    got = untraced(PLAN, "test: tests/historico.test.js", tmp_path)
+    assert got and all("does not exist yet" in g for g in got)
+
+
+# ------------------------------------------------------------ 6. failures a later task owns
+
+
+TASKS = """- [x] T1: [STANDARD] feat: src/casca.js e tests/casca.test.js
+- [ ] T2: [STANDARD] feat: src/resumo.js
+- [ ] T3: [STANDARD] test: ajustar tests/resumo.test.js e tests/casca.test.js
+"""
+
+
+def test_the_tests_a_later_task_names_belong_to_it():
+    assert later_tests(TASKS, 2) == {"tests/resumo.test.js": 3, "tests/casca.test.js": 3}
+    assert later_tests(TASKS, 3) == {}
+
+
+async def test_the_test_tool_says_when_every_failure_is_a_later_tasks(tmp_path: Path):
+    aci = ACI(tmp_path)
+    aci.later_tests = {"tests/resumo.test.js": 3}
+    mine = [Failure("t", location="tests/resumo.test.js:4")]
+    assert aci._later_owners(mine) == {"tests/resumo.test.js": 3}
+    mixed = [*mine, Failure("u", location="tests/outro.test.js:1")]
+    assert aci._later_owners(mixed) == {}  # one failure is this task's: no note
+
+
+async def test_a_stop_over_a_later_tasks_tests_goes_back_to_the_worker(factory: Factory):
+    from loompa.agents import ProductOwnerAgent
+    from loompa.agents.base import AgentResult
+    from loompa.engine import load_state
+    from loompa.engine.graph import LATER_KEY, _later_task_stop
+    from loompa.speckit import story_dir
+
+    ctx = make_ctx(factory, lambda *a: "{}")
+    sid = ProductOwnerAgent(ctx).add_item("Resumo de dias passados").story_id
+    paths = story_dir(ctx.root, sid)
+    paths.root.mkdir(parents=True, exist_ok=True)
+    paths.tasks.write_text(TASKS, encoding="utf-8")
+    state = load_state(ctx, sid)
+    state.tasks_done = [1]
+    stop = AgentResult(ok=False, blocked_reason="9 testes falham em tests/resumo.test.js; como sigo?")
+    assert _later_task_stop(ctx, state, stop)
+    assert "T3" in state.failure_history[-1] and state.extra[LATER_KEY] == ["tests/resumo.test.js"]
+    assert not _later_task_stop(ctx, state, stop)  # once per file: a real stop still goes up
+    await ctx.aclose()

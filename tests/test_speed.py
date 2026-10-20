@@ -188,9 +188,10 @@ async def test_a_task_going_in_circles_is_not_done_and_never_reaches_the_inspect
     seen = types(ctx, sid)
     # every attempt stopped inside `dev`: the Inspector never judged a half-built story
     assert "inspector.verdict" not in seen and "worker.dod_incomplete" not in seen
-    # the first attempt and three tries (ADR-0016 §5): tier 2 twice, tier 1 twice; a task that
-    # could not finish is not the plan's fault, so the plan is kept (ADR-0037 §6)
-    assert seen.count("story.task_unfinished") == 4
+    # a task that wrote nothing on tier 2 gets no second try there (SP-025): tier 2 once, then
+    # tier 1 twice; a task that could not finish is not the plan's fault, so the plan is kept
+    # (ADR-0037 §6)
+    assert seen.count("story.task_unfinished") == 3
     assert "story.escalated" in seen and "story.replanned" not in seen
     assert (
         state.stage == Stage.AWAITING_FOUNDER and state.blocked_reason.value == "persistent_failure"
