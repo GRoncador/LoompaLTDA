@@ -234,6 +234,15 @@ async def gate_plan(ctx: EngineContext, state: StoryState) -> StoryState | None:
                 founder=gate.founder,
             )
         return state
+    if (shared := set(state.extra.get(OVERLAP_KEY) or [])) and set(gate.gone) <= shared:
+        # it only waited its turn on the same files: nothing of theirs is in its spec, so a story
+        # that left the sprint is not a question for the founder (SP-026, finding 111: SF-032 and
+        # SF-033 were offered "back to the backlog" when SF-030 left, which emptied the sprint)
+        keep = [d for d in deps_of(me) if d not in gate.gone]
+        ProductOwnerAgent(ctx).set_dependencies(state.story_id, keep)
+        state.extra[OVERLAP_KEY] = [d for d in shared if d not in gate.gone]
+        ctx.emit("story.overlap_released", story_id=state.story_id, gone=list(gate.gone))
+        return await gate_plan(ctx, state)
     state.extra.pop(WAIT_KEY, None)
     titles = [f"{d} (“{(rows.get(d) or {}).get('title', d)}”)" for d in gate.gone]
     one = len(titles) == 1
@@ -692,7 +701,11 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
     # what code can see goes back first, at no model cost (plan 20.8): cut-off text, an edge case
     # with no criterion, a cited library nobody declares
     spec_file = story_dir(ctx.root, state.story_id).spec
-    problems = spec_problems(ctx.root, spec_file.read_text(encoding="utf-8")) if spec_file.is_file() else []
+    problems = (
+        spec_problems(ctx.root, spec_file.read_text(encoding="utf-8"))
+        if spec_file.is_file()
+        else []
+    )
     before = state.extra.pop(SPEC_CHECK_KEY, None)
     if before is not None:
         gates.record_outcomes(ctx, state.story_id, "spec", before, problems)
@@ -751,7 +764,9 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             }
         )
     ctx.emit("spec.approved", story_id=state.story_id, rounds=state.spec_review_rounds)
-    if proposed := [d for d in state.extra.get(DEFERRED_KEY) or [] if d.get("status") == "proposed"]:
+    if proposed := [
+        d for d in state.extra.get(DEFERRED_KEY) or [] if d.get("status") == "proposed"
+    ]:
         # a part of the request left for later is the founder's to place (finding 82)
         return await block(
             ctx,
@@ -1053,7 +1068,8 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
         kept = [p for p in report.problems if "not in the repository" not in p]
         if kept:
             state.review_notes = (
-                state.review_notes + "\nPlan checks still failing after the re-plan: "
+                state.review_notes
+                + "\nPlan checks still failing after the re-plan: "
                 + "; ".join(kept[:8])
             ).strip()
             state.learnings.append(
@@ -1071,6 +1087,13 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
         # of their deliveries; the Product Owner records the dependencies (ADR-0021).
         others = [sid for sid, _ in overlaps]
         files = sorted({f for _, shared in overlaps for f in shared})
+        # waits on shared files, not a dependency of the spec: released when one leaves the sprint
+        held = state.extra.setdefault(OVERLAP_KEY, [])
+        held.extend(
+            o
+            for o in others
+            if o not in held and o not in deps_of(ctx.store.get_story(state.story_id))
+        )
         try:
             ProductOwnerAgent(ctx).set_dependencies(
                 state.story_id, [*deps_of(ctx.store.get_story(state.story_id)), *others]
@@ -1658,7 +1681,9 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
         state.extra.pop(SELFHEAL_KEY, None)
         worth_a_card = [f for f in findings if f.get("severity") in ("medium", "high")]
         if verdict == QAVerdict.CONCERNS and worth_a_card:
-            await KaizenAgent(ctx).capture(
+            await KaizenAgent(
+                ctx
+            ).capture(
                 state,
                 items=[
                     {
@@ -1696,7 +1721,9 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
                         "detail": detail[:500],
                     }
                 )
-                ctx.emit("story.finding_unconfirmed", story_id=state.story_id, findings=len(serious))
+                ctx.emit(
+                    "story.finding_unconfirmed", story_id=state.story_id, findings=len(serious)
+                )
                 return advance(state)
             state.extra[SELFHEAL_KEY] = True
             state.failure_history.append(
@@ -1852,9 +1879,7 @@ def _fresh_branch(ctx: EngineContext, state: StoryState, label: str) -> str:
     return kept
 
 
-_SENIOR = re.compile(
-    r",?\s*(?:nem|mesmo|inclusive) com o especialista sênior,?", re.I
-)
+_SENIOR = re.compile(r",?\s*(?:nem|mesmo|inclusive) com o especialista sênior,?", re.I)
 
 
 def _honest(executive: str, state: StoryState) -> str:
@@ -1888,7 +1913,9 @@ async def climb(
     `plan_suspect=False`: the suite was green and only a local check failed (a colour, a
     criterion): the same, tier 1 fixes it on the same branch with no re-plan."""
     state.failure_history.append(failure)
-    if task_level and any(int(att) > 4 for att in (state.extra.get("task_attempts") or {}).values()):
+    if task_level and any(
+        int(att) > 4 for att in (state.extra.get("task_attempts") or {}).values()
+    ):
         return await block(
             ctx,
             state,
@@ -2066,8 +2093,19 @@ def _story_files_since(path: Path, head: str) -> list[str] | None:
         return None
     try:
         out = subprocess.run(
-            ["git", "log", "--first-parent", "--no-merges", "--name-only", "--format=", f"{head}..HEAD"],
-            cwd=path, capture_output=True, text=True, timeout=30,
+            [
+                "git",
+                "log",
+                "--first-parent",
+                "--no-merges",
+                "--name-only",
+                "--format=",
+                f"{head}..HEAD",
+            ],
+            cwd=path,
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -2228,17 +2266,18 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
             state.stage = Stage.DONE
             state.phase = ""
             ctx.emit(
-                "story.delivered", story_id=state.story_id, agent="UX Loompa", pr_url=None, commits=0
+                "story.delivered",
+                story_id=state.story_id,
+                agent="UX Loompa",
+                pr_url=None,
+                commits=0,
             )
             return state
         doc_info = state.extra.get("doc") or {}
-        summary = (
-            state.delivery_summary
-            or (
-                f"Documento gravado em .loompa/{doc_info.get('path')}"
-                if state.kind == StoryKind.DOCS
-                else "Peças e telas de design aprovadas"
-            )
+        summary = state.delivery_summary or (
+            f"Documento gravado em .loompa/{doc_info.get('path')}"
+            if state.kind == StoryKind.DOCS
+            else "Peças e telas de design aprovadas"
         )
         agent_name = "UX Loompa" if state.kind == StoryKind.DESIGN else "Growth Writer"
         msg = compose_delivery_message(
@@ -2293,9 +2332,11 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
             return goto(state, "dev")
         return await block(ctx, state, BlockedReason.CONFLICT, res.summary, resume="review")
     state.extra.pop(CONFLICT_RETRIES_KEY, None)
-    if (before := state.extra.pop(APPROVED_BEFORE_KEY, None)) and (
-        changed := _story_files_since(wt.path, str(before.get("head") or ""))
-    ) is not None and all(is_test_path(f) for f in changed):
+    if (
+        (before := state.extra.pop(APPROVED_BEFORE_KEY, None))
+        and (changed := _story_files_since(wt.path, str(before.get("head") or ""))) is not None
+        and all(is_test_path(f) for f in changed)
+    ):
         # Approved already, and since then only tests changed to hold up on the new base, with
         # the suite green: it goes on without a second question. tamagotchi S-079 (13/10) was
         # approved at 19:21 and asked again at 20:09 for two test files, with no word of why.
@@ -2378,8 +2419,14 @@ def _research_feedback(review: AgentResult) -> str:
     parts = [
         f"{label}:\n" + "\n".join(f"- {x}" for x in items)
         for label, items in (
-            ("Claims no cited source supports (support each one or remove it)", data.get("unsupported")),
-            ("Missing (add it, or say under limitations why it cannot be answered)", data.get("missing")),
+            (
+                "Claims no cited source supports (support each one or remove it)",
+                data.get("unsupported"),
+            ),
+            (
+                "Missing (add it, or say under limitations why it cannot be answered)",
+                data.get("missing"),
+            ),
         )
         if items
     ]
@@ -2818,6 +2865,7 @@ def prerequisite_message(
     )
 
 
+OVERLAP_KEY = "overlap_waits"  # dependencies added only to wait for shared files (ADR-0061)
 SPEC_GAPS_KEY = "spec_gaps_accepted"  # what the founder accepted the spec goes on without
 
 

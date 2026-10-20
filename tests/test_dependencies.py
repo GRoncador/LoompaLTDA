@@ -809,3 +809,31 @@ def test_a_dependent_writes_its_spec_after_its_bases():
     rows["A"]["state"]["phase"] = "spec"
     rows["B"]["state"]["spec_ready"] = True  # already written: not held back
     assert not waits_for_base_spec(rows, rows["B"])
+
+
+async def test_a_story_that_only_waited_for_shared_files_goes_on_when_the_other_leaves(
+    factory: Factory,  # noqa: F811
+):
+    """SP-026 (finding 111): SF-032 and SF-033 waited for SF-030 only because they edit the same
+    files; when SF-030 went back to the backlog they were offered "back to the backlog" too."""
+    from loompa.engine.graph import OVERLAP_KEY
+    from loompa.engine.scheduler import save_state
+
+    ctx = make_ctx(factory, dry_run=True)
+    po = ProductOwnerAgent(ctx)
+    a, b = (po.add_item(t).story_id for t in ("Congelamento", "Falsos de teste"))
+    MasterAgent(ctx).start_sprint([a, b])
+    po.set_dependencies(b, [a])
+    st = load_state(ctx, b)
+    st.extra[OVERLAP_KEY] = [a]
+    save_state(ctx, st, "test")
+    po.set_status(a, Stage.CANCELLED)
+    await Scheduler(ctx).run()
+    st = load_state(ctx, b)
+    assert st.blocked_reason != "dependency" and ctx.store.get_story(b)["depends_on"] == []
+    assert not [
+        m
+        for m in ctx.store.list_messages(factory.slug, "pending")
+        if m.story_id == b and m.title.startswith("Uma base")
+    ]
+    await ctx.aclose()
