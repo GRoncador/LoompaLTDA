@@ -724,7 +724,7 @@ def costs(
     factory: str | None = typer.Option(None, "--factory", "-f"),
     days: int = typer.Option(7, "--days", "-d", help="Janela em dias."),
 ) -> None:
-    """Onde o dinheiro foi: papéis, tiers, modelos, escaladas e o experimento de esforço."""
+    """Onde o dinheiro foi: papéis, tiers, modelos, escaladas, Kaizen, devoluções e defeitos."""
     from loompa.finance.cost_report import cost_report
 
     f = resolve_factory(factory)
@@ -823,6 +823,29 @@ def costs(
                 "▼ abaixo dos outros" if h.flagged else ("" if h.enough else "amostra pequena"),
             )
         console.print(ht)
+    names = {"product": "produto", "test": "teste", "flow": "fluxo"}
+    kz = Table(title="Kaizen por classe (pelo título do card)")
+    for col in ("classe", "cards", "US$"):
+        kz.add_column(col)
+    for key, k in r["kaizen_split"].items():
+        kz.add_row(names[key], str(k["cards"]), f"{k['cost_usd']:.3f}")
+    console.print(kz)
+    rv = Table(title="Devolução por revisão (rodadas)")
+    for col in ("revisão", "aprovadas", "devolvidas", "taxa"):
+        rv.add_column(col)
+    for label, v in r["review_returns"].items():
+        rate = f"{100 * v['rate']:.0f}%" if v["rate"] is not None else "—"
+        rv.add_row(label, str(v["approved"]), str(v["returned"]), rate)
+    console.print(rv)
+    for m in r["mutation_samples"]:
+        console.print(
+            f"Defeitos plantados no fechamento do {m['sprint_id']}: "
+            + (
+                f"os testes pegaram {m['caught']} de {m['planted']}."
+                if m["planted"]
+                else f"não medido ({m['skipped'] or 'sem amostra'})."
+            )
+        )
     console.print(
         f"Teto por história atingido: {r['cost_caps']} · planos em outra linguagem: "
         f"{r['foreign_plans']} · chamadas no tier grátis: {r['free_tier_calls']} "

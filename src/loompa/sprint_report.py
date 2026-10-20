@@ -485,6 +485,7 @@ def measure(
         "stories": stories,
         "unplanned": unplanned,
         "later": later,
+        "tests_caught": _mutation_sample(store, slug, sprint.id),
         "stage_time": _stage_time(stories),
         "timeline": _timeline(by_story, ids, start, end),
         "previous": None,
@@ -683,6 +684,26 @@ def _delta(now: float | None, before: float | None, fmt) -> str:
         return f" (antes: {fmt(before)}, igual)"
     pct = (now - before) / before * 100
     return f" (antes: {fmt(before)}, {'+' if pct >= 0 else ''}{pct:.0f}%)"
+
+
+def _mutation_sample(store: Store, slug: str, sprint_id: str) -> dict[str, Any] | None:
+    """The close's planted-defect sample (plan 20.18): planted and caught, or None."""
+    for e in reversed(store.events_of_type(slug, "quality.mutation_sample", limit=200)):
+        p = e["payload"]
+        if p.get("sprint_id") == sprint_id:
+            return {
+                "planted": int(p.get("planted") or 0),
+                "caught": int(p.get("caught") or 0),
+                "skipped": str(p.get("skipped") or ""),
+            }
+    return None
+
+
+SAMPLE_SKIPPED = {
+    "base_red": "a versão principal já tinha verificações falhando",
+    "no_tests": "o produto ainda não tem um comando de testes",
+    "no_candidates": "não havia trecho de código onde plantar um defeito",
+}
 
 
 def render_markdown(report: dict[str, Any], summary: str = "") -> str:
@@ -895,6 +916,18 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
     if not (later["withdrawn"] or later["cards"] or later["findings"]):
         lines.append("- Nada novo entrou no backlog.")
     lines.append("")
+    caught = report.get("tests_caught")
+    if caught:
+        lines += ["## Qualidade dos testes", ""]
+        if caught["planted"]:
+            lines.append(
+                f"- Os testes pegaram {caught['caught']} de {caught['planted']} defeitos "
+                "plantados de propósito no fechamento."
+            )
+        else:
+            why = SAMPLE_SKIPPED.get(caught["skipped"], "a medição não rodou")
+            lines.append(f"- Defeitos plantados: não medido, porque {why}.")
+        lines.append("")
     if not report["measured"]["traced"]:
         lines += [
             "_Este sprint rodou antes do rastro da fábrica: a origem e o tempo das tarefas, as "

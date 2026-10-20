@@ -386,6 +386,12 @@ class MasterAgent(LoompaAgent):
             await KaizenAgent(self.ctx).close_batch(sprint.id)
         except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
             log.exception("could not judge the Kaizen batch of %s", sprint.id)
+        try:  # how many planted defects the tests catch (plan 20.18), before the report reads it
+            from loompa.mutation import sprint_sample
+
+            await sprint_sample(self.ctx, sprint.id)
+        except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
+            log.exception("could not plant the defect sample of %s", sprint.id)
         try:  # the factory's self-diagnosis over the sprint's window (8.3), into the hub
             from loompa import factory_health
 

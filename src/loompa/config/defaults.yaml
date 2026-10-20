@@ -373,6 +373,7 @@ quality:
   typecheck_command: ""     # e.g. "mypy src"
   format_command: ""        # e.g. "ruff format ."
   coverage_min: 0           # 0 disables the coverage gate
+  mutation_sample: 5        # defects planted at each sprint close to measure the tests; 0 = off
   coderabbit:
     enabled: false
     mode: cli               # cli | webhook

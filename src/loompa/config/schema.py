@@ -738,6 +738,9 @@ class QualityConfig(BaseModel):
     typecheck_command: str = ""
     format_command: str = ""
     coverage_min: int = Field(0, ge=0, le=100)
+    # defects planted on purpose at each sprint close, to see how many the tests catch (plan
+    # 20.18, `loompa/mutation.py`); 0 turns the sample off
+    mutation_sample: int = Field(5, ge=0, le=30)
     # starts the product for the browser smoke test (`loompa/smoke.py`): None finds `npm start` in
     # a web page with a start script, "" turns the smoke test off
     smoke_command: str | None = None

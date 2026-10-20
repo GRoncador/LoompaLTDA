@@ -152,6 +152,27 @@ async def test_a_sprint_before_the_trace_says_not_measured(factory: Factory):
     await ctx.aclose()
 
 
+async def test_the_report_says_how_many_planted_defects_the_tests_caught(factory: Factory):
+    """Plan 20.18: the close's sample reaches the report, in words the founder reads."""
+    from loompa.comms import audit_executive_text
+
+    ctx = make_ctx(factory, dry_run=True)
+    sprint_with_history(ctx)
+    sprint = SprintBoard(ctx.store, ctx.slug).get("S-001")
+    assert "Qualidade dos testes" not in sprint_report.render_markdown(
+        sprint_report.measure(ctx.store, ctx.slug, sprint)
+    )
+    ctx.emit("quality.mutation_sample", sprint_id="S-002", planted=5, caught=1)
+    ctx.emit("quality.mutation_sample", sprint_id="S-001", planted=5, caught=4)
+    md = sprint_report.render_markdown(sprint_report.measure(ctx.store, ctx.slug, sprint))
+    line = next(x for x in md.splitlines() if "defeitos plantados" in x)
+    assert "4 de 5" in line and audit_executive_text(line) == []
+    ctx.emit("quality.mutation_sample", sprint_id="S-001", planted=0, caught=0, skipped="base_red")
+    md = sprint_report.render_markdown(sprint_report.measure(ctx.store, ctx.slug, sprint))
+    assert "não medido, porque a versão principal" in md
+    await ctx.aclose()
+
+
 async def test_the_next_sprint_is_compared_with_the_one_before(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     sprint_with_history(ctx)

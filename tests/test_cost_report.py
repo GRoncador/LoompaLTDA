@@ -68,3 +68,34 @@ def test_the_effort_arm_is_stable_for_an_attempt_and_splits_by_the_share():
     arms = [effort_arm(StoryState(story_id=f"S-{i}", title="t"), 1, 0.5) for i in range(400)]
     assert 150 < arms.count("low") < 250
     assert all(effort_arm(state, n, 1.0) == "low" for n in range(1, 5))
+
+
+def test_the_report_splits_kaizen_by_class_and_counts_review_returns_and_samples():
+    store = Store(":memory:")
+    tracker = CostTracker(store, default_config(), "f")
+    cards = (
+        ("S-10", "Endurecer o extrator do teste de carga", "kaizen"),
+        ("S-11", "Registros de encerramento duplicados", "kaizen"),
+        ("S-12", "Pet morre ao voltar do segundo plano", "kaizen"),
+        ("S-13", "Tela de loja", "founder"),
+    )
+    for sid, title, origin in cards:
+        # the test writes the rows directly: it checks the report, not who may create stories
+        store.upsert_story({"id": sid, "factory": "f", "title": title, "stage": "DONE", "origin": origin})  # noqa
+        call(tracker, sid, "x/flash", "tier2", "A", 1000, 0)
+    for type_ in ("spec.approved", "spec.approved", "spec.rejected", "plan.approved"):
+        store.emit("f", type_)
+    store.emit("f", "inspector.verdict", verdict="FAIL")
+    store.emit("f", "inspector.verdict", verdict="PASS")
+    store.emit("f", "quality.mutation_sample", sprint_id="S-001", planted=5, caught=3)
+
+    r = cost_report(store, "f", days=1)
+
+    split = r["kaizen_split"]
+    assert [split[k]["cards"] for k in ("product", "test", "flow")] == [1, 1, 1]
+    assert split["product"]["cost_usd"] > 0
+    assert r["review_returns"]["spec"] == {"approved": 2, "returned": 1, "rate": 0.3333}
+    assert r["review_returns"]["plan"]["rate"] == 0.0
+    assert r["review_returns"]["docs"]["rate"] is None
+    assert r["review_returns"]["inspector"]["rate"] == 0.5
+    assert r["mutation_samples"] == [{"sprint_id": "S-001", "planted": 5, "caught": 3, "skipped": ""}]

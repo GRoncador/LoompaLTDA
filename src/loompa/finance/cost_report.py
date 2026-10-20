@@ -4,17 +4,38 @@ Counted from the `usage` table and the events, never from a model. Only calls wh
 provider reported or the price table gave are real; the report says how many there were. The
 questions it answers: which role, tier and model spend; whether OpenRouter switching provider
 mid-task cost the prompt cache; whether escalating to tier 1 rescues stories; how the effort
-experiment's two arms compare; and what the cost cap, the language check and the free tier did.
+experiment's two arms compare; what the cost cap, the language check and the free tier did; and,
+for plan 20.18, what the Kaizen cards cost split into product, test and flow, how often each review
+sent work back, and how many planted defects the tests caught at each close.
 """
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from loompa.store import Store
 
+# The Kaizen classes of plan 20.0, by the card's title (a description quotes the whole rubric):
+# the same words as `scripts/linha_de_base_fase20.py`, so the baseline and this report agree.
+KAIZEN_TEST_WORDS = re.compile(
+    r"\b(test\w*|fixture|mock\w*|helper|suíte|suite|spec de teste|cobertura)\b", re.I
+)
+KAIZEN_FLOW_WORDS = re.compile(
+    r"\b(processo|registro|registros|lição|lições|learnings?|spec|specs|constitui\w*|"
+    r"\.loompa|documento|documentos|fábrica|fabrica|encerramento|revisão)\b",
+    re.I,
+)
+# review -> (approved event, rejected event); the Inspector counts FAIL among its verdicts
+REVIEWS = {
+    "spec": ("spec.approved", "spec.rejected"),
+    "plan": ("plan.approved", "plan.rejected"),
+    "research": ("research.approved", "research.rejected"),
+    "docs": ("docs.approved", "docs.rejected"),
+    "compliance": ("compliance.approved", "compliance.rejected"),
+}
 DONE_STAGES = ("DONE",)
 LOST_STAGES = ("CANCELLED",)
 
@@ -133,6 +154,72 @@ def _effort_ab(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def kaizen_class(title: str) -> str:
+    """product, test or flow, by the card's title (plan 20.0's heuristic)."""
+    if KAIZEN_TEST_WORDS.search(title):
+        return "test"
+    if KAIZEN_FLOW_WORDS.search(title):
+        return "flow"
+    return "product"
+
+
+def _kaizen_split(store: Store, rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The window's spend on Kaizen cards, by class (plan 20.18)."""
+    out = {k: {"cards": 0, "cost_usd": 0.0} for k in ("product", "test", "flow")}
+    spent: dict[str, float] = defaultdict(float)
+    for r in rows:
+        if r["story_id"]:
+            spent[r["story_id"]] += float(r["cost_usd"] or 0)
+    for sid, cost in spent.items():
+        row = store.get_story(sid) or {}
+        if row.get("origin") != "kaizen":
+            continue
+        cls = out[kaizen_class(str(row.get("title") or ""))]
+        cls["cards"] += 1
+        cls["cost_usd"] = round(cls["cost_usd"] + cost, 6)
+    return out
+
+
+def review_returns(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Each review's rounds approved and sent back in the window (plan 20.18)."""
+    count: dict[str, int] = defaultdict(int)
+    for e in events:
+        count[e["type"]] += 1
+    out: dict[str, dict[str, Any]] = {}
+    for label, (ok, no) in REVIEWS.items():
+        a, r = count[ok], count[no]
+        out[label] = {
+            "approved": a,
+            "returned": r,
+            "rate": round(r / (a + r), 4) if a + r else None,
+        }
+    verdicts = [
+        str((e.get("payload") or {}).get("verdict") or "")
+        for e in events
+        if e["type"] == "inspector.verdict"
+    ]
+    fail = sum(1 for v in verdicts if v == "FAIL")
+    out["inspector"] = {
+        "approved": len(verdicts) - fail,
+        "returned": fail,
+        "rate": round(fail / len(verdicts), 4) if verdicts else None,
+    }
+    return out
+
+
+def _mutation_samples(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "sprint_id": (e.get("payload") or {}).get("sprint_id") or "",
+            "planted": int((e.get("payload") or {}).get("planted") or 0),
+            "caught": int((e.get("payload") or {}).get("caught") or 0),
+            "skipped": (e.get("payload") or {}).get("skipped") or "",
+        }
+        for e in events
+        if e["type"] == "quality.mutation_sample"
+    ]
+
+
 def cost_report(store: Store, factory: str, days: int = 7) -> dict[str, Any]:
     end = datetime.now(UTC)
     start = (end - timedelta(days=days)).isoformat()
@@ -173,6 +260,9 @@ def cost_report(store: Store, factory: str, days: int = 7) -> dict[str, Any]:
         "provider_switches": _provider_switches(rows),
         "escalations": _escalations(store, events, rows),
         "effort_ab": _effort_ab(events),
+        "kaizen_split": _kaizen_split(store, rows),
+        "review_returns": review_returns(events),
+        "mutation_samples": _mutation_samples(events),
         "cost_caps": count["story.cost_cap"],
         "foreign_plans": count["plan.foreign_language"],
         "free_tier_calls": sum(1 for r in rows if r["tier"] == "tier3"),

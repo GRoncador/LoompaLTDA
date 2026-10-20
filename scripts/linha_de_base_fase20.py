@@ -58,14 +58,10 @@ DEFS = [
     re.compile(r"^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)\s*\("),  # js
     re.compile(r"^\s*(?:export\s+)?const\s+([A-Za-z_]\w*)\s*=\s*(?:async\s+)?\("),  # js arrow
 ]
-TEST_WORDS = re.compile(
-    r"\b(test\w*|fixture|mock\w*|helper|suíte|suite|spec de teste|cobertura)\b", re.I
-)
-FLOW_WORDS = re.compile(
-    r"\b(processo|registro|registros|lição|lições|learnings?|spec|specs|constitui\w*|"
-    r"\.loompa|documento|documentos|fábrica|fabrica|encerramento|revisão)\b",
-    re.I,
-)
+# the same classes `loompa costs` reports (plan 20.18): one definition, before and after
+from loompa.finance.cost_report import KAIZEN_FLOW_WORDS as FLOW_WORDS  # noqa: E402
+from loompa.finance.cost_report import KAIZEN_TEST_WORDS as TEST_WORDS  # noqa: E402
+
 REVIEWS = {  # label -> (approved event, rejected event)
     "spec": ("spec.approved", "spec.rejected"),
     "plano": ("plan.approved", "plan.rejected"),
