@@ -17,11 +17,14 @@ only true at that effort, so every pick is a (model, effort) pair.
   least `floor` (75%) of tier 1's best, ranked by composite per dollar. Tier 3: the best rated
   models some provider offers free (from the OpenRouter catalogue cache, the only provider data
   used, and only to say "free at X"). One entry per base model in each list: its best effort.
-* **Observed price first (Founder, 20/10).** A model this factory called at least `MIN_CALLS`
-  times in 30 days, at the effort its slot sends, is priced at what those calls really cost per
-  million tokens (cache discounts, reasoning and all), and ranked by it. Every entry also keeps
-  AA's estimate, its list prices blended 3 input tokens to 1 output (AA's own `blended_3_to_1`),
-  shown beside the observed one for comparison.
+* **Price that ranks (Founder, 20/10).** A model this factory called at least `MIN_CALLS` times in
+  30 days, at the effort its slot sends, ranks at what those calls really cost per million tokens.
+  Any other model ranks at an estimate of what it would cost here: its list prices at the factory's
+  own mix of uncached input, cached input and output (of the slots at the same effort, or of every
+  call when those are too few), with its cache price from the OpenRouter catalogue. AA's 3:1 blend
+  (input 3 to output 1, AA's own `blended_3_to_1`) ignores the cache and the ratio, and was 1x to
+  5.4x the real cost of the models measured here; it is shown beside, and ranks only a model with
+  no input/output prices to estimate from.
 * **Price 0 is unknown, not free.** AA gives 0 for 251 entries, paid ones among them; those stay
   out of the ceiling and the cost-benefit and are listed apart.
 
@@ -118,26 +121,116 @@ def work_mix(store: Any, factory: str, config: Any, days: int = 30) -> dict[str,
     return {k: round(v / total, 3) for k, v in sorted(count.items())}
 
 
-def token_costs(store: Any, factory: str, days: int = 30) -> dict[str, tuple[int, int, int, float]]:
-    """`provider/model` -> (calls, input tokens, output tokens, USD) of the factory's real model
-    calls in the last `days` (cached input counted as input: its discount is in the cost)."""
+def token_costs(
+    store: Any, factory: str, days: int = 30
+) -> dict[str, tuple[int, int, int, float, int]]:
+    """`provider/model` -> (calls, input tokens, output tokens, USD, cached input tokens) of the
+    factory's real model calls in the last `days` (cached input is part of the input)."""
     from datetime import UTC, datetime, timedelta
 
     end = datetime.now(UTC)
     rows = store.usage_window(factory, (end - timedelta(days=days)).isoformat(), end.isoformat())
-    out: dict[str, tuple[int, int, int, float]] = {}
+    out: dict[str, tuple[int, int, int, float, int]] = {}
     for r in rows:
         if not r.get("duration_ms"):
             continue  # dry-run and estimates: no tokens of a real call
         key = r["model"] if r["provider"] == "openrouter" else f"{r['provider']}/{r['model']}"
-        n, i, o, c = out.get(key, (0, 0, 0, 0.0))
+        n, i, o, c, k = out.get(key, (0, 0, 0, 0.0, 0))
         out[key] = (
             n + 1,
             i + int(r["input_tokens"] or 0),
             o + int(r["output_tokens"] or 0),
             c + float(r["cost_usd"] or 0),
+            k + int(r.get("cached_tokens") or 0),
         )
     return out
+
+
+def house_mix(
+    usage: dict[str, tuple[int, int, int, float, int]], efforts: dict[str, set[str]]
+) -> dict[str, tuple[float, float, float]]:
+    """Effort -> the factory's shares of (uncached input, cached input, output) in its tokens, and
+    "*" over every call. An effort with fewer than MIN_CALLS calls is left out (it takes "*")."""
+    sums: dict[str, list[float]] = {}
+    for model, (n, i, o, _c, k) in usage.items():
+        for key in {"*", *sorted(efforts.get(model) or {""})[:1]}:
+            t = sums.setdefault(key, [0, 0, 0, 0])
+            t[0] += n
+            t[1] += max(i - k, 0)
+            t[2] += min(k, i)
+            t[3] += o
+    out = {}
+    for key, (n, fresh, cached, o) in sums.items():
+        total = fresh + cached + o
+        if n >= MIN_CALLS and total:
+            out[key] = (fresh / total, cached / total, o / total)
+    return out
+
+
+def cache_shares(catalog: list[dict[str, Any]], entries: list[Entry]) -> dict[str, float]:
+    """AA base id -> the cached input price as a share of the input price, from the OpenRouter
+    catalogue (a model it does not list, or lists without a cache price, has none)."""
+    known = {e.aa_id for e in entries} | {e.base for e in entries}
+    out: dict[str, float] = {}
+    for item in catalog:
+        pricing = item.get("pricing") or {}
+        try:
+            prompt = float(pricing.get("prompt") or 0)
+            read = float(pricing.get("input_cache_read") or 0)
+        except (TypeError, ValueError):
+            continue
+        oid = str(item.get("id") or "")
+        aid = (
+            aa_id_of(oid, known) if prompt > 0 and read > 0 and not oid.endswith(":free") else None
+        )
+        if aid:
+            out.setdefault(aid, read / prompt)
+    return out
+
+
+# Efforts from lightest to heaviest; the provider's default ("") sits in the middle
+EFFORT_ORDER = ("none", "minimal", "low", "", "medium", "high", "max")
+
+
+def _nearest_effort(effort: str, mix: dict[str, tuple[float, float, float]]) -> str:
+    """The measured effort closest to `effort`, the heavier one on a tie: a model thinking at
+    `high` writes far more than the factory's average call (tamagotchi: 36% of the tokens are
+    output at `max`, 7% over every call), and the average priced Opus-class models at a quarter."""
+    if effort in mix or effort not in EFFORT_ORDER:
+        return effort if effort in mix else "*"
+    at = EFFORT_ORDER.index(effort)
+    known = [k for k in mix if k in EFFORT_ORDER]
+    if not known:
+        return "*"
+    return min(known, key=lambda k: (abs(EFFORT_ORDER.index(k) - at), -EFFORT_ORDER.index(k)))
+
+
+def price_estimated(
+    entries: list[Entry],
+    mix: dict[str, tuple[float, float, float]],
+    cache: dict[str, float],
+) -> int:
+    """`price_est` for every entry with input and output prices: its list prices at the factory's
+    mix for its effort (or every call's), its cached input at the catalogue's share of the input
+    price (none known: the full input price). Ranks the entries without an observed price."""
+    done = 0
+    for e in entries:
+        shares = mix.get(_nearest_effort(e.effort, mix)) or mix.get("*")
+        if not shares or not (e.price_in and e.price_out):
+            continue
+        fresh, cached, out = shares
+        share = cache.get(e.aa_id) or cache.get(e.base)
+        e.cache_known = share is not None
+        e.price_est = round(
+            fresh * e.price_in
+            + cached * e.price_in * (share if share is not None else 1.0)
+            + out * e.price_out,
+            3,
+        )
+        if not e.observed_calls:
+            e.price = e.price_est
+        done += 1
+    return done
 
 
 def slot_efforts(config: Any) -> dict[str, set[str]]:
@@ -154,7 +247,7 @@ def slot_efforts(config: Any) -> dict[str, set[str]]:
 
 def price_observed(
     entries: list[Entry],
-    usage: dict[str, tuple[int, int, int, float]],
+    usage: dict[str, tuple[int, int, int, float, int]],
     efforts: dict[str, set[str]] | None = None,
 ) -> int:
     """Price each entry the factory called at least MIN_CALLS times, at the effort its slots send,
@@ -162,7 +255,7 @@ def price_observed(
     Returns how many entries got an observed price."""
     known = {e.aa_id for e in entries} | {e.base for e in entries}
     per_aa: dict[str, tuple[int, int, int, float, set[str]]] = {}
-    for model, (n, i, o, c) in usage.items():
+    for model, (n, i, o, c, *_) in usage.items():
         aid = aa_id_of(model, known)
         if aid:
             m = per_aa.get(aid, (0, 0, 0, 0.0, set()))
@@ -212,7 +305,9 @@ class Entry:
     price_in: float | None = None  # USD per 1M input tokens
     price_out: float | None = None  # USD per 1M output tokens
     price_aa: float | None = None  # AA's 3:1 estimate, always shown beside `price`
-    observed_calls: int = 0  # calls here that priced `price` (0 = `price` is AA's estimate)
+    observed_calls: int = 0  # calls here that priced `price`
+    price_est: float | None = None  # estimated at the factory's mix: ranks when not observed
+    cache_known: bool = False  # the estimate had the model's cache price
     release: str = ""
     speed: float | None = None  # output tokens per second
     ttft: float | None = None  # seconds to the first token
@@ -349,9 +444,12 @@ class Pick:
     price: float | None
     filled: list[str] = field(default_factory=list)  # benchmarks taken from the intelligence index
     price_aa: float | None = None  # AA's estimate at 3 input tokens to 1 output
-    observed: bool = False  # `price` is what this factory's calls cost, not the estimate
+    observed: bool = False  # `price` is what this factory's calls cost
     observed_calls: int = 0
-    value_aa: float | None = None  # score per dollar of the estimate
+    price_est: float | None = None  # at the factory's mix (ranks when not observed)
+    cache_known: bool = False
+    basis: str = "aa"  # which number ranks: "observed", "estimate" or "aa" (AA's 3:1)
+    value_aa: float | None = None  # score per dollar of AA's 3:1
     value: float | None = None  # score per dollar (tier 2)
     speed: float | None = None
     ttft: float | None = None
@@ -417,6 +515,9 @@ def _pick(e: Entry, s: float, c: float, filled: list[str], **extra: Any) -> Pick
         price_aa=e.price_aa,
         observed=bool(e.observed_calls),
         observed_calls=e.observed_calls,
+        price_est=e.price_est,
+        cache_known=e.cache_known,
+        basis="observed" if e.observed_calls else "estimate" if e.price_est else "aa",
         value_aa=round(s / e.price_aa, 1) if e.price_aa else None,
         # score per dollar for every pick (the founder compares it across tiers); None unpriced
         value=round(s / e.price, 1) if e.price else None,
@@ -554,7 +655,6 @@ def suggest(
     prices the models the factory called enough at what their calls really cost."""
     cached = load(cache_dir)
     entries = parse(cached.get("data") or [])
-    repriced = price_observed(entries, usage or {}, slot_efforts(config))
     if catalog is None:
         from loompa.llm.catalog import CATALOG_CACHE_DIR, CATALOG_CACHE_FILE
 
@@ -562,6 +662,11 @@ def suggest(
             catalog = json.loads((CATALOG_CACHE_DIR / CATALOG_CACHE_FILE).read_text())["data"]
         except (OSError, ValueError, KeyError, TypeError):
             catalog = []
+    efforts = slot_efforts(config)
+    repriced = price_observed(entries, usage or {}, efforts)
+    estimated = price_estimated(
+        entries, house_mix(usage or {}, efforts), cache_shares(catalog, entries)
+    )
     free = free_offers(entries, catalog)
     route = routes(entries, catalog)
     known = {e.aa_id for e in entries} | {e.base for e in entries}
@@ -596,14 +701,15 @@ def suggest(
         "entries": len(entries),
         "ceiling": ceiling,
         "repriced": repriced,
+        "estimated": estimated,
         "floor_share": floor,
         "attribution": "Notas: Artificial Analysis (artificialanalysis.ai)",
         # AA prices per token; a higher effort spends more reasoning tokens, which AA does not give
-        "price_note": f"O primeiro número é o custo real por milhão de tokens nas chamadas desta "
-        f"fábrica (pelo menos {MIN_CALLS} em 30 dias, no esforço da vaga), e é ele que ordena a "
-        "lista; sem dados daqui, um traço. Entre parênteses, a estimativa da Artificial Analysis: "
-        "preço de lista com 3 tokens de entrada para 1 de saída, sem cache e sem contar quantos "
-        "tokens de raciocínio o esforço gasta.",
+        "price_note": f"O número em negrito ordena a lista. Com pelo menos {MIN_CALLS} chamadas "
+        "nesta fábrica em 30 dias, no esforço da vaga, é o custo real por milhão de tokens (●). Sem "
+        "isso, é a estimativa do custo aqui (≈): os preços do modelo na proporção de entrada, cache "
+        "e saída das chamadas desta fábrica. Entre parênteses, a estimativa da Artificial Analysis "
+        "(†), 3 tokens de entrada para 1 de saída, sem cache.",
         "profiles": profiles_out,
     }
 

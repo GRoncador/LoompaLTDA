@@ -218,7 +218,7 @@ def models_aa(
     if not result["entries"]:
         console.print("Ainda não há dados da Artificial Analysis: use --refresh.")
         return
-    console.print(f"[dim]{result['price_note']} † = estimativa.[/dim]")
+    console.print(f"[dim]{result['price_note']}[/dim]")
     console.print(
         f"{result['entries']} modelos avaliados · teto do tier 1 US$ {result['ceiling']:.2f}/mi "
         f"· piso do tier 2 {result['floor_share']:.0%} do melhor · {result['attribution']}"
@@ -256,10 +256,8 @@ def models_aa(
                     x["name"],
                     {"none": "sem raciocínio", "": "padrão"}.get(x["effort"], x["effort"]),
                     f"{x['score']:.1f}",
-                    (f"{x['price']:.2f}" if x.get("observed") else "–")
-                    + (f" ({x['price_aa']:.2f})†" if x.get("price_aa") else ""),
-                    (f"{x['value']:.0f}" if x.get("observed") and x.get("value") else "–")
-                    + (f" ({x['value_aa']:.0f})" if x.get("value_aa") else ""),
+                    _ranked(x, "price", "price_aa", 2),
+                    _ranked(x, "value", "value_aa", 0),
                     f"{x['speed']:.0f}" if x.get("speed") else "—",
                     ", ".join(x["free_at"]) if tier == "tier3" else "",
                 )
@@ -347,3 +345,13 @@ def models_vision_bench(
     console.print(table)
     if dry_run:
         console.print("[dim]Simulação: nada foi gravado nem gasto.[/dim]")
+
+
+def _ranked(x: dict, own: str, aa: str, digits: int) -> str:
+    """The number that ranks in bold: real here (●), estimated here (≈), else AA's 3:1 (†)."""
+    mark = {"observed": "●", "estimate": "≈"}.get(x.get("basis") or "")
+    first = f"[bold]{x[own]:.{digits}f}[/bold]{mark}" if mark and x.get(own) else "–"
+    third = f"{x[aa]:.{digits}f}" if x.get(aa) else ""
+    if third and not mark:
+        third = f"[bold]{third}[/bold]"
+    return first + (f" ({third})†" if third else "")

@@ -1741,20 +1741,34 @@ const MIX_LABEL: Record<string, string> = { engineering: "Engenharia", strategy:
 // the same marks as the cluster cards of the models screen
 const PROFILE_ICON: Record<string, IconName> = { general: "puzzle", strategy: "landmark", engineering: "settings", routine: "clipboard" };
 
-const ESTIMATE_NOTE =
-  "Estimativa da Artificial Analysis: preço de lista com 3 tokens de entrada para 1 de saída, a proporção que ela usa. " +
-  "Não conta o desconto do cache nem quantos tokens de raciocínio o esforço gasta.";
+const AA_NOTE =
+  "Estimativa da Artificial Analysis: preço de lista com 3 tokens de entrada para 1 de saída, a proporção que ela publica. " +
+  "Não conta o cache nem a proporção desta fábrica.";
+const realNote = (calls?: number) =>
+  `Custo real nesta fábrica: o que ${calls ?? 0} chamadas dos últimos 30 dias custaram por milhão de tokens, no esforço da vaga, com cache e raciocínio. É o número que ordena a lista.`;
+const estimateNote = (cache?: boolean) =>
+  "Estimativa do custo nesta fábrica: os preços deste modelo na proporção de entrada sem cache, entrada em cache e saída das chamadas daqui, " +
+  "no esforço medido mais próximo do dele" +
+  (cache ? ", com o preço de cache que ele publica na OpenRouter. " : "; ele não publica preço de cache, então a entrada em cache entra pelo preço cheio. ") +
+  "Não dá para saber quanto este modelo escreveria: um que pense mais que os nossos custará mais. É o número que ordena a lista.";
 
-/** The factory's own number first ("–" without one), then the estimate in parentheses, in fixed
- *  widths so every estimate of the column stands under the one above (Founder, 20/10). */
-function Measured({ real, estimate, digits, calls }: { real: number | null | undefined; estimate: number | null | undefined; digits: number; calls?: number }) {
+/** The number that ranks in bold: the factory's real cost (●), else the estimate at the factory's
+ *  mix (≈), else "–" and AA's 3:1 in parentheses. The parentheses keep a fixed width, so every
+ *  3:1 of the column stands under the one above (Founder, 20/10). */
+function Measured({ basis, first, aa, digits, calls, cache }: { basis?: string; first: number | null | undefined; aa: number | null | undefined; digits: number; calls?: number; cache?: boolean }) {
+  const own = basis === "observed" || basis === "estimate";
   return (
     <span className="inline-flex items-baseline whitespace-nowrap">
-      <span className="inline-block w-10 text-right" title={real != null ? `Custo real nesta fábrica, em ${calls ?? 0} chamadas dos últimos 30 dias` : "Sem chamadas suficientes nesta fábrica"}>
-        {real != null ? real.toFixed(digits) : "–"}
+      <span className="inline-block w-14 text-right">
+        {own && first != null ? (
+          <>
+            <span className="font-bold text-slate-100">{first.toFixed(digits)}</span>
+            <span className="cursor-help pl-0.5 text-slate-400" title={basis === "observed" ? realNote(calls) : estimateNote(cache)}>{basis === "observed" ? "●" : "≈"}</span>
+          </>
+        ) : "–"}
       </span>
-      <span className="inline-block w-16 text-right text-slate-500">
-        {estimate != null ? <>({estimate.toFixed(digits)})<span className="cursor-help" title={ESTIMATE_NOTE}>†</span></> : null}
+      <span className={`inline-block w-16 text-right ${own ? "text-slate-500" : "font-bold text-slate-100"}`}>
+        {aa != null ? <>({aa.toFixed(digits)})<span className="cursor-help font-normal" title={AA_NOTE}>†</span></> : null}
       </span>
     </span>
   );
@@ -1792,7 +1806,7 @@ function AATable({ picks, onUse }: { picks: AAPick[]; onUse?: (p: AAPick) => voi
         <thead className="text-left text-[10px] text-slate-500">
           <tr>
             <th className="py-1 pr-2">#</th><th className="pr-2">modelo</th><th className="pr-2">esforço</th><th className="pr-2">nota</th>
-            <th className="pr-2" title="Custo real nesta fábrica por milhão de tokens; entre parênteses, a estimativa da Artificial Analysis">US$/mi</th><th className="pr-2" title="Pontos de nota por dólar: real nesta fábrica; entre parênteses, na estimativa">pts/$</th>
+            <th className="pr-2" title="Por milhão de tokens. Em negrito, o que ordena: ● custo real aqui, ≈ estimativa do custo aqui; entre parênteses, † o 3:1 da Artificial Analysis">US$/mi</th><th className="pr-2" title="Pontos de nota por dólar, nos mesmos preços da coluna ao lado">pts/$</th>
             <th className="pr-2" title="Velocidade de saída medida pela Artificial Analysis (mediana, tokens por segundo); — quando ela não informa">tok/s</th>
             <th className="pr-2" title="Só consulta, não muda a ordem: em quantas etapas julgadas cada papel acertou com este modelo nesta fábrica (tarefa concluída, plano aprovado, tela aprovada, relatório aprovado). Uma etapa feita por dois modelos conta para cada um na proporção das chamadas.">na casa</th><th className="pr-2">rota OpenRouter</th>{onUse && <th />}
           </tr>
@@ -1804,8 +1818,8 @@ function AATable({ picks, onUse }: { picks: AAPick[]; onUse?: (p: AAPick) => voi
               <td className="pr-2 text-slate-100">{p.name}</td>
               <td className="pr-2 text-slate-300">{EFFORT_LABEL[p.effort] ?? p.effort}</td>
               <td className="pr-2 font-mono text-cyan-300">{p.score.toFixed(1)}{(p.filled?.length ?? 0) > 0 ? <span className="text-slate-500" title={`Sem medição em ${p.filled!.map((b) => (BENCH_LABEL[b] ?? b).split(" (")[0]).join(", ")}: no lugar entrou o Índice de Inteligência da Artificial Analysis do próprio modelo`}> *</span> : null}</td>
-              <td className="pr-2 font-mono text-slate-300"><Measured real={p.observed ? p.price : null} estimate={p.price_aa} digits={2} calls={p.observed_calls} /></td>
-              <td className="pr-2 font-mono text-emerald-300"><Measured real={p.observed ? p.value : null} estimate={p.value_aa} digits={0} calls={p.observed_calls} /></td>
+              <td className="pr-2 font-mono text-slate-300"><Measured basis={p.basis} first={p.price} aa={p.price_aa} digits={2} calls={p.observed_calls} cache={p.cache_known} /></td>
+              <td className="pr-2 font-mono text-emerald-300"><Measured basis={p.basis} first={p.value} aa={p.value_aa} digits={0} calls={p.observed_calls} cache={p.cache_known} /></td>
               <td className="pr-2 font-mono text-slate-300">{p.speed ? Math.round(p.speed) : "—"}</td>
               <td className="pr-2 text-slate-300"><HouseCell house={p.house} /></td>
               <td className="pr-2 font-mono text-[10px] text-slate-400">{p.openrouter_id ?? "configure à mão"}</td>

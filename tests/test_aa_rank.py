@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from loompa.llm.aa_rank import free_offers, parse, rank
 from test_engine import factory  # noqa: F401, F811
 
@@ -107,10 +109,10 @@ def test_a_model_called_enough_here_is_priced_and_ranked_at_what_its_calls_cost(
 
     entries = parse([priced("used"), priced("rare"), priced("never"), priced("other-max")])
     usage = {
-        "acme/used": (MIN_CALLS, 1_500_000, 500_000, 1.0),  # US$ 0.50 per million
-        "other/x": (500, 1, 1, 1.0),  # a model AA does not rate: ignored
-        "acme/rare": (MIN_CALLS - 1, 1_200_000, 100_000, 1.0),
-        "acme/other-max": (MIN_CALLS, 1_000_000, 0, 1.0),
+        "acme/used": (MIN_CALLS, 1_500_000, 500_000, 1.0, 0),  # US$ 0.50 per million
+        "other/x": (500, 1, 1, 1.0, 0),  # a model AA does not rate: ignored
+        "acme/rare": (MIN_CALLS - 1, 1_200_000, 100_000, 1.0, 0),
+        "acme/other-max": (MIN_CALLS, 1_000_000, 0, 1.0, 0),
     }
     efforts = {"acme/used": {""}, "acme/other-max": {"low"}}
     assert price_observed(entries, usage, efforts) == 1
@@ -123,3 +125,50 @@ def test_a_model_called_enough_here_is_priced_and_ranked_at_what_its_calls_cost(
     assert picks["acme/used"].value == picks["acme/used"].score * 2
     assert not picks["acme/never"].observed and picks["acme/never"].price_aa == 1.5
     assert picks["acme/never"].value == picks["acme/never"].value_aa
+
+
+def test_a_model_not_used_here_ranks_at_its_prices_in_the_factorys_mix_with_its_cache():
+    """The Founder, 20/10: AA's 3:1 ignores the cache and the ratio, and was 4-5x the real cost of
+    the models measured here; the estimate at the factory's own mix was within 6% of it."""
+    from loompa.llm.aa_rank import (
+        MIN_CALLS,
+        cache_shares,
+        house_mix,
+        price_estimated,
+        price_observed,
+    )
+
+    def priced(slug: str, name: str) -> dict:
+        e = entry(slug, name, 1.5, terminalbench_v4_0=0.5, scicode=0.5, lcr=0.5)
+        e["pricing"].update(price_1m_input_tokens=1.0, price_1m_output_tokens=3.0)
+        return e
+
+    entries = parse(
+        [priced("used", "Used"), priced("new", "New"), priced("deep-max", "Deep (Max)")]
+    )
+    # 1.0M fresh input, 7.0M cached, 2.0M output at the default effort; 0.5/0.5/1.0 at max
+    usage = {
+        "acme/used": (MIN_CALLS, 8_000_000, 2_000_000, 1.0, 7_000_000),
+        "acme/other": (MIN_CALLS, 1_000_000, 1_000_000, 1.0, 500_000),
+    }
+    efforts = {"acme/used": {""}, "acme/other": {"max"}}
+    mix = house_mix(usage, efforts)
+    assert mix[""] == (0.1, 0.7, 0.2) and mix["max"] == (0.25, 0.25, 0.5)
+    catalog = [
+        {"id": "acme/new", "pricing": {"prompt": "0.000001", "input_cache_read": "0.0000001"}}
+    ]
+    cache = cache_shares(catalog, entries)
+    assert cache == {"acme/new": pytest.approx(0.1)}
+    price_observed(entries, usage, efforts)
+    assert price_estimated(entries, mix, cache) == 3
+    used, new, deep = entries
+    assert used.price == 0.1 and used.price_est == round(0.1 + 0.7 + 0.6, 3)  # observed ranks
+    assert new.price == new.price_est == round(0.1 * 1 + 0.7 * 0.1 + 0.2 * 3, 3) and new.cache_known
+    assert new.price_aa == 1.5
+    # a model thinking at max takes the mix measured at max, not the factory's average
+    assert deep.price == round(0.25 * 1 + 0.25 * 1 + 0.5 * 3, 3) and not deep.cache_known
+    assert {p.aa_id: p.basis for p in rank(entries, "engineering", ceiling=5.0).tier1} == {
+        "acme/used": "observed",
+        "acme/new": "estimate",
+        "acme/deep-max": "estimate",
+    }
