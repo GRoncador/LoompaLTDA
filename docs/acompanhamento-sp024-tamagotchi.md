@@ -91,3 +91,40 @@ três últimas rodaram nos arquivos que tocam.
    recusado em código.
 3. **71**: a reescrita do relatório parte do relatório recusado, não de uma pesquisa nova.
 4. §7 com reescrita pior segue sem caso ao vivo.
+
+## 6. Correções das falhas abertas (19/10, depois do sprint)
+
+- **69**: medido nos traces, todos os 11 cortes do Haiku foram 100% raciocínio (96 mil pensando, nada
+  de resposta), e o fim de cada um mostrava o modelo já escrevendo a resposta *dentro* do raciocínio.
+  O esforço do Claude 5 é nativo/adaptativo (testado: a OpenRouter não aceita esforço + orçamento
+  juntos), e o modelo aceita 128 mil de saída. Correção sem mudar o esforço do bench: o
+  `max_output_tokens` de uma vaga acima do teto global é o limite daquele modelo, e a vaga começa
+  nele. As vagas do Haiku na tamagotchi estão com 128000. Cortar mais cedo foi descartado pelos
+  dados: os raciocínios cortados estavam convergindo, não em laço.
+- **66**: cada 402 seguido dobra a pausa (30 min → 6 h); salvar as configurações zera.
+- **71**: a reescrita mantém as fontes verificadas na 1ª rodada e tem um terço das buscas.
+- **72**: o Analyst escreve a revisão como um primeiro relatório, sem bastidor.
+- **77**: toda parada do Worker passa pela revisão de cerca do Architect antes do fundador (era só a
+  primeira; a do S-112 foi a segunda).
+- **73**: o UX desenha com a foto da página inicial como está construída (uma vez por história).
+- **79**: tela desenhada que a primeira visita não mostra (`first_visit: false`) sem `setup` é
+  recusada na rodada.
+
+## 7. Por que o SP-024 custou mais, e quanto as correções economizariam
+
+Histórias: US$ 4,10. Haiku 5.5: US$ 3,52 (86%), com 6,29 M tokens de saída, dos quais 6,11 M (97%)
+de raciocínio, em média 21 mil por chamada, até em passos de leitura do Worker. O cache funcionou
+(81% da entrada).
+
+| Causa | US$ | Tipo |
+| --- | --- | --- |
+| Raciocínio `max` fixo em toda chamada do tier 2 | ~3,0 | custo normal do esforço escolhido |
+| Mistura de cards: 2 de 3 com desenho, 19 tentativas de UX | 1,68 | escopo |
+| Cortes da 69 | 0,50 | bug (teto abaixo do modelo) |
+| Rodadas 3–4 do SX-004 (74/75, corrigidas no sprint) | ~0,40 | bug |
+| Reescrita refazendo a pesquisa (71) | ~0,18 | fluxo ineficiente |
+| 1ª rodada do S-112 inventando a tela (73) | ~0,18 | fluxo ineficiente |
+
+Com as correções deste lote (69, 71, 73): ~US$ 0,75 a menos e ~1h45 de máquina; no caminho
+crítico (S-112), ~1h15 a menos. Com 74/75 também: ~US$ 1,15 (−28%) e ~2h45 de máquina. 77, 72, 79
+e 66 não mudam custo: tiram uma interrupção do fundador, bastidor do texto e uma comparação inútil.
