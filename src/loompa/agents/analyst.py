@@ -302,12 +302,13 @@ class AnalystAgent(LoompaAgent):
             if paths.research.is_file()
             else ""
         )
-        # A rewrite after the review fixes what it flagged: the sources the first round verified
-        # stay verified, and it gets a third of the lookups. tamagotchi SR-007 redid all 23
-        # searches (40 min) because a source not seen again could no longer be cited.
-        prior = (state.extra.get("research_raw") or {}) if state.handoff_from("research_review") else {}
+        # Any rewrite keeps the sources earlier rounds verified; one after the review fixes what
+        # it flagged with a third of the lookups. tamagotchi SR-007 redid all 23 searches (40 min)
+        # because a source not seen again could no longer be cited, and SR-008 lost its 16 after
+        # the founder asked for more depth and delivered a report that "could not verify" them.
+        prior = (state.extra.get("research_raw") or {}) if previous else {}
         budget = self.ctx.config.schedule.research_max_iterations
-        if prior:
+        if prior and state.handoff_from("research_review"):
             budget = max(REWRITE_MIN_ITERATIONS, budget // 3)
         async with self._web() as web:
             box = self.toolbox(offered=EXPLORE_TOOLS, mcp=web)

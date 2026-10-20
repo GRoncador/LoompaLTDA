@@ -308,6 +308,31 @@ async def test_founder_can_ask_for_more_depth(factory: Factory):
     await ctx.aclose()
 
 
+async def test_more_depth_keeps_the_sources_the_first_round_verified(factory: Factory):
+    """tamagotchi SR-008: after the founder asked for more depth, the rewrite lost the 16 sources
+    the first round verified and delivered a report that could not cite them."""
+    first = searching_analyst(report())
+
+    def analyst(model: str, messages: list[Message]) -> Any:
+        if "Compare também" in messages[-1].content and not tool_results(messages):
+            return report()  # no lookups at all
+        return first(model, messages)
+
+    ctx = with_web(
+        make_ctx(factory, scripted({"master": classify_as_research, "analyst": analyst}))
+    )
+    sid = await story_of(ctx)
+    msg = ctx.store.get_message(load_state(ctx, sid).blocked_message_id)
+    await Scheduler(ctx).aanswer(
+        msg.id, FounderAnswer(option_key="changes", text="Compare também o custo de suporte")
+    )
+    await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    assert VERIFIED in state.extra["research_raw"]["seen"]
+    assert state.extra["research"]["sourced"] >= 1
+    await ctx.aclose()
+
+
 async def test_an_ambiguous_request_asks_the_founder_first(factory: Factory):
     calls = {"n": 0}
 
