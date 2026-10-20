@@ -737,8 +737,8 @@ def suggest(
         "floor_share": floor,
         "attribution": "Notas: Artificial Analysis (artificialanalysis.ai)",
         # AA prices per token; a higher effort spends more reasoning tokens, which AA does not give
-        "price_note": f"O primeiro número ordena a lista: ● é o custo real por milhão de tokens "
-        f"nesta fábrica (pelo menos {MIN_CALLS} chamadas em 30 dias, no esforço da vaga); † é a "
+        "price_note": f"O primeiro número ordena a lista: em negrito, o custo real por milhão de "
+        f"tokens nesta fábrica (pelo menos {MIN_CALLS} chamadas em 30 dias, no esforço da vaga); † é a "
         "estimativa do custo aqui, com os preços do modelo na proporção de entrada, cache e saída "
         + (
             "das chamadas desta fábrica"

@@ -1743,7 +1743,7 @@ const MIX_LABEL: Record<string, string> = { engineering: "Engenharia", strategy:
 const PROFILE_ICON: Record<string, IconName> = { general: "puzzle", strategy: "landmark", engineering: "settings", routine: "clipboard" };
 
 const realNote = (calls?: number) =>
-  `Custo real nesta fábrica: o que ${calls ?? 0} chamadas dos últimos 30 dias custaram por milhão de tokens, no esforço da vaga, com cache e raciocínio. Ordena a lista.`;
+  `Em negrito, custo real nesta fábrica: o que ${calls ?? 0} chamadas dos últimos 30 dias custaram por milhão de tokens, no esforço da vaga, com cache e raciocínio. Ordena a lista.`;
 const estimateNote = (cache?: boolean) =>
   "Estimativa do custo nesta fábrica: os preços deste modelo na proporção de entrada sem cache, entrada em cache e saída das chamadas daqui " +
   "(de todas as fábricas, enquanto esta não tem as suas), no esforço medido mais próximo do dele" +
@@ -1775,7 +1775,7 @@ function Tip({ text, children }: { text: string; children: ReactNode }) {
   );
 }
 
-/** The number that ranks first: real here in bold (●), estimated here (†), else "–"; AA's 3:1 in
+/** The number that ranks first: real here in bold, estimated here (†), else "–"; AA's 3:1 in
  *  parentheses, in a fixed width so every one of the column stands under the one above. */
 function Measured({ basis, first, aa, digits, calls, cache }: { basis?: string; first: number | null | undefined; aa: number | null | undefined; digits: number; calls?: number; cache?: boolean }) {
   const observed = basis === "observed" && first != null;
@@ -1784,9 +1784,9 @@ function Measured({ basis, first, aa, digits, calls, cache }: { basis?: string; 
     <span className="inline-flex items-baseline whitespace-nowrap">
       <span className="inline-block w-14 text-right">
         {observed ? (
-          <Tip text={realNote(calls)}><span className="font-bold text-slate-100">{first!.toFixed(digits)}</span><span className="pl-0.5 text-slate-400">●</span></Tip>
+          <Tip text={realNote(calls)}><span className="font-bold">{first!.toFixed(digits)}</span></Tip>
         ) : estimate ? (
-          <Tip text={estimateNote(cache)}>{first!.toFixed(digits)}<span className="pl-0.5 text-slate-400">†</span></Tip>
+          <Tip text={estimateNote(cache)}>{first!.toFixed(digits)}<span className="pl-0.5 opacity-70">†</span></Tip>
         ) : (
           <Tip text="Sem custo real nem estimativa desta fábrica: a ordem usa o preço da Artificial Analysis entre parênteses.">–</Tip>
         )}
@@ -1799,13 +1799,14 @@ function Measured({ basis, first, aa, digits, calls, cache }: { basis?: string; 
 }
 
 const LEGEND: [string, string][] = [
-  ["●", "custo real nesta fábrica (em negrito): ordena a lista"],
+  ["negrito", "custo real nesta fábrica: ordena a lista"],
   ["†", "estimativa do custo nesta fábrica: ordena quando não há custo real"],
   ["–", "sem custo real nem estimativa: ordena o preço da API"],
   ["( )", "preço da Artificial Analysis, 3 tokens de entrada para 1 de saída, sem cache"],
   ["*", "na nota: um benchmark não medido, substituído pelo Índice de Inteligência do modelo"],
   ["°", "na casa: amostra pequena, menos de 8 etapas"],
-  ["▼", "na casa: bem abaixo do melhor modelo deste papel (só consulta)"],
+  ["▼", "na casa: bem abaixo do melhor modelo deste papel (só consulta); em negrito, um bom resultado"],
+  ["amarelo", "a coluna que ordena o tier: a nota nos tiers 1 e 3, pts/$ no tier 2"],
   ["—", "a fonte não informa"],
 ];
 
@@ -1815,7 +1816,7 @@ function AALegend() {
       <div className="mb-1 font-semibold text-slate-300">Legenda</div>
       <div className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
         {LEGEND.map(([mark, text]) => (
-          <div key={mark} className="flex gap-2"><span className="w-6 flex-shrink-0 text-center font-mono text-slate-200">{mark}</span><span>{text}</span></div>
+          <div key={mark} className="flex gap-2"><span className={`w-14 flex-shrink-0 text-center font-mono ${mark === "amarelo" ? "text-amber-300" : mark === "negrito" ? "font-bold text-slate-200" : "text-slate-200"}`}>{mark}</span><span>{text}</span></div>
         ))}
       </div>
     </div>
@@ -1830,13 +1831,14 @@ function HouseCell({ house }: { house?: AAPick["house"] }) {
   const rows = Object.entries(house ?? {}).filter(([, h]) => h.tasks > 0);
   if (rows.length === 0) return <>—</>;
   return (
-    <span className="flex flex-col">
+    <span className="flex flex-col text-slate-500">
       {rows.map(([role, h]) => {
         const tiers = Object.entries(h.tiers ?? {}).map(([t, n]) => `${t.replace("tier", "tier ")}: ${n}`).join(", ");
-        const note = `${HOUSE_STEP[role] ?? role}: ${Math.round((h.done_rate ?? 0) * 100)}% de ${h.tasks} etapas${tiers ? ` (${tiers})` : ""}${h.enough ? "" : "; amostra pequena"}${h.flagged ? "; bem abaixo do melhor deste papel" : ""}. Só consulta: não muda a ordem.`;
+        const note = `${HOUSE_ROLE[role] ?? role}, ${HOUSE_STEP[role] ?? role}: ${Math.round((h.done_rate ?? 0) * 100)}% de ${h.tasks} etapas${tiers ? ` (${tiers})` : ""}${h.enough ? "" : "; amostra pequena"}${h.flagged ? "; bem abaixo do melhor deste papel" : ""}. Só consulta: não muda a ordem.`;
+        const good = h.enough && !h.flagged;
         return (
-          <span key={role} className={`whitespace-nowrap ${h.flagged ? "text-amber-300" : ""}`}>
-            <Tip text={note}>{HOUSE_ROLE[role] ?? role} {Math.round((h.done_rate ?? 0) * 100)}% de {h.tasks}{h.enough ? "" : "°"}{h.flagged ? " ▼" : ""}</Tip>
+          <span key={role} className={`whitespace-nowrap ${good ? "font-bold" : ""}`}>
+            <Tip text={note}>{Math.round((h.done_rate ?? 0) * 100)}% de {h.tasks}{h.enough ? "" : "°"}{h.flagged ? " ▼" : ""}</Tip>
           </span>
         );
       })}
@@ -1846,7 +1848,11 @@ function HouseCell({ house }: { house?: AAPick["house"] }) {
 
 /** One tier of the Artificial Analysis ranking (ADR-0025): the same table in the popup of a slot and
  *  in the Benchmark tab. `onUse` adds the "usar" column (the popup only). */
-function AATable({ picks, onUse }: { picks: AAPick[]; onUse?: (p: AAPick) => void }) {
+function AATable({ picks, onUse, tier }: { picks: AAPick[]; onUse?: (p: AAPick) => void; tier: string }) {
+  // the column that orders the tier is yellow: the score in tiers 1 and 3, points per dollar in 2
+  const byValue = tier === "tier2";
+  const scoreColor = byValue ? "text-emerald-300" : "text-amber-300";
+  const valueColor = byValue ? "text-amber-300" : "text-cyan-300";
   if (picks.length === 0) return <p className="text-xs text-slate-400">Nenhuma sugestão para este tier.</p>;
   return (
     <div className="overflow-x-auto">
@@ -1854,7 +1860,7 @@ function AATable({ picks, onUse }: { picks: AAPick[]; onUse?: (p: AAPick) => voi
         <thead className="text-left text-[10px] text-slate-500">
           <tr>
             <th className="py-1 pr-2">#</th><th className="pr-2">modelo</th><th className="pr-2">esforço</th><th className="pr-2">nota</th>
-            <th className="pr-2"><Tip text="Por milhão de tokens. Primeiro o que ordena: ● custo real aqui (negrito), † estimativa do custo aqui, – sem nenhum dos dois. Entre parênteses, o preço da Artificial Analysis (3 de entrada para 1 de saída).">US$/mi (API 3:1)</Tip></th>
+            <th className="pr-2"><Tip text="Por milhão de tokens. Primeiro o que ordena: em negrito o custo real aqui, com † a estimativa do custo aqui, – sem nenhum dos dois. Entre parênteses, o preço da Artificial Analysis (3 de entrada para 1 de saída).">US$/mi (API 3:1)</Tip></th>
             <th className="pr-2"><Tip text="Pontos de nota por dólar, com os mesmos preços da coluna ao lado.">pts/$ (API 3:1)</Tip></th>
             <th className="pr-2"><Tip text="Velocidade de saída medida pela Artificial Analysis (mediana, tokens por segundo); — quando ela não informa.">tok/s</Tip></th>
             <th className="pr-2"><Tip text="Só consulta, não muda a ordem: em quantas etapas julgadas cada papel acertou com este modelo (tarefa concluída, plano aprovado, tela aprovada, relatório aprovado). Uma etapa feita por dois modelos conta para cada um na proporção das chamadas.">na casa</Tip></th><th className="pr-2">rota OpenRouter</th>{onUse && <th />}
@@ -1866,12 +1872,12 @@ function AATable({ picks, onUse }: { picks: AAPick[]; onUse?: (p: AAPick) => voi
               <td className="py-1 pr-2 font-mono text-slate-500">{i + 1}</td>
               <td className="pr-2 text-slate-100">{p.name}</td>
               <td className="pr-2 text-slate-300">{EFFORT_LABEL[p.effort] ?? p.effort}</td>
-              <td className="pr-2 font-mono text-cyan-300">{p.score.toFixed(1)}{(p.filled?.length ?? 0) > 0 ? <span className="text-slate-500"> <Tip text={`Sem medição em ${p.filled!.map((b) => (BENCH_LABEL[b] ?? b).split(" (")[0]).join(", ")}: no lugar entrou o Índice de Inteligência da Artificial Analysis do próprio modelo.`}>*</Tip></span> : null}</td>
+              <td className={`pr-2 font-mono ${scoreColor}`}>{p.score.toFixed(1)}{(p.filled?.length ?? 0) > 0 ? <span className="text-slate-500"> <Tip text={`Sem medição em ${p.filled!.map((b) => (BENCH_LABEL[b] ?? b).split(" (")[0]).join(", ")}: no lugar entrou o Índice de Inteligência da Artificial Analysis do próprio modelo.`}>*</Tip></span> : null}</td>
               <td className="pr-2 font-mono text-slate-300"><Measured basis={p.basis} first={p.price} aa={p.price_aa} digits={2} calls={p.observed_calls} cache={p.cache_known} /></td>
-              <td className="pr-2 font-mono text-emerald-300"><Measured basis={p.basis} first={p.value} aa={p.value_aa} digits={0} calls={p.observed_calls} cache={p.cache_known} /></td>
+              <td className={`pr-2 font-mono ${valueColor}`}><Measured basis={p.basis} first={p.value} aa={p.value_aa} digits={0} calls={p.observed_calls} cache={p.cache_known} /></td>
               <td className="pr-2 font-mono text-slate-300">{p.speed ? Math.round(p.speed) : "—"}</td>
               <td className="pr-2 text-slate-300"><HouseCell house={p.house} /></td>
-              <td className="pr-2 font-mono text-[10px] text-slate-400">{p.openrouter_id ?? "configure à mão"}</td>
+              <td className="pr-2 font-mono text-[10px] text-slate-400">{p.openrouter_id ?? "-"}</td>
               {onUse && (
                 <td className="text-right">
                   <button className="btn-ghost px-2 py-0 text-[11px]" disabled={!p.openrouter_id}
@@ -1934,7 +1940,7 @@ function SuggestPopup({ data, cluster, tier, onUse, onClose }: {
         <p className="text-[11px] text-slate-400">
           {tierNote(data, tier, prof?.floor)} A escolha e a chave são suas; “usar” põe o modelo como 1º desta vaga, com o esforço fixo.
         </p>
-        <AATable picks={picks} onUse={(p) => onUse(cluster, tier, p)} />
+        <AATable picks={picks} tier={tier} onUse={(p) => onUse(cluster, tier, p)} />
         <p className="text-[10px] text-amber-300/80">{data.price_note}</p>
         <AALegend />
       </div>
@@ -2013,7 +2019,7 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
           {(["tier1", "tier2", "tier3"] as const).map((tier) => (
             <div key={tier}>
               <div className="mb-1 mt-2 text-[10px] uppercase tracking-wide text-slate-500">{TIER_TITLE[tier]} · <span className="normal-case">{tierNote(data, tier, prof.floor)}</span></div>
-              <AATable picks={prof[tier]} />
+              <AATable picks={prof[tier]} tier={tier} />
             </div>
           ))}
         </div>

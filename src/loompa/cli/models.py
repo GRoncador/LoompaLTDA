@@ -348,11 +348,11 @@ def models_vision_bench(
 
 
 def _ranked(x: dict, own: str, aa: str, digits: int) -> str:
-    """The number that ranks first: real here in bold (●), estimated here (†), else "–"; AA's 3:1
+    """The number that ranks first: real here in bold, estimated here (†), else "–"; AA's 3:1
     in parentheses (Founder, 20/10)."""
     basis = x.get("basis") or ""
     if basis == "observed" and x.get(own):
-        first = f"[bold]{x[own]:.{digits}f}[/bold]●"
+        first = f"[bold]{x[own]:.{digits}f}[/bold]"
     elif basis == "estimate" and x.get(own):
         first = f"{x[own]:.{digits}f}†"
     else:
