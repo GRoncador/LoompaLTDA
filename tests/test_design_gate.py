@@ -359,6 +359,11 @@ async def test_front_end_questions_are_asked_once_and_answered_together(web: Fac
     assert state.blocked_reason == "design" and state.extra[DESIGN_KEY]["asked"]
     assert "Aparelho principal? → Computador" in seen[-1]
     assert "Lista vazia mostra? → uma ilustração" in seen[-1]
+    # the answers reach the spec and the plan too, not only the UX (SF-030, 20/10)
+    assert "Antes das telas: Aparelho principal? → Computador" in state.founder_notes
+    from loompa.engine.design_gate import ALIGN_KEY
+
+    assert "Computador" in state.extra[ALIGN_KEY]
 
 
 def test_references_are_kept_listed_and_served(web: Factory, hub):

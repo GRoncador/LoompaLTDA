@@ -742,8 +742,13 @@ def apply_design_answer(
         return
     if reason == BlockedReason.DESIGN_QUESTIONS:
         d["answers"] = _answers(msg, answer, use_defaults=key == "defaults")
-        if text:
-            _align_later(state, text)
+        # the answers are decisions of the founder, not only the UX's: tamagotchi SF-030 (20/10)
+        # took the recommended options with no words, the spec never saw them, the plan sent it
+        # back to the spec and the founder was asked the same two questions again in DEV
+        for line in d["answers"]:
+            state.note(f"Antes das telas: {line}")
+        if d["answers"]:
+            _align_later(state, "\n".join(d["answers"]))
         goto(state, "design")
         return
     # BlockedReason.DESIGN: the approval
