@@ -48,6 +48,15 @@ type are pt-BR and about the product, never about factory internals.
 - Fix a defect live only when it blocks the sprint or wastes money; instrument first, never ship
   a guess as "the fix" (memory: verify-before-claiming-fixed). Run the touched tests, commit
   semantic on `dev`, stage by name, restart the panel.
+- **Every live fix happens with the line paused** (SP-025 lesson, finding 90: a restart mid-call
+  cancelled 17 min of paid dev work). Before restarting the panel:
+  1. `POST /api/factories/<slug>/engine/pause` — the calls in flight finish, then each story
+     stops where it is. Never `engine/stop` and never kill the panel while it is running.
+  2. Wait until it is really paused: poll (Monitor/until-loop) the same response's
+     `engine_state` in `GET .../overview` until it reads
+     `paused` and `in_flight` is empty. `pausing` means calls are still finishing — keep waiting.
+  3. Only then kill the panel, restart it, and `POST .../engine/start` to resume.
+  You can write and test the fix while it pauses; only the restart waits.
 
 ## 4. Review and report
 
