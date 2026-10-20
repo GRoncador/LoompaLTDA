@@ -578,9 +578,18 @@ class ModelRouter:
         m = self.config.models
         room = m.light_output_tokens if effort in LIGHT_EFFORTS else m.full_output_tokens
         room = max(room, asked or 0)  # a call that knows it writes more (whole files) says so
-        if cand.max_output_tokens:  # the founder's cap for a model that cannot take more
-            room = min(room, cand.max_output_tokens)
-        return max(1, min(room, m.max_output_ceiling))
+        cap = cand.max_output_tokens
+        if cap and cap > m.max_output_ceiling and effort not in LIGHT_EFFORTS:
+            room = cap  # a model that takes more than the ceiling starts with all of it
+        elif cap:  # the founder's cap for a model that cannot take more
+            room = min(room, cap)
+        return max(1, min(room, self._ceiling(cand)))
+
+    def _ceiling(self, cand: ModelCandidate) -> int:
+        """The most a cut call may grow to. A slot's `max_output_tokens` above the global ceiling
+        is that model's own limit: Claude at `max` effort thinks until the room ends, and on
+        tamagotchi (SP-024) every cut was 96k of thinking with the model's 128k unused."""
+        return max(self.config.models.max_output_ceiling, cand.max_output_tokens or 0)
 
     def _progress(
         self, story_id: str | None, agent: str, key: str, role: str, started: float
@@ -730,7 +739,7 @@ class ModelRouter:
                 effort = ""  # a "direct" slot runs at the maker's default (plan 9.6)
             budget = min(
                 max(self._room(effort, max_tokens, cand), self._fitted.get((key, role), 0)),
-                self.config.models.max_output_ceiling,
+                self._ceiling(cand),
             )
             cuts = 0
             retry = 0
@@ -933,7 +942,7 @@ class ModelRouter:
                 # Cut mid-answer: the text or tool call is unusable. More room, never less
                 # thinking (ADR-0016): the effort was chosen for what the call decides. At the
                 # ceiling the next candidate gets the same call.
-                bigger = min(budget * 2, self.config.models.max_output_ceiling)
+                bigger = min(budget * 2, self._ceiling(cand))
                 if cuts >= self.config.models.truncation_retries or bigger == budget:
                     calls.errors.append(f"{key}: {budget} tokens{TRUNCATED_SUFFIX}")
                     self._event(

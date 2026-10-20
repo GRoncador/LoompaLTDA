@@ -610,6 +610,35 @@ async def test_the_output_room_is_a_backstop_set_by_the_effort():
     assert prov.calls[-1]["max_tokens"] == 5000  # never past the ceiling
 
 
+
+async def test_a_model_that_takes_more_than_the_ceiling_starts_with_its_own_limit():
+    """SP-024 (tamagotchi): Claude at `max` effort spent all of a 96k ceiling thinking, every
+    cut, with its 128k unused. A slot's limit above the ceiling is the room it starts and grows to;
+    a light call keeps its small room."""
+    cfg = single_provider_config()
+    prov = MockProvider("deepseek", script=scripted)
+    router = ModelRouter(cfg, providers={"deepseek": prov})
+    big = ModelCandidate(provider="deepseek", model="deepseek-chat", max_output_tokens=128000)
+    for cluster in cfg.models.matrix:
+        cfg.models.matrix[cluster]["tier2"] = [big]
+    await router.complete("worker", [Message("user", "x")])
+    assert prov.calls[-1]["max_tokens"] == 128000
+    await router.complete("worker", [Message("user", "x")], reasoning_effort="low")
+    assert prov.calls[-1]["max_tokens"] == 16384
+
+
+async def test_a_cut_grows_past_the_ceiling_up_to_the_slots_own_limit():
+    cfg = _small_rooms(single_provider_config(), full=4096, ceiling=8192)
+    big = ModelCandidate(provider="deepseek", model="deepseek-chat", max_output_tokens=20000)
+    for cluster in cfg.models.matrix:
+        cfg.models.matrix[cluster]["tier2"] = [big]
+    cfg.models.full_output_tokens = 4096
+    prov = _cut_until(15000)
+    router = ModelRouter(cfg, providers={"deepseek": prov})
+    rc = await router.complete("worker", [Message("user", "x")], reasoning_effort="low")
+    assert not rc.response.truncated
+    assert [c["max_tokens"] for c in prov.calls] == [4096, 8192, 16384]
+
 def _small_rooms(cfg, full: int = 4096, ceiling: int = 32768):
     cfg.models.full_output_tokens = full
     cfg.models.light_output_tokens = full

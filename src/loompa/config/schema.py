@@ -168,6 +168,8 @@ class ModelCandidate(BaseModel):
     provider: str
     model: str
     temperature: float | None = None
+    # The model's own output limit: below `models.max_output_ceiling` it caps the slot, above it
+    # the slot may grow (and starts) up to it.
     max_output_tokens: int | None = None
     # How much a reasoning model may think before answering. On such a model the output budget
     # pays for the thinking *and* the answer, so a short task with a small `max_output_tokens`
