@@ -84,3 +84,26 @@ async def test_the_ux_gets_a_picture_of_the_product_as_built(tmp_path):
     assert [p.name for p in shots] == ["home.desktop.png", "home.mobile.png"]
     assert events == ["design.current"]
     assert await _current_pictures(ctx, state) == shots and events == ["design.current"]
+
+
+async def test_a_screen_a_first_visit_does_not_show_needs_a_setup(tmp_path):
+    """S-112 (SP-024): the approved screen showed the day's gift with no `setup`, so the built
+    page was photographed on a first visit without it and the comparison showed no change."""
+    from types import SimpleNamespace
+
+    from loompa.engine.design_gate import _check_round
+
+    ctx = SimpleNamespace(root=tmp_path, emit=lambda *a, **kw: None)
+    state = SimpleNamespace(story_id="S-1", acceptance=["a"], extra={})
+
+    def screen(**over):
+        return {"id": "caixinha", "route": "/", "criteria": [1], "states": []} | over
+
+    def result(*screens):
+        return {"mode": "light", "screens": list(screens), "not_visible": []}
+
+    problems, _ = await _check_round(ctx, state, tmp_path, result(screen(first_visit=False)))
+    assert any("does not show this screen" in p for p in problems)
+    for ok in (screen(), screen(first_visit=False, setup={"at_ms": 0})):
+        problems, _ = await _check_round(ctx, state, tmp_path, result(ok))
+        assert not any("does not show this screen" in p for p in problems)

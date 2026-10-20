@@ -483,6 +483,14 @@ async def _check_round(
             "criteria not shown on any screen nor listed as not visible: "
             + ", ".join(str(i) for i in missing)
         )
+    for s in result["screens"]:
+        if s.get("first_visit") is False and s.get("route") and not s.get("setup"):
+            # tamagotchi S-112 (SP-024): the approved screen showed the day's gift, the built
+            # page was photographed on a first visit without it, and the comparison showed nothing
+            problems.append(
+                f"{s['id']}: a first visit to {s['route']} does not show this screen, and it has no "
+                "`setup` to reach it: give the saved data, clock or `at_ms` that shows it"
+            )
     allowed = token_colours(load_tokens(ctx.root)) | {"#00000000"}
     files = screen_files(folder, result)
     for f in files:
