@@ -167,6 +167,34 @@ def house_mix(
     return out
 
 
+def hub_mix(days: int = 30) -> dict[str, tuple[float, float, float]]:
+    """`house_mix` over every factory of the hub: a factory with no calls of its own yet estimates
+    at the mix the other factories measured, before falling back to AA's 3:1."""
+    from loompa.config.store import ConfigStore, load_config
+    from loompa.store import Store
+
+    usage: dict[str, tuple[int, int, int, float, int]] = {}
+    efforts: dict[str, set[str]] = {}
+    for ref in ConfigStore().load().factories:
+        db = Path(ref.path) / ".loompa" / "state.db"
+        if not db.is_file():
+            continue
+        try:
+            config = load_config(Path(ref.path))
+            store = Store(db)
+            try:
+                rows = token_costs(store, ref.slug, days)
+            finally:
+                store.close()
+        except Exception:  # noqa: BLE001 - one unreadable factory never hides the others
+            continue
+        sent = slot_efforts(config)
+        for model, row in rows.items():
+            usage[f"{ref.slug}|{model}"] = row
+            efforts[f"{ref.slug}|{model}"] = sent.get(model, set())
+    return house_mix(usage, efforts)
+
+
 def cache_shares(catalog: list[dict[str, Any]], entries: list[Entry]) -> dict[str, float]:
     """AA base id -> the cached input price as a share of the input price, from the OpenRouter
     catalogue (a model it does not list, or lists without a cache price, has none)."""
@@ -647,7 +675,8 @@ def suggest(
     *,
     mix: dict[str, float] | None = None,
     house: dict[str, dict[str, dict[str, Any]]] | None = None,
-    usage: dict[str, tuple[int, int, int, float]] | None = None,
+    usage: dict[str, tuple[int, int, int, float, int]] | None = None,
+    hub: bool = False,
 ) -> dict[str, Any]:
     """Every profile's ranking from the cached AA list (no network). `house`: role -> OpenRouter
     id -> record (`house_roles_for`), shown next to the AA rating for the roles of each profile and
@@ -664,9 +693,11 @@ def suggest(
             catalog = []
     efforts = slot_efforts(config)
     repriced = price_observed(entries, usage or {}, efforts)
-    estimated = price_estimated(
-        entries, house_mix(usage or {}, efforts), cache_shares(catalog, entries)
-    )
+    mix_now, mix_source = house_mix(usage or {}, efforts), "factory"
+    if not mix_now and hub:
+        # a new factory: the other factories' mix before AA's 3:1 (`hub` off in tests)
+        mix_now, mix_source = hub_mix(), "hub"
+    estimated = price_estimated(entries, mix_now, cache_shares(catalog, entries))
     free = free_offers(entries, catalog)
     route = routes(entries, catalog)
     known = {e.aa_id for e in entries} | {e.base for e in entries}
@@ -702,14 +733,20 @@ def suggest(
         "ceiling": ceiling,
         "repriced": repriced,
         "estimated": estimated,
+        "mix_source": mix_source if mix_now else "",
         "floor_share": floor,
         "attribution": "Notas: Artificial Analysis (artificialanalysis.ai)",
         # AA prices per token; a higher effort spends more reasoning tokens, which AA does not give
-        "price_note": f"O número em negrito ordena a lista. Com pelo menos {MIN_CALLS} chamadas "
-        "nesta fábrica em 30 dias, no esforço da vaga, é o custo real por milhão de tokens (●). Sem "
-        "isso, é a estimativa do custo aqui (≈): os preços do modelo na proporção de entrada, cache "
-        "e saída das chamadas desta fábrica. Entre parênteses, a estimativa da Artificial Analysis "
-        "(†), 3 tokens de entrada para 1 de saída, sem cache.",
+        "price_note": f"O primeiro número ordena a lista: ● é o custo real por milhão de tokens "
+        f"nesta fábrica (pelo menos {MIN_CALLS} chamadas em 30 dias, no esforço da vaga); † é a "
+        "estimativa do custo aqui, com os preços do modelo na proporção de entrada, cache e saída "
+        + (
+            "das chamadas desta fábrica"
+            if mix_source == "factory"
+            else "das chamadas de todas as fábricas, enquanto esta não tem as suas"
+        )
+        + "; – é que não há como estimar, e então ordena o número entre parênteses: o preço da "
+        "Artificial Analysis, com 3 tokens de entrada para 1 de saída, sem cache.",
         "profiles": profiles_out,
     }
 

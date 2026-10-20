@@ -172,3 +172,24 @@ def test_a_model_not_used_here_ranks_at_its_prices_in_the_factorys_mix_with_its_
         "acme/new": "estimate",
         "acme/deep-max": "estimate",
     }
+
+
+def test_a_new_factory_estimates_at_the_other_factories_mix_before_the_api(tmp_path, monkeypatch):
+    """A factory with no calls yet: the hub's mix first; AA's 3:1 only when nothing was measured."""
+    import json
+
+    from loompa.config.store import default_config
+    from loompa.llm import aa_rank
+
+    e = entry("new", "New", 0.5, terminalbench_v4_0=0.5, scicode=0.5, lcr=0.5)
+    e["pricing"].update(price_1m_input_tokens=0.25, price_1m_output_tokens=1.25)
+    (tmp_path / aa_rank.CACHE_FILE).write_text(json.dumps({"data": [e]}))
+    picks = lambda r: [x for p in r["profiles"] for t in ("tier1", "tier2") for x in p[t]]  # noqa: E731
+    monkeypatch.setattr(aa_rank, "hub_mix", lambda days=30: {"*": (0.1, 0.7, 0.2)})
+    r = aa_rank.suggest(default_config(), tmp_path, catalog=[], usage={}, hub=True)
+    assert r["mix_source"] == "hub" and {x["basis"] for x in picks(r)} == {"estimate"}
+    assert picks(r)[0]["price"] == round(0.025 + 0.175 + 0.25, 3)
+    monkeypatch.setattr(aa_rank, "hub_mix", lambda days=30: {})
+    r = aa_rank.suggest(default_config(), tmp_path, catalog=[], usage={}, hub=True)
+    assert r["mix_source"] == "" and {x["basis"] for x in picks(r)} == {"aa"}
+    assert picks(r)[0]["price"] == 0.5

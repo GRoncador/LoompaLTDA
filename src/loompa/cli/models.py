@@ -214,7 +214,7 @@ def models_aa(
     mix = aa_rank.work_mix(store, f.slug, f.config) if store else None
     house = house_roles_for(store, f.slug, f.config) if store else {}
     usage = aa_rank.token_costs(store, f.slug) if store else None
-    result = aa_rank.suggest(f.config, mix=mix, house=house, usage=usage)
+    result = aa_rank.suggest(f.config, mix=mix, house=house, usage=usage, hub=True)
     if not result["entries"]:
         console.print("Ainda não há dados da Artificial Analysis: use --refresh.")
         return
@@ -245,8 +245,8 @@ def models_aa(
                 "modelo",
                 "esforço",
                 "nota",
-                "US$/mi",
-                "pts/$",
+                "US$/mi (API 3:1)",
+                "pts/$ (API 3:1)",
                 "tok/s",
                 "onde é grátis" if tier == "tier3" else "",
             ):
@@ -348,10 +348,13 @@ def models_vision_bench(
 
 
 def _ranked(x: dict, own: str, aa: str, digits: int) -> str:
-    """The number that ranks in bold: real here (●), estimated here (≈), else AA's 3:1 (†)."""
-    mark = {"observed": "●", "estimate": "≈"}.get(x.get("basis") or "")
-    first = f"[bold]{x[own]:.{digits}f}[/bold]{mark}" if mark and x.get(own) else "–"
-    third = f"{x[aa]:.{digits}f}" if x.get(aa) else ""
-    if third and not mark:
-        third = f"[bold]{third}[/bold]"
-    return first + (f" ({third})†" if third else "")
+    """The number that ranks first: real here in bold (●), estimated here (†), else "–"; AA's 3:1
+    in parentheses (Founder, 20/10)."""
+    basis = x.get("basis") or ""
+    if basis == "observed" and x.get(own):
+        first = f"[bold]{x[own]:.{digits}f}[/bold]●"
+    elif basis == "estimate" and x.get(own):
+        first = f"{x[own]:.{digits}f}†"
+    else:
+        first = "–"
+    return first + (f" ({x[aa]:.{digits}f})" if x.get(aa) else "")
