@@ -69,6 +69,10 @@ Rules:
   holds (the saved settings, the visit count),, never by its path or file name; keep paths
   in `sources`. Why: a path in founder text is replaced by a generic "a project file", and a
   report about two files read as a report about nothing.
+- The founder sees only the finished report, never a review of it or an earlier version: when
+  you revise one, write it as a first report, with no mention of the review, a previous round or
+  a pending check. Why: a remark about how the report was made tells the founder nothing about
+  the question.
 - Only if the request is too ambiguous to research at all, set needs_decision=true and phrase
   `clarification` and 2-3 short `options` in plain, non-technical {language},
   the one you recommend first: the founder sees it marked as recommended.

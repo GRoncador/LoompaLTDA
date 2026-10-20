@@ -46,3 +46,10 @@ def test_lookups_close_after_two_write_notes_since_the_last_write():
         guard.after("read_file", {"path": f"src/m{i}.js"}, ok, None)
     closed = guard.before("read_file", {"path": "src/outro.js"})
     assert closed is not None and "since its last change" in closed.output
+
+
+def test_the_analyst_writes_a_revision_as_a_first_report():
+    """SR-007's rewrite told the founder it "settles the earlier check's open point"."""
+    from loompa.agents.analyst import SYSTEM
+
+    assert "no mention of the review, a previous round" in SYSTEM
