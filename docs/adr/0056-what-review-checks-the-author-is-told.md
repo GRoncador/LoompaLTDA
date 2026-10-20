@@ -1,7 +1,7 @@
 # ADR-0056: What a review checks, the author is told: one bar, reuse, copies and the two-lane Kaizen
 
 Date: 2026-10-13 · Status: accepted, built in the commits of Fase 20 (`docs/PLANO-2026-10.md`, items
-20.0 to 20.14 and 20.6 to 20.10; 20.5 partial; 20.18 waits for live sprints)
+20.0 to 20.14 and 20.6 to 20.10; 20.5 and 20.18 built on 2026-10-20)
 
 ## Context
 
@@ -111,9 +111,13 @@ failure goes back to the writer once, at no model cost.
 
 - Built and tested in the dry-run: 20.1, 20.2, 20.3, 20.6, 20.7, 20.8, 20.9 (partial), 20.10, 20.11 to
   20.14. 20.4 is the prompt rule; the shared module is created by the plan of the story that needs it.
-- Not built: 20.5 as a separate final task. The copies list (20.3) reaches the Worker in the last task,
-  which is the consolidation the item asked for without the extra task. Revisit when the list shows the
-  cost.
+- 20.5 built on 2026-10-20: once every task is done, when the code check still finds copies in the
+  story's diff, the Worker runs one consolidation pass (`worker._consolidate`, task label
+  `consolidate`). It may also write the shared test helpers (`tests/helpers/`, `conftest.py`) even
+  when the plan's files do not name them, since a copy with no module to import it from is why it
+  runs. Once per story; a pass that does not finish is dropped (`discard_uncommitted`) and the story
+  goes on with the copies recorded for the Inspector, as before. Events: `worker.consolidate`,
+  `worker.consolidated` (before/after counts), `worker.consolidate_dropped`.
 - Not measured: whether the new prompts keep their quality on real calls. The prompt bench (ADR-0034)
   needs real cases, so every new or changed prompt (the Architect's reuse field, the batch judge, the
   second reading, the spec rules, the Storyteller's self-check, the code-quality bar) waits for the first

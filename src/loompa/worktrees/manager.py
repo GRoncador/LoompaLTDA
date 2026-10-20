@@ -755,6 +755,12 @@ class WorktreeManager:
         self.git("clean", "-fdq", cwd=wt.path)
         return ref
 
+    def discard_uncommitted(self, wt: Worktree) -> None:
+        """Drop what the story's checkout changed since its last commit (a consolidation pass
+        that did not finish, plan 20.5). The commits stay; the branch does not move."""
+        self.git("restore", "--staged", "--worktree", "--", ".", cwd=wt.path, check=False)
+        self.git("clean", "-fdq", cwd=wt.path, check=False)
+
     def reset_factory_records(self, wt: Worktree) -> list[str]:
         """Put the worktree's `.loompa/` back as the branch has it, before a check runs: an edit
         there never reaches the base (`commit_all` leaves it out), so a check that sees it judges
