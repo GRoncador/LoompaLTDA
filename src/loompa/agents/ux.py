@@ -371,6 +371,9 @@ class UXAgent(LoompaAgent):
             + self._tokens_block()
             + reference_block(self.ctx.root, state.story_id)
             + cited_screens_reference(self.ctx.root, state.story_id, story_text(state))
+            + self.grounding(4000)
+            + "\n\n"
+            # what a round changes last, after what stays the same (the prompt cache's prefix)
             + (
                 "## The founder's answers to the front-end questions\n"
                 + "\n".join(f"- {a}" for a in answers)
@@ -380,7 +383,6 @@ class UXAgent(LoompaAgent):
             )
             + previous_round_reference(self.ctx.root, state.story_id, n)
             + (f"## Review of the previous round (fix this)\n{feedback}\n\n" if feedback else "")
-            + self.grounding(4000)
         )
         now = self._pictures(current or [])
         if now:

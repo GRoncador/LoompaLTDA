@@ -390,7 +390,11 @@ paths refused a file its task needs (then judge whether the task really needs it
 does not need stays out). Decide what the plan needs so the Worker can follow the guidance:
 - `files`: extra paths (relative to the repo root) it must be allowed to create, edit or delete;
 - `tasks`: 0-3 extra atomic tasks (one commit each, with its check) that carry out the request.
-Add only what the guidance needs and never repeat a task already done. A plain clarification needs
+Add only what the guidance needs and never repeat a task already done. When the request says
+earlier work is missing, check it against the branch's commits and changed files given below
+first, and plan only what is really absent. Why: a request that said "the first task's files are
+not in the tree" was re-planned whole while its commit held them, and the work was done twice.
+A plain clarification needs
 nothing new: return empty lists. When the guidance lets old tests be adjusted and the current test
 run is given, open in one go every test file outside the plan's `files` that it shows failing
 because of this change. Why: asked one file at a time, the founder is interrupted once per
@@ -988,6 +992,33 @@ class ArchitectAgent(LoompaAgent):
             )
         return named
 
+    def _committed(self, state: StoryState) -> str:
+        """What the story's branch already holds, so a request that says earlier work is missing
+        is checked against the tree: tamagotchi SB-012 (SP-026) re-planned "cover T1 again, its
+        files are not in the tree" while commit 811d8f7 had them, and the Worker redid them."""
+        wt = self.ctx.worktrees.get(state.story_id)
+        if wt is None:
+            return ""
+        try:
+            log_lines = self.ctx.worktrees.log(wt)
+            stat = self.ctx.worktrees.diff_stat(wt)
+            pending = self.ctx.worktrees.changed_files(wt)
+        except Exception:  # noqa: BLE001 - the brief only gains a section; never fail the amend
+            return ""
+        if not (log_lines or stat or pending):
+            return ""
+        return (
+            "\n\n## What this story's branch already holds (check any claim that work is missing "
+            "against this before planning it again)\n"
+            + ("Commits:\n" + "\n".join(log_lines[:20]) + "\n" if log_lines else "")
+            + (f"Files changed since the base:\n{stat[:3000]}\n" if stat else "")
+            + (
+                "Every file it changed, committed or not: " + ", ".join(pending[:30]) + "\n"
+                if pending
+                else ""
+            )
+        )
+
     async def amend(
         self, state: StoryState, guidance: str, *, source: str = "founder", suite: str = ""
     ) -> AgentResult:
@@ -1021,6 +1052,7 @@ class ArchitectAgent(LoompaAgent):
             f"## Paths the Worker may touch now\n"
             + "\n".join(state.allowed_paths)
             + (f"\n\n## Current test run in the story's worktree\n{suite[:4000]}" if suite else "")
+            + self._committed(state)
         )
         data = await self.ask_json_with_tools(
             AMEND_SYSTEM.format(language=self.language) + EXPLORE_HINT,

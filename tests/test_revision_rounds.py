@@ -132,3 +132,42 @@ async def test_a_document_sent_back_is_rewritten_from_the_one_the_review_judged(
     last = briefs[-1]
     assert "Your previous document" in last and "Passo 2." in last
     await ctx.aclose()
+
+
+async def test_an_amend_sees_what_the_branch_already_holds(factory: Factory):  # noqa: F811
+    """SB-012 (SP-026): "T1's files are not in the tree" was re-planned while 811d8f7 had them."""
+    import json as _json
+
+    from loompa.agents.architect import ArchitectAgent
+
+    briefs: list[str] = []
+
+    def script(model, messages, tools):  # noqa: ANN001
+        briefs.append(messages[1].content)
+        return _json.dumps({"files": [], "tasks": [], "drop_tasks": [], "reason": "nada falta"})
+
+    class _Trees:
+        def get(self, sid):  # noqa: ANN001
+            return object()
+
+        def log(self, wt):  # noqa: ANN001
+            return ["811d8f7 test(sb-012): dublê compartilhado + reproducer"]
+
+        def diff_stat(self, wt):  # noqa: ANN001
+            return " tests/helpers/falsos.js | 15 +++"
+
+        def changed_files(self, wt):  # noqa: ANN001
+            return ["src/casca.js", "tests/helpers/falsos.js"]
+
+    ctx = make_ctx(factory, script)
+    ctx.worktrees = _Trees()
+    state = StoryState(story_id="SB-012", title="Boot")
+    folder = factory.root / ".loompa" / "specs" / "SB-012"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "plan.md").write_text("# Plano\n")
+    (folder / "tasks.md").write_text("- [x] 1. test: reproducer\n- [ ] 2. fix: casca.js\n")
+    await ArchitectAgent(ctx).amend(
+        state, "os entregáveis do T1 não estão na árvore", source="worker"
+    )
+    assert "811d8f7" in briefs[-1] and "tests/helpers/falsos.js" in briefs[-1]
+    await ctx.aclose()
