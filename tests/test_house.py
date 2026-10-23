@@ -213,8 +213,16 @@ def test_a_flagged_model_in_use_is_told_to_the_founder_once(tmp_path: Path, monk
 
     scores = _finish(
         [
-            HouseScore(role="worker", model="z-ai/glm-5.3-flash", tasks=67, done=33),
-            HouseScore(role="worker", model="xiaomi/mimo-v2.6-pro", tasks=195, done=162),
+            HouseScore(
+                role="worker", model="z-ai/glm-5.3-flash", tasks=67, done=33, tiers={"tier2": 67}
+            ),
+            HouseScore(
+                role="worker",
+                model="xiaomi/mimo-v2.6-pro",
+                tasks=195,
+                done=162,
+                tiers={"tier2": 195},
+            ),
         ]
     )
     monkeypatch.setattr(house, "house_scores", lambda *a, **k: scores)
@@ -237,3 +245,19 @@ def test_a_flagged_model_in_use_is_told_to_the_founder_once(tmp_path: Path, monk
     config.models.tiers["tier2"] = [ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-pro")]
     config.models.tiers["tier1"] = []
     assert not house.notify_flagged(ctx) and len(sent) == 1  # swapped: nothing to tell
+
+
+
+def test_a_model_is_compared_only_with_models_on_its_own_tier():
+    """SP-028 (24/10): GPT-6.1 Sol, on tier 1 with the hard steps, finished 72% of 46 and was
+    flagged against a tier-2 model's 91% of 11; on tier 1 the best did 82% of 176."""
+    from loompa.finance.house import HouseScore, _finish
+
+    gpt, mimo, deepseek = _finish(
+        [
+            HouseScore(role="worker", model="gpt", tasks=46, done=33, tiers={"tier1": 46}),
+            HouseScore(role="worker", model="mimo", tasks=176, done=144, tiers={"tier1": 176}),
+            HouseScore(role="worker", model="deepseek", tasks=11, done=10, tiers={"tier2": 11}),
+        ]
+    )
+    assert not gpt.flagged and not mimo.flagged and not deepseek.flagged

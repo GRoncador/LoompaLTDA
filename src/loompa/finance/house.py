@@ -157,15 +157,36 @@ def house_scores(
     return _finish(list(scores.values()))
 
 
+def main_tier(s: HouseScore) -> str:
+    """The tier most of a model's steps ran at in its role."""
+    return max(s.tiers, key=lambda t: s.tiers[t]) if s.tiers else ""
+
+
+def best_peer(scores: list[HouseScore], s: HouseScore) -> HouseScore | None:
+    """The best done rate among the models of `s`'s role and main tier with enough steps.
+    A model is compared only with models doing the same steps: tier 1 gets the complex steps and
+    the ones the cheaper model could not finish, and GPT-6.1 Sol's 72% there was set against a
+    tier-2 model's 91% of 11 easy steps (SP-028, 24/10)."""
+    peers = [
+        p
+        for p in scores
+        if p.role == s.role and p.enough and main_tier(p) == main_tier(s)
+    ]
+    return max(peers, key=lambda p: p.done_rate or 0.0, default=None)
+
+
 def _finish(scores: list[HouseScore]) -> list[HouseScore]:
-    """Flag, per role, the clearly worse models (enough steps, below FLAG_SHARE of the best done
-    rate measured in that role): shown to the founder, never used to order a ranking."""
-    for role in {s.role for s in scores}:
-        measured = [s for s in scores if s.role == role and s.enough]
-        best = max((s.done_rate or 0.0 for s in measured), default=0.0)
-        for s in scores:
-            if s.role == role:
-                s.flagged = s in measured and best > 0 and (s.done_rate or 0.0) < FLAG_SHARE * best
+    """Flag, per role and tier, the clearly worse models (enough steps, below FLAG_SHARE of the
+    best done rate measured on the same tier): shown to the founder, never used to order a
+    ranking."""
+    for s in scores:
+        best = best_peer(scores, s)
+        s.flagged = bool(
+            s.enough
+            and best is not None
+            and best is not s
+            and (s.done_rate or 0.0) < FLAG_SHARE * (best.done_rate or 0.0)
+        )
     for s in scores:
         s.cost_usd = round(s.cost_usd, 6)
     return sorted(scores, key=lambda s: (s.role, -s.calls, s.model))
@@ -249,17 +270,17 @@ def notify_flagged(ctx: Any) -> bool:
     scores = house_scores(ctx.store, ctx.slug, ctx.config)
     lines, now = [], []
     for role, work in ROLE_WORK.items():
-        measured = [s for s in scores if s.role == role and s.enough]
-        best = max(measured, key=lambda s: s.done_rate or 0.0, default=None)
         used = _in_use(ctx.config, role)
-        for s in measured:
-            if not s.flagged or best is None or s.model not in used:
+        for s in scores:
+            best = best_peer(scores, s)
+            if s.role != role or not s.flagged or best is None or s.model not in used:
                 continue
+            tier = main_tier(s).replace("tier", "tier ")
             now.append([role, s.model, best.model])
             lines.append(
-                f"• {work.capitalize()}: {s.model.split('/')[-1]} termina "
+                f"• {work.capitalize()}, {tier}: {s.model.split('/')[-1]} termina "
                 f"{round((s.done_rate or 0) * 100)}% das etapas ({round(s.tasks)} medidas); o "
-                f"melhor medido aqui, {best.model.split('/')[-1]}, termina "
+                f"melhor medido aqui no mesmo tier, {best.model.split('/')[-1]}, termina "
                 f"{round((best.done_rate or 0) * 100)}% ({round(best.tasks)})."
             )
     before = ctx.store.get(FLAG_NOTICE_KEY)
