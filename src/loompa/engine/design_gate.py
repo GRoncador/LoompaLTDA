@@ -361,6 +361,7 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         feedback=str(d.get("feedback") or ""),
         alternatives=bool(d.get("alternatives")),
         pieces=4 if pictures_allowed(ctx) and not d.get("budget_spent") else 0,
+        adjusted=bool(d.get("adjustments")),
     )
     made = await _pieces(ctx, state, result)
     problems, shots = await _check_round(ctx, state, folder, result)
@@ -773,6 +774,10 @@ def apply_design_answer(
         _align_later(state, text or guidance)
     asked = [*(d.get("adjustments") or []), f"Round {n}: {text or guidance}"]
     d["adjustments"] = asked
+    # the decisions the founder just answered do not come back as "o que eu decidi sozinho":
+    # SF-033 (SP-027, finding 118) showed round 1's selection rule again after the founder
+    # refused it; the next round states its own
+    d["assumptions"] = []
     d["feedback"] = (
         "The founder asked for these adjustments, round by round; all of them still hold, and "
         "what they did not ask about stays as it was:\n" + "\n".join(f"- {a}" for a in asked)

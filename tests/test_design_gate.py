@@ -751,3 +751,48 @@ async def test_a_try_that_leaves_the_same_problem_is_not_drawn_again(web: Factor
             break
     assert len(drawn) == 2 and state.phase == "design_review"
     await ctx.aclose()
+
+
+async def test_an_adjustment_asking_for_more_screens_can_get_them(web: Factory):
+    """SF-033 (SP-027, finding 118): the founder asked to see the three scenes, and the light mode
+    drew the one screen it allows again. After an adjustment it draws what was asked."""
+    from loompa.agents.ux import UXAgent
+    from loompa.engine.state import StoryState
+
+    def script(model, messages, tools):  # noqa: ANN001
+        return json.dumps(
+            {
+                "screens": [
+                    {"id": f"cena-{n}", "title": n, "states": [{"state": "main", "html": "<p>x</p>"}]}
+                    for n in ("estrela", "fuga", "velhice")
+                ],
+                "assumptions": [],
+            }
+        )
+
+    ctx = make_ctx(web, script)
+    state = StoryState(story_id="SF-033", title="Despedida por destino")
+    first = await UXAgent(ctx).draw(state, 1, mode="light", answers=[])
+    again = await UXAgent(ctx).draw(state, 2, mode="light", answers=[], adjusted=True)
+    assert len(first["screens"]) == 1 and len(again["screens"]) == 3
+    await ctx.aclose()
+
+
+def test_an_adjustment_drops_the_decisions_the_founder_just_answered(web: Factory):
+    from loompa.comms import FounderMessage, MessageKind
+    from loompa.engine.design_gate import apply_design_answer
+    from loompa.engine.state import BlockedReason, StoryState
+
+    ctx = make_ctx(web)
+    state = StoryState(
+        story_id="SF-033",
+        title="t",
+        blocked_reason=BlockedReason.DESIGN,
+        extra={DESIGN_KEY: {"mode": "light", "round": 1, "assumptions": ["regra nova de destino"]}},
+    )
+    msg = FounderMessage(factory=ctx.slug, kind=MessageKind.DECISION, title="Telas", context="x")
+    apply_design_answer(
+        ctx, state, msg, FounderAnswer(option_key="adjust", text="as três cenas"), "adjust", ""
+    )
+    d = state.extra[DESIGN_KEY]
+    assert d["round"] == 2 and d["assumptions"] == [] and "as três cenas" in d["adjustments"][0]

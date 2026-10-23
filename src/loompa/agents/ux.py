@@ -347,11 +347,20 @@ class UXAgent(LoompaAgent):
         feedback: str = "",
         alternatives: bool = False,
         pieces: int = 4,
+        adjusted: bool = False,
     ) -> dict[str, Any]:
         """Round `n` of the story's screens, written under `<story>/round-n/` with a manifest.
         `pieces` caps the pictures the UX may ask the Designer for (0 when none may be made)."""
         self.set_state("WORKING", state, detail=f"desenhando as telas (rodada {n})")
-        if mode == "light":
+        if mode == "light" and adjusted:
+            # the founder's adjustment may ask for more than one screen ("show me the three
+            # scenes"): one screen could not show them, and SF-033 (SP-027, finding 118) drew the
+            # same one again
+            how = (
+                "light mode: only the main state of each screen, no alternatives; as many screens "
+                f"as the founder's adjustments ask for, at most {MAX_SCREENS}, otherwise one"
+            )
+        elif mode == "light":
             how = (
                 "light mode: only the main state of the story's main screen, one screen, no "
                 "alternatives"
@@ -405,7 +414,7 @@ class UXAgent(LoompaAgent):
         css = tokens_css(load_tokens(self.ctx.root))
         screens: list[dict[str, Any]] = []
         used: set[str] = set()
-        limit = 1 if mode == "light" else MAX_SCREENS
+        limit = 1 if mode == "light" and not adjusted else MAX_SCREENS
         for s in data.get("screens") or []:
             if len(screens) >= limit or not isinstance(s, dict):
                 continue
