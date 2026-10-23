@@ -434,11 +434,12 @@ class Backlog:
 
     @staticmethod
     def _unrun_copy(row: dict | None) -> bool:
-        """A restart's copy that has not worked yet: nothing spent, nothing committed."""
+        """A restart's copy that has not worked yet: no spec written, nothing committed (its
+        classification may have run: SF-030C had spent US$ 0.004 on it)."""
         if row is None or row["stage"] in TERMINAL:
             return False
         state = StoryState.from_row(row)
-        return not float(row.get("cost_usd") or 0) and not state.commits
+        return not state.spec_ready and not state.commits
 
     def restart_as_copy(self, story_id: str, reason: str = "", *, keep_notes: bool = False) -> str:
         """Start a story over without losing what it was: the original is cancelled with its
