@@ -1039,9 +1039,13 @@ async def test_the_product_owner_reviews_old_cards_against_the_code_and_drafts_r
     assert "SF-001" in seen[0] and "O teste X não verifica Y." in seen[0]
     assert "SF-003" not in seen[0]  # only what the factory found, when no ids are named
     assert conv.turns[-1].name == "Product Owner Loompa"
-    assert conv.draft.retire == {"SF-001": "O teste citado já verifica isso."}
+    # the retirement is a proposal the founder answers (SP-027, finding 120)
+    assert conv.draft.retire == {}
+    assert [g.ref for g in conv.draft.grooming if g.accepted is None] == ["SF-001"]
     assert any("SF-002 fica" in c for c in conv.turns[-1].changes)
     assert events(ctx, "backlog.reviewed")[0]["payload"]["retire"] == ["SF-001"]
+    chats.edit(conv.id, [{"op": "groom", "ref": "SF-001", "accept": True}])
+    assert chats.board.require(conv.id).draft.retire == {"SF-001": "O teste citado já verifica isso."}
     chats.edit(conv.id, [{"op": "unretire", "ref": "SF-001"}])  # the founder keeps it after all
     assert chats.board.require(conv.id).draft.retire == {}
     await ctx.aclose()

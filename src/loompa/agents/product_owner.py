@@ -38,12 +38,10 @@ from loompa.conversations import (
     Draft,
     DraftItem,
     GroomProposal,
-    OpsReport,
     Proposal,
     Turn,
     apply_ops,
     from_scale,
-    materialize,
     render_backlog,
     render_delivered,
     render_draft,
@@ -394,7 +392,10 @@ and a question to the founder goes last, after a blank line. No Markdown (#, **,
 - {{"op": "add", "parent": "S-004", "why": str, "title": str, "description": str,
    "priority": 1-5}}  (only a prerequisite of that waiting card)
 - {{"op": "drop", "ref": "S-004"}}  (out of the DRAFT only; the backlog keeps it)
-- {{"op": "retire", "ref": "S-010", "reason": str}} / {{"op": "unretire", "ref": "S-010"}}
+- {{"op": "retire", "ref": "S-010", "reason": str}} / {{"op": "unretire", "ref": "S-010"}}  (a
+   retirement is a proposal: the card leaves only when the founder accepts it)
+- {{"op": "restore", "ref": "S-010"}}  (a card an earlier meeting retired comes back, when the founder
+   asks; never say a card is back without this op)
 - {{"op": "groom", "ref": "S-010", "accept": bool}}  (the founder's answer to one of your backlog
    proposals the draft lists as waiting)
 - {{"op": "goal", "text": str}}  (the sprint goal, one sentence)
@@ -644,6 +645,9 @@ class ProductOwnerAgent(LoompaAgent):
 
     def set_status(self, story_id: str, status: Stage) -> None:
         self.backlog.set_status(story_id, status)
+
+    def restore(self, story_id: str) -> None:
+        self.backlog.restore(story_id)
 
     def reorder(self, story_ids: list[str], *, dragged: str | None = None) -> list[str]:
         return self.backlog.reorder(story_ids, dragged=dragged)
@@ -1204,7 +1208,7 @@ class ProductOwnerAgent(LoompaAgent):
                     if item is not None and item.founder_pick is not None:
                         op.pop("in_sprint", None)
                 trial = conv.draft.model_copy(deep=True)
-                report = apply_ops(trial, ops, cards, origin="product_owner")
+                report = apply_ops(trial, ops, cards, origin="product_owner", by_model=True)
                 best = (trial, report, picks, data)
                 # tamagotchi C-049 (13/10): the reply said "a sprint of 4 cards" over an empty
                 # draft, and the founder had to add them by hand and ask again
@@ -1331,7 +1335,7 @@ class ProductOwnerAgent(LoompaAgent):
             for v in verdicts
             if str(v.get("verdict") or "").lower() == "retire"
         ]
-        report = apply_ops(conv.draft, ops, cards, origin="product_owner")
+        report = apply_ops(conv.draft, ops, cards, origin="product_owner", by_model=True)
         kept = [
             f"{str(v['ref']).upper()} fica: {sanitize_for_founder(str(v.get('reason') or '').strip(), max_chars=200)}"
             for v in verdicts
@@ -1347,7 +1351,8 @@ class ProductOwnerAgent(LoompaAgent):
                 ignored=report.ignored,
             )
         )
-        retired = [o["ref"] for o in ops if o["ref"] in conv.draft.retire]
+        proposed = {g.ref for g in conv.draft.grooming if g.accepted is None}
+        retired = [o["ref"] for o in ops if o["ref"] in proposed]  # proposed: the founder decides
         self.ctx.emit(
             "backlog.reviewed",
             agent=self.name,
@@ -1365,10 +1370,8 @@ class ProductOwnerAgent(LoompaAgent):
         """Groom the waiting backlog at a Sprint Meeting, once per meeting (ADR-0038). The founder
         had to ask by name to retire S-098, a finding that asked for the opposite of a newer card.
         Every waiting card is judged against the code and what was delivered: keep, retire, merge
-        into another, or split. A change to a card the factory filed is checked by the Master and
-        written into the draft; a change to the founder's card, or one the Master held, waits
-        for the founder's yes. Nothing leaves the backlog until the meeting is saved."""
-        from loompa.agents.master import MasterAgent
+        into another, or split. Every change waits for the founder's yes, the factory's own cards
+        too (SP-027, finding 120). Nothing leaves the backlog until the meeting is saved."""
         from loompa.engine.line import line_card
 
         conv.draft.groomed = True
@@ -1426,26 +1429,13 @@ class ProductOwnerAgent(LoompaAgent):
             conv.turns.append(Turn(who="agent", name=self.name, text=reply))
             return TurnResult(reply, failed=True)
         proposals = groom_proposals(data, [c.id for c in picked], cards)
-        factory = [g for g in proposals if cards[g.ref].origin in FACTORY_ORIGINS]
-        confirmed = await MasterAgent(self.ctx).confirm_grooming(factory) if factory else {}
         changes: list[str] = []
         ignored: list[str] = []
+        # every card waits for the founder's answer, the factory's own too: the Master confirmed
+        # SF-029 and SF-018 for reasons that were false, and they were cancelled (SP-027, 120)
         for g in proposals:
-            ok, why = confirmed.get(g.ref, (False, ""))
-            if g in factory and ok:
-                report = OpsReport()
-                if materialize(conv.draft, g, cards, report):
-                    g.accepted = True
-                    changes.append(f"{_groom_line(g)} — achado da fábrica, confirmado pelo Master")
-                    continue
-                ignored += report.ignored
             g.founder = True
-            if g in factory:
-                g.held = why or "o Master preferiu perguntar a você"
-            changes.append(
-                f"Para você confirmar: {_groom_line(g)}"
-                + (f" (o Master preferiu perguntar: {g.held})" if g.held else "")
-            )
+            changes.append(f"Para você confirmar: {_groom_line(g)}")
         conv.draft.grooming += proposals
         reply = founder_text(
             str(data.get("reply") or "").strip()

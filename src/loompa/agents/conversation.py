@@ -80,7 +80,8 @@ Never say a card was created or a sprint started. Operations:
 - {{"op": "drop", "ref": "D1"}}  (takes a card out of the DRAFT only; the backlog keeps it)
 - {{"op": "retire", "ref": "S-010", "reason": str}}  (a backlog card the founder calls obsolete or
    unwanted leaves the backlog for good when the meeting is applied; only when the founder asks;
-   {{"op": "unretire", "ref": "S-010"}} undoes it)
+   {{"op": "unretire", "ref": "S-010"}} undoes it; {{"op": "restore", "ref": "S-010"}} brings back a
+   card an earlier meeting retired, when the founder asks. Say a card is back only with this op)
 - {{"op": "groom", "ref": "S-010", "accept": bool}}  (the founder's answer to one of the
    Product Owner's backlog proposals the draft lists as waiting; also undoes one already in the
    draft. Only for a proposal the founder answers)
@@ -223,6 +224,7 @@ async def run_turn(
         brainstorm=brainstorm,
         docs_chat=docs_chat,
         unfold_only=unfold_only,
+        by_model=not failed,  # the fallback's ops are the founder's own words, split
     )
     reply = founder_text(polish(reply) if polish else reply) or (
         "Atualizei o rascunho." if report.changes else "Certo. O que mais você quer ajustar?"

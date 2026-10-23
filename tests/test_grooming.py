@@ -131,17 +131,19 @@ async def test_the_meeting_grooms_the_backlog_before_the_proposal(factory: Facto
     await chats.say(conv.id, "Quero o placar exportado neste sprint")
     await chats.propose(conv.id)
     conv = chats.board.require(conv.id)
-    assert len(seen["groom"]) == 1 and k1 in seen["confirm"][0] and f2 not in seen["confirm"][0]
-    groom_turn = next(t for t in conv.turns if any("confirmado pelo Master" in c for c in t.changes))
-    assert any("confirmado pelo Master" in c and k1 in c for c in groom_turn.changes)
-    assert any(c.startswith(f"Para você confirmar: {k2}") for c in groom_turn.changes)
-    assert conv.draft.retire == {k1: "Pede o oposto de um card mais novo."}  # only the confirmed
+    # every change waits for the founder, the factory's cards too: nobody confirms for them
+    # (SP-027, finding 120: SF-029 and SF-018 were cancelled for false reasons)
+    assert len(seen["groom"]) == 1 and "confirm" not in seen
+    groom_turn = next(t for t in conv.turns if any("Para você confirmar" in c for c in t.changes))
+    assert any(c.startswith(f"Para você confirmar: {k1}") for c in groom_turn.changes)
+    assert conv.draft.retire == {}
     waiting = {g.ref: g for g in conv.draft.grooming if g.accepted is None}
-    assert set(waiting) == {k2, f2, f3} and waiting[k2].held
-    # the founder accepts the split and the merge, keeps the founder's card
+    assert set(waiting) == {k1, k2, f2, f3}
+    # the founder accepts the retirement, the split and the merge, keeps the founder's card
     chats.edit(
         conv.id,
         [
+            {"op": "groom", "ref": k1, "accept": True},
             {"op": "groom", "ref": f3, "accept": True},
             {"op": "groom", "ref": k2, "accept": True},
             {"op": "groom", "ref": f2, "accept": False},
@@ -196,3 +198,49 @@ def test_keeping_a_card_the_master_confirmed_undoes_the_whole_change(factory: Fa
     assert len(draft.items) == 2 and a in draft.retire
     apply_ops(draft, [{"op": "unretire", "ref": a}], cards)
     assert draft.items == [] and draft.retire == {} and draft.grooming[0].accepted is False
+
+
+async def test_a_model_turn_cannot_cancel_a_card_or_accept_a_clean_up(factory: Factory):  # noqa: F811
+    """tamagotchi C-073 (SP-027, finding 120): "pode registrar essa dependência e fechar" came back
+    as accepted clean-ups, and the commit cancelled SF-029 and SF-018 the founder never agreed to."""
+    from loompa.conversations import GroomProposal, apply_ops
+
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    k1 = po.add_item("[Oportunidade] Empacotar o PWA como TWA", origin="kaizen").story_id
+    k2 = po.add_item("[Oportunidade] Critério de guarda nos destinos", origin="kaizen").story_id
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    draft = conv.draft
+    draft.grooming.append(GroomProposal(ref=k1, action="retire", reason="já entregue", founder=True))
+    report = apply_ops(
+        draft,
+        [{"op": "groom", "ref": k1, "accept": True}, {"op": "retire", "ref": k2, "reason": "x"}],
+        chats.board.cards(),
+        by_model=True,
+    )
+    assert draft.retire == {} and report.ignored
+    assert {g.ref for g in draft.grooming if g.accepted is None} == {k1, k2}
+    apply_ops(draft, [{"op": "groom", "ref": k2, "accept": True}], chats.board.cards())
+    assert set(draft.retire) == {k2}  # the founder's own click does
+    await ctx.aclose()
+
+
+async def test_a_card_a_meeting_retired_comes_back_in_the_next(factory: Factory):  # noqa: F811
+    """SP-027 (finding 121): SF-018 and SF-029, cancelled by mistake, had no way back; SF-018
+    was filed again as SF-035 and SF-029's criterion lived on only in a chat."""
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    sid = po.add_item("[Oportunidade] Empacotar o PWA como TWA", origin="kaizen").story_id
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.edit(conv.id, [{"op": "retire", "ref": sid, "reason": "já entregue"}])
+    await chats.commit(conv.id)
+    assert ctx.store.get_story(sid)["stage"] == "CANCELLED"
+    conv = chats.open(ConversationKind.MEETING)
+    chats.edit(conv.id, [{"op": "restore", "ref": sid}])
+    result = await chats.commit(conv.id)
+    row = ctx.store.get_story(sid)
+    assert row["stage"] == "BACKLOG" and "outcome" not in row["state"]["extra"]
+    assert result.restored == [sid]
+    await ctx.aclose()

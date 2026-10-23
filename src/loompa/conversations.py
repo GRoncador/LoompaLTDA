@@ -225,6 +225,8 @@ class Draft(BaseModel):
     # backlog cards the founder wants gone (obsolete, unwanted): story id -> reason. The Product
     # Owner cancels them on commit (tamagotchi SP-002: "S-010 is obsolete" had no op at all)
     retire: dict[str, str] = Field(default_factory=dict)
+    # cancelled cards the founder wants back in the backlog (SP-027, finding 121): story id -> why
+    restore: dict[str, str] = Field(default_factory=dict)
     # the Product Owner's grooming of the waiting backlog, once per meeting (ADR-0038)
     grooming: list[GroomProposal] = Field(default_factory=list)
     groomed: bool = False
@@ -308,6 +310,7 @@ class CommitResult:
     restarted: list[str] = field(default_factory=list)
     amended: list[str] = field(default_factory=list)  # waiting cards a brainstorm added to
     retired: list[str] = field(default_factory=list)  # backlog cards cancelled by the meeting
+    restored: list[str] = field(default_factory=list)  # cancelled cards back in the backlog
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -321,6 +324,7 @@ class CommitResult:
             "restarted": self.restarted,
             "amended": self.amended,
             "retired": self.retired,
+            "restored": self.restored,
         }
 
 
@@ -405,6 +409,7 @@ def apply_ops(
     docs_chat: bool = False,
     unfold_only: bool = False,
     delivered: frozenset[str] = frozenset(),
+    by_model: bool = False,
 ) -> OpsReport:
     """Validate and apply edits to `draft`. Nothing here raises for bad input from a model: a
     malformed or unknown operation is reported in `ignored` and skipped. `current` is a meeting
@@ -412,7 +417,9 @@ def apply_ops(
     In a `brainstorm` nothing goes into a sprint, the goal is the direction of the idea, and an
     opinion can be set aside (ADR-0020). With `unfold_only` (a Sprint Meeting, ADR-0062) a new
     card comes in only as the prerequisite of a backlog card, and publishing or adopting a
-    technology is a new idea, for the Product Manager."""
+    technology is a new idea, for the Product Manager. `by_model`: the ops come from a model's
+    turn, not from the founder's own edit: a card leaving the backlog becomes a proposal the
+    founder answers, and only the founder answers one (SP-027, finding 120)."""
     report = OpsReport()
     is_docs = docs_chat or origin == "docs_chat"
     by_title = {normalize_title(c.title): c for c in cards.values()}
@@ -476,10 +483,21 @@ def apply_ops(
             draft.cancel_sprint, draft.cancel_reason = False, ""
         elif op in ("retire", "unretire") and brainstorm:
             report.ignored.append("um brainstorm não aposenta cards; isso é na reunião de sprint")
+        elif op == "restore":
+            ref = _ref(raw).upper()
+            if not ref or ref in cards:
+                report.ignored.append(f"{ref or 'esse card'} não foi cancelado: está no backlog")
+            else:
+                draft.restore[ref] = (_text(raw, "reason", 300) or "").strip()
+                report.changes.append(f"{ref} volta ao backlog ao aplicar, se saiu numa limpeza")
+        elif op == "retire" and by_model:
+            propose_retire(draft, raw, cards, report)
         elif op in ("retire", "unretire"):
             _retire(draft, raw, cards, op == "retire", report)
         elif op == "groom" and brainstorm:
             report.ignored.append("a limpeza do backlog é na reunião de sprint")
+        elif op == "groom" and by_model:
+            report.ignored.append(FOUNDER_ANSWERS_GROOMING)
         elif op == "groom":
             _groom(draft, raw, cards, report)
         elif op == "goal":
@@ -645,6 +663,29 @@ def _retire(
     elif item is not None:
         draft.items.remove(item)
     report.changes.append(f"“{card.title}” ({ref}) sai do backlog ao aplicar (cancelado)")
+
+
+FOUNDER_ANSWERS_GROOMING = (
+    "só você aceita ou mantém uma proposta de tirar um card do backlog, pelos botões da reunião"
+)
+
+
+def propose_retire(
+    draft: Draft, raw: dict[str, Any], cards: Mapping[str, OpenCard], report: OpsReport
+) -> None:
+    """A model that wants a card gone proposes it: the card waits for the founder's "aceitar" or
+    "manter". Applied at once, tamagotchi C-073 (SP-027) cancelled SF-029 and SF-018 on "pode
+    registrar e fechar", for reasons that were false ("o empacotamento já foi entregue")."""
+    ref = _ref(raw).upper()
+    card = cards.get(ref)
+    if card is None or not card.waiting:
+        report.ignored.append(f"{ref or 'esse card'} não está esperando no backlog")
+        return
+    if any(g.ref == ref and g.accepted is not False for g in draft.grooming):
+        return
+    reason = (_text(raw, "reason", 300) or "").strip()
+    draft.grooming.append(GroomProposal(ref=ref, action="retire", reason=reason, founder=True))
+    report.changes.append(f"Para você confirmar: tirar “{card.title}” ({ref}) do backlog")
 
 
 def _groom(
@@ -1032,7 +1073,13 @@ def _drop(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
 
 
 def render_draft(draft: Draft) -> str:
-    if not draft.items and not draft.goal and not draft.retire and not draft.grooming:
+    if (
+        not draft.items
+        and not draft.goal
+        and not draft.retire
+        and not draft.restore
+        and not draft.grooming
+    ):
         return "(empty)"
     lines = [f"Sprint goal: {draft.goal or '(not set)'}"]
     if draft.members:
@@ -1061,6 +1108,8 @@ def render_draft(draft: Draft) -> str:
             lines.append(f"    Product Owner: {i.note[:300]}")
     for sid, reason in draft.retire.items():
         lines.append(f"- {sid} · LEAVES THE BACKLOG when the meeting is saved · {reason[:200]}")
+    for sid in draft.restore:
+        lines.append(f"- {sid} · COMES BACK to the backlog when the meeting is saved")
     waiting = [g for g in draft.grooming if g.accepted is None]
     if waiting:
         lines.append(

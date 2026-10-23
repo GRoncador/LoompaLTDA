@@ -389,6 +389,22 @@ class Backlog:
         )
         self.ctx.emit("backlog.status", story_id=story_id, agent=self.agent, status=status.value)
 
+    def restore(self, story_id: str) -> None:
+        """A card a meeting retired or merged away comes back to the backlog as it was (SP-027,
+        finding 121). Nothing else that ended reopens: a split card lives on in its parts, and a
+        story cancelled while it ran keeps its history."""
+        row = self._row(story_id)
+        state = StoryState.from_row(row)
+        kind = (state.extra.get(OUTCOME_KEY) or {}).get("kind")
+        if row["stage"] != Stage.CANCELLED or kind not in ("retired", "merged"):
+            raise BacklogError(f"{story_id} não saiu do backlog numa limpeza; não volta assim")
+        state.extra.pop(OUTCOME_KEY, None)
+        state.stage = Stage.BACKLOG
+        self.ctx.store.update_story(
+            story_id, stage=Stage.BACKLOG.value, state=state.model_dump(mode="json")
+        )
+        self.ctx.emit("backlog.restored", story_id=story_id, agent=self.agent)
+
     def restart_as_copy(self, story_id: str, reason: str = "", *, keep_notes: bool = False) -> str:
         """Start a story over without losing what it was: the original is cancelled with its
         outcome recorded (restarted as the copy), keeping its history, cost, spec and branch for
