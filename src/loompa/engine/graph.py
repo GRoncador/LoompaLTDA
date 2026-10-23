@@ -50,7 +50,7 @@ from loompa.agents.base import AgentResult
 from loompa.agents.inspector import test_origin
 from loompa.agents.product import DEFERRED_KEY, SPEC_FEEDBACK
 from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY, CRITERIA_REVIEW_KEY
-from loompa.agents.worker import FOUNDER_CHANGES, later_tests, unfinished
+from loompa.agents.worker import CLIMB_ATTEMPT, FOUNDER_CHANGES, later_tests, unfinished
 from loompa.backlog import OUTCOME_KEY, TRIAGE_KEY
 from loompa.comms import (
     FounderAnswer,
@@ -1659,7 +1659,14 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
             task=(res.data or {}).get("unfinished"),
             ended_by=(res.data or {}).get("ended_by"),
         )
-        return await climb(ctx, state, res.summary, executive=UNFINISHED_EXECUTIVE, task_level=True)
+        return await climb(
+            ctx,
+            state,
+            res.summary,
+            executive=UNFINISHED_EXECUTIVE,
+            task_level=True,
+            task=(res.data or {}).get("unfinished"),
+        )
     return advance(state)
 
 
@@ -1882,10 +1889,14 @@ def _fresh_branch(ctx: EngineContext, state: StoryState, label: str) -> str:
 _SENIOR = re.compile(r",?\s*(?:nem|mesmo|inclusive) com o especialista sênior,?", re.I)
 
 
-def _honest(executive: str, state: StoryState) -> str:
+def _honest(executive: str, state: StoryState, task: object = None) -> str:
     """The founder's text says the senior model tried only when it did: tamagotchi SF-010's T10
     went to the founder after two tries on tier 2 with "not even the senior specialist could"
-    (15/10)."""
+    (15/10). For one task it is that task's own ladder: the story on tier 1 for an earlier task
+    said "even with the senior" for a task tried only on tier 2 (SP-027, finding 123)."""
+    if task is not None:
+        tries = int((state.extra.get("task_attempts") or {}).get(str(task), 1))
+        return executive if tries > CLIMB_ATTEMPT else _SENIOR.sub("", executive).replace(" ,", ",")
     if state.current_tier == "tier1" or state.attempts_tier1:
         return executive
     return _SENIOR.sub("", executive).replace(" ,", ",")
@@ -1899,6 +1910,7 @@ async def climb(
     executive: str,
     task_level: bool = False,
     plan_suspect: bool = True,
+    task: object = None,
 ) -> StoryState:
     """A failed attempt climbs the escalation ladder: tier 2 once more, then tier 1 twice (re-planned
     on the way up), then the founder — three tries after the first failure (ADR-0016 §5), each
@@ -1913,6 +1925,32 @@ async def climb(
     `plan_suspect=False`: the suite was green and only a local check failed (a colour, a
     criterion): the same, tier 1 fixes it on the same branch with no re-plan."""
     state.failure_history.append(failure)
+    if task_level and task is not None:
+        # One task's failure climbs that task's own ladder (the Worker's `task_attempts`: its base
+        # tier twice, then the tiers above), never the story's counters: in SP-027 SF-032's T4,
+        # T8 and SF-030B's T5 went to the founder after one try on tier 2, because earlier tasks
+        # had spent the story's tier-1 tries (finding 123).
+        tries = int((state.extra.get("task_attempts") or {}).get(str(task), 1))
+        if tries <= 4:
+            if tries >= CLIMB_ATTEMPT:  # its next try runs above its base tier
+                ctx.emit(
+                    "story.escalated",
+                    story_id=state.story_id,
+                    to_tier="tier1",
+                    after_attempts=tries - 1,
+                    task_level=True,
+                )
+            else:
+                ctx.emit("story.retry", story_id=state.story_id, tier="tier2", attempt=tries)
+            return goto(state, "dev")
+        return await block(
+            ctx,
+            state,
+            BlockedReason.PERSISTENT_FAILURE,
+            failure,
+            resume="dev",
+            executive=_honest(executive, state, task),
+        )
     if task_level and any(
         int(att) > 4 for att in (state.extra.get("task_attempts") or {}).values()
     ):

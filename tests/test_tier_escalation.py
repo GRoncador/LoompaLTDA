@@ -395,3 +395,33 @@ def test_a_complex_story_does_not_lift_the_designer():
 
     assert "designer" not in ModelRouter.LIFT_ON_COMPLEX
     assert "ux" in ModelRouter.LIFT_ON_COMPLEX and "worker" not in ModelRouter.LIFT_ON_COMPLEX
+
+
+async def test_a_task_that_fails_climbs_its_own_ladder_not_the_storys():
+    """SP-027 (finding 123): SF-032's T4 failed once on tier 2 and went to the founder, because
+    T2 and T3 had spent the story's tier-1 tries; the message said the senior had tried."""
+    from loompa.config.schema import LoompaConfig as _Config
+    from loompa.engine.graph import UNFINISHED_EXECUTIVE, climb
+
+    seen: list[str] = []
+    ctx = SimpleNamespace(config=_Config(), emit=lambda t, **k: seen.append(t))
+    state = StoryState(story_id="SF-032", title="t", route=["spec", "plan", "dev", "test"])
+    state.current_tier, state.attempts_tier2, state.attempts_tier1 = "tier1", 2, 2
+    state.extra["task_attempts"] = {"2": 4, "3": 4, "4": 2}  # T4 failed once on tier 2
+    out = await climb(ctx, state, "loop", executive=UNFINISHED_EXECUTIVE, task_level=True, task=4)
+    assert out.phase == "dev" and out.blocked_reason is None and "story.retry" in seen
+
+
+def test_the_founder_hears_of_the_senior_only_when_that_task_ran_on_it():
+    from loompa.engine.graph import _honest
+
+    text = "A tarefa não terminou, mesmo com o especialista sênior, e parou."
+    state = StoryState(story_id="SF-030B", title="t", current_tier="tier1", attempts_tier1=2)
+    state.extra["task_attempts"] = {"5": 3}
+    assert "sênior" not in _honest(text, state, 5)
+    state.extra["task_attempts"] = {"5": 5}
+    assert "sênior" in _honest(text, state, 5)
+    from loompa.engine.graph import UNFINISHED_EXECUTIVE
+
+    state.extra["task_attempts"] = {"5": 2}
+    assert "sênior" not in _honest(UNFINISHED_EXECUTIVE, state, 5)
