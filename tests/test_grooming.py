@@ -320,3 +320,24 @@ async def test_a_card_cancelled_with_no_work_comes_back(factory: Factory):  # no
     chats.edit(conv.id, [{"op": "restore", "ref": worked}])
     assert (await chats.commit(conv.id)).restored == []
     await ctx.aclose()
+
+
+async def test_a_sprint_card_cancelled_by_mistake_goes_back_to_work(factory: Factory):  # noqa: F811
+    """SF-034 (SP-028, 24/10): restored, it stayed in the backlog: it was still a member of the
+    running sprint, so the meeting had nothing to join and nothing admitted it."""
+    from loompa.agents import MasterAgent
+    from loompa.conversations import MeetingMode
+    from loompa.engine.state import Stage
+
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    sid = po.add_item("Status de cuidado no fim de jogo").story_id
+    MasterAgent(ctx).start_sprint([sid])
+    po.set_status(sid, Stage.CANCELLED)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.choose(conv.id, MeetingMode.CURRENT)
+    chats.edit(conv.id, [{"op": "restore", "ref": sid}])
+    await chats.commit(conv.id)
+    assert ctx.store.get_story(sid)["stage"] == "SPEC"
+    await ctx.aclose()

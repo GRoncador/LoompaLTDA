@@ -849,6 +849,13 @@ class MasterAgent(LoompaAgent):
                     result.withdrawn.append(item.story_id)
         self._retire_cards(draft, result)  # after: a retired sprint card is back in the backlog
         self._restore_cards(draft, result)
+        # a member of the sprint back in the backlog (restored after a cancel by mistake) goes
+        # back to work: it is no newcomer, so nothing else admits it (SF-034, SP-028, 24/10)
+        for item in [] if draft.cancel_sprint else members:
+            row = store.get_story(item.story_id) or {}
+            back = item.in_sprint and item.story_id not in result.withdrawn
+            if back and row.get("stage") == Stage.BACKLOG and po.admit(item.story_id):
+                result.joined.append(item.story_id)
         if draft.cancel_sprint:
             cancelled = board.close(running.id, cancelled=True)
             self.ctx.emit(
