@@ -159,6 +159,10 @@ When unsure, keep it failed.
 Respond with JSON only: {{"pass": bool, "reason": str}}. Write `reason` in {language}, one sentence;
 keep paths and quotes as they are.
 """
+# The judge reads the story's diff whole up to here (~40k tokens). At 60,000 chars tamagotchi
+# SF-030B (SP-027, 23/10) shared the room among 27 files: its 28k-char test file showed its head
+# only and the judge failed 24 criteria for "the excerpt does not show it", three rounds running.
+JUDGE_DIFF_ROOM = 160_000
 SECOND_LOOKS = 3  # failed criteria per judgement that get a second look
 SECOND_LOOK_ROOM = 24_000
 _QUOTED = re.compile(r"`([^`\n]{4,160})`|'([^'\n]{4,160})'|\"([^\"\n]{4,160})\"|“([^”\n]{4,160})”")
@@ -789,7 +793,7 @@ class InspectorAgent(LoompaAgent):
     async def _judge(
         self, state: StoryState, wt: Worktree, checks: str = "", full_diff: str | None = None
     ) -> dict:
-        diff = self.ctx.worktrees.diff(wt, max_chars=60000)
+        diff = self.ctx.worktrees.diff(wt, max_chars=JUDGE_DIFF_ROOM)
         if not diff.strip():
             return {
                 "verdict": "FAIL",

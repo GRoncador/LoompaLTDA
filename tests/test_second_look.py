@@ -207,3 +207,34 @@ async def test_a_retry_judges_only_the_criteria_still_open(factory, tmp_path):  
     criteria_part = asked[0].split("## Criteria the last review")[0]
     assert open_ in criteria_part and met not in criteria_part
     assert {c["text"] for c in out["criteria"] if c["pass"]} == {met, open_}
+
+
+async def test_the_judge_sees_a_long_story_diff_whole(factory, tmp_path):  # noqa: F811
+    """tamagotchi SF-030B (SP-027): a 122k-char diff over 27 files was cut to 60k, the story's
+    own test file showed only its head, and 24 criteria failed for "the excerpt does not show"."""
+    from loompa.worktrees.manager import fit_diff
+
+    ctx = make_ctx(factory)
+    insp = InspectorAgent(ctx)
+    state = StoryState(story_id="SF-030B", title="t", acceptance=["CA32 — o saldo fica em zero"])
+    files = [_diff(f"tests/outro_{n}.test.js", [], [f"const v{n}_{i} = {i};" for i in range(220)]) for n in range(25)]
+    files.append(
+        _diff(
+            "tests/camada_retorno.test.js",
+            [],
+            [f"linha {n}" for n in range(1500)] + ["test('saldo zero depois de 36 horas')"],
+            new_file=True,
+        )
+    )
+    full = "".join(files)
+    assert 100_000 < len(full) < 160_000
+    asked: list[str] = []
+
+    async def judge(system, user, **kw):
+        asked.append(user)
+        return {"criteria": [{"text": state.acceptance[0], "pass": True}], "findings": []}
+
+    insp.ask_json = judge  # type: ignore[method-assign]
+    ctx.worktrees.diff = lambda wt, max_chars=20000: fit_diff(full, max_chars)  # type: ignore[method-assign]
+    await insp._judge(state, SimpleNamespace(path=tmp_path), "", "")
+    assert "saldo zero depois de 36 horas" in asked[0] and "(arquivo cortado)" not in asked[0]
