@@ -34,19 +34,19 @@ jogo ainda não escolhe destinos finais (S-080 entregou só a metade); o card qu
   10 eventos `round.continued` (SF-030B spec 2 + plano 2, SF-032 spec 1, SF-033 spec 3); cada volta
   levou ~1 min. A SF-030B, que no SP-026 escreveu a spec 6 vezes sem chegar à tela, teve spec, tela e
   plano aprovados em 2h e US$ 2,18.
-- **[116 — média, não corrigida]** O portão `spec_gaps` (108) parou duas vezes por itens que não
+- **[116 — média, corrigida `26c44f5`]** O portão `spec_gaps` (108) parou duas vezes por itens que não
   eram parte faltante do pedido: a SF-033 por "a regra que escolhe o destino" (que o card não pede) e
   a SF-030B por "origem das decisões", "dividir o card" e "reformular o critério 32". O PO põe
   dúvidas e preocupações na lista `missing`. Custou 2 paradas do fundador.
-- **[117 — média, não corrigida]** O 92 não pegou um corte da SF-030B que era o próprio card
+- **[117 — média, corrigida em parte `26c44f5`]** O 92 não pegou um corte da SF-030B que era o próprio card
   ("Congelamento gratuito com saldo…", "Bem-vindo de volta com presente…"): o texto do corte usa
   outras palavras que o título. 1 parada do fundador.
-- **[118 — alta, não corrigida]** Na SF-033 o fundador pediu "ajustar" para ver as três cenas, e a
+- **[118 — alta, corrigida `a3d720a`]** Na SF-033 o fundador pediu "ajustar" para ver as três cenas, e a
   segunda rodada desenhou de novo só a estrela: o modo leve limita a 1 tela e 1 estado
   (`ux.py`, `limit = 1 if mode == "light"`) e um ajuste do fundador não muda o modo. Além disso, as
   "decisões que tomei sozinho" da rodada anterior são copiadas para a nova
   (`design_gate`, `assumptions` acumuladas), mesmo depois de o fundador discordar.
-- **[119 — alta, não corrigida]** A SF-033 foi aceita no backlog, entrou em dois sprints e pagou
+- **[119 — alta, corrigida `d56bc1e`]** A SF-033 foi aceita no backlog, entrou em dois sprints e pagou
   spec e telas assumindo destinos finais que o jogo não tem: a S-080 entregou só a fatia A (histórico
   de cuidado); a fatia B (classificar e mostrar o desfecho), citada no "fora do escopo" da própria
   spec, nunca virou card. Ninguém conferiu se o que o card pressupõe existe. O fundador (eu) também
@@ -54,12 +54,12 @@ jogo ainda não escolhe destinos finais (S-080 entregou só a metade); o card qu
 
 ### Reunião e backlog
 
-- **[120 — alta, não corrigida]** Na reunião C-073, a frase do fundador "pode registrar essa
+- **[120 — alta, corrigida `560758e`]** Na reunião C-073, a frase do fundador "pode registrar essa
   dependência e fechar" virou `groom accept` de duas propostas de limpeza que ele nunca aceitou: ao
   aplicar, a SF-029 e a SF-018 foram canceladas. Os motivos do PO eram falsos ("o empacotamento já foi
   entregue e aprovado"). Um cancelamento por limpeza precisa de um aceite explícito do fundador,
   não da leitura que o modelo faz de uma frase.
-- **[121 — média, não corrigida]** Card cancelado não tem volta pela reunião: o PO respondeu
+- **[121 — média, corrigida `560758e`]** Card cancelado não tem volta pela reunião: o PO respondeu
   "devolvo as duas ao backlog" sem nenhuma operação no rascunho (afirmação falsa ao fundador). A
   SF-018 voltou como SF-035 pelo PM; o critério da SF-029 ficou só como nota, porque o PO não edita
   o texto de um card (ele pertence à SF-034).
@@ -68,7 +68,7 @@ jogo ainda não escolhe destinos finais (S-080 entregou só a metade); o card qu
 
 ### DEV e TEST
 
-- **[123 — alta, não corrigida]** Três vezes (SF-032 T4, SF-032 T8, SF-030B T5) uma tarefa parou no
+- **[123 — alta, corrigida `50ef2a2`]** Três vezes (SF-032 T4, SF-032 T8, SF-030B T5) uma tarefa parou no
   fundador depois de uma única volta no tier 2 (GLM), sem a volta no tier 1 que as tarefas anteriores
   tiveram; e a mensagem dizia "mesmo com a ajuda do especialista sênior". As tentativas parecem
   contar por história, não por tarefa. Toda volta depois da resposta do fundador foi ao tier 1 e
@@ -85,7 +85,7 @@ jogo ainda não escolhe destinos finais (S-080 entregou só a metade); o card qu
   24 critérios falharam três rodadas por "o trecho não mostra". Agora lê até 160k inteiros (teste em
   `test_second_look.py`). Verificado ao vivo: a rodada seguinte leu 42k tokens e deixou de citar
   trechos cortados.
-- **[128 — média, não corrigida]** Com o diff inteiro, o juiz reprovou ~10 critérios porque os
+- **[128 — média, corrigida `8f68430`]** Com o diff inteiro, o juiz reprovou ~10 critérios porque os
   testes chamam `criarJogo`/`recalcularRetorno` direto em vez de abrir a página. O plano não pedia
   testes pela página; o juiz pede mais do que o plano mandou fazer. Ou o plano passa a pedir isso
   para critérios "quando o jogador abre…", ou o juiz aceita teste de lógica com um teste de
@@ -149,6 +149,32 @@ jogo ainda não escolhe destinos finais (S-080 entregou só a metade); o card qu
 ## 6. Commits desta sessão
 
 - `e1b64e3` fix: o juiz lê o diff inteiro até 160k (127).
+
+## 8. Depois do sprint: correções (23/10)
+
+Pedido do Gustavo: corrigir o que mais custou e o que interrompeu o fundador, deixando só o ajuste
+do teto (98) para depois. Cada correção tem um teste que falha sem ela; suíte inteira verde (1.377).
+
+| Achado | Commit | O que mudou |
+| --- | --- | --- |
+| 123 | `50ef2a2` | A falha de uma tarefa sobe a escada dela (tier 2 duas vezes, depois os de cima), não os contadores da história; o texto ao fundador só cita o especialista sênior quando aquela tarefa rodou nele. |
+| 120 | `560758e` | Tirar um card do backlog é proposta: só os botões "aceitar"/"manter" do fundador aplicam. Nenhum turno de modelo aceita uma limpeza, e o Master não confirma mais os cards da fábrica sozinho. |
+| 121 | `560758e` | Operação `restore` na reunião: um card retirado ou juntado por engano volta ao backlog como estava (`Backlog.restore`). O PO só diz que um card voltou com essa operação. |
+| 128 | `8f68430` | Regra única (`USER_PATH_RULE`) no Architect e no Worker, e em todas as variantes do A/B: critério escrito do lado do usuário é testado pelo caminho do usuário, a regra que o juiz já aplica. |
+| 119 | `d56bc1e` | Regra única (`PREREQUISITE_RULE`) no redator da spec e na revisão do PO: o que a história pressupõe precisa existir no código; se não existe, vira `deferred` (card próprio), e o critério apoiado nele conta como faltando. |
+| 118 | `a3d720a` | Depois de um ajuste do fundador, a rodada leve desenha quantas telas o ajuste pede (até 6, só o estado principal); as decisões que o fundador acabou de responder não voltam como "o que eu decidi sozinho". |
+| 116 | `26c44f5` | A revisão da spec separa `request_gaps` (parte do pedido que ficou de fora) de `missing` (o que falta para construir); só `request_gaps` para a história e pergunta ao fundador. |
+| 117 | `26c44f5` | Um corte que abre com duas palavras do título ("Bem-vindo de volta com presente…") fica dentro sem perguntar. Em parte: "Congelamento gratuito com saldo…" (uma palavra do título) ainda pergunta, porque a mesma regra com uma palavra prenderia cortes legítimos ("Finais feliz e triste" de "Destinos finais"). |
+
+### Pendências registradas (não corrigidas)
+
+- **98 / 131 — teto por história** (decisão do Gustavo: depois). Numa história COMPLEX a spec, a tela
+  e o plano no tier 1 gastam a maior parte dos US$ 1,50 antes do DEV (SF-030B: US$ 2,18 ao começar o
+  DEV; 5 paradas de teto). Caminhos: teto só do DEV, teto proporcional à complexidade, ou teto por
+  etapa. Também em `docs/STATUS.md` → Known gaps.
+- **104 / 124 — modelo do Worker** (decisão do Gustavo): GLM-5.3-flash em laço em 16 de 24 tentativas.
+- **129** — conserto pós-Inspector que repete a mesma correção sem continuar a conversa.
+- **122, 125, 126, 130, 132** — baixas/médias, descritas no §2.
 
 ## 7. Decisões do fundador neste sprint
 

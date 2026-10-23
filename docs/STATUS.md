@@ -953,6 +953,12 @@ dentro das histórias 360 s, git ~450 s, Chrome 84 s); o código do motor em si 
 carries every open item below that still matters (H4 lists the technical ones); the list here is kept
 as the log it was.
 
+- **Open after SP-027 (2026-10-23)**, see `docs/acompanhamento-sp027-tamagotchi.md` §8:
+  **98/131 — the per-story cost cap** counts a COMPLEX story's tier-1 spec, screens and plan, ~85%
+  of US$ 1.50 before DEV (SF-030B hit it 5 times); options: cap DEV only, scale it with complexity,
+  or cap per stage. Gustavo's call, deferred on purpose. Also open: 104/124 the Worker's model (GLM
+  looped in 16 of 24 tries), 129 the post-Inspector fix loop does not continue its conversation.
+
 - **Fase 20 approved 2026-10-13, not built** (see the plan): measured on tamagotchi, Kaizen cost about a
   third of the factory (US$ 5.27 of ~16) with ~12 of 26 delivered cards about its own tests; tests are
   ~5× the product with test helpers copied up to 19 times; the Worker is never told what the
