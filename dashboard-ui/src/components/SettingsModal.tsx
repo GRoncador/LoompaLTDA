@@ -1578,10 +1578,10 @@ function ModelsPanel({
                                   {info.house && info.house.tasks > 0 && (
                                     <span
                                       className={`rounded border px-1 ${info.house.flagged ? "border-amber-700/60 bg-amber-950/40 text-amber-300" : "border-line text-slate-300"}`}
-                                      title={info.house.enough ? "Medido nesta fábrica; pesa na sugestão" : "Medido nesta fábrica; amostra pequena, ainda não pesa na sugestão"}
+                                      title={info.house.flagged ? "Medido nesta fábrica: termina bem menos etapas que o melhor modelo deste papel. Cada etapa que não termina é refeita num modelo mais caro ou vira pergunta a você." : info.house.enough ? "Medido nesta fábrica; pesa na sugestão" : "Medido nesta fábrica; amostra pequena, ainda não pesa na sugestão"}
                                     >
-                                      na casa: {Math.round((info.house.done_rate ?? 0) * 100)}% de {steps(info.house.tasks)} tarefas
-                                      {info.house.flagged ? " ▼" : ""}
+                                      {info.house.flagged ? "⚠ rende pouco aqui: " : "na casa: "}
+                                      {Math.round((info.house.done_rate ?? 0) * 100)}% de {steps(info.house.tasks)} tarefas
                                     </span>
                                   )}
                                   {info.alias && (
@@ -1910,7 +1910,11 @@ function HouseCell({ house }: { house?: AAPick["house"] }) {
         const good = h.enough && !h.flagged;
         return (
           <span key={role} className={`whitespace-nowrap ${good ? "font-bold" : ""}`}>
-            <Tip text={note}>{Math.round((h.done_rate ?? 0) * 100)}% de {steps(h.tasks)}{h.enough ? "" : "*"}{h.flagged ? " ▼" : ""}</Tip>
+            <Tip text={note}>
+              <span className={h.flagged ? "text-amber-300" : ""}>
+                {h.flagged ? "⚠ " : ""}{Math.round((h.done_rate ?? 0) * 100)}% de {steps(h.tasks)}{h.enough ? "" : "*"}{h.flagged ? " (rende pouco aqui)" : ""}
+              </span>
+            </Tip>
           </span>
         );
       })}

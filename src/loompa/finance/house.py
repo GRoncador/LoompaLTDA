@@ -13,6 +13,7 @@ The record is information only: it never changes the order of a ranking (Founder
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -215,3 +216,69 @@ def house_by_role(scores: list[HouseScore]) -> dict[str, dict[str, dict[str, Any
         if s.role in HOUSE_ROLES and s.tasks:
             out.setdefault(s.role, {})[s.model] = s.as_dict()
     return out
+
+
+FLAG_NOTICE_KEY = "house.flag_notice"  # the flagged models in use the founder was last told of
+ROLE_WORK = {
+    "worker": "desenvolvimento",
+    "ux": "telas",
+    "architect": "planos",
+    "analyst": "pesquisas",
+}
+
+
+def _in_use(config: LoompaConfig, role: str) -> set[str]:
+    """The model ids a role runs on now: its tier's candidates and the tier above (a step climbs)."""
+    from loompa.llm.router import TIER_ABOVE
+
+    tier = config.models.tier_for(role)
+    ids = set()
+    for t in {tier, TIER_ABOVE.get(tier, tier)}:
+        for c in config.models.tiers.get(t) or []:
+            ids.add(c.model.removeprefix("openrouter/"))
+    return ids
+
+
+def notify_flagged(ctx: Any) -> bool:
+    """At engine start: tell the founder when a model in use for a role finishes clearly fewer of
+    its steps here than the best one measured in that role, once per change (information only).
+    GLM-5.3-Flash finished 49% of the Worker's tasks in tamagotchi against MiMo's 83% and was
+    shown only as a "▼" on the models screen, with no word to the founder (SP-027, 23/10)."""
+    from loompa.comms import FounderMessage, MessageKind
+
+    scores = house_scores(ctx.store, ctx.slug, ctx.config)
+    lines, now = [], []
+    for role, work in ROLE_WORK.items():
+        measured = [s for s in scores if s.role == role and s.enough]
+        best = max(measured, key=lambda s: s.done_rate or 0.0, default=None)
+        used = _in_use(ctx.config, role)
+        for s in measured:
+            if not s.flagged or best is None or s.model not in used:
+                continue
+            now.append([role, s.model, best.model])
+            lines.append(
+                f"• {work.capitalize()}: {s.model.split('/')[-1]} termina "
+                f"{round((s.done_rate or 0) * 100)}% das etapas ({round(s.tasks)} medidas); o "
+                f"melhor medido aqui, {best.model.split('/')[-1]}, termina "
+                f"{round((best.done_rate or 0) * 100)}% ({round(best.tasks)})."
+            )
+    before = ctx.store.get(FLAG_NOTICE_KEY)
+    ctx.store.set(FLAG_NOTICE_KEY, json.dumps(now))
+    if not lines or (before and json.loads(before) == now):
+        return False
+    ctx.inbox(
+        FounderMessage(
+            factory=ctx.slug,
+            kind=MessageKind.INFO,
+            sender="Master Loompa",
+            title="Um modelo em uso rende pouco nesta fábrica",
+            context="Medido nas entregas dos últimos 30 dias:\n" + "\n".join(lines),
+            impact="Cada etapa que não termina é refeita num modelo mais caro ou para numa "
+            "pergunta a você. Nada mudou na fábrica: veja a aba Sugestão de modelos nas "
+            "Configurações e troque se quiser.",
+            allow_free_text=False,
+            settings_tab="models",
+        )
+    )
+    ctx.emit("models.house_flagged", flagged=len(lines))
+    return True

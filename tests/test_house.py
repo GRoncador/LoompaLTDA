@@ -199,3 +199,41 @@ def test_a_step_two_models_shared_credits_each_with_its_share_of_the_calls():
     assert (one["tasks"], one["done"], one["tiers"]) == (0.8, 0.8, {"tier2": 0.8})
     assert (two["tasks"], two["tiers"]) == (0.2, {"tier1": 0.2})
     assert roles["ux"]["a/one"]["tasks"] == 2 and roles["ux"]["a/one"]["done_rate"] == 0.5
+
+
+def test_a_flagged_model_in_use_is_told_to_the_founder_once(tmp_path: Path, monkeypatch):
+    """SP-027 (23/10): GLM-5.3-Flash finished 49% of the Worker's tasks against MiMo's 83%, and
+    the founder only saw a "▼" on the models screen."""
+    from types import SimpleNamespace
+
+    from loompa.comms import audit_executive_text
+    from loompa.config.schema import ModelCandidate
+    from loompa.finance import house
+    from loompa.finance.house import HouseScore, _finish
+
+    scores = _finish(
+        [
+            HouseScore(role="worker", model="z-ai/glm-5.3-flash", tasks=67, done=33),
+            HouseScore(role="worker", model="xiaomi/mimo-v2.6-pro", tasks=195, done=162),
+        ]
+    )
+    monkeypatch.setattr(house, "house_scores", lambda *a, **k: scores)
+    config = default_config()
+    config.models.roles["worker"] = "tier2"
+    config.models.tiers["tier2"] = [ModelCandidate(provider="openrouter", model="z-ai/glm-5.3-flash")]
+    sent: list = []
+    ctx = SimpleNamespace(
+        store=Store(tmp_path / "s.db"),
+        slug="f",
+        config=config,
+        inbox=sent.append,
+        emit=lambda *a, **k: None,
+    )
+    assert house.notify_flagged(ctx)
+    [msg] = sent
+    assert "49%" in msg.context and "83%" in msg.context and "glm-5.3-flash" in msg.context
+    assert not audit_executive_text(msg.context) and len(msg.title) <= 60
+    assert not house.notify_flagged(ctx)  # once per change
+    config.models.tiers["tier2"] = [ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-pro")]
+    config.models.tiers["tier1"] = []
+    assert not house.notify_flagged(ctx) and len(sent) == 1  # swapped: nothing to tell
