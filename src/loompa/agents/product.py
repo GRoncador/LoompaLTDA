@@ -190,7 +190,13 @@ def names_the_card(part: str, title: str) -> bool:
     de volta a partir do 3º dia" out of "congelamento de 1–2 dias e bem-vindo de volta a partir do
     3º dia", and the founder was asked whether to make a card for it."""
     words = _words(part)
-    return len(words) >= 3 and len(words & _words(title)) >= 0.7 * len(words)
+    if len(words) >= 3 and len(words & _words(title)) >= 0.7 * len(words):
+        return True
+    # a part that opens with a subject the title names, worded otherwise: SF-030B (SP-027,
+    # finding 117) cut "Bem-vindo de volta com presente…" out of "… e bem-vindo de volta …". Two
+    # words: one ("Finais feliz e triste" of "Destinos finais") is a real later slice
+    head = [w for w in _WORD.findall(part.lower()) if w not in _SMALL and len(w) > 1][:2]
+    return len(head) == 2 and set(head) <= _words(title)
 
 
 def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -> list[dict]:

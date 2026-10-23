@@ -740,7 +740,10 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
         state.hand_off(review.summary, phase="spec_review")
         ctx.emit("spec.rejected", story_id=state.story_id, issues=review.summary[:500])
         return goto(state, "spec")
-    missing = [str(m) for m in (review.data or {}).get("missing") or [] if str(m).strip()]
+    # only the parts of the request the spec leaves out stop the story: a review's "missing" also
+    # held questions of sources, splits and wording, and stopped SF-033 and SF-030B for them
+    # (SP-027, finding 116)
+    missing = [str(m) for m in (review.data or {}).get("request_gaps") or [] if str(m).strip()]
     if not review.ok and missing and accepted_gaps is None:
         # a spec still missing part of the request after its rounds does not go on with concerns:
         # tamagotchi SF-030 (SP-026) left out the freeze and the welcome the card is about, the

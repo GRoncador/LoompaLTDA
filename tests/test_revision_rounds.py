@@ -190,7 +190,8 @@ async def test_a_spec_still_missing_the_request_goes_to_the_founder_not_on(facto
             {
                 "approved": False,
                 "unsupported": [],
-                "missing": ["congelamento de 1–2 dias"],
+                "missing": [],
+                "request_gaps": ["congelamento de 1–2 dias"],
                 "notes": "",
             }
         )
@@ -231,3 +232,42 @@ def test_the_spec_and_its_review_check_that_what_the_story_builds_on_exists():
     from loompa.spec_rules import PREREQUISITE_RULE
 
     assert PREREQUISITE_RULE in WRITE and PREREQUISITE_RULE in REVIEW_SYSTEM
+
+
+async def test_a_review_that_only_doubts_the_spec_does_not_stop_the_story(factory: Factory):  # noqa: F811
+    """SP-027 (finding 116): "where did the founder decide this", "split the card" and "reword
+    criterion 32" stopped SF-030B as missing parts of the request; they are concerns."""
+    import json as _json
+
+    from loompa.engine.graph import node_spec_review
+
+    def script(model, messages, tools):  # noqa: ANN001
+        return _json.dumps(
+            {
+                "approved": False,
+                "unsupported": [],
+                "missing": ["a fonte das decisões do fundador", "dividir a entrega"],
+                "request_gaps": [],
+                "notes": "",
+            }
+        )
+
+    ctx = make_ctx(factory, script)
+    state = StoryState(story_id="SF-030B", title="Camada de retorno")
+    folder = factory.root / ".loompa" / "specs" / "SF-030B"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "spec.md").write_text("# Spec\n## Acceptance criteria\n1. Dado X, quando Y, então Z.\n")
+    state.spec_review_rounds = 1
+    state = await node_spec_review(ctx, state)
+    assert state.blocked_reason is None and "dividir a entrega" in state.review_notes
+    await ctx.aclose()
+
+
+def test_a_cut_that_opens_with_the_cards_subject_is_the_card():
+    """SP-027 (finding 117): SF-030B cut its own core, worded otherwise than the title."""
+    from loompa.agents.product import names_the_card
+
+    title = "[Oportunidade] Camada de retorno: congelamento de 1–2 dias e bem-vindo de volta a partir do 3º dia"
+    assert names_the_card("Bem-vindo de volta com presente adicional e duração real", title)
+    assert not names_the_card("Exportar o histórico de ausências", title)
+    assert not names_the_card("Finais feliz e triste", "Destinos finais")  # a real later slice
