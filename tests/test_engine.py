@@ -2214,3 +2214,22 @@ async def test_files_an_amendment_opened_survive_a_replan(factory: Factory):
     await ArchitectAgent(ctx).run(state)  # the re-plan
     assert "tests/test_lista.py" in state.allowed_paths
     await ctx.aclose()
+
+
+async def test_a_readmitted_story_past_intake_goes_on_at_its_phase(factory: Factory):
+    """SF-030B (SP-028, 23/10): back from the backlog with its branch on today's base, it was
+    readmitted at `dev`, and the graph, with no thread for it, started at intake: it was classified
+    again and its approved screens were drawn again."""
+    from loompa.engine.langgraph_engine import GraphRuntime
+
+    ctx = make_ctx(factory, dry_run=True)
+    sid = seed_story(ctx, "Somar dois números")
+    state = load_state(ctx, sid)
+    state.stage, state.phase = Stage.PLAN, "plan"
+    state.route = ["intake", "spec", "spec_review", "plan", "dev", "test", "review"]
+    rt = GraphRuntime(ctx)
+    await rt.run_story(state)
+    await rt.close()
+    kinds = [e["type"] for e in ctx.store.events_since(0, limit=5000) if e["story_id"] == sid]
+    assert "story.classified" not in kinds
+    await ctx.aclose()

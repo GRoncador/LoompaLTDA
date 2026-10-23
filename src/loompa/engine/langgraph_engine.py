@@ -258,6 +258,12 @@ class GraphRuntime:
             )
             await graph.aupdate_state(config, state.model_dump(), as_node="await_founder")
             result = await graph.ainvoke(None, config)
+        elif state.phase and state.phase != "intake":
+            # no thread, but the story is past intake: a card that went back to the backlog with
+            # its work and was readmitted to go on (its thread went with the backlog). START would
+            # classify it again and draw its approved screens again (SF-030B, SP-028, 23/10).
+            await graph.aupdate_state(config, state.model_dump(), as_node="await_founder")
+            result = await graph.ainvoke(None, config)
         else:
             result = await graph.ainvoke(state, config)
         return StoryState.model_validate(result)
