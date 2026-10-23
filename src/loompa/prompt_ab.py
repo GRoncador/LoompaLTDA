@@ -54,11 +54,11 @@ GENERAL_SOLUTION = (
     "3. Each write reports syntax errors",
 )
 TEST_SEAMS = (
-    "maximum and one past it, invalid input). Leave out the same path",
-    "maximum and one past it, invalid input). Test through the interface the user or the calling\n"
-    "   code uses, mocking only what the project does not own (network, clock, randomness), and write\n"
-    "   each expected value as a literal from the spec or worked out by hand, never recomputed the way\n"
-    "   the code computes it. Leave out the same path",
+    "\n   Leave out the same path",
+    "\n   Test through the interface the user or the calling code uses, mocking only what the\n"
+    "   project does not own (network, clock, randomness), and write each expected value as a\n"
+    "   literal from the spec or worked out by hand, never recomputed the way the code computes it.\n"
+    "   Leave out the same path",
 )
 TRACER = (
     "   Tests: new tests for this story go in exactly ONE new test file of its own",

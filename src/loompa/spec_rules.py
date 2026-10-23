@@ -56,6 +56,16 @@ FACT_RULE = (
     "required it, and the founder had to correct it three rounds in a row (tamagotchi SF-014)."
 )
 
+USER_PATH_RULE = (
+    "A criterion written from its user's side (the user opens the page, types a command, calls "
+    "the API) is proven by a test that takes that same path: the project's browser or page test "
+    "setup loading the page, the framework's test client, a subprocess. A test that calls the "
+    "function behind it proves the logic, not the criterion: keep such tests for the limits and "
+    "error paths, and give each of those criteria a test on the user's path (the criteria of one "
+    "flow may share one). Why: the review accepts only the user's path, and a story whose "
+    "criteria were all tested on the functions behind the page went back with its code done."
+)
+
 # Requirements a spec may cite as a library, without the project declaring them (checked in code).
 # In Portuguese the adjective follows the noun: "sem dependência nova", "dependência alguma" read
 # as the libraries `nova` and `alguma` and cost a review round on every spec that repeats the

@@ -54,6 +54,7 @@ from loompa.plan_check import test_task
 from loompa.prompt_ab import prompt_for
 from loompa.quality import CODE_QUALITY_PROMPT, VISUAL_RULE
 from loompa.run_contract import CONTRACT
+from loompa.spec_rules import USER_PATH_RULE
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import (
     PLAN_FOR_BUILDING,
@@ -95,7 +96,10 @@ How to work:
    symptom.
    Test behaviour, by risk, in the test file the task names (a new one when it says so): what the
    task's criteria ask, plus the limits and error paths of the code you changed (empty, zero, the
-   maximum and one past it, invalid input). Leave out the same path repeated with other values, an
+   maximum and one past it, invalid input). """
+    + USER_PATH_RULE
+    + """
+   Leave out the same path repeated with other values, an
    implementation detail pinned (an exact pixel, the stylesheet's text) and the current code's
    data pasted in as the expected value: they break on the next legitimate change and catch no
    bug. How the page looks is checked by the factory in a browser, and that the whole suite runs

@@ -425,3 +425,21 @@ def test_the_founder_hears_of_the_senior_only_when_that_task_ran_on_it():
 
     state.extra["task_attempts"] = {"5": 2}
     assert "sênior" not in _honest(UNFINISHED_EXECUTIVE, state, 5)
+
+
+def test_the_plan_and_the_worker_test_a_users_criterion_on_the_users_path():
+    """SP-027 (finding 128): the plan never asked for tests through the page, the Worker tested
+    the functions behind it, and the judge, whose rule is the user's path, failed ~10 criteria
+    with the code done. The rule is now one text in all three."""
+    from loompa.agents import architect, worker
+    from loompa.agents.inspector import JUDGE_SYSTEM
+    from loompa.prompt_ab import VARIANTS, variant_text
+    from loompa.spec_rules import USER_PATH_RULE
+
+    for name, text in (("architect.SYSTEM", architect.SYSTEM), ("worker.SYSTEM", worker.SYSTEM)):
+        assert USER_PATH_RULE in text
+        for prompt, variant in VARIANTS:
+            if prompt == name:
+                assert USER_PATH_RULE in variant_text(text, prompt, variant)
+    assert USER_PATH_RULE in architect.SIMPLE_SYSTEM
+    assert "the way the criterion's user does" in JUDGE_SYSTEM

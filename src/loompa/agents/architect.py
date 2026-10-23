@@ -20,6 +20,7 @@ from loompa.hygiene import TEST_DIRS, is_test_path
 from loompa.prompt_ab import prompt_for
 from loompa.reuse import REUSE_KEY, reuse_bullets, reuse_entries
 from loompa.risk import assess, render_matrix
+from loompa.spec_rules import USER_PATH_RULE
 from loompa.speckit import (
     NO_TEST_MARK,
     render_plan,
@@ -89,7 +90,8 @@ Plan in this order:
    behaviour, by risk: each acceptance criterion,
    plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
    one past it, invalid input) — that is where bugs live (an external code read with the wrong
-   meaning, a number written in another locale's format). Leave out what costs and protects nothing: the same path repeated with other values, an
+   meaning, a number written in another locale's format). """ + USER_PATH_RULE + """
+   Leave out what costs and protects nothing: the same path repeated with other values, an
    implementation detail pinned (an exact pixel, the stylesheet's text) and a copy of the current
    code's data as the expected value. Such tests multiply the lines to maintain many times over the
    code they cover, and the ones pinning pixels break on the next legitimate change. How the page looks (layout, size, position) is checked by the factory's browser
@@ -165,7 +167,8 @@ Plan in this order:
    Worker re-reads a long file on every task. Test behaviour, by risk: each acceptance criterion,
    plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
    one past it, invalid input) — that is where bugs live (an external code read with the wrong
-   meaning, a number written in another locale's format). Leave out what costs and protects nothing: the same path repeated with other values, an
+   meaning, a number written in another locale's format). """ + USER_PATH_RULE + """
+   Leave out what costs and protects nothing: the same path repeated with other values, an
    implementation detail pinned (an exact pixel, the stylesheet's text) and a copy of the current
    code's data as the expected value. Such tests multiply the lines to maintain many times over the
    code they cover, and the ones pinning pixels break on the next legitimate change. This is a
