@@ -221,3 +221,13 @@ async def test_a_spec_still_missing_the_request_goes_to_the_founder_not_on(facto
     on = await node_spec_review(ctx, on)
     assert reviews["n"] == calls and on.blocked_reason is None  # no second review was paid
     await ctx.aclose()
+
+
+def test_the_spec_and_its_review_check_that_what_the_story_builds_on_exists():
+    """SP-027 (finding 119): SF-033 was specified twice, screens drawn, on final destinations the
+    game did not compute; S-080's second slice had been left out of scope and never filed."""
+    from loompa.agents.product import SYSTEM as WRITE
+    from loompa.agents.product_owner import REVIEW_SYSTEM
+    from loompa.spec_rules import PREREQUISITE_RULE
+
+    assert PREREQUISITE_RULE in WRITE and PREREQUISITE_RULE in REVIEW_SYSTEM

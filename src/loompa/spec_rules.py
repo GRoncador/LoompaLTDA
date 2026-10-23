@@ -56,6 +56,16 @@ FACT_RULE = (
     "required it, and the founder had to correct it three rounds in a row (tamagotchi SF-014)."
 )
 
+PREREQUISITE_RULE = (
+    "- What the story builds on exists: a criterion that relies on something the product must "
+    "already do (a value it keeps, a state it reaches, a result it computes, a screen) rests on "
+    "code you found. When the code does not have it and no story this one builds on adds it, the "
+    "spec does not assume it: list it under `deferred` as its own card (the prerequisite), and "
+    "the review counts a criterion resting on it as missing. Why: a story was specified twice, "
+    "with screens drawn, on results the product did not compute yet; the part that computed them "
+    "had been left out of an earlier spec and never became a card."
+)
+
 USER_PATH_RULE = (
     "A criterion written from its user's side (the user opens the page, types a command, calls "
     "the API) is proven by a test that takes that same path: the project's browser or page test "

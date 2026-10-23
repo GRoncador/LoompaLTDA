@@ -18,7 +18,14 @@ from loompa.dependencies import delivered_brief
 from loompa.design.approved import cited_screens_brief, story_text
 from loompa.engine.state import StoryState
 from loompa.origin import request_block
-from loompa.spec_rules import FACT_RULE, NFR_RULE, OBSERVABLE_RULE, REGRESSION_RULE, SIZE_RULE
+from loompa.spec_rules import (
+    FACT_RULE,
+    NFR_RULE,
+    OBSERVABLE_RULE,
+    PREREQUISITE_RULE,
+    REGRESSION_RULE,
+    SIZE_RULE,
+)
 from loompa.speckit import SpecArtifacts, story_dir
 from loompa.speckit.artifacts import DEPENDENCY_ROOM, SPEC_FOR_DEPENDENTS, fit_sections
 
@@ -51,6 +58,9 @@ Rules:
     + """
 """
     + OBSERVABLE_RULE
+    + """
+"""
+    + PREREQUISITE_RULE
     + """
 - `deferred`: each part of the request (its title, its description, the founder's answers) that
   this spec leaves for a later story to stay one story, as {{"title": a short card title,

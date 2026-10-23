@@ -53,7 +53,14 @@ from loompa.design.approved import cited_screens_brief, story_text
 from loompa.engine.state import KIND_RULE, TERMINAL, Stage, StoryKind, StoryState
 from loompa.origin import REQUEST_KEY, request_block, request_record
 from loompa.risk import declared_dependencies
-from loompa.spec_rules import FACT_RULE, NFR_RULE, OBSERVABLE_RULE, REGRESSION_RULE, SIZE_RULE
+from loompa.spec_rules import (
+    FACT_RULE,
+    NFR_RULE,
+    OBSERVABLE_RULE,
+    PREREQUISITE_RULE,
+    REGRESSION_RULE,
+    SIZE_RULE,
+)
 from loompa.speckit import story_dir
 from loompa.speckit.artifacts import (
     PLAN_FOR_REVIEW,
@@ -75,6 +82,7 @@ engineering starts: what you let through is what gets built. Apply the "No Inven
 - Feasibility: it is deliverable as ONE story. The size rule below says what that means.
 """ + SIZE_RULE + """
 """ + OBSERVABLE_RULE + """
+""" + PREREQUISITE_RULE + """
 - Dependencies: a criterion that needs a library neither declared by the project nor allowed by
   the constitution cannot be built as specified.
 """ + REGRESSION_RULE + """
