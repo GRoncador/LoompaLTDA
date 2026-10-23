@@ -244,3 +244,57 @@ async def test_a_card_a_meeting_retired_comes_back_in_the_next(factory: Factory)
     assert row["stage"] == "BACKLOG" and "outcome" not in row["state"]["extra"]
     assert result.restored == [sid]
     await ctx.aclose()
+
+
+def _card_with_work(ctx, title: str) -> str:
+    """A backlog card whose own branch holds a commit, as one sent back from a sprint."""
+    from conftest import git
+    from loompa.engine.state import StoryState
+
+    sid = ProductOwnerAgent(ctx).add_item(title).story_id
+    wt = ctx.worktrees.create(sid, title=title)
+    (wt.path / "trabalho.txt").write_text("feito\n")
+    git("add", ".", cwd=wt.path)
+    git("commit", "-qm", "feat: trabalho", cwd=wt.path)
+    row = ctx.store.get_story(sid)
+    state = StoryState.from_row(row)
+    state.commits = ["abc1234"]
+    ctx.store.update_story(sid, state=state.model_dump(mode="json"))
+    return sid
+
+
+async def test_a_card_whose_branch_is_on_todays_base_goes_on_instead_of_a_copy(factory: Factory):  # noqa: F811
+    """SF-030B (SP-028, 23/10): 16 commits on the current main, restarted from zero as SF-030C."""
+    from conftest import git
+
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    sid = _card_with_work(ctx, "Camada de retorno")
+    assert po.backlog.admit(sid)
+    row = ctx.store.get_story(sid)
+    assert row["stage"] == "DEV" and row["state"]["phase"] == "dev"
+    assert not [r for r in ctx.store.list_stories(ctx.slug) if r["id"].startswith(f"{sid}B")]
+    # once a delivery lands on the base, the old work is a copy's to redo (ADR-0064 §5)
+    other = _card_with_work(ctx, "Outra")
+    (factory.root / "base.txt").write_text("nova entrega\n")
+    git("add", ".", cwd=factory.root)
+    git("commit", "-qm", "feat: entrega", cwd=factory.root)
+    po.backlog.admit(other)
+    assert ctx.store.get_story(other)["stage"] == "CANCELLED"
+    await ctx.aclose()
+
+
+async def test_a_restart_nothing_ran_on_is_undone_by_a_meeting(factory: Factory):  # noqa: F811
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    sid = _card_with_work(ctx, "Camada de retorno")
+    copy = po.restart_as_copy(sid, "teste")
+    po.backlog.admit(copy)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.edit(conv.id, [{"op": "restore", "ref": sid}])
+    result = await chats.commit(conv.id)
+    assert result.restored == [sid]
+    assert ctx.store.get_story(copy)["stage"] == "CANCELLED"
+    assert ctx.store.get_story(sid)["stage"] == "DEV"  # back where it stopped, its branch kept
+    await ctx.aclose()

@@ -634,7 +634,7 @@ class MasterAgent(LoompaAgent):
     def _restore_cards(self, draft: Any, result: CommitResult) -> None:
         """Cards a meeting cancelled by mistake come back to the backlog as they were (SP-027,
         finding 121: SF-029 and SF-018 had no way back, and the Product Owner said "devolvo as
-        duas" with nothing in the draft)."""
+        duas" with nothing in the draft), and a restart whose copy has not run yet is undone."""
         from loompa.backlog import BacklogError
 
         po = ProductOwnerAgent(self.ctx)

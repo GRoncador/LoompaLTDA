@@ -395,15 +395,50 @@ class Backlog:
         story cancelled while it ran keeps its history."""
         row = self._row(story_id)
         state = StoryState.from_row(row)
-        kind = (state.extra.get(OUTCOME_KEY) or {}).get("kind")
-        if row["stage"] != Stage.CANCELLED or kind not in ("retired", "merged"):
+        outcome = state.extra.get(OUTCOME_KEY) or {}
+        kind = outcome.get("kind")
+        copy_row = self.ctx.store.get_story(str(outcome.get("as") or "")) if kind == "restarted" else None
+        if kind == "restarted" and not self._unrun_copy(copy_row):
+            raise BacklogError(f"{story_id} recomeçou numa cópia que já trabalhou; não volta assim")
+        if row["stage"] != Stage.CANCELLED or kind not in ("retired", "merged", "restarted"):
             raise BacklogError(f"{story_id} não saiu do backlog numa limpeza; não volta assim")
+        admit = False
+        if copy_row is not None:
+            # a restart nothing ran on yet is undone: the copy leaves, the original takes its
+            # place in the sprint and in what depended on it (SF-030B → SF-030C, SP-028, 23/10)
+            copy_id = copy_row["id"]
+            admit = copy_row["stage"] != Stage.BACKLOG
+            self.set_status(copy_id, Stage.CANCELLED)
+            from loompa.sprints import SprintBoard
+
+            board = SprintBoard(self.ctx.store, self.ctx.slug)
+            sprint = board.sprint_of(copy_id)
+            if sprint is not None:
+                sprint.story_ids = [story_id if s == copy_id else s for s in sprint.story_ids]
+                sprint.story_ids = list(dict.fromkeys(sprint.story_ids))
+                self.ctx.store.put_sprint(sprint.model_dump())
+            for other in self.ctx.store.list_stories(self.ctx.slug):
+                deps = deps_of_row(other)
+                if copy_id in deps and other["stage"] not in TERMINAL:
+                    self.set_dependencies(
+                        other["id"], [story_id if d == copy_id else d for d in deps]
+                    )
         state.extra.pop(OUTCOME_KEY, None)
         state.stage = Stage.BACKLOG
         self.ctx.store.update_story(
             story_id, stage=Stage.BACKLOG.value, state=state.model_dump(mode="json")
         )
         self.ctx.emit("backlog.restored", story_id=story_id, agent=self.agent)
+        if admit:
+            self.admit(story_id)
+
+    @staticmethod
+    def _unrun_copy(row: dict | None) -> bool:
+        """A restart's copy that has not worked yet: nothing spent, nothing committed."""
+        if row is None or row["stage"] in TERMINAL:
+            return False
+        state = StoryState.from_row(row)
+        return not float(row.get("cost_usd") or 0) and not state.commits
 
     def restart_as_copy(self, story_id: str, reason: str = "", *, keep_notes: bool = False) -> str:
         """Start a story over without losing what it was: the original is cancelled with its
@@ -479,6 +514,27 @@ class Backlog:
         if row["stage"] != Stage.BACKLOG:
             return False
         state = StoryState.from_row(row)
+        if state.commits and self._on_current_base(state):
+            # its branch already sits on today's base: nothing is stale, so it goes on where it
+            # stopped instead of a copy redoing it. SF-030B (SP-028, 23/10) had 16 commits on the
+            # current main and was restarted from zero as SF-030C (~US$ 8 of work again)
+            for key in ("task_attempts",):
+                state.extra.pop(key, None)
+            state.attempts_tier2 = state.attempts_tier1 = 0
+            state.current_tier = "tier2"
+            state.blocked_reason = None
+            state.blocked_message_id = None
+            state.stage = Stage.DEV
+            state.phase = "dev"
+            self.ctx.store.update_story(
+                story_id, stage=state.stage.value, state=state.model_dump(mode="json")
+            )
+            self.ctx.store.checkpoint(
+                story_id, "admit", state.stage.value, state.model_dump(mode="json")
+            )
+            self.ctx.emit("story.stage", story_id=story_id, stage=state.stage.value, node="admit")
+            self.ctx.emit("story.resumed", story_id=story_id, agent=self.agent)
+            return True
         if state.commits:
             # work of its own on a base of another day: it starts over as a copy, and the
             # original keeps what it ran and spent (the founder's rule, ADR-0064 §5)
@@ -507,6 +563,17 @@ class Backlog:
         self.ctx.emit("story.stage", story_id=story_id, stage=state.stage.value, node="admit")
         self.ctx.emit("story.promoted", story_id=story_id, agent=self.agent)
         return True
+
+    def _on_current_base(self, state: StoryState) -> bool:
+        """The story's branch already has today's base: no delivery landed on it since."""
+        worktrees = getattr(self.ctx, "worktrees", None)
+        wt = worktrees.get(state.story_id) if worktrees is not None else None
+        if wt is None:
+            return False
+        try:
+            return not worktrees.behind_base(wt)
+        except Exception:  # noqa: BLE001 - when it cannot tell, the copy is the safe side
+            return False
 
     def _forget_old_base(self, state: StoryState) -> None:
         """A card back from the backlog with no work of its own starts on today's base: the
