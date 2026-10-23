@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from loompa.aci import ACI
 from loompa.agents import MasterAgent, ProductOwnerAgent
 from loompa.agents.base import LoompaAgent, routing_complexity
@@ -245,7 +247,7 @@ async def test_a_part_left_for_later_becomes_a_card_on_the_founders_yes(factory:
     assert st.stage == Stage.AWAITING_FOUNDER and st.blocked_reason == "deferred"
     msg = ctx.store.get_message(st.blocked_message_id)
     assert "Finais feliz e triste" in msg.context and not msg.executive_audit()
-    assert [o.key for o in msg.options] == ["unfold", "inside", "drop"]
+    assert [o.key for o in msg.options] == ["unfold", "inside", "leave_out"]
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="unfold"))
     st = load_state(ctx, story)
     part = st.extra[DEFERRED_KEY][0]
@@ -254,6 +256,21 @@ async def test_a_part_left_for_later_becomes_a_card_on_the_founders_yes(factory:
     assert row["description"].startswith(f"Desdobramento de {story}")
     assert row["depends_on"] == [story] and row["stage"] == Stage.BACKLOG
     assert st.phase != "spec_review"  # on past the approved spec
+    await ctx.aclose()
+
+
+@pytest.mark.parametrize("key", ["leave_out", "drop"])
+async def test_leaving_a_part_out_never_cancels_the_story(factory: Factory, key: str):
+    """SF-034 (SP-028, 23/10): "Deixar de fora, sem card" shared the key "drop" with "cancel this
+    delivery", and the whole story was cancelled. A message sent with the old key is read alike."""
+    ctx = make_ctx(factory, deferred_script)
+    story = ProductOwnerAgent(ctx).add_item("Destinos finais por cuidado").story_id
+    MasterAgent(ctx).start_sprint([story])
+    await Scheduler(ctx).run()
+    msg = ctx.store.get_message(load_state(ctx, story).blocked_message_id)
+    await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key=key, text="o resto fica"))
+    st = load_state(ctx, story)
+    assert st.stage != Stage.CANCELLED and st.extra[DEFERRED_KEY][0]["status"] == "dropped"
     await ctx.aclose()
 
 

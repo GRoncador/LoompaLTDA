@@ -2960,7 +2960,9 @@ def deferred_message(
                 recommended=True,
             ),
             Option(key="inside", label="Fazer tudo dentro desta história"),
-            Option(key="drop", label="Deixar de fora, sem card"),
+            # not "drop": that key cancels the whole story wherever it is answered, and SF-034
+            # (SP-028, 23/10) was cancelled when its founder left one part out
+            Option(key="leave_out", label="Deixar de fora, sem card"),
         ],
     )
 
@@ -3061,6 +3063,8 @@ def apply_founder_answer(
         if state.resume_stage
         else None
     )
+    if key == "drop" and reason == BlockedReason.DEFERRED:
+        key = "leave_out"  # a message sent before the key was its own
     if key == "drop":
         ProductOwnerAgent(ctx).set_status(state.story_id, Stage.CANCELLED)
         state.stage = Stage.CANCELLED

@@ -400,7 +400,12 @@ class Backlog:
         copy_row = self.ctx.store.get_story(str(outcome.get("as") or "")) if kind == "restarted" else None
         if kind == "restarted" and not self._unrun_copy(copy_row):
             raise BacklogError(f"{story_id} recomeçou numa cópia que já trabalhou; não volta assim")
-        if row["stage"] != Stage.CANCELLED or kind not in ("retired", "merged", "restarted"):
+        # a card cancelled with no outcome of its own and nothing committed (a founder's answer)
+        # may come back too: SF-034 (SP-028) was cancelled by a "leave this part out"
+        unrecorded = kind is None and not state.commits
+        if row["stage"] != Stage.CANCELLED or (
+            kind not in ("retired", "merged", "restarted") and not unrecorded
+        ):
             raise BacklogError(f"{story_id} não saiu do backlog numa limpeza; não volta assim")
         admit = False
         if copy_row is not None:

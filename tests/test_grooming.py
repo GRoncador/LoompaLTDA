@@ -298,3 +298,25 @@ async def test_a_restart_nothing_ran_on_is_undone_by_a_meeting(factory: Factory)
     assert ctx.store.get_story(copy)["stage"] == "CANCELLED"
     assert ctx.store.get_story(sid)["stage"] == "DEV"  # back where it stopped, its branch kept
     await ctx.aclose()
+
+
+async def test_a_card_cancelled_with_no_work_comes_back(factory: Factory):  # noqa: F811
+    """SF-034 (SP-028, 23/10) was cancelled by a "leave this part out" answer; a meeting brings
+    it back. A card with work of its own cancelled outright stays cancelled."""
+    from loompa.engine.state import Stage
+
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    sid = po.add_item("Status de cuidado no fim de jogo").story_id
+    po.set_status(sid, Stage.CANCELLED)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.edit(conv.id, [{"op": "restore", "ref": sid}])
+    assert (await chats.commit(conv.id)).restored == [sid]
+    assert ctx.store.get_story(sid)["stage"] == "BACKLOG"
+    worked = _card_with_work(ctx, "Outra")
+    po.set_status(worked, Stage.CANCELLED)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.edit(conv.id, [{"op": "restore", "ref": worked}])
+    assert (await chats.commit(conv.id)).restored == []
+    await ctx.aclose()
