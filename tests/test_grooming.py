@@ -341,3 +341,31 @@ async def test_a_sprint_card_cancelled_by_mistake_goes_back_to_work(factory: Fac
     await chats.commit(conv.id)
     assert ctx.store.get_story(sid)["stage"] == "SPEC"
     await ctx.aclose()
+
+
+async def test_a_restored_card_with_its_spec_goes_on_at_the_review(factory: Factory):  # noqa: F811
+    """Finding 140 (SP-028): SF-034 came back with its spec and the founder's answers and was
+    readmitted at intake, which wrote the spec again and asked the same questions."""
+    from loompa.engine.state import Stage, StoryState
+    from loompa.speckit import story_dir
+
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    sid = po.add_item("Status de cuidado no fim de jogo").story_id
+    state = StoryState.from_row(ctx.store.get_story(sid))
+    state.spec_ready, state.route = True, ["intake", "spec", "spec_review", "plan", "dev"]
+    state.founder_notes = ["deixar o presente de fora"]
+    ctx.store.update_story(sid, state=state.model_dump(mode="json"))
+    paths = story_dir(ctx.root, sid)
+    paths.root.mkdir(parents=True, exist_ok=True)
+    paths.spec.write_text("# spec\n", encoding="utf-8")
+    po.set_status(sid, Stage.CANCELLED)
+    po.restore(sid)
+    assert po.backlog.admit(sid)
+    after = StoryState.from_row(ctx.store.get_story(sid))
+    assert after.phase == "spec_review" and after.founder_notes == ["deixar o presente de fora"]
+
+    other = po.add_item("Sem spec ainda").story_id  # nothing written: intake as before
+    assert po.backlog.admit(other)
+    assert StoryState.from_row(ctx.store.get_story(other)).phase == "intake"
+    await ctx.aclose()

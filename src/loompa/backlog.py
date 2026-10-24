@@ -560,6 +560,12 @@ class Backlog:
         self._forget_old_base(state)
         state.stage = Stage.SPEC  # the kanban leaves the backlog; intake still classifies it
         state.phase = "intake"
+        if self._spec_kept(state):
+            # no code yet, but a written spec and the founder's answers to it: the review goes
+            # on from that spec instead of intake writing it again and asking the same things
+            # (SF-034, SP-028, finding 140)
+            state.phase = "spec_review"
+            state.spec_review_rounds = 0
         self.ctx.store.update_story(
             story_id, stage=state.stage.value, state=state.model_dump(mode="json")
         )
@@ -569,6 +575,14 @@ class Backlog:
         self.ctx.emit("story.stage", story_id=story_id, stage=state.stage.value, node="admit")
         self.ctx.emit("story.promoted", story_id=story_id, agent=self.agent)
         return True
+
+    def _spec_kept(self, state: StoryState) -> bool:
+        """The story left with its spec written (on the factory's disk, not in a worktree)."""
+        from loompa.speckit import story_dir
+
+        if not (state.spec_ready and "spec_review" in state.route):
+            return False
+        return story_dir(self.ctx.root, state.story_id).spec.is_file()
 
     def _on_current_base(self, state: StoryState) -> bool:
         """The story's branch already has today's base: no delivery landed on it since."""
