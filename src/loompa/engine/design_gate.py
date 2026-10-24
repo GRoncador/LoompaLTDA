@@ -269,6 +269,21 @@ def _rel(ctx: EngineContext, p: Path) -> str:
 _STORY_ID = re.compile(r"\b(?:S[FBRXD]?|S)-\d{3}\b")
 
 
+# words that tie a cited story to its screens: "the screen approved in SF-003", "conforme a
+# SX-001 aprovada". A story named only for its work ("what S-080 left half done") is not one.
+_SCREEN_WORDS = re.compile(
+    r"\b(tela|telas|screens?|aprovad|approved|desenh|layout|mockup|visual)", re.I
+)
+
+
+def _cites_screens(text: str, source: str) -> bool:
+    """`source` is named in a sentence about screens (finding 144)."""
+    for sentence in re.split(r"(?<=[.!?;:])\s+|\n+", text):
+        if source in sentence and _SCREEN_WORDS.search(sentence):
+            return True
+    return False
+
+
 def _inherit_approved(ctx: EngineContext, state: StoryState) -> str | None:
     """A story that builds the screens another story got approved ("implement the opening
     approved in SF-003") takes those screens as its own, instead of drawing them again and asking
@@ -282,11 +297,16 @@ def _inherit_approved(ctx: EngineContext, state: StoryState) -> str | None:
     from loompa.design.approved import story_text
 
     # the founder's words while it ran count too: "follow SX-002" came at the screens (S-073)
-    for source in dict.fromkeys(_STORY_ID.findall(story_text(state))):
-        if source == state.story_id:
+    text = story_text(state)
+    for source in dict.fromkeys(_STORY_ID.findall(text)):
+        if source == state.story_id or not _cites_screens(text, source):
             continue
         data = approved_manifest(ctx.root, source)
         if not data or (data.get("review") or {}).get("problems"):
+            continue
+        if data.get("inherited_from"):
+            # screens it took from a third story are that story's, not its own: SF-034 (SP-028)
+            # took S-079's gift screen through S-080, which had inherited it the same way
             continue
         paths = DesignPaths.of(ctx.root)
         dst = paths.approved(state.story_id)
@@ -654,9 +674,7 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
         )
     if assumptions:
         parts.append("O que eu decidi sozinho: " + _sentences(assumptions[:8]))
-    options = [
-        Option(key="approve", label="Aprovar as telas", recommended=not alts and not left)
-    ]
+    options = [Option(key="approve", label="Aprovar as telas", recommended=not alts and not left)]
     options += [
         Option(key=f"alt_{a}", label=f"Aprovar com a alternativa {a}", recommended=i == 0)
         for i, a in enumerate(alts)

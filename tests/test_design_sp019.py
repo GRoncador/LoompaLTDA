@@ -125,3 +125,22 @@ async def test_a_design_story_never_inherits_and_the_brainstorms_other_cards_are
     assert cited(story_text(code), "SF-030") == []
     design = StoryState(story_id="SX-002", title="Desenhar como a SX-001", kind=StoryKind.DESIGN)
     assert _inherit_approved(ctx, design) is None
+
+
+async def test_a_story_named_only_for_its_work_lends_no_screens(tmp_path: Path):
+    """Finding 144 (SP-028): SF-034 "completes what S-080 left half done" and took S-080's
+    screens, which were S-079's gift screen inherited the same way."""
+    from loompa.engine.design_gate import _inherit_approved
+
+    paths = DesignPaths.of(tmp_path)
+    for sid, extra in (("S-079", {}), ("S-080", {"inherited_from": "S-079"})):
+        paths.approved(sid).mkdir(parents=True)
+        data = {"screens": [], "review": {"problems": []}, **extra}
+        (paths.approved(sid) / "manifest.json").write_text(json.dumps(data))
+    ctx = SimpleNamespace(root=tmp_path, emit=lambda t, **k: None)
+    work = StoryState(story_id="SF-034", title="Completar o que a S-080 deixou pela metade")
+    assert _inherit_approved(ctx, work) is None
+    chained = StoryState(story_id="SF-035", title="Construir as telas aprovadas na S-080")
+    assert _inherit_approved(ctx, chained) is None  # S-080's screens are S-079's
+    direct = StoryState(story_id="SF-036", title="Construir a tela aprovada na S-079")
+    assert _inherit_approved(ctx, direct) == "S-079"
