@@ -154,7 +154,23 @@ def resumable(
     return saved
 
 
-def continue_with(saved: dict[str, Any], note: str) -> list[Message]:
+def close_calls(messages: list[Message]) -> list[Message]:
+    """A loop that ended on a terminal call (`done`) left that call with no result; a provider
+    refuses a conversation that goes on from there, so each open call gets one."""
+    if not messages or not messages[-1].tool_calls:
+        return messages
+    answered = {m.tool_call_id for m in messages if m.role == "tool"}
+    return [
+        *messages,
+        *(
+            Message("tool", "Recorded.", tool_call_id=c.id, name=c.name)
+            for c in messages[-1].tool_calls
+            if c.id not in answered
+        ),
+    ]
+
+
+def continue_with(saved: dict[str, Any], note: str, template: str = REVISE) -> list[Message]:
     """The saved conversation plus the correction, ready for another tool loop."""
     messages = [_load(d) for d in saved["messages"]]
     root = Path(saved.get("files_root") or ".")
@@ -166,5 +182,5 @@ def continue_with(saved: dict[str, Any], note: str) -> list[Message]:
         if changed
         else ""
     )
-    messages.append(Message("user", REVISE.format(note=note.strip(), changed=changed_line)))
+    messages.append(Message("user", template.format(note=note.strip(), changed=changed_line)))
     return messages

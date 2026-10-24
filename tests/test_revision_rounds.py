@@ -3,14 +3,18 @@ cached prefix, the model sees what it read and changes only what came back."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from loompa.agents import revision
 from loompa.agents.base import LoompaAgent
+from loompa.agents.dryrun import dry_run_script, role_of
 from loompa.agents.revision import REVISE, Revision
+from loompa.engine import load_state
 from loompa.engine.graph import node_spec
 from loompa.engine.state import StoryState
 from loompa.factory import Factory
 from loompa.llm import Message, ToolCall
-from test_engine import factory, make_ctx  # noqa: F401
+from test_engine import factory, make_ctx, seed_story  # noqa: F401
 from test_tools import scripted_loop
 
 
@@ -271,3 +275,36 @@ def test_a_cut_that_opens_with_the_cards_subject_is_the_card():
     assert names_the_card("Bem-vindo de volta com presente adicional e duração real", title)
     assert not names_the_card("Exportar o histórico de ausências", title)
     assert not names_the_card("Finais feliz e triste", "Destinos finais")  # a real later slice
+
+
+async def test_a_fix_that_did_not_clear_the_finding_continues_its_conversation(factory: Factory):  # noqa: F811
+    """Finding 129 (SP-027): the fix after the Inspector ran three times from a fresh session,
+    each one repeating the same change that did not reach the cause."""
+    from loompa.agents.worker import FIX_AGAIN, WorkerAgent
+
+    seen: list[list[Message]] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "worker":
+            seen.append(list(messages))
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Tela de boas-vindas")
+    state = load_state(ctx, sid)
+    wt = ctx.worktrees.create(sid, title=state.title)
+    state.failure_history = ['[findings]\n- UX-1 (medium): o texto some [in a.js] quoting: "x"']
+    worker = WorkerAgent(ctx)
+    await worker._fix_pass(state, wt)
+    first = len(seen)
+    assert first and not any("Your fix did not clear it" in m.content for m in seen[0])
+    state.failure_history.append("[findings]\n- UX-1 (medium): o texto ainda some")
+    await worker._fix_pass(state, wt)
+    again = seen[first]
+    assert again[0].content == seen[0][0].content  # the same conversation, its prefix cached
+    assert "Your fix did not clear it" in again[-1].content and "ainda some" in again[-1].content
+    assert FIX_AGAIN.splitlines()[0] in again[-1].content
+    ids = {c.id for m in again for c in m.tool_calls}
+    answered = {m.tool_call_id for m in again if m.role == "tool"}
+    assert ids <= answered  # every call the last pass made has its result
+    await ctx.aclose()

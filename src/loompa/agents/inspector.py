@@ -524,7 +524,14 @@ class InspectorAgent(LoompaAgent):
         if findings:
             parts.append(
                 "[findings]\n"
-                + "\n".join(f"- {f['id']} ({f['severity']}): {f['text'][:200]}" for f in findings)
+                # where it is and the line that shows it: a fix from the text alone repeated a
+                # change that did not reach the cause (SP-027, finding 129)
+                + "\n".join(
+                    f"- {f['id']} ({f['severity']}): {f['text'][:200]}"
+                    + (f" [in {f['file']}]" if f.get("file") else "")
+                    + (f' quoting: "{str(f["evidence"])[:200]}"' if f.get("evidence") else "")
+                    for f in findings
+                )
             )
         verdict = grade(criteria_ok, findings, tooling_ok, markers=state.markers)
         ok = verdict in ("PASS", "CONCERNS")

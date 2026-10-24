@@ -35,6 +35,7 @@ from loompa.agents import (
     StorytellerAgent,
     WorkerAgent,
 )
+from loompa.agents import revision as revision_mod
 from loompa.agents.architect import (
     FULL_PLAN_KEY,
     GRANTED_KEY,
@@ -50,7 +51,13 @@ from loompa.agents.base import AgentResult
 from loompa.agents.inspector import test_origin
 from loompa.agents.product import DEFERRED_KEY, SPEC_FEEDBACK
 from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY, CRITERIA_REVIEW_KEY
-from loompa.agents.worker import CLIMB_ATTEMPT, FOUNDER_CHANGES, later_tests, unfinished
+from loompa.agents.worker import (
+    CLIMB_ATTEMPT,
+    FIX_ROUND,
+    FOUNDER_CHANGES,
+    later_tests,
+    unfinished,
+)
 from loompa.backlog import OUTCOME_KEY, TRIAGE_KEY
 from loompa.comms import (
     FounderAnswer,
@@ -1692,6 +1699,8 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
     state.qa_findings = findings
     if verdict in (QAVerdict.PASS, QAVerdict.CONCERNS):
         state.extra.pop(SELFHEAL_KEY, None)
+        # the fix passes are over: a later fix (a founder's change) starts its own conversation
+        revision_mod.forget(ctx.root, state.story_id, FIX_ROUND)
         worth_a_card = [f for f in findings if f.get("severity") in ("medium", "high")]
         if verdict == QAVerdict.CONCERNS and worth_a_card:
             await KaizenAgent(

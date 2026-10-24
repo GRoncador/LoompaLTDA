@@ -105,7 +105,8 @@ def s030(po_withdraws: bool):
             return json.dumps({"criteria": criteria, "summary": "revisado"})
         if role != "worker" or not tools:
             return dry_run_script(model, messages, tools)
-        task = next(m.content for m in messages if m.role == "user")
+        # the latest instruction: a fix pass that continues the last one ends with it (129)
+        task = next(m.content for m in reversed(messages) if m.role == "user")
         if tool_results(messages):
             return [ToolCall("d", "done", {"summary": "ok"})]
         content = POSSIBLE if "The Product Owner revised" in task else IMPOSSIBLE

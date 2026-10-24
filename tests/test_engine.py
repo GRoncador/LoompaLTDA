@@ -90,7 +90,10 @@ def seed_story(ctx: EngineContext, title: str, description: str = "") -> str:
 
 
 def tool_results(messages: list[Message]) -> list[str]:
-    return [m.content for m in messages if m.role == "tool"]
+    """The results since the last user turn: a fix pass that continues the last one (finding
+    129) carries that pass's results before its new instruction."""
+    last = max((i for i, m in enumerate(messages) if m.role == "user"), default=0)
+    return [m.content for m in messages[last:] if m.role == "tool"]
 
 
 # ------------------------------------------------------------------------ happy path
