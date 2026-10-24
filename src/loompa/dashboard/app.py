@@ -237,11 +237,20 @@ class Hub:
             return reg.factories[0].slug
         raise HTTPException(404, "nenhuma fábrica registrada; rode `loompa init` em um projeto")
 
-    async def start_engine(self, slug: str) -> None:
-        """Play: start the line, or resume it when it is paused (or still pausing)."""
+    @staticmethod
+    def _pause_mark(rt: FactoryRuntime) -> Path:
+        """The founder's pause outlives the panel: a restart starts the line paused (finding 134)."""
+        return rt.ctx.factory.paths.loompa / "engine.paused"
+
+    async def start_engine(self, slug: str, *, keep_pause: bool = False) -> None:
+        """Play: start the line, or resume it when it is paused (or still pausing). With
+        `keep_pause` (the panel starting up) a pause the founder left in place stays."""
         rt = self.get(slug)
+        held = keep_pause and self._pause_mark(rt).is_file()
+        if not held:
+            self._pause_mark(rt).unlink(missing_ok=True)
         if rt.engine_task and not rt.engine_task.done():
-            if rt.scheduler is not None:
+            if rt.scheduler is not None and not held:
                 rt.scheduler.resume()
             return
         rt.ctx.router.holding = False  # a stop during a pause left the gate closed
@@ -250,6 +259,12 @@ class Hub:
             raise HTTPException(409, str(EngineBusy(holder)))
         if rt.ctx.dry_run and rt.ctx.store.has_live_usage(rt.ctx.slug):
             raise HTTPException(409, str(DryRunOnLiveFactory()))
+
+        # made before the task runs, so a pause pressed right after Play is not lost
+        sched = Scheduler(rt.ctx)
+        rt.scheduler = sched
+        if held:
+            sched.pause()
 
         async def loop() -> None:
             if not rt.ctx.dry_run:  # plan 9.3: a day-old models.dev table is fetched again
@@ -264,8 +279,6 @@ class Hub:
                     notify_flagged(rt.ctx)
                 except Exception:  # noqa: BLE001 - a notice never keeps the line from starting
                     pass
-            sched = Scheduler(rt.ctx)
-            rt.scheduler = sched
             rt.ctx.emit("engine.started")
             try:
                 await sched.run(until_idle=False, poll_interval=2.0)
@@ -284,6 +297,7 @@ class Hub:
         rt = self.get(slug)
         if rt.scheduler is not None and rt.engine_task and not rt.engine_task.done():
             rt.scheduler.pause()
+            self._pause_mark(rt).touch()
 
     def engine_state(self, slug: str) -> str:
         """stopped | running | pausing (calls in flight finishing) | paused"""
@@ -402,7 +416,7 @@ def create_app(
     async def lifespan(_app: FastAPI):
         if hub.run_engine:
             with contextlib.suppress(HTTPException):
-                await hub.start_engine(hub.active_slug())
+                await hub.start_engine(hub.active_slug(), keep_pause=True)
         janitor = asyncio.create_task(_expire_previews(hub), name="previews")
         yield
         janitor.cancel()
@@ -1249,8 +1263,8 @@ def create_app(
                         rank_later=True,  # the founder's OK returns; the ranking follows
                     )
                 finally:
-                    if paused:
-                        await hub.start_engine(slug)
+                    if paused:  # a pause the founder left in place stays
+                        await hub.start_engine(slug, keep_pause=True)
                 conv = chats.board.require(conversation_id, open_only=False)
         # `--no-engine` means the panel runs no stories: the sprint starts and waits for an engine
         # (a `loompa run`, or the panel's own start button), it does not start one by itself

@@ -642,3 +642,25 @@ def test_the_testar_menu_lists_what_can_be_opened(client: TestClient):
     r = client.post("/api/factories/demo-hq/preview/main")
     assert r.status_code == 409 and audit_executive_text(r.json()["detail"]) == []
     assert client.delete("/api/factories/demo-hq/preview/main").json() == {"stopped": False}
+
+
+async def test_a_panel_restart_keeps_the_founders_pause(git_repo: Path, hub):
+    """Finding 134: the panel came back up and resumed a line the founder had paused."""
+    from loompa.dashboard.app import Hub
+
+    bootstrap_factory(git_repo, name="Demo HQ", store=hub)
+    first = Hub(dry_run=True, store=hub)
+    await first.start_engine("demo-hq")
+    first.pause_engine("demo-hq")
+    await first.shutdown()
+
+    again = Hub(dry_run=True, store=hub)
+    await again.start_engine("demo-hq", keep_pause=True)  # what the panel's start-up does
+    assert again.runtimes["demo-hq"].scheduler.pausing
+    await again.start_engine("demo-hq")  # the founder's Play lifts it, and it stays lifted
+    assert not again.runtimes["demo-hq"].scheduler.pausing
+    await again.shutdown()
+    third = Hub(dry_run=True, store=hub)
+    await third.start_engine("demo-hq", keep_pause=True)
+    assert not third.runtimes["demo-hq"].scheduler.pausing
+    await third.shutdown()
