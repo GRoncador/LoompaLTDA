@@ -38,7 +38,7 @@ própria fábrica) e SF-034 (`1779d83`). US$ 8,72 no sprint, 633 chamadas, 13 re
   (SF-030C) porque tinha commits, embora o ramo estivesse sobre o `main` atual; ~US$ 8 seriam
   refeitos. Agora continua no mesmo ramo quando a base não mudou, e uma reunião desfaz um recomeço
   cuja cópia não escreveu spec nem commit.
-- **[134 — média, não corrigida]** Reiniciar o painel retoma a linha sozinho, ignorando a pausa
+- **[134 — média, corrigida `a124577`]** Reiniciar o painel retoma a linha sozinho, ignorando a pausa
   (uma chamada da SF-030C escapou). Contorno usado: `loompa dashboard --no-engine`.
 - **[135 — alta, corrigida `a4a1c63`]** Readmitida sem thread do grafo, a história começou em
   `intake`: foi reclassificada e as telas aprovadas foram redesenhadas (pior que as aprovadas).
@@ -50,21 +50,21 @@ própria fábrica) e SF-034 (`1779d83`). US$ 8,72 no sprint, 633 chamadas, 13 re
 - **[138 — média, corrigida `2a6615d`]** O aviso de modelo que rende pouco (feito no SP-027)
   comparou o GPT-6.1 Sol (tier 1, etapas difíceis) com um modelo do tier 2 com 11 tarefas. Agora
   compara só no mesmo tier e diz o tier.
-- **[139 — média, erro de operação]** Reiniciei o painel com 1 chamada ainda em voo (a espera pela
+- **[139 — média, erro de operação; skill corrigida `30711f6`]** Reiniciei o painel com 1 chamada ainda em voo (a espera pela
   pausa estourou e o laço seguiu): perdeu-se uma revisão de spec da SF-034. A espera precisa parar
   em vez de seguir.
-- **[140 — média, não corrigida]** Card restaurado sem código recomeça do `intake`: reescreve a spec
+- **[140 — média, corrigida `9577990`]** Card restaurado sem código recomeça do `intake`: reescreve a spec
   e pergunta de novo o que o fundador já respondeu (SF-034 refez a spec e as partes para depois).
-- **[141 — baixa, não corrigida]** A mesma revisão parou duas vezes em sequência (lacuna do pedido e
+- **[141 — baixa, corrigida `87679db`]** A mesma revisão parou duas vezes em sequência (lacuna do pedido e
   partes para depois, com 1 min de diferença); e a pergunta das partes para depois tem uma resposta
   só para itens que pedem respostas diferentes.
-- **[142 — média, não corrigida]** Depois do merge da SF-030B a versão principal quebrou: dois testes
+- **[142 — média, corrigida `b6363f3`]** Depois do merge da SF-030B a versão principal quebrou: dois testes
   importam o Playwright no topo e a checagem do `main` roda sem `npm install` (a da história roda
   com). O SB-013 diagnosticou no ramo da história (onde tudo passa) e culpou o ambiente; levou 54 min
   na tarefa e 76 min na correção para uma mudança pequena.
-- **[143 — baixa, não corrigida]** A regra do caminho do usuário (128) não diz para seguir a
+- **[143 — baixa, corrigida `a8c088e`]** A regra do caminho do usuário (128) não diz para seguir a
   convenção do projeto de pular o teste quando a ferramenta do navegador falta.
-- **[144 — baixa, não corrigida]** A comparação visual da SF-034 usou uma tela aprovada de outra
+- **[144 — baixa, corrigida `a494cf0`]** A comparação visual da SF-034 usou uma tela aprovada de outra
   história (o presente do dia, S-079).
 - **[145 — baixa]** SF-034: 591 linhas de teste para 93 de produto.
 - **[146 — baixa]** O PO disse na reunião que a SF-034 não estava no backlog; estava.
@@ -82,10 +82,23 @@ própria fábrica) e SF-034 (`1779d83`). US$ 8,72 no sprint, 633 chamadas, 13 re
 ## 4. Pendências
 
 - 98/131 teto por história (decisão do Gustavo, registrado em STATUS).
-- 129, 134, 140, 141, 142, 143, 144 acima.
+- 129, 134, 140–144: corrigidas depois do sprint (25/10), ver §6.
 - SF-033 (cenas de despedida) agora pode rodar: os desfechos são dois.
 - S-072: proposta de divisão em três esperando o fundador.
 
 ## 5. Commits desta sessão
 
 `b93ec96`, `65e36c9` (133), `a4a1c63` (135), `39cbc6d` (136), `a27caac` (137), `2a6615d` (138).
+
+## 6. Correções depois do sprint (25/10)
+
+| Achado | Commit | O que mudou |
+| --- | --- | --- |
+| 129 | `a8eda28` | o conserto pós-Inspector continua a conversa do conserto anterior (prompt "Your fix did not clear it"), e cada achado leva o arquivo e a linha citada |
+| 134 | `a124577` | a pausa do fundador fica gravada (`.loompa/engine.paused`); o painel reinicia pausado |
+| 139 | `30711f6` | a skill para quando a espera pela pausa estoura, em vez de reiniciar |
+| 140 | `9577990` | card restaurado com spec escrita volta na revisão da spec, não no `intake` |
+| 141 | `87679db` | lacunas e partes para depois numa parada só; uma decisão por parte |
+| 142 | `b6363f3` | a suíte da versão principal roda com as dependências instaladas; o card de linha planeja a partir da saída do `main` |
+| 143 | `a8c088e` | a regra do caminho do usuário segue a convenção de pular quando a ferramenta do navegador falta |
+| 144 | `a494cf0` | herança de telas só de uma história citada pelas telas, nunca de uma cópia herdada |
