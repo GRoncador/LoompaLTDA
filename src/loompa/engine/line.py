@@ -120,6 +120,12 @@ def _stem(rel: str) -> str:
     return Path(rel).name.split(".", 1)[0]
 
 
+def line_output(ctx: EngineContext, story_id: str) -> str:
+    """What the base's suite printed when it went red, for the line card `story_id` only."""
+    state = line_state(ctx)
+    return str(state.get("output") or "") if state.get("card") == story_id else ""
+
+
 def line_targets(ctx: EngineContext, story_id: str) -> list[str]:
     """The failures the line card `story_id` was opened for; [] for any other story."""
     state = line_state(ctx)
@@ -177,6 +183,8 @@ class LineWatch:
             "sha": sha,
             "red": red,
             "failing": failing[:40],
+            # what the suite printed on the base: the fix is planned from it (finding 142)
+            "output": str(checks.get("output") or "")[-3000:] if red else "",
             "card": card if red else None,
             "targets": targets if card and red else [],
             "since": before.get("since") if red and before.get("red") else now_iso(),

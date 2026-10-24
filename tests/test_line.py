@@ -320,6 +320,29 @@ async def test_a_line_card_plans_the_fix_without_a_new_reproducer(factory: Facto
     mine = [p for p in prompts if card in p]
     assert mine and "This story fixes tests that fail on the main branch" in mine[0]
     assert "reproducer first" not in mine[0] and "test_a_fails_here" in mine[0]
+    assert "Output on the main branch" in mine[0]  # what the base printed (finding 142)
     assert state.extra[REPRO_KEY]["status"] == "base_red"
     assert REPRODUCER_TASK not in story_dir(factory.root, card).tasks.read_text()
+    await ctx.aclose()
+
+
+async def test_the_bases_suite_runs_with_its_dependencies_installed(factory: Factory):  # noqa: F811
+    """Finding 142 (SP-028): main ran its suite without `npm install`; two tests importing
+    Playwright broke it, though they passed on the story's branch, which installs first."""
+    import sys
+
+    ctx = make_ctx(factory)
+    (factory.root / "loompa.run.yaml").write_text(
+        f"interface: web\nstart: [npm, start]\ninstall: [{sys.executable}, -c, "
+        "\"open('installed.txt', 'w').write('x')\"]\n"
+    )
+    _land(
+        factory.root,
+        "test_needs_deps.py",
+        "from pathlib import Path\n\ndef test_deps():\n    assert Path('installed.txt').is_file()\n",
+        "feat(s-1): precisa das dependências",
+    )
+    with ctx.worktrees.base_checkout(ctx.worktrees.default_branch()) as path:
+        checks = await InspectorAgent(ctx).checks_at(path, lint=False)
+    assert checks["tests_ok"], checks
     await ctx.aclose()

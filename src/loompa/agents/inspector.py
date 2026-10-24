@@ -297,11 +297,17 @@ class InspectorAgent(LoompaAgent):
         out: dict = {"tests_ok": True, "failing": [], "lint_ok": True}
         tests = test_command_for(q.test_command, where)
         if tests:
+            # the same install a story's checks get: the base's suite ran without `npm install`
+            # and two tests importing Playwright broke main, though they pass on the story's
+            # branch (tamagotchi SB-013, SP-028, finding 142)
+            await install_deps_for(where)
             res = await run_command(tests, where, timeout=900)
             out["seconds"] = res.duration_ms // 1000
             summary = summarize_tests(res.output, res.returncode)
             out["tests_ok"] = summary.ok and not res.timed_out
             out["failing"] = sorted({f.name for f in summary.failures})
+            if not out["tests_ok"]:
+                out["output"] = res.output[-3000:]
         if lint and q.lint_command:
             res = await run_command(q.lint_command, where, timeout=300)
             out["lint_ok"] = summarize_lint(res.output, res.returncode).ok
