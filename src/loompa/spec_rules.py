@@ -73,7 +73,11 @@ USER_PATH_RULE = (
     "function behind it proves the logic, not the criterion: keep such tests for the limits and "
     "error paths, and give each of those criteria a test on the user's path (the criteria of one "
     "flow may share one). Why: the review accepts only the user's path, and a story whose "
-    "criteria were all tested on the functions behind the page went back with its code done."
+    "criteria were all tested on the functions behind the page went back with its code done. "
+    "Load such a tool the way the project's existing tests do, and where they skip when the tool "
+    "is missing (an import guarded at the top of the file, a skip mark), do the same, so the suite "
+    "still runs where the tool is absent. Why: two page tests that imported a browser library at "
+    "the top broke the main branch's suite, which ran without it."
 )
 
 # Requirements a spec may cite as a library, without the project declaring them (checked in code).
