@@ -411,3 +411,51 @@ def test_a_part_left_for_later_that_is_the_cards_own_title_stays_inside():
     )
     assert [d["status"] for d in got] == ["inside", "proposed"] and got[0]["recut"]
     assert any("O próprio card pede isto" in n for n in st.founder_notes)
+
+
+def two_parts_script(model: str, messages: list[Message], tools: Any) -> Any:
+    out = dry_run_script(model, messages, tools)
+    if role_of(messages) == "product" and isinstance(out, str) and '"acceptance"' in out:
+        data = json.loads(out)
+        data["deferred"] = [
+            {"title": "Presente do dia", "why": "outra história"},
+            {"title": "Rosto triste", "why": "não cabe"},
+        ]
+        return json.dumps(data)
+    return out
+
+
+async def test_each_part_left_for_later_gets_its_own_answer(factory: Factory):
+    """Finding 141 (SP-028): one answer for parts that needed different ones."""
+    ctx = make_ctx(factory, two_parts_script)
+    story = ProductOwnerAgent(ctx).add_item("Status de cuidado").story_id
+    MasterAgent(ctx).start_sprint([story])
+    await Scheduler(ctx).run()
+    msg = ctx.store.get_message(load_state(ctx, story).blocked_message_id)
+    assert [d.id for d in msg.decisions] == ["deferred-0", "deferred-1"]
+    assert not msg.executive_audit()
+    answer = FounderAnswer(
+        option_key="unfold", decisions={"deferred-0": "leave_out", "deferred-1": "inside"}
+    )
+    await Scheduler(ctx).aanswer(msg.id, answer)
+    st = load_state(ctx, story)
+    assert [d["status"] for d in st.extra[DEFERRED_KEY]] == ["dropped", "inside"]
+    assert st.phase == "spec" and any("Rosto triste" in n for n in st.founder_notes)
+    assert len(ctx.store.list_stories(ctx.slug)) == 1  # no card for either
+    await ctx.aclose()
+
+
+async def test_gaps_and_parts_for_later_are_asked_in_one_stop(factory: Factory):
+    """Finding 141 (SP-028): the same review stopped twice a minute apart."""
+    from loompa.engine.graph import spec_gaps_message
+    from loompa.engine.state import StoryState
+
+    ctx = make_ctx(factory)
+    st = StoryState(story_id="S-1", title="Status de cuidado")
+    st.extra[DEFERRED_KEY] = [
+        {"title": "Presente do dia", "status": "proposed"},
+        {"title": "Feito", "status": "unfolded"},
+    ]
+    msg = spec_gaps_message(ctx, st, ["o rosto triste"], [(0, st.extra[DEFERRED_KEY][0])])
+    assert [d.id for d in msg.decisions] == ["deferred-0"] and not msg.executive_audit()
+    await ctx.aclose()

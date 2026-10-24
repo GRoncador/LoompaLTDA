@@ -64,6 +64,7 @@ from loompa.comms import (
     with_subject,
 )
 from loompa.comms.answers import RESOLVED, RESPEC, action_of, executable_options
+from loompa.comms.executive import Decision
 from loompa.dependencies import (
     BUILT_ON_KEY,
     INTEGRATION_KEY,
@@ -754,7 +755,9 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             BlockedReason.SPEC_GAPS,
             "spec still misses part of the request: " + "; ".join(missing[:5]),
             resume="spec_review",
-            message=spec_gaps_message(ctx, state, missing),
+            # the parts left for later go in the same message: two stops a minute apart for
+            # one review (SF-034, SP-028, finding 141)
+            message=spec_gaps_message(ctx, state, missing, _proposed_deferred(state)),
         )
     if not review.ok:
         state.review_notes = (state.review_notes + "\n" + review.summary).strip()
@@ -2910,15 +2913,24 @@ OVERLAP_KEY = "overlap_waits"  # dependencies added only to wait for shared file
 SPEC_GAPS_KEY = "spec_gaps_accepted"  # what the founder accepted the spec goes on without
 
 
-def spec_gaps_message(ctx: EngineContext, state: StoryState, missing: list[str]) -> FounderMessage:
-    """The spec still misses part of the request after its review rounds (finding 108)."""
+def spec_gaps_message(
+    ctx: EngineContext,
+    state: StoryState,
+    missing: list[str],
+    deferred: list[tuple[int, dict[str, Any]]] = (),
+) -> FounderMessage:
+    """The spec still misses part of the request after its review rounds (finding 108). Parts the
+    spec left for later are asked here too, one decision each (finding 141)."""
     state.extra["spec_gaps"] = missing[:8]
     lines = "\n".join(f"• {sanitize_for_founder(m, max_chars=160)}" for m in missing[:5])
     body = (
         "A especificação ainda não cobre uma parte do pedido, mesmo depois das revisões:\n"
         f"{lines}\n\nSe seguir assim, essa parte não será feita nesta entrega."
     )
+    if deferred:
+        body += "\n\nAlém disso, ela deixou outras partes para depois; escolha abaixo o que fazer com cada uma."
     return FounderMessage(
+        decisions=_deferred_decisions(deferred),
         factory=ctx.slug,
         story_id=state.story_id,
         kind=MessageKind.BLOCKED,
@@ -2937,7 +2949,8 @@ def spec_gaps_message(ctx: EngineContext, state: StoryState, missing: list[str])
 def deferred_message(
     ctx: EngineContext, state: StoryState, parts: list[dict[str, Any]]
 ) -> FounderMessage:
-    """The founder decides what a part of the request the spec left out becomes (finding 82)."""
+    """The founder decides what a part of the request the spec left out becomes (finding 82);
+    with more than one part, each gets its own decision (finding 141)."""
     lines = "\n".join(
         f"• {sanitize_for_founder(str(d.get('title') or ''), max_chars=160)}" for d in parts
     )
@@ -2953,6 +2966,7 @@ def deferred_message(
         title="Parte do pedido ficou para depois",
         context=with_subject(state.title, body),
         impact="A história espera a sua decisão antes do plano; as demais seguem normalmente.",
+        decisions=_deferred_decisions(_proposed_deferred(state)) if len(parts) > 1 else [],
         options=[
             Option(
                 key="unfold",
@@ -2965,6 +2979,66 @@ def deferred_message(
             Option(key="leave_out", label="Deixar de fora, sem card"),
         ],
     )
+
+
+DEFERRED_CHOICES = ("unfold", "inside", "leave_out")
+
+
+def _proposed_deferred(state: StoryState) -> list[tuple[int, dict[str, Any]]]:
+    """The parts left for later the founder has not placed yet, with their place in the list."""
+    return [
+        (i, d)
+        for i, d in enumerate(state.extra.get(DEFERRED_KEY) or [])
+        if d.get("status") == "proposed"
+    ]
+
+
+def _deferred_decisions(parts: Any) -> list[Decision]:
+    return [
+        Decision(
+            id=f"deferred-{i}",
+            title=sanitize_for_founder(str(d.get("title") or ""), max_chars=160),
+            options=[
+                Option(key="unfold", label="Criar um card", recommended=True),
+                Option(key="inside", label="Fazer nesta história"),
+                Option(key="leave_out", label="Deixar de fora"),
+            ],
+        )
+        for i, d in parts
+    ]
+
+
+def _place_deferred(
+    ctx: EngineContext, state: StoryState, answer: FounderAnswer, default: str | None
+) -> list[str]:
+    """Apply the founder's choice to each part left for later: its own decision when the message
+    had one, else the message's option (`default`; None leaves the part unplaced). Returns the
+    titles to put back inside this story."""
+    parts = state.extra.get(DEFERRED_KEY) or []
+    said = (answer.text or "").strip()
+    unfolded: list[dict[str, Any]] = []
+    inside: list[str] = []
+    for i, d in _proposed_deferred(state):
+        choice = answer.decisions.get(f"deferred-{i}") or default
+        if choice == "drop":  # an old message's key for leaving it out
+            choice = "leave_out"
+        if choice not in DEFERRED_CHOICES:
+            continue
+        if choice == "unfold":
+            d.update(status="unfolded", card=ProductOwnerAgent(ctx).unfold_deferred(state, d, said))
+            unfolded.append(d)
+        elif choice == "inside":
+            d["status"] = "inside"
+            inside.append(d["title"])
+        else:
+            d["status"] = "dropped"
+    state.extra[DEFERRED_KEY] = parts
+    if unfolded:
+        state.note(
+            "Ficaram para outros cards, que não fazem parte desta história: "
+            + "; ".join(f"{d['card']} ({d['title']})" for d in unfolded)
+        )
+    return inside
 
 
 def _drop_gone_dependencies(ctx: EngineContext, state: StoryState) -> list[tuple[str, str]]:
@@ -3209,39 +3283,28 @@ def apply_founder_answer(
         missing = list(state.extra.pop("spec_gaps", None) or [])
         if answer.text and answer.text.strip():
             state.note(answer.text.strip())
-        if key == "accept":
+        # the parts left for later asked in the same message (finding 141)
+        inside = _place_deferred(ctx, state, answer, None)
+        if key == "accept" and not inside:
             state.extra[SPEC_GAPS_KEY] = missing
             goto(state, "spec_review")
         else:  # one more round, with only what is missing to fix
+            add = ([] if key == "accept" else missing) + inside
             state.spec_review_rounds = 1
             state.hand_off(
                 "These parts of the request are still missing; add them and change nothing else: "
-                + "; ".join(missing),
+                + "; ".join(add),
                 phase="spec_review",
             )
             goto(state, "spec")
     elif reason == BlockedReason.DEFERRED:  # finding 82
-        parts = state.extra.get(DEFERRED_KEY) or []
-        proposed = [d for d in parts if d.get("status") == "proposed"]
         said = (answer.text or "").strip()
-        if key == "unfold":
-            po = ProductOwnerAgent(ctx)
-            for d in proposed:
-                d.update(status="unfolded", card=po.unfold_deferred(state, d, said))
-            state.note(
-                "Ficaram para outros cards, que não fazem parte desta história: "
-                + "; ".join(f"{d['card']} ({d['title']})" for d in proposed)
-            )
-            state.extra[DEFERRED_KEY] = parts
-            goto(state, "spec_review")
-            advance(state)  # the spec was approved: on to what follows its review
-        elif key == "inside":
-            for d in proposed:
-                d["status"] = "inside"
-            state.extra[DEFERRED_KEY] = parts
+        # each part may have its own answer (finding 141); the option is for the rest
+        inside = _place_deferred(ctx, state, answer, "leave_out" if key == "drop" else key)
+        if inside:
             state.note(
                 "Faça dentro desta história o que a especificação tinha deixado para depois: "
-                + "; ".join(d["title"] for d in proposed)
+                + "; ".join(inside)
                 + (f". {said}" if said else "")
             )
             # one more review for the rewrite, not two: a reset to 0 paid two more tier-1 rounds
@@ -3250,13 +3313,10 @@ def apply_founder_answer(
             state.spec_check_rounds = 0
             goto(state, "spec")
         else:
-            for d in proposed:
-                d["status"] = "dropped"
-            state.extra[DEFERRED_KEY] = parts
-            if said:
+            if said and key not in ("unfold",):
                 state.note(said)
             goto(state, "spec_review")
-            advance(state)
+            advance(state)  # the spec was approved: on to what follows its review
     elif reason in (BlockedReason.COST_CAP, BlockedReason.STACK):
         # the decision itself is the answer; only what the founder wrote is guidance
         if answer.text and answer.text.strip():
