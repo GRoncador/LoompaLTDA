@@ -55,7 +55,13 @@ type are pt-BR and about the product, never about factory internals.
   2. Wait until it is really paused: poll (Monitor/until-loop) the same response's
      `engine_state` in `GET .../overview` until it reads
      `paused` and `in_flight` is empty. `pausing` means calls are still finishing — keep waiting.
-  3. Only then kill the panel, restart it, and `POST .../engine/start` to resume.
+     If the wait times out, **stop there** — do not fall through to the restart (SP-028,
+     finding 139: a timed-out wait went on and a spec review in flight was lost). Wait again or
+     look at what `in_flight` says it is doing; a loop's exit on timeout must not run step 3.
+     Write it as `until <paused and empty>; do sleep 30; done && restart`, never
+     `wait; restart` with a timeout in between.
+  3. Only then kill the panel and restart it. A pause survives the restart (finding 134,
+     `a124577`): the panel comes back paused; `POST .../engine/start` resumes it.
   You can write and test the fix while it pauses; only the restart waits.
 
 ## 4. Review and report
