@@ -269,7 +269,7 @@ class Hub:
         async def loop() -> None:
             if not rt.ctx.dry_run:  # plan 9.3: a day-old models.dev table is fetched again
                 from loompa.finance.house import notify_flagged
-                from loompa.llm import aa_rank, verbosity
+                from loompa.llm import aa_rank, trial
                 from loompa.llm.modelsdev import refresh_if_stale
 
                 await refresh_if_stale()
@@ -277,7 +277,7 @@ class Hub:
                 try:
                     aa_rank.notify_measured(rt.ctx)
                     notify_flagged(rt.ctx)
-                    verbosity.ask_weekly(rt.ctx)  # ADR-0066: probe new models, on the founder's go
+                    trial.at_start(rt.ctx)  # ADR-0066: end or propose the trial slot, on the founder's go
                 except Exception:  # noqa: BLE001 - a notice never keeps the line from starting
                     pass
             rt.ctx.emit("engine.started")

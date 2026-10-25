@@ -1,72 +1,79 @@
-# ADR-0066 — Rank models by cost per task, with a two-cent verbosity probe
+# ADR-0066 — Rank models by a cost per task learned from the API and the factory
 
-Status: accepted (Gustavo, 25/10/2026)
+Status: accepted (Gustavo, 25/10/2026; revised the same day after the probe was measured)
 
 ## Context
 
-The benchmark (ADR-0025, prices revised 20/10) ranked by US$ per million tokens: real here when a
-model had 100 calls, else its list prices at the factory's mix. A price per million hides how many
-tokens a model spends. On the hub's own data, GLM-5.3-Flash lists at US$ 0.064/M yet costs
-US$ 0.080 per delivered Worker task. That is more than the US$ 0.045 its per-million price
-converts to, because it loops and retries. Moving to a model that is cheaper per million can raise
-the bill. The founder also saw tier 2 move from week to week as small samples changed the observed
-price.
+The benchmark (ADR-0025, prices revised 20/10) ranked by US$ per million tokens: the real price
+here once a model had 100 calls, else its list prices at the factory's mix. A price per million
+hides how many tokens a model spends. On the hub's data, GLM-5.3-Flash lists at US$ 0.064/M yet
+costs US$ 0.080 per delivered Worker task, because it loops. The founder also saw tier 2 move from
+week to week as small samples crossed the 100-call cut.
 
-Artificial Analysis would be the natural source of verbosity, but its API (the one the factory
-reads, 709 entries on 25/10) gives no token counts, only scores, list prices and speed. Scraping
-the site is fragile and out of its terms. Running real tasks costs dollars per model, and the
-founder capped a measurement at one or two cents.
+Artificial Analysis gives no token counts in its API. A first version (d3dc651) added a two-cent
+verbosity probe: three short questions per model. Measured the same day on the five models with
+real costs (US$ 0.01), **the probe raised the mean error from 38% to 57%**. A task's cost is set
+by how many turns it takes over a cached context (76% of the tokens are cached input), and short
+answers do not see that. GLM was terse on the probe and loops in real work. A rule that only real
+costs enter tier 2 was rejected by the founder: a model in tier 2 might never get the calls that
+measure it.
+
+Measured on the hub: the API estimate per call is off by about the same factor for every model of
+a cluster (strategy: real ≈ 1.6× the estimate). With one factor per cluster, each model estimated
+with itself left out, the error per call fell to 9% in strategy and 39% in engineering. The rest is
+the model's own behaviour (loops, turns), which only the factory can measure.
 
 ## Decision
 
-1. **Everything ranks in US$ per unit**, in three grades of trust (`llm/task_cost.py`):
-   - **● real:** what the model's calls cost over every factory of the hub in the last 30 days
-     (a moving window). Engineering counts per delivered Worker task, with failures, retries and
-     loops included, and needs 15 tasks. Strategy and routine count per call and need 100 calls:
-     their judged steps are too few (6 plans in a month).
-   - **≈ probed:** the price per million at the factory's mix, times the cluster's tokens per
-     unit, times the model's verbosity on the probe over the verbosity of the hub's models
-     (weighted by their share of the hub's tokens).
-   - **~ rough:** the same without the verbosity factor. It is the natural conversion that lets a
-     new factory rank at all.
+1. **Unit:** US$ per delivered Worker task in engineering and general, US$ per call in strategy
+   and routine.
 
-   The general cluster uses the engineering unit.
+2. **Prior (the API):** the model's list prices at the factory's mix × the cluster's tokens per
+   call × the cluster's **correction factor**. The factor is the geometric mean of real ÷ estimate
+   over the models with 100 priced calls. In engineering the result is multiplied by the hub's
+   calls per delivered task.
+   - The prior's relative error is the factor's measured error, each model left out of its own
+     factor (40% until two models calibrate the cluster).
+   - Defaults (31.6k tokens per engineering call, 18.8k strategy, 7.6k routine, 22.2 calls per
+     task) are used only while the hub has too few calls of its own.
 
-2. **Tokens per unit** come from the hub, or from defaults measured on 25/10 (702k per Worker
-   task, 18.8k per strategy call, 7.6k per routine call).
+3. **Evidence (the factory):** the model's own cost per call over the hub's last 30 days, and in
+   engineering its own calls per delivered task.
 
-3. **The tier-1 ceiling** stays stored in US$ per million and is shown and edited in US$ per task
-   through the same conversion. With no data, the old order and the new one agree.
+4. **Blend:** a weighted mean in log space. The evidence weighs n ÷ (n + K), with K = 50 calls
+   and K = 10 tasks. The error shrinks as √(K ÷ (n + K)). No cut: the estimate slides from the API
+   to the factory.
 
-4. **Tier 2 trusts only measured numbers:** real, or probed with no answer cut at the limit. A
-   rough price never enters, because it may hide a model that writes three times more. Tier 2
-   keeps last week's order between two neighbours whose value differs by less than the probe's
-   measured error (20% until one model has both a real cost and a probe).
+5. **Quality:** the AA score of the cluster's benchmarks × (the model's done rate here ÷ the hub's)
+   raised to the house weight, steps ÷ (steps + 20).
+   - Worker tasks feed engineering; plans and research feed strategy.
+   - This reverses the 20/10 rule that the house record never orders. The founder approved it on
+     25/10.
 
-5. **The probe** (`llm/verbosity.py`): three short fixed questions (code, a reasoning step, an
-   instruction with JSON), sent straight to OpenRouter at the slot's effort with no retry. A cut
-   answer is kept as "at least".
-   - Only the models that matter are probed: the first 10 of tiers 1 and 2 of every cluster in the
-     pre-ranking, plus the models the slots use.
-   - Each model is probed **once, ever**. An old probe stands.
-   - The output limit of each question is set from the list prices so the worst case fits
-     **US$ 0.02 per model**. A model that cannot fit is not probed.
-   - A free offer of the same model is used when one exists.
-   - The week's cap over the hub is **US$ 0.20**.
-   - **Nothing runs before the founder approves** an inbox decision listing the models and their
-     worst case. "Agora não" is remembered for that same set.
+6. **Ranking:**
+   - Tier 1: the best moved score whose cost is within the ceiling.
+   - Tier 2: moved score ÷ cost.
+   - Every priced model competes. A neighbour passes another in tier 2 only when the values differ
+     by more than their combined ranges.
+   - The tier-1 ceiling stays stored per million and is converted the same way as a prior.
 
-6. The suggestion carries the conversion, the number of probed models and the probe's error
-   against real costs (`calibration`), shown in the Benchmark tab.
+7. **Trial slot** (`llm/trial.py`, `models.trial`): at engine start, the tier-2 pick with the best
+   value at the low end of its range is proposed in the inbox, if its cost is still mostly an
+   estimate (factory weight under 50%, range wider than 20%) and it is in no slot.
+   - On approval, one story in 10 that is not COMPLEX (by the story id's hash, so a story keeps one
+     model) puts it first in the cluster's tier 2. The slot's models stay behind it as the reserve.
+   - It stops at US$ 1.00 or when the estimate is half measured, and the founder gets the result.
+   - "Agora não" is remembered per model.
+
+8. The probe module is removed. Its measurements stay in `~/.loompa/cache/verbosity.json` for
+   reference only.
 
 ## Consequences
 
-- A cheaper-per-million model that spends more tokens now ranks below the one it would have
-  replaced.
-- A real cost per Worker task mixes task difficulty: a tier-1 model gets the harder tasks. Tier 2
-  compares models doing similar work, but the bias is not removed.
-- The probe measures verbosity, not loops. A model that loops shows it only once it has real
-  tasks.
-- The first probe run on tamagotchi's ranking lists 14 models, worst case US$ 0.17.
-- The OpenRouter list proposal (`loompa models sync`, `llm/catalog.py`) still uses the blended
-  price per million. It is a separate, older path.
+- A cheaper-per-million model that spends more turns ranks below the model it would have replaced
+  once it has calls here. Before that, its range shows how little is known.
+- A model's real cost per task still mixes task difficulty: a tier-1 model gets the harder tasks.
+- The cluster cards of "Modelos e papéis" now show the benchmarks the ranking weighs (from the
+  server) and the cluster's full roles. They used to show INTEL/CODE/AGENTIC weights that belong
+  to the older OpenRouter list proposal (`loompa models sync`, `llm/catalog.py`), which still ranks
+  by its own indices and the blended price per million.

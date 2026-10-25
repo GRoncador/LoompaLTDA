@@ -159,9 +159,9 @@ async def _run(
         await refresh_if_stale()
         await aa_rank.weekly(ctx)  # plan 9.4: a week-old AA list, and a notice when picks change
         try:
-            from loompa.llm import verbosity
+            from loompa.llm import trial
 
-            verbosity.ask_weekly(ctx)  # ADR-0066: probe new models, on the founder's go
+            trial.at_start(ctx)  # ADR-0066: end or propose the trial slot, on the founder's go
         except Exception:  # noqa: BLE001 - a question never keeps the line from starting
             pass
     sched = Scheduler(ctx, max_parallel=max_parallel)

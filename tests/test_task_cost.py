@@ -1,54 +1,78 @@
-"""ADR-0066: the ranking orders by US$ per task, and a cheap probe measures verbosity."""
+"""ADR-0066: models rank by a cost per task learned from the API and the factory, and a trial slot
+lets a promising model earn real data on the founder's go-ahead."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 
+from loompa.comms import FounderAnswer
+from loompa.config.schema import TrialSlot
 from loompa.finance.house import HouseScore
-from loompa.llm import task_cost, verbosity
+from loompa.llm import task_cost, trial
 from loompa.llm.aa_rank import hold, parse, rank
-from loompa.llm.providers import LLMResponse, MockProvider
 from test_aa_rank import RAW
 from test_engine import factory, make_ctx  # noqa: F401, F811
 
 
-def worker(model: str, cost: float, tokens: int, done: float) -> HouseScore:
-    return HouseScore(role="worker", model=model, cost_usd=cost, tokens=tokens, done=done)
+def test_one_factor_per_cluster_corrects_what_the_api_estimate_misses():
+    # every measured model costs ~1.6x its API estimate: one factor fixes all of them
+    cal = task_cost.calibrate([(1.6, 1.0), (3.3, 2.0), (0.8, 0.5)])
+    assert 1.55 < cal.factor < 1.65 and cal.error < 0.05 and cal.models == 3
+    assert task_cost.calibrate([]).error == task_cost.DEFAULT_ERROR  # nothing measured yet
 
 
-def test_a_model_that_writes_more_costs_more_per_task_than_its_price_says():
-    st = task_cost.stats([worker("acme/a", 3.0, 30_000_000, 30), worker("acme/b", 1.0, 0, 0)])
-    assert st.tokens["engineering"] == 1_000_000 and st.source["engineering"] == "hub"
-    assert st.source["strategy"] == "default"  # too few of its own: the measured default
-    real = st.real["engineering"]["acme/a"]
-    measured = task_cost.per_unit("engineering", 0.05, st, real=real)
-    assert measured.basis == "real" and measured.usd == 0.1  # US$ 3 over 30 delivered tasks
-    # two models at nearly the same price per million: the verbose one costs more per task
-    terse = task_cost.per_unit("engineering", 0.20, st, probe={"tokens": 1000}, ref=1000)
-    wordy = task_cost.per_unit("engineering", 0.18, st, probe={"tokens": 2000}, ref=1000)
-    assert terse.basis == wordy.basis == "probed" and wordy.usd > terse.usd
-    rough = task_cost.per_unit("engineering", 0.18, st)
-    assert rough.basis == "rough" and rough.usd == 0.18  # the natural conversion, 1M per task
-    assert task_cost.ceiling_per_unit(1.25, "engineering", st) == 1.25
+def test_the_estimate_moves_from_the_api_to_the_factory_as_calls_come_in():
+    st = task_cost.stats([])
+    cal = task_cost.Calibration(factor=1.0, error=0.4)
+    api = task_cost.per_unit("strategy", 1.0, st, cal)
+    assert api.basis == "api" and api.weight == 0 and api.error == 0.4
+    few = task_cost.per_unit("strategy", 1.0, st, cal, task_cost.Record(0.05, 0, 10))
+    many = task_cost.per_unit("strategy", 1.0, st, cal, task_cost.Record(5.0, 0, 1000))
+    assert api.usd > few.usd > many.usd and abs(many.usd - 0.005) / 0.005 < 0.2
+    assert many.basis == "real" and many.error < few.error < api.error  # the range narrows
+    # engineering counts per delivered task: a model that loops needs more calls per task
+    looping = task_cost.Record(10.0, 0, 1000, unit_calls=1000, done=20)  # 50 calls a task
+    terse = task_cost.Record(10.0, 0, 1000, unit_calls=1000, done=100)  # 10 calls a task
+    a = task_cost.per_unit("engineering", 1.0, st, cal, looping)
+    b = task_cost.per_unit("engineering", 1.0, st, cal, terse)
+    assert a.usd > 2 * b.usd
 
 
-def test_tier_two_takes_only_measured_costs_and_tier_one_holds_the_converted_ceiling():
+def test_the_house_moves_the_score_by_the_done_rate_as_steps_come_in():
+    st = task_cost.stats(
+        [HouseScore(role="worker", model="m", tasks=100, done=80, calls=1, cost_usd=1.0)]
+    )
+    assert st.done_rate["engineering"] == 0.8
+    weak = task_cost.Record(steps=60, steps_done=24)  # 40% done against the hub's 80%
+    score, w = task_cost.quality(70.0, "engineering", st, weak)
+    assert score < 70 * 0.7 and w == 0.75
+    assert task_cost.quality(70.0, "engineering", st, None) == (70.0, 0.0)
+
+
+def test_every_priced_model_competes_and_tier_two_holds_inside_the_ranges():
     entries = parse(RAW)
-    cost = task_cost.TaskCost
+    tc = task_cost.TaskCost
     costs = {
-        "acme/big-max": cost(1.0, "real", 40),
-        "acme/mid": cost(0.2, "probed", verbosity=1.0),
-        "acme/cheap": cost(0.1, "rough"),  # cheapest, but nobody measured it
-        "acme/pricey": cost(9.0, "probed", verbosity=1.0),
+        "acme/big-max": tc(1.0, 0.1, 0.9),
+        "acme/mid": tc(0.2, 0.4, 0.0),  # an API estimate competes, with its range
+        "acme/cheap": tc(0.1, 0.4, 0.0),
+        "acme/pricey": tc(9.0, 0.4, 0.0),
     }
     r = rank(entries, "engineering", costs=costs, ceiling_unit=1.25, unit="tarefa")
-    assert "acme/pricey" not in [p.aa_id for p in r.tier1]  # over the ceiling per task
-    assert "acme/cheap" not in [p.aa_id for p in r.tier2]
-    assert r.tier1[0].task_basis == "real" and r.tier1[0].task_usd == 1.0
-    capped = {**costs, "acme/mid": cost(0.2, "probed", verbosity=1.0, capped=True)}
-    r2 = rank(entries, "engineering", costs=capped, ceiling_unit=1.25, unit="tarefa")
-    assert "acme/mid" not in [p.aa_id for p in r2.tier2]  # "at least" is not a measure
+    assert "acme/pricey" not in [p.aa_id for p in r.tier1]
+    assert "acme/mid" in [p.aa_id for p in r.tier2]
+    mid = next(p for p in r.tier2 if p.aa_id == "acme/mid")
+    assert mid.task_low < mid.task_usd < mid.task_high and mid.task_basis == "api"
+    moved = rank(
+        entries,
+        "engineering",
+        costs=costs,
+        ceiling_unit=1.25,
+        unit="tarefa",
+        scores={"acme/mid": (0.5, 0.8)},
+    )
+    m = next(p for p in moved.tier1 if p.aa_id == "acme/mid")
+    assert m.score_aa and m.score == round(m.score_aa * 0.5, 1) and m.quality_weight == 0.8
 
 
 def test_tier_two_keeps_last_weeks_order_while_the_values_stay_inside_the_band():
@@ -56,85 +80,65 @@ def test_tier_two_keeps_last_weeks_order_while_the_values_stay_inside_the_band()
     a, b = (entries["acme/mid"], 10.0, 1.0, []), (entries["acme/cheap"], 10.0, 1.0, [])
     value = {"acme/mid": 100.0, "acme/cheap": 110.0}
     by = lambda x: value[x[0].aa_id]  # noqa: E731
-    order = [b, a]  # by value, cheap first
+    order = [b, a]
     assert hold(order, by, ["acme/mid", "acme/cheap"], 0.2)[0] is a  # 10% better: holds
     value["acme/cheap"] = 130.0
     assert hold(order, by, ["acme/mid", "acme/cheap"], 0.2)[0] is b  # 30% better: moves up
 
 
-def test_the_probe_fits_two_cents_and_never_measures_a_model_twice(tmp_path, monkeypatch):
-    monkeypatch.setattr("loompa.llm.modelsdev.hub_cache_dir", lambda: tmp_path)
-    limit, worst = verbosity.plan_cost(1.0, 5.0, free=False)
-    assert worst <= verbosity.CAP_USD and limit < verbosity.MAX_OUT
-    assert verbosity.plan_cost(10.0, 60.0, free=False)[0] == 0  # too expensive to probe
-    assert verbosity.plan_cost(None, None, free=True) == (verbosity.MAX_OUT, 0.0)
-    verbosity.save({"probes": {"acme/mid": {"tokens": 900}}, "spent": {}})
-    entries = parse(RAW)
-    for e in entries:
-        e.price_in, e.price_out = 0.1, 0.4
-    result = {
-        "profiles": [
-            {
-                "tier1": [
-                    {"aa_id": "acme/mid", "openrouter_id": "acme/mid"},
-                    {"aa_id": "acme/big-max", "openrouter_id": "acme/big"},
-                ],
-                "tier2": [],
-                "tier3": [],
-            }
-        ]
+def _result(**pick):
+    base = {
+        "aa_id": "acme/new",
+        "name": "New",
+        "openrouter_id": "acme/new",
+        "effort": "",
+        "score": 70.0,
+        "task_usd": 0.05,
+        "task_low": 0.03,
+        "task_high": 0.07,
+        "task_weight": 0.0,
     }
-
-    class Cfg:
-        class models:  # noqa: N801
-            tiers: dict = {}
-            matrix: dict = {}
-            vision: list = []
-
-    items = verbosity.candidates(result, entries, Cfg)
-    assert [i["aa_id"] for i in items] == ["acme/big-max"]  # the probed one is left alone
-    assert items[0]["effort"] == "max" and 0 < items[0]["worst_usd"] <= verbosity.CAP_USD
+    return {"profiles": [{"profile": "engineering", "tier2": [{**base, **pick}], "tier1": []}]}
 
 
-def test_the_probe_records_output_tokens_and_a_cut_answer(tmp_path, monkeypatch, factory):  # noqa: F811
-    monkeypatch.setattr("loompa.llm.modelsdev.hub_cache_dir", lambda: tmp_path)
-
-    def script(model, messages, tools):
-        cut = "bolts" in messages[-1].content
-        return LLMResponse(
-            content='{"ok": 1}', tool_calls=[], model=model, provider="openrouter",
-            input_tokens=200, output_tokens=500 if cut else 300,
-            finish_reason="length" if cut else "stop", cost_usd=0.001,
-        )
-
-    item = {
-        "aa_id": "acme/x", "name": "X", "route": "acme/x", "effort": "", "max_tokens": 500,
-        "worst_usd": 0.01, "too_expensive": False, "aliases": ["acme/x-xhigh"],
-    }
-    providers = {"openrouter": MockProvider("openrouter", script)}
-    out = asyncio.run(verbosity.run(factory.config, {}, [item], providers=providers))
-    assert out["measured"] == ["X"] and abs(out["spent"] - 0.003) < 1e-9
-    saved = verbosity.probes()
-    assert saved["acme/x"]["tokens"] == 1100 and saved["acme/x"]["capped"] is True
-    assert saved["acme/x-xhigh"] == saved["acme/x"]  # one call, two AA names
-    again = asyncio.run(verbosity.run(factory.config, {}, [item], providers=providers))
-    assert again["measured"] == []  # never measured twice
-
-
-def test_nothing_is_probed_before_the_founder_says_so(factory, monkeypatch, tmp_path):  # noqa: F811
-    monkeypatch.setattr("loompa.llm.modelsdev.hub_cache_dir", lambda: tmp_path)
+def test_the_trial_slot_waits_for_the_founder_and_ends_with_a_report(factory, monkeypatch):  # noqa: F811
     ctx = make_ctx(factory)
-    item = {
-        "aa_id": "acme/x", "name": "X", "route": "acme/x", "effort": "", "max_tokens": 500,
-        "worst_usd": 0.01, "too_expensive": False, "aliases": [],
-    }
-    msg = verbosity.ask(ctx, [item])
-    assert msg is not None and msg.kind.value == "decision"
-    assert verbosity.ask(ctx, [item]) is None  # the same set already waits
-    from loompa.comms import FounderAnswer
+    assert trial.candidate(_result(task_low=0.049), ctx.config, set()) is None  # narrow range
+    assert trial.candidate(_result(task_weight=0.6), ctx.config, set()) is None  # measured
+    msg = trial.propose(ctx, _result())
+    assert msg is not None and msg.kind.value == "decision" and ctx.config.models.trial is None
+    assert trial.propose(ctx, _result()) is None  # one waits already
+    assert trial.on_answer(ctx, msg, FounderAnswer(option_key="trial"))
+    t = ctx.config.models.trial
+    assert t.model == "acme/new" and t.cluster == "engineering" and t.started_at
+    monkeypatch.setattr(ctx.store, "model_cost_since", lambda *a: 0.2)
+    assert not trial.review(ctx, _result())  # budget left, still an estimate
+    assert trial.review(ctx, _result(task_weight=0.7))  # measured: ends and reports
+    assert ctx.config.models.trial is None
 
-    assert verbosity.on_answer(ctx, msg, FounderAnswer(option_key="later")) is None
-    assert json.loads(ctx.store.get(verbosity.DECLINED)) == ["acme/x"]
+
+def test_not_now_is_remembered_for_that_model(factory):  # noqa: F811
+    ctx = make_ctx(factory)
+    msg = trial.propose(ctx, _result())
+    trial.on_answer(ctx, msg, FounderAnswer(option_key="later"))
+    assert json.loads(ctx.store.get(trial.DECLINED)) == ["acme/new"]
     ctx.store.withdraw_message(msg.id)
-    assert verbosity.ask(ctx, [item]) is None  # declined: not asked again for the same models
-    assert verbosity.probes() == {}
+    assert trial.propose(ctx, _result()) is None
+
+
+def test_the_router_gives_the_trial_one_story_in_n_and_never_a_complex_one(factory):  # noqa: F811
+    ctx = make_ctx(factory)
+    router = ctx.router
+    router.config.models.trial = TrialSlot(
+        cluster="engineering", model="acme/new", every=2, budget_usd=1.0, started_at="x"
+    )
+    picked = [
+        s for s in (f"S-{i}" for i in range(40)) if router.trial_for("worker", "tier2", "", s)
+    ]
+    assert 5 < len(picked) < 35  # about one in two, the same story always the same way
+    assert router.trial_for("worker", "tier2", "", picked[0]).model == "acme/new"
+    assert router.trial_for("worker", "tier2", "COMPLEX", picked[0]) is None
+    assert router.trial_for("worker", "tier1", "", picked[0]) is None
+    assert router.trial_for("architect", "tier2", "", picked[0]) is None  # another cluster
+    router._trial_spent, router._trial_checked_at = 5.0, 10**12  # the budget is spent
+    assert router.trial_for("worker", "tier2", "", picked[0]) is None

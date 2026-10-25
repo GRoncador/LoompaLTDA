@@ -168,6 +168,17 @@ class BudgetConfig(BaseModel):
 REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "max")
 
 
+class TrialSlot(BaseModel):
+    cluster: str
+    provider: str = "openrouter"
+    model: str
+    name: str = ""  # as the ranking shows it
+    reasoning_effort: str = ""
+    every: int = Field(10, ge=2)
+    budget_usd: float = Field(1.0, gt=0)
+    started_at: str = ""
+
+
 class ModelCandidate(BaseModel):
     provider: str
     model: str
@@ -435,6 +446,11 @@ class ModelsConfig(BaseModel):
     tier2_floor: float = Field(0.75, ge=0.0, le=1.0)
     # The route of every slot that has no `route` of its own (plan 9.6).
     default_route: Literal["auto", "openrouter"] = "auto"
+    # A trial slot the founder approved (ADR-0066): a promising model whose cost here is still
+    # mostly an API estimate gets the tier-2 calls of one story in `every` (stories that are not
+    # COMPLEX), first in the list with the slot's own models behind it, until `budget_usd` is
+    # spent or its estimate is measured. None = no trial.
+    trial: TrialSlot | None = None
 
     def _on_tier_updated(self, tier: str, cands: list[ModelCandidate]) -> None:
         if not hasattr(self, "matrix") or not self.matrix:

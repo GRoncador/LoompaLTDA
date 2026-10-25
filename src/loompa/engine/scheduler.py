@@ -71,7 +71,7 @@ from loompa.growth import on_answer as growth_answer
 from loompa.growth import redo_pending as growth_redo
 from loompa.lessons import Notebook
 from loompa.lifecycle import Lifecycle
-from loompa.llm import EnginePaused, verbosity
+from loompa.llm import EnginePaused, trial
 from loompa.memory.sources import answer_document
 from loompa.models_sync import ModelSync
 from loompa.previews import Previews, on_story_saved
@@ -660,6 +660,7 @@ class Scheduler:
             self.ctx.config.budget.cap_usd += small if answer.option_key == "raise_10" else large
             self.ctx.factory.save()
         ModelSync(self.ctx).on_answer(msg, answer)
+        trial.on_answer(self.ctx, msg, answer)  # the trial slot (ADR-0066)
         Lifecycle(self.ctx).on_answer(msg, answer)  # phases, epics, discovery (plan 16)
         Notebook(self.ctx).on_answer(msg, answer)  # a lesson proposed for the constitution (20.17)
         if (piece := growth_answer(self.ctx, msg, answer)) and piece["status"] == "adjusting":
@@ -671,7 +672,6 @@ class Scheduler:
             Publisher(self.ctx).on_answer(msg, answer)
             or Adopter(self.ctx).on_answer(msg, answer)
             or Previews(self.ctx).on_answer(msg, answer)  # the Testar note (ADR-0047 §4)
-            or verbosity.on_answer(self.ctx, msg, answer)  # probe new models (ADR-0066)
         )
         if work is not None:
             # a deploy or a model call (ADR-0044): beside the reply, which returns at once

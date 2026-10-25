@@ -35,7 +35,8 @@ class HouseScore:
     model: str  # OpenRouter id when the identity table knows one
     calls: int = 0
     cost_usd: float = 0.0
-    tokens: int = 0  # input and output tokens of the role's calls (`task_cost`: tokens per task)
+    tokens: int = 0  # input and output tokens of the calls with a known cost (`task_cost`)
+    priced: int = 0  # calls with a known cost: what `cost_usd` and `tokens` were summed over
     cut: int = 0  # answers cut at the output limit
     tasks: float = 0.0  # steps, each split between its models by their share of its calls
     done: float = 0.0
@@ -104,6 +105,7 @@ def house_scores(
         if r.get("cost_source") in ("reported", "table"):  # older rows carry bad estimates
             s.cost_usd += float(r["cost_usd"] or 0)
             s.tokens += int(r["input_tokens"] or 0) + int(r["output_tokens"] or 0)
+            s.priced += 1
         s.cut += r.get("finish_reason") == "length"
         if r["role"] == "worker" and r["story_id"]:
             by_story[r["story_id"]].append(r)
@@ -220,7 +222,7 @@ def hub_house_scores(days: int = 30) -> list[HouseScore]:
             continue
         for h in rows:
             m = merged.setdefault((h.role, h.model), HouseScore(role=h.role, model=h.model))
-            for name in ("calls", "cost_usd", "tokens", "cut", "tasks", "done", "tool_calls", "seconds"):
+            for name in ("calls", "cost_usd", "tokens", "priced", "cut", "tasks", "done", "tool_calls", "seconds"):
                 setattr(m, name, getattr(m, name) + getattr(h, name))
             for tier, share in h.tiers.items():
                 m.tiers[tier] = m.tiers.get(tier, 0.0) + share

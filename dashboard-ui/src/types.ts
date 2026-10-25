@@ -558,7 +558,9 @@ export interface AAPick {
   coverage: number; filled?: string[]; price: number | null; price_aa?: number | null; observed?: boolean; observed_calls?: number; price_est?: number | null; cache_known?: boolean; basis?: "observed" | "estimate" | "aa"; value_aa?: number | null; value?: number | null; speed?: number | null; ttft?: number | null;
   free_at: string[]; openrouter_id?: string | null;
   /** ADR-0066: US$ per unit (a delivered Worker task, or a call) and how much to trust it */
-  task_usd?: number | null; task_basis?: "real" | "probed" | "rough" | ""; task_units?: number; verbosity?: number | null; capped?: boolean; task_value?: number | null;
+  task_usd?: number | null; task_low?: number | null; task_high?: number | null; task_basis?: "real" | "mixed" | "api" | "";
+  task_weight?: number; task_calls?: number; task_tasks?: number; task_prior?: number | null; task_value?: number | null;
+  score_aa?: number | null; quality_weight?: number;
   /** role -> its house record: information only, never the order (Founder, 20/10) */
   house?: Record<string, { tasks: number; done_rate: number | null; enough: boolean; flagged: boolean; tiers?: Record<string, number> }> | null;
 }
@@ -570,8 +572,8 @@ export interface AAProfile {
 export interface AASuggestion {
   fetched_at: number | null; entries: number; ceiling: number; floor_share: number; attribution: string;
   price_note: string; profiles: AAProfile[]; key: boolean; stale: boolean;
-  units?: Record<string, { tokens: number; source: "hub" | "default" }>; probed?: number; reference_tokens?: number | null;
-  calibration?: { error: number | null; models: number };
+  units?: Record<string, { tokens: number; source: "hub" | "default"; factor: number; error: number; models: number }>;
+  calls_per_task?: number;
 }
 
 /** One span of a story's trace: a phase, a task, a round of the tool loop, a model or tool call. */

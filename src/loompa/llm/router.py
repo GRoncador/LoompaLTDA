@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import time
+import zlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -173,6 +174,7 @@ class ModelRouter:
         self.tracer = tracer or Tracer()
         self.max_retries = max_retries
         self._budget_checked_at = 0.0
+        self._trial_checked_at, self._trial_spent = 0.0, 0.0
         # (model key, role) -> output budget that last fitted after a cut. A reasoning model
         # that needed 3600 tokens for a self-check will need them next time too: starting
         # there saves a paid, discarded call (52 cuts in one hour of `contas`, 2026-09-30).
@@ -349,6 +351,43 @@ class ModelRouter:
 
     BUDGET_RECHECK_S = 60.0
 
+    def trial_for(
+        self, role: str, tier: str, complexity: str | None, story_id: str | None
+    ) -> ModelCandidate | None:
+        """The trial slot's model for this call (ADR-0066), or None: only tier-2 calls of the
+        slot's cluster, of one story in `every` (picked by the story's id, so a story keeps one
+        model), never a COMPLEX one, and only while the trial's budget lasts."""
+        t = self.config.models.trial
+        if t is None or not story_id or tier != "tier2":
+            return None
+        if self.config.models.cluster_for_role(role) != t.cluster:
+            return None
+        if str(complexity or "").upper() == "COMPLEX":
+            return None
+        if zlib.crc32(story_id.encode()) % t.every:
+            return None
+        if self.trial_spent() >= t.budget_usd:
+            return None
+        return ModelCandidate(
+            provider=t.provider, model=t.model, reasoning_effort=t.reasoning_effort
+        )
+
+    def trial_spent(self) -> float:
+        """The trial's spend so far, re-read at most once a minute (0 without a store)."""
+        t = self.config.models.trial
+        if t is None or self.tracker is None:
+            return 0.0
+        now = time.monotonic()
+        if now - self._trial_checked_at > self.BUDGET_RECHECK_S:
+            self._trial_checked_at = now
+            try:
+                self._trial_spent = self.tracker.store.model_cost_since(
+                    self.tracker.factory, t.model, t.started_at
+                )
+            except Exception:  # noqa: BLE001 - accounting must never break a call
+                pass
+        return self._trial_spent
+
     def budget_downgrade(self) -> bool:
         """True while the period's cap is spent and the founder chose free models over a pause.
         Re-read at most once a minute: it gates every call and costs two aggregates."""
@@ -444,6 +483,8 @@ class ModelRouter:
         if self.holding and not (self.founder_calls and story_id is None):
             raise EnginePaused(role)
         tier, cands = self.candidates(role, tier_override, complexity, task, lift)
+        if (trial := self.trial_for(role, tier, complexity, story_id)) is not None:
+            cands = [trial, *(c for c in cands if c.model != trial.model)]
         if has_images(messages) and self.config.models.vision:
             # a picture goes to a model that sees; the role's own come after, as a reserve
             tier = "vision"

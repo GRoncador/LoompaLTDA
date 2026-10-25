@@ -736,6 +736,15 @@ class Store:
             (factory, start, end),
         )
 
+    def model_cost_since(self, factory: str, model: str, since: str) -> float:
+        """What the calls of one model cost since `since` (the trial slot's spend, ADR-0066)."""
+        rows = self._q(
+            "SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage WHERE factory = ? AND model = ? "
+            "AND created_at >= ?",
+            (factory, model, since),
+        )
+        return float(rows[0]["c"]) if rows else 0.0
+
     def usage_window(self, factory: str, start: str, end: str) -> list[dict[str, Any]]:
         """Every model call of a factory in [start, end] with every column (`loompa costs`)."""
         return self._q(

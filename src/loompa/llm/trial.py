@@ -1,0 +1,206 @@
+"""The trial slot (ADR-0066): a promising model earns real data here, on the founder's go-ahead.
+
+A model the factory never ran is ranked on the API estimate, with a wide range. It may lead tier 2
+on that estimate alone, and nothing would ever measure it: models only get calls in the slots
+the founder sets. The trial slot closes that loop, the usual way to learn without risking much:
+the most promising tier-2 model whose cost is still mostly an estimate (the best value at the low
+end of its range, so a wide range is a reason to look) gets the tier-2 calls of one story in ten
+that is not COMPLEX, ahead of the slot's own models, which stay behind it as the reserve.
+
+* Proposed in the inbox, one trial at a time; nothing changes before the founder approves.
+* It ends when its budget is spent or its estimate is mostly measured; the founder is told the
+  result, and the ranking carries it from then on.
+* "Agora não" is remembered for that model: it is not proposed again.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+from loompa.llm import task_cost
+
+KEY = "trial:"  # kv: `trial:<message id>` holds the slot that message proposes
+DECLINED = KEY + "declined"  # kv: the models the founder said "not now" to
+BUDGET_USD = 1.0
+EVERY = 10
+WIDE = 0.2  # a range wider than this (relative) is still worth measuring
+DONE_WEIGHT = 0.5  # the trial ends once the factory's share of the estimate reaches this
+SENDER = "Ops Loompa"
+CLUSTER_LABEL = {
+    "engineering": "Engenharia",
+    "strategy": "Estratégia",
+    "routine": "Rotina",
+    "general": "Geral",
+}
+
+
+def _usd(v: float, digits: int = 2) -> str:
+    return f"US$ {v:.{digits}f}".replace(".", ",")
+
+
+def candidate(result: dict[str, Any], config: Any, declined: set[str]) -> dict[str, Any] | None:
+    """The tier-2 pick worth a trial, from `aa_rank.suggest`: still mostly an estimate with a wide
+    range, not in any slot, with an OpenRouter route, best at the low end of its range."""
+    from loompa.llm.aa_rank import slot_efforts
+
+    in_use = set(slot_efforts(config))
+    split = config.models.clusters_enabled
+    best = None
+    for prof in result.get("profiles") or []:
+        if (prof["profile"] == "general") == split:
+            continue  # the clusters the factory runs: the three, or the single one
+        cluster = prof["profile"]
+        for pick in prof["tier2"]:
+            oid = pick.get("openrouter_id")
+            if not oid or oid in in_use or oid in declined or not pick.get("task_low"):
+                continue
+            if pick.get("task_weight", 0) >= DONE_WEIGHT:
+                continue
+            usd, low = pick["task_usd"], pick["task_low"]
+            if (usd - low) / usd < WIDE:
+                continue
+            hope = pick["score"] / low
+            if best is None or hope > best["hope"]:
+                best = {**pick, "cluster": cluster, "hope": hope}
+    return best
+
+
+def propose(ctx: Any, result: dict[str, Any] | None = None) -> Any:
+    """At engine start: put the trial of the most promising unmeasured model in the inbox. None
+    when a trial runs, one already waits for an answer, or nothing is worth it."""
+    from loompa.comms import FounderMessage, MessageKind, Option
+    from loompa.llm import aa_rank
+
+    if ctx.config.models.trial is not None:
+        return None
+    for old in ctx.store.list_messages(ctx.slug, status="pending"):
+        if ctx.store.get(KEY + old.id) is not None:
+            return None
+    if result is None:
+        result = aa_rank.suggest(ctx.config, hub=True)
+    declined = set(json.loads(ctx.store.get(DECLINED) or "[]"))
+    pick = candidate(result, ctx.config, declined)
+    if pick is None:
+        return None
+    unit = task_cost.UNIT_LABEL[task_cost.unit_cluster(pick["cluster"])]
+    area = CLUSTER_LABEL.get(pick["cluster"], pick["cluster"])
+    slot = {
+        "cluster": pick["cluster"],
+        "model": pick["openrouter_id"],
+        "name": pick["name"],
+        "reasoning_effort": pick.get("effort") or "",
+        "every": EVERY,
+        "budget_usd": BUDGET_USD,
+    }
+    msg = ctx.inbox(
+        FounderMessage(
+            factory=ctx.slug,
+            kind=MessageKind.DECISION,
+            sender=SENDER,
+            title=f"Testar {pick['name'][:40]} na fábrica",
+            context=(
+                f"{pick['name']} parece o melhor custo-benefício do tier 2 em {area}, mas o "
+                "custo dele aqui ainda é só estimativa:\n"
+                f"• nota {pick['score']:.0f}; custo estimado {_usd(pick['task_usd'], 4)} por "
+                f"{unit} (entre {_usd(pick['task_low'], 4)} e {_usd(pick['task_high'], 4)})\n"
+                f"• proposta: 1 de cada {EVERY} histórias não complexas usa ele no tier 2 "
+                f"de {area}, com os modelos atuais logo atrás como reserva\n"
+                f"• até {_usd(BUDGET_USD)}; para sozinho quando o custo dele estiver medido"
+            ),
+            impact="Com o teste, o ranking passa a usar o custo real dele, e não só a estimativa. "
+            "Nada muda nas vagas antes da sua resposta.",
+            options=[
+                Option(key="trial", label="Testar", recommended=True),
+                Option(key="later", label="Agora não"),
+            ],
+            allow_free_text=False,
+            settings_tab="models",
+        )
+    )
+    ctx.store.set(KEY + msg.id, json.dumps(slot))
+    ctx.emit("models.trial_proposed", model=slot["model"], cluster=slot["cluster"])
+    return msg
+
+
+def on_answer(ctx: Any, msg: Any, answer: Any) -> bool:
+    """The founder's answer to a trial proposal; True when it was one."""
+    from loompa.config.schema import TrialSlot
+
+    raw = ctx.store.get(KEY + msg.id)
+    if raw is None:
+        return False
+    slot = json.loads(raw)
+    if answer.option_key != "trial":
+        declined = set(json.loads(ctx.store.get(DECLINED) or "[]")) | {slot["model"]}
+        ctx.store.set(DECLINED, json.dumps(sorted(declined)))
+        ctx.emit("models.trial_declined", model=slot["model"])
+        return True
+    slot["started_at"] = datetime.now(UTC).isoformat()
+    ctx.config.models.trial = TrialSlot(**slot)
+    ctx.factory.save()
+    ctx.emit("models.trial_started", model=slot["model"], cluster=slot["cluster"])
+    return True
+
+
+def review(ctx: Any, result: dict[str, Any] | None = None) -> bool:
+    """At engine start: end a trial whose budget is spent or whose estimate is mostly measured,
+    and tell the founder what it found. True when it ended."""
+    from loompa.comms import FounderMessage, MessageKind
+    from loompa.llm import aa_rank
+
+    t = ctx.config.models.trial
+    if t is None:
+        return False
+    spent = ctx.store.model_cost_since(ctx.slug, t.model, t.started_at)
+    if result is None:
+        result = aa_rank.suggest(ctx.config, hub=True)
+    pick = next(
+        (
+            x
+            for p in result.get("profiles") or []
+            if p["profile"] == t.cluster
+            for tier in ("tier1", "tier2")
+            for x in p[tier]
+            if x.get("openrouter_id") == t.model
+        ),
+        None,
+    )
+    measured = pick is not None and pick.get("task_weight", 0) >= DONE_WEIGHT
+    if spent < t.budget_usd and not measured:
+        return False
+    ctx.config.models.trial = None
+    ctx.factory.save()
+    unit = task_cost.UNIT_LABEL[task_cost.unit_cluster(t.cluster)]
+    if pick is not None:
+        found = (
+            f"Custo por {unit} agora: {_usd(pick['task_usd'], 4)} (entre "
+            f"{_usd(pick['task_low'], 4)} e {_usd(pick['task_high'], 4)}); nota {pick['score']:.0f}."
+        )
+    else:
+        found = "Com o que mediu, ele saiu dos primeiros do ranking."
+    ctx.inbox(
+        FounderMessage(
+            factory=ctx.slug,
+            kind=MessageKind.INFO,
+            sender=SENDER,
+            title=f"Teste de {(t.name or t.model)[:40]} terminou",
+            context=f"Gasto no teste: {_usd(spent)}. {found}",
+            impact="Ele voltou para fora das vagas. Veja a aba Benchmark e ponha-o numa vaga "
+            "se valer a pena.",
+            allow_free_text=False,
+            settings_tab="models",
+        )
+    )
+    ctx.emit("models.trial_ended", model=t.model, spent=round(spent, 4), measured=measured)
+    return True
+
+
+def at_start(ctx: Any) -> None:
+    """Engine start: review a running trial, else propose one (one ranking for both)."""
+    from loompa.llm import aa_rank
+
+    result = aa_rank.suggest(ctx.config, hub=True)
+    if not review(ctx, result):
+        propose(ctx, result)

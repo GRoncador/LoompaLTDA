@@ -1,37 +1,48 @@
-"""What a model costs per task here, not per million tokens (ADR-0066).
+"""What a model costs per task here, learned little by little (ADR-0066, revised 25/10).
 
-A price per million tokens hides how many tokens a model spends: one at US$ 0.18/M that writes
-twice as much costs more than one at US$ 0.20/M. The ranking orders by US$ per task, in three
-grades of trust:
+A price per million tokens hides how many tokens a model spends. Every model gets an estimate in
+the cluster's unit (a delivered Worker task in engineering and general, a call in strategy and
+routine) that starts from the API and moves toward what the factory measured as data comes in:
 
-* **real** (●): what the model's own calls cost here, over every factory of the hub in the last
-  30 days (a moving window): US$ per delivered Worker task in engineering (failures, retries and
-  loops included), US$ per call in strategy and routine (their judged steps are too few to price
-  a model on: 6 plans in a month of the hub). Needs `MIN_TASKS` tasks or `MIN_CALLS` calls.
-* **probed** (≈): its price at the factory's mix, times the cluster's tokens per task, times its
-  verbosity on the fixed probe over the verbosity of the models the hub ran (`verbosity`).
-* **rough** (~): the same without a probe, as if it wrote like the hub's models. It is the natural
-  conversion from US$ per million that lets a factory with no data rank at all; it orders only the
-  pre-ranking that picks what to probe, and never puts a model in tier 2.
+* **The prior (the API):** the model's list prices at the factory's mix of uncached input, cached
+  input and output, times the cluster's tokens per call, times the cluster's **correction factor**:
+  how far the real cost of the measured models sat from that same estimate, as a geometric mean.
+  On 25/10 the strategy cluster's real calls cost ~1.6x the estimate for every model alike. One
+  factor took the error from ~40% to 9% when each model was left out of its own factor. Engineering
+  multiplies by the hub's calls per delivered task.
+* **The evidence (the factory):** the model's own cost per call over the hub's last 30 days, and in
+  engineering its own calls per delivered task (loops and retries show there).
+* **The blend:** a weighted mean in log space; the evidence weighs `n / (n + K)` (K calls, or K
+  tasks for calls per task). No cliff at 100 calls, so a price no longer jumps from one week to the
+  next. The relative error starts at the cluster's measured error (left-one-out) and shrinks as
+  `sqrt(K / (n + K))`.
 
-The general cluster prices by the engineering unit (a Worker task), the work that weighs most.
+A verbosity probe (three short questions per model) was tried and removed: on 25/10 it raised the error from
+38% to 57% over the five measured models. A task's cost is set by how many turns it takes over a
+cached context, and three short questions do not see that.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 from typing import Any
 
 from loompa.config.schema import CLUSTER_ROLES
 
-MIN_TASKS = 15  # delivered Worker tasks before what they cost prices a model
-MIN_CALLS = 100  # calls in a per-call cluster before what they cost prices a model
+K_CALLS = 50  # the model's own calls weigh as much as the API estimate at 50 calls
+K_TASKS = 10  # its own calls per delivered task weigh as much as the hub's at 10 tasks
+K_QUALITY = 20  # its done rate weighs half against the AA score at 20 judged steps
+MIN_CALIBRATION = 100  # priced calls before a model helps set its cluster's correction factor
+DEFAULT_ERROR = 0.4  # relative error of a prior before two models calibrate the cluster
 UNIT_ROLES = {"engineering": ("worker",)}  # clusters priced per delivered task; the rest per call
-# Tokens per unit when the hub has too few of its own, measured over the hub on 2026-10-25
-# (tamagotchi and contas, 30 days): 906 delivered Worker tasks, 636M tokens; 7,988 strategy
-# calls, 150M tokens; 317 routine calls, 2.4M tokens.
-DEFAULT_TOKENS = {"engineering": 702_000, "strategy": 18_800, "routine": 7_600}
+QUALITY_ROLES = {"engineering": ("worker",), "strategy": ("architect", "analyst")}
+# Tokens per call and calls per task when the hub has none, measured on 2026-10-25 (tamagotchi
+# and contas, 30 days)
+DEFAULT_TOKENS = {"engineering": 31_600, "strategy": 18_800, "routine": 7_600}
+DEFAULT_CALLS_PER_TASK = 22.2  # 20,150 Worker calls over 906 delivered tasks
 UNIT_LABEL = {"engineering": "tarefa", "strategy": "chamada", "routine": "chamada"}
+CLUSTERS = tuple(DEFAULT_TOKENS)
 
 
 def unit_cluster(profile: str) -> str:
@@ -39,57 +50,61 @@ def unit_cluster(profile: str) -> str:
 
 
 @dataclass
-class Unit:
-    """One model's record in one cluster's unit: cost and how many units it was spread over."""
+class Record:
+    """One model's calls in one cluster (hub, 30 days)."""
 
     cost_usd: float = 0.0
     tokens: int = 0
-    units: float = 0.0  # delivered tasks, or calls
-
-    def enough(self, cluster: str) -> bool:
-        return self.units >= (MIN_TASKS if cluster in UNIT_ROLES else MIN_CALLS)
+    priced: int = 0  # calls with a known cost
+    unit_calls: int = 0  # calls of the unit role (the Worker's, in engineering)
+    done: float = 0.0  # delivered tasks
+    steps: float = 0.0  # judged steps of the cluster's quality roles
+    steps_done: float = 0.0
 
     @property
-    def per_unit(self) -> float | None:
-        return self.cost_usd / self.units if self.units and self.cost_usd > 0 else None
+    def per_call(self) -> float | None:
+        return self.cost_usd / self.priced if self.priced and self.cost_usd > 0 else None
 
 
 @dataclass
 class Stats:
-    tokens: dict[str, float]  # cluster -> tokens per unit (hub, else DEFAULT_TOKENS)
+    tokens: dict[str, float]  # cluster -> tokens per call (hub, else DEFAULT_TOKENS)
+    calls_per_task: float
     source: dict[str, str]  # cluster -> "hub" | "default"
-    real: dict[str, dict[str, Unit]]  # cluster -> OpenRouter id -> record
-    mix: dict[str, float]  # model id -> its share of the hub's tokens (the verbosity reference)
+    real: dict[str, dict[str, Record]]  # cluster -> OpenRouter id -> record
+    done_rate: dict[str, float | None] = field(default_factory=dict)  # cluster -> hub done rate
 
 
 def stats(scores: list[Any]) -> Stats:
-    """From house scores (`finance.house`, hub or factory): tokens per unit per cluster and each
-    model's record in each cluster's unit."""
+    """From house scores (`finance.house`, hub or factory)."""
     of = {role: cluster for cluster, roles in CLUSTER_ROLES.items() for role in roles}
-    real: dict[str, dict[str, Unit]] = {c: {} for c in CLUSTER_ROLES}
-    total: dict[str, Unit] = {c: Unit() for c in CLUSTER_ROLES}
-    share: dict[str, float] = {}
+    real: dict[str, dict[str, Record]] = {c: {} for c in CLUSTER_ROLES}
+    total: dict[str, Record] = {c: Record() for c in CLUSTER_ROLES}
     for s in scores:
         cluster = of.get(s.role)
-        if cluster is None or not s.tokens:
+        if cluster is None:
             continue
-        share[s.model] = share.get(s.model, 0.0) + s.tokens
-        per_task = cluster in UNIT_ROLES
-        if per_task and s.role not in UNIT_ROLES[cluster]:
-            continue  # the Inspector's and UX's calls have no delivered unit of their own
-        units = s.done if per_task else s.calls
-        u = real[cluster].setdefault(s.model, Unit())
-        for rec in (u, total[cluster]):
-            rec.cost_usd += s.cost_usd
-            rec.tokens += s.tokens
-            rec.units += units
+        rec = real[cluster].setdefault(s.model, Record())
+        for r in (rec, total[cluster]):
+            r.cost_usd += s.cost_usd
+            r.tokens += s.tokens
+            r.priced += getattr(s, "priced", 0)
+            if s.role in UNIT_ROLES.get(cluster, ()):
+                r.unit_calls += s.calls
+                r.done += s.done
+            if s.role in QUALITY_ROLES.get(cluster, ()):
+                r.steps += s.tasks
+                r.steps_done += s.done
     tokens, source = {}, {}
-    for cluster, t in total.items():
-        hub = t.enough(cluster) and t.units
-        tokens[cluster] = t.tokens / t.units if hub else float(DEFAULT_TOKENS[cluster])
-        source[cluster] = "hub" if hub else "default"
-    all_tokens = sum(share.values()) or 1.0
-    return Stats(tokens, source, real, {m: v / all_tokens for m, v in share.items()})
+    for c in CLUSTERS:
+        t = total[c]
+        hub = t.priced >= MIN_CALIBRATION
+        tokens[c] = t.tokens / t.priced if hub else float(DEFAULT_TOKENS[c])
+        source[c] = "hub" if hub else "default"
+    eng = total["engineering"]
+    cpt = eng.unit_calls / eng.done if eng.done >= K_TASKS else DEFAULT_CALLS_PER_TASK
+    rates = {c: (t.steps_done / t.steps if t.steps else None) for c, t in total.items()}
+    return Stats(tokens, cpt, source, real, rates)
 
 
 def hub_stats(days: int = 30) -> Stats:
@@ -101,55 +116,105 @@ def hub_stats(days: int = 30) -> Stats:
         return stats([])
 
 
-def reference_verbosity(st: Stats, probes: dict[str, dict[str, Any]], aa_of: Any) -> float | None:
-    """The probe tokens of the hub's own models, weighted by their share of the hub's tokens:
-    what 'writes like the models we ran' means. None until one of them is probed."""
-    num = den = 0.0
-    for model, w in st.mix.items():
-        aid = aa_of(model)
-        p = probes.get(aid) if aid else None
-        if p and p.get("tokens"):
-            num += w * float(p["tokens"])
-            den += w
-    return num / den if den else None
+@dataclass
+class Calibration:
+    """A cluster's correction factor over the API estimate, and how well it predicts."""
+
+    factor: float = 1.0
+    error: float = DEFAULT_ERROR  # mean relative error, each model left out of its own factor
+    models: int = 0
+
+
+def calibrate(pairs: list[tuple[float, float]]) -> Calibration:
+    """`pairs`: (real cost per call, API estimate per call) of the measured models."""
+    pairs = [(r, e) for r, e in pairs if r > 0 and e > 0]
+    if not pairs:
+        return Calibration()
+    logs = [math.log(r / e) for r, e in pairs]
+    factor = math.exp(sum(logs) / len(logs))
+    if len(pairs) < 2:
+        return Calibration(round(factor, 3), DEFAULT_ERROR, 1)
+    errors = []
+    for i, (r, e) in enumerate(pairs):
+        rest = logs[:i] + logs[i + 1 :]
+        k = math.exp(sum(rest) / len(rest))
+        errors.append(abs(e * k - r) / r)
+    return Calibration(round(factor, 3), round(sum(errors) / len(errors), 3), len(pairs))
+
+
+def blend(prior: float, observed: float | None, n: float, k: float) -> tuple[float, float]:
+    """(estimate, weight of the evidence): a weighted mean in log space."""
+    if observed is None or observed <= 0 or n <= 0:
+        return prior, 0.0
+    w = n / (n + k)
+    return math.exp((1 - w) * math.log(prior) + w * math.log(observed)), w
 
 
 @dataclass
 class TaskCost:
     usd: float
-    basis: str  # "real" | "probed" | "rough"
-    units: float = 0.0  # real: the tasks or calls it was measured on
-    verbosity: float | None = None  # probe tokens over the reference
-    capped: bool = False  # the probe hit its output limit: verbosity is at least this
-    rough_usd: float | None = None  # the rough conversion, kept to measure the probe's error
+    error: float  # relative: the range is usd x (1 - error) .. usd x (1 + error)
+    weight: float  # 0..1, how much of it is the factory's own measurement
+    calls: int = 0  # priced calls it learned from
+    tasks: float = 0.0  # delivered tasks it learned from (engineering)
+    prior_usd: float = 0.0  # the API side alone, calibrated
+
+    @property
+    def basis(self) -> str:
+        return "real" if self.weight >= 0.8 else "mixed" if self.weight >= 0.2 else "api"
+
+    @property
+    def low(self) -> float:
+        return round(self.usd * max(0.0, 1 - self.error), 6)
+
+    @property
+    def high(self) -> float:
+        return round(self.usd * (1 + self.error), 6)
 
 
 def per_unit(
     cluster: str,
     price_1m: float | None,
     st: Stats,
-    *,
-    real: Unit | None = None,
-    probe: dict[str, Any] | None = None,
-    ref: float | None = None,
+    cal: Calibration,
+    real: Record | None = None,
 ) -> TaskCost | None:
-    """One model's US$ per unit in one cluster: real when measured enough, else probed, else
-    rough. `price_1m`: its price per million at the factory's mix (observed or estimated)."""
-    verb = None
-    if probe and probe.get("tokens") and ref:
-        verb = round(float(probe["tokens"]) / ref, 2)
-    capped = bool(probe and probe.get("capped"))
-    rough = price_1m * st.tokens[cluster] / 1_000_000 if price_1m else None
-    if real is not None and real.enough(cluster) and real.per_unit:
-        return TaskCost(round(real.per_unit, 4), "real", round(real.units, 1), verb, capped, rough)
-    if rough is None:
+    """One model's US$ per unit in one cluster. `price_1m`: its API price per million at the
+    factory's mix (the estimate, never the observed one: the evidence enters below)."""
+    if not price_1m:
         return None
-    if verb is not None:
-        return TaskCost(round(rough * verb, 4), "probed", 0.0, verb, capped, rough)
-    return TaskCost(round(rough, 4), "rough", rough_usd=rough)
+    prior_call = price_1m * st.tokens[cluster] / 1_000_000 * cal.factor
+    rec = real or Record()
+    call, w = blend(prior_call, rec.per_call, rec.priced, K_CALLS)
+    err = cal.error * math.sqrt(K_CALLS / (rec.priced + K_CALLS))
+    usd, prior, weight = call, prior_call, w
+    if cluster in UNIT_ROLES:
+        own = rec.unit_calls / rec.done if rec.done else None
+        cpt, wt = blend(st.calls_per_task, own, rec.done, K_TASKS)
+        err = math.hypot(err, DEFAULT_ERROR * math.sqrt(K_TASKS / (rec.done + K_TASKS)))
+        usd, prior = call * cpt, prior_call * st.calls_per_task
+        weight = (w + wt) / 2
+    return TaskCost(
+        round(usd, 6), round(err, 3), round(weight, 2), rec.priced, round(rec.done, 1),
+        round(prior, 6),
+    )
 
 
-def ceiling_per_unit(ceiling_1m: float, cluster: str, st: Stats) -> float:
-    """The tier-1 ceiling in the cluster's unit: the per-million ceiling the founder set, through
-    the same conversion as a rough price (so with no data both orders agree)."""
-    return round(ceiling_1m * st.tokens[cluster] / 1_000_000, 4)
+def quality(score: float, cluster: str, st: Stats, real: Record | None) -> tuple[float, float]:
+    """(score, weight of the factory): the AA score moved by how the model's done rate here
+    compares with the hub's, weighted `steps / (steps + K_QUALITY)`."""
+    mean = st.done_rate.get(cluster)
+    if real is None or not real.steps or not mean:
+        return score, 0.0
+    w = real.steps / (real.steps + K_QUALITY)
+    ratio = (real.steps_done / real.steps) / mean
+    return score * ratio**w, round(w, 2)
+
+
+def ceiling_per_unit(ceiling_1m: float, cluster: str, st: Stats, cal: Calibration) -> float:
+    """The tier-1 ceiling in the cluster's unit, through the same conversion as a prior: with no
+    data the old order and the new one agree."""
+    unit = ceiling_1m * st.tokens[cluster] / 1_000_000 * cal.factor
+    if cluster in UNIT_ROLES:
+        unit *= st.calls_per_task
+    return round(unit, 6)
