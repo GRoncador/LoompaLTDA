@@ -41,9 +41,16 @@ def _usd(v: float, digits: int = 2) -> str:
     return f"US$ {v:.{digits}f}".replace(".", ",")
 
 
-def candidate(result: dict[str, Any], config: Any, declined: set[str]) -> dict[str, Any] | None:
+def candidate(
+    result: dict[str, Any],
+    config: Any,
+    declined: set[str],
+    shares: dict[str, float] | None = None,
+) -> dict[str, Any] | None:
     """The tier-2 pick worth a trial, from `aa_rank.suggest`: still mostly an estimate with a wide
-    range, not in any slot, with an OpenRouter route, best at the low end of its range."""
+    range, not in any slot, with an OpenRouter route, best at the low end of its range against
+    its tier's leader, times its cluster's share of the factory's work (`shares`, `work_mix`):
+    the trial is there to save where the money goes."""
     from loompa.llm.aa_rank import slot_efforts
 
     in_use = set(slot_efforts(config))
@@ -65,7 +72,8 @@ def candidate(result: dict[str, Any], config: Any, declined: set[str]) -> dict[s
             usd, low = pick["task_usd"], pick["task_low"]
             if (usd - low) / usd < WIDE:
                 continue
-            hope = (pick["score"] / low / lead, CLUSTER_ORDER.get(cluster, 0))
+            share = (shares or {}).get(cluster, 1.0) if cluster != "general" else 1.0
+            hope = (pick["score"] / low / lead * share, CLUSTER_ORDER.get(cluster, 0))
             if best is None or hope > best["hope"]:
                 best = {**pick, "cluster": cluster, "hope": hope}
     return best
@@ -85,7 +93,8 @@ def propose(ctx: Any, result: dict[str, Any] | None = None) -> Any:
     if result is None:
         result = aa_rank.suggest(ctx.config, hub=True)
     declined = set(json.loads(ctx.store.get(DECLINED) or "[]"))
-    pick = candidate(result, ctx.config, declined)
+    shares = aa_rank.work_mix(ctx.store, ctx.slug, ctx.config) or aa_rank.DEFAULT_MIX
+    pick = candidate(result, ctx.config, declined, shares)
     if pick is None:
         return None
     unit = task_cost.UNIT_LABEL[task_cost.unit_cluster(pick["cluster"])]
