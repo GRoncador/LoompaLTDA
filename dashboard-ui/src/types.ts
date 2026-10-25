@@ -557,16 +557,21 @@ export interface AAPick {
   aa_id: string; name: string; creator: string; effort_tag: string; effort: string; score: number;
   coverage: number; filled?: string[]; price: number | null; price_aa?: number | null; observed?: boolean; observed_calls?: number; price_est?: number | null; cache_known?: boolean; basis?: "observed" | "estimate" | "aa"; value_aa?: number | null; value?: number | null; speed?: number | null; ttft?: number | null;
   free_at: string[]; openrouter_id?: string | null;
+  /** ADR-0066: US$ per unit (a delivered Worker task, or a call) and how much to trust it */
+  task_usd?: number | null; task_basis?: "real" | "probed" | "rough" | ""; task_units?: number; verbosity?: number | null; capped?: boolean; task_value?: number | null;
   /** role -> its house record: information only, never the order (Founder, 20/10) */
   house?: Record<string, { tasks: number; done_rate: number | null; enough: boolean; flagged: boolean; tiers?: Record<string, number> }> | null;
 }
 export interface AAProfile {
   profile: string; label: string; weights: Record<string, number>; mix: Record<string, number>;
   tier1: AAPick[]; tier2: AAPick[]; tier3: AAPick[]; floor: number; considered: number; partial: number; unpriced: AAPick[];
+  unit?: string; ceiling_unit?: number | null;
 }
 export interface AASuggestion {
   fetched_at: number | null; entries: number; ceiling: number; floor_share: number; attribution: string;
   price_note: string; profiles: AAProfile[]; key: boolean; stale: boolean;
+  units?: Record<string, { tokens: number; source: "hub" | "default" }>; probed?: number; reference_tokens?: number | null;
+  calibration?: { error: number | null; models: number };
 }
 
 /** One span of a story's trace: a phase, a task, a round of the tool loop, a model or tool call. */

@@ -269,7 +269,7 @@ class Hub:
         async def loop() -> None:
             if not rt.ctx.dry_run:  # plan 9.3: a day-old models.dev table is fetched again
                 from loompa.finance.house import notify_flagged
-                from loompa.llm import aa_rank
+                from loompa.llm import aa_rank, verbosity
                 from loompa.llm.modelsdev import refresh_if_stale
 
                 await refresh_if_stale()
@@ -277,6 +277,7 @@ class Hub:
                 try:
                     aa_rank.notify_measured(rt.ctx)
                     notify_flagged(rt.ctx)
+                    verbosity.ask_weekly(rt.ctx)  # ADR-0066: probe new models, on the founder's go
                 except Exception:  # noqa: BLE001 - a notice never keeps the line from starting
                     pass
             rt.ctx.emit("engine.started")
@@ -1434,14 +1435,17 @@ def create_app(
         ctx = hub.get(slug).ctx
         house = house_roles_for(ctx.store, ctx.slug, ctx.config)  # every factory of the hub
         tool = ctx.config.tools.artificial_analysis
+        result = aa_rank.suggest(
+            ctx.config,
+            mix=aa_rank.work_mix(ctx.store, ctx.slug, ctx.config),
+            house=house,
+            usage=aa_rank.token_costs(ctx.store, ctx.slug),
+            hub=True,
+            prev=aa_rank.last_order(ctx.store),
+        )
+        aa_rank.keep_order(ctx.store, result)
         return {
-            **aa_rank.suggest(
-                ctx.config,
-                mix=aa_rank.work_mix(ctx.store, ctx.slug, ctx.config),
-                house=house,
-                usage=aa_rank.token_costs(ctx.store, ctx.slug),
-                hub=True,
-            ),
+            **result,
             "key": bool(ctx.secrets.get(tool.api_key_env)),
             "stale": aa_rank.stale(),
         }

@@ -158,6 +158,12 @@ async def _run(
 
         await refresh_if_stale()
         await aa_rank.weekly(ctx)  # plan 9.4: a week-old AA list, and a notice when picks change
+        try:
+            from loompa.llm import verbosity
+
+            verbosity.ask_weekly(ctx)  # ADR-0066: probe new models, on the founder's go
+        except Exception:  # noqa: BLE001 - a question never keeps the line from starting
+            pass
     sched = Scheduler(ctx, max_parallel=max_parallel)
     task = asyncio.create_task(sched.run(until_idle=until_idle, poll_interval=poll))
     presses = 0

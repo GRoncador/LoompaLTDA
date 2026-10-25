@@ -71,7 +71,7 @@ from loompa.growth import on_answer as growth_answer
 from loompa.growth import redo_pending as growth_redo
 from loompa.lessons import Notebook
 from loompa.lifecycle import Lifecycle
-from loompa.llm import EnginePaused
+from loompa.llm import EnginePaused, verbosity
 from loompa.memory.sources import answer_document
 from loompa.models_sync import ModelSync
 from loompa.previews import Previews, on_story_saved
@@ -671,6 +671,7 @@ class Scheduler:
             Publisher(self.ctx).on_answer(msg, answer)
             or Adopter(self.ctx).on_answer(msg, answer)
             or Previews(self.ctx).on_answer(msg, answer)  # the Testar note (ADR-0047 §4)
+            or verbosity.on_answer(self.ctx, msg, answer)  # probe new models (ADR-0066)
         )
         if work is not None:
             # a deploy or a model call (ADR-0044): beside the reply, which returns at once

@@ -482,6 +482,13 @@ class Pick:
     speed: float | None = None
     ttft: float | None = None
     free_at: list[str] = field(default_factory=list)  # tier 3: where it is offered free
+    # ADR-0066: what ranks, in the cluster's unit (a delivered Worker task, or a call)
+    task_usd: float | None = None
+    task_basis: str = ""  # "real" | "probed" | "rough"; "" without any price
+    task_units: float = 0.0  # real: tasks or calls it was measured on
+    verbosity: float | None = None  # probe tokens over the hub's models
+    capped: bool = False  # the probe hit its output limit: verbosity is at least that
+    task_value: float | None = None  # score per US$ per unit
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -499,10 +506,14 @@ class Ranking:
     unpriced: list[Pick]  # rated well but AA has no price: outside ceiling and cost-benefit
     weights: dict[str, float] = field(default_factory=dict)
     mix: dict[str, float] = field(default_factory=dict)  # the single cluster's work mix
+    unit: str = ""  # ADR-0066: "tarefa" or "chamada"; "" when ranked per million
+    ceiling_unit: float | None = None  # the tier-1 ceiling in that unit
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "profile": self.profile,
+            "unit": self.unit,
+            "ceiling_unit": self.ceiling_unit,
             "label": PROFILE_LABEL.get(self.profile, self.profile),
             "weights": self.weights,
             "tier1": [p.as_dict() for p in self.tier1],
@@ -529,7 +540,18 @@ def _best_per_base(scored: list[Scored]) -> list[Scored]:
     return out
 
 
-def _pick(e: Entry, s: float, c: float, filled: list[str], **extra: Any) -> Pick:
+def _pick(
+    e: Entry, s: float, c: float, filled: list[str], cost: Any = None, **extra: Any
+) -> Pick:
+    if cost is not None:
+        extra |= {
+            "task_usd": cost.usd,
+            "task_basis": cost.basis,
+            "task_units": cost.units,
+            "verbosity": cost.verbosity,
+            "capped": cost.capped,
+            "task_value": round(s / cost.usd, 1) if cost.usd else None,
+        }
     return Pick(
         aa_id=e.aa_id,
         name=e.name,
@@ -564,8 +586,21 @@ def rank(
     free: dict[str, list[str]] | None = None,
     picks: int = PICKS,
     mix: dict[str, float] | None = None,
+    costs: dict[str, Any] | None = None,
+    ceiling_unit: float | None = None,
+    unit: str = "",
+    prev: list[str] | None = None,
+    band: float = 0.0,
 ) -> Ranking:
-    """`free`: AA id -> where it is offered free (see `free_offers`)."""
+    """`free`: AA id -> where it is offered free (see `free_offers`). `costs` (ADR-0066): AA id ->
+    `task_cost.TaskCost`; given, the tiers rank by US$ per unit against `ceiling_unit`, tier 2
+    takes only real or probed costs, and `prev` (tier 2's last order) holds two neighbours whose
+    value differs by less than `band` where they were."""
+    if costs is not None:
+        return _rank_per_unit(
+            entries, profile, costs, ceiling_unit or 0.0, unit, floor_share, free, picks, mix,
+            prev, band,
+        )
     weights = PROFILES[profile] if profile in PROFILES else general_weights(mix)
     best = {
         k: max((e.bench[k] for e in entries if k in e.bench), default=0.0)
@@ -607,6 +642,103 @@ def rank(
         unpriced=[_pick(*x) for x in unpriced],
         weights=weights,
         mix=(mix or DEFAULT_MIX) if profile not in PROFILES else {},
+    )
+
+
+def _scored(
+    entries: list[Entry], profile: str, mix: dict[str, float] | None
+) -> tuple[dict[str, float], list[Scored], int]:
+    weights = PROFILES[profile] if profile in PROFILES else general_weights(mix)
+    best = {
+        k: max((e.bench[k] for e in entries if k in e.bench), default=0.0)
+        for k in (*weights, INDEX)
+    }
+    least = MIN_COVERAGE.get(profile, MIN_COVERAGE["general"])
+    scored: list[Scored] = []
+    partial = 0
+    for e in entries:
+        s, c, filled = e.composite(weights, best)
+        if s is None or c < least:
+            partial += 1
+            continue
+        scored.append((e, s, c, filled))
+    return weights, scored, partial
+
+
+def hold(order: list[Scored], value: Any, prev: list[str] | None, band: float) -> list[Scored]:
+    """`order` (best value first) with each model kept behind a neighbour it followed last time
+    unless its value is more than `band` better: a measured cost that wobbles inside its error does
+    not reshuffle tier 2 every week (ADR-0066)."""
+    if not prev or band <= 0:
+        return order
+    at = {name: i for i, name in enumerate(prev)}
+    out: list[Scored] = []
+    for x in order:
+        i = len(out)
+        while i > 0:
+            y = out[i - 1]
+            x_was_ahead = at.get(x[0].base, 10**6) < at.get(y[0].base, 10**6)
+            if x_was_ahead and value(y) > value(x) * (1 + band):
+                break  # y is clearly better now: it passes x
+            if not x_was_ahead and value(x) <= value(y) * (1 + band):
+                break  # x is not clearly better: it stays behind y
+            i -= 1
+        out.insert(i, x)
+    return out
+
+
+def _rank_per_unit(
+    entries: list[Entry],
+    profile: str,
+    costs: dict[str, Any],
+    ceiling: float,
+    unit: str,
+    floor_share: float,
+    free: dict[str, list[str]] | None,
+    picks: int,
+    mix: dict[str, float] | None,
+    prev: list[str] | None,
+    band: float,
+) -> Ranking:
+    weights, scored, partial = _scored(entries, profile, mix)
+    cost = lambda x: costs.get(x[0].aa_id)  # noqa: E731
+    priced = [x for x in scored if cost(x) is not None]
+    under = [x for x in priced if cost(x).usd <= ceiling]
+    t1 = _best_per_base(under)[:picks]
+    top = t1[0][1] if t1 else 0.0
+    floor = round(top * floor_share, 1)
+    # tier 2 trusts only what was measured: a rough price may hide a model that writes 3x more
+    # (a probe cut at its output limit only says "at least": not trusted for tier 2 either)
+    pool = [
+        x
+        for x in under
+        if x[1] >= floor
+        and (cost(x).basis == "real" or (cost(x).basis == "probed" and not cost(x).capped))
+    ]
+    value = lambda x: x[1] / cost(x).usd if cost(x).usd else 0.0  # noqa: E731
+    seen: set[str] = set()
+    t2 = []
+    for x in sorted(pool, key=lambda x: (-value(x), x[0].aa_id)):
+        if x[0].base not in seen:
+            seen.add(x[0].base)
+            t2.append(x)
+    t2 = hold(t2, value, prev, band)[:picks]
+    free = free or {}
+    t3 = _best_per_base([x for x in scored if x[0].aa_id in free])[:picks]
+    unpriced = _best_per_base([x for x in scored if cost(x) is None and x[1] >= floor])[:picks]
+    return Ranking(
+        profile=profile,
+        tier1=[_pick(*x, cost=cost(x)) for x in t1],
+        tier2=[_pick(*x, cost=cost(x)) for x in t2],
+        tier3=[_pick(*x, cost=cost(x), free_at=free[x[0].aa_id]) for x in t3],
+        floor=floor,
+        considered=len(entries),
+        partial=partial,
+        unpriced=[_pick(*x) for x in unpriced],
+        weights=weights,
+        mix=(mix or DEFAULT_MIX) if profile not in PROFILES else {},
+        unit=unit,
+        ceiling_unit=ceiling,
     )
 
 
@@ -678,6 +810,9 @@ def suggest(
     usage: dict[str, tuple[int, int, int, float, int]] | None = None,
     hub: bool = False,
     observe: bool = True,
+    unit_stats: Any = None,
+    probed: dict[str, dict[str, Any]] | None = None,
+    prev: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Every profile's ranking from the cached AA list (no network). `house`: role -> OpenRouter
     id -> record (`house_roles_for`), shown next to the AA rating for the roles of each profile and
@@ -714,8 +849,28 @@ def suggest(
     floor = config.models.tier2_floor
     # every cluster's ranking, whatever the factory uses: each tier of each cluster asks its own
     profiles = ["general", "strategy", "engineering", "routine"]  # the Founder's order (04/10)
+    # ADR-0066: every tier ranks by US$ per unit (a delivered Worker task, or a call)
+    from loompa.llm import task_cost, verbosity
+
+    st = unit_stats or (task_cost.hub_stats() if hub else task_cost.stats([]))
+    probes = verbosity.probes() if probed is None else probed
+    ref = task_cost.reference_verbosity(st, probes, lambda m: aa_id_of(m, known))
+    units = _unit_costs(entries, st, probes, ref, efforts, known)
+    band = calibration(units)
     profiles_out = [
-        rank(entries, p, ceiling=ceiling, floor_share=floor, free=free, mix=mix).as_dict()
+        rank(
+            entries,
+            p,
+            ceiling=ceiling,
+            floor_share=floor,
+            free=free,
+            mix=mix,
+            costs=units[task_cost.unit_cluster(p)],
+            ceiling_unit=task_cost.ceiling_per_unit(ceiling, task_cost.unit_cluster(p), st),
+            unit=task_cost.UNIT_LABEL[task_cost.unit_cluster(p)],
+            prev=(prev or {}).get(p),
+            band=band["error"] or DEFAULT_BAND,
+        ).as_dict()
         for p in profiles
     ]
     for prof in profiles_out:
@@ -739,21 +894,108 @@ def suggest(
         "floor_share": floor,
         "attribution": "Notas: Artificial Analysis (artificialanalysis.ai)",
         # AA prices per token; a higher effort spends more reasoning tokens, which AA does not give
-        "price_note": f"O primeiro número ordena a lista: em negrito, o custo real por milhão de "
-        f"tokens nesta fábrica (pelo menos {MIN_CALLS} chamadas em 30 dias, no esforço da vaga); † é a "
-        "estimativa do custo aqui, com os preços do modelo na proporção de entrada, cache e saída "
+        # ADR-0066: what ranks is US$ per unit; the per-million price stays beside it
+        "price_note": "O que ordena é o custo por tarefa (Engenharia e Geral: uma tarefa do "
+        "Programador entregue, com retentativas e laços; Estratégia e Rotina: uma chamada). "
+        "● custo real nas fábricas do hub; ≈ medido pela sonda de verbosidade; ~ estimativa "
+        "grosseira, só o preço por milhão convertido como se o modelo escrevesse como os nossos: "
+        "não leve a sério, serve só para escolher quem medir e nunca entra no tier 2. "
+        "Entre parênteses, o preço por milhão de tokens"
         + (
-            "das chamadas desta fábrica"
+            " nesta fábrica."
             if mix_source == "factory"
-            else "das chamadas de todas as fábricas, enquanto esta não tem as suas"
-        )
-        + "; – é que não há como estimar, e então ordena o número entre parênteses: o preço da "
-        "Artificial Analysis, com 3 tokens de entrada para 1 de saída, sem cache.",
+            else ", na proporção de todas as fábricas, enquanto esta não tem a sua."
+        ),
         "profiles": profiles_out,
+        "units": {
+            c: {"tokens": round(st.tokens[c]), "source": st.source[c]}
+            for c in task_cost.DEFAULT_TOKENS
+        },
+        "probed": len(probes),
+        "reference_tokens": round(ref) if ref else None,
+        "calibration": band,
     }
 
 
+DEFAULT_BAND = 0.2  # the tier-2 hold band before any model has both a real cost and a probe
+
+
+def _unit_costs(
+    entries: list[Entry],
+    st: Any,
+    probes: dict[str, dict[str, Any]],
+    ref: float | None,
+    efforts: dict[str, set[str]],
+    known: set[str],
+) -> dict[str, dict[str, Any]]:
+    """Cluster -> AA id -> `TaskCost`. A real record counts for an entry only at the effort the
+    model's slots send (AA rates each effort apart), as `price_observed` does."""
+    from loompa.llm import task_cost
+
+    real: dict[str, dict[str, Any]] = {c: {} for c in st.real}
+    for cluster, records in st.real.items():
+        for model, rec in records.items():
+            aid = aa_id_of(model, known)
+            if aid:
+                sent = efforts.get(model) or {""}
+                real[cluster][aid] = (rec, sent)
+    out: dict[str, dict[str, Any]] = {}
+    for cluster in task_cost.DEFAULT_TOKENS:
+        costs = {}
+        for e in entries:
+            rec, sent = real[cluster].get(e.aa_id) or real[cluster].get(e.base) or (None, set())
+            if rec is not None and e.effort not in sent:
+                rec = None
+            cost = task_cost.per_unit(
+                cluster,
+                e.price,  # observed per million here, else the estimate at the factory's mix
+                st,
+                real=rec,
+                probe=probes.get(e.aa_id),
+                ref=ref,
+            )
+            if cost is not None:
+                costs[e.aa_id] = cost
+        out[cluster] = costs
+    return out
+
+
+def calibration(units: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """How far the probe's estimate lands from the real cost, over the models with both: the
+    trust the founder sees, and tier 2's hold band. None until one model has both."""
+    errors = []
+    for costs in units.values():
+        for c in costs.values():
+            if c.basis == "real" and c.verbosity is not None and c.rough_usd:
+                errors.append(abs(c.rough_usd * c.verbosity - c.usd) / c.usd)
+    if not errors:
+        return {"error": None, "models": 0}
+    return {"error": round(sum(errors) / len(errors), 3), "models": len(errors)}
+
+
 SNAPSHOT_KEY = "aa:suggestion"
+ORDER_KEY = "aa:tier2_order"  # each profile's tier-2 order last shown (ADR-0066 hold band)
+
+
+def last_order(store: Any) -> dict[str, list[str]]:
+    try:
+        return json.loads(store.get(ORDER_KEY) or "{}")
+    except ValueError:
+        return {}
+
+
+def keep_order(store: Any, entries_result: dict[str, Any]) -> None:
+    """Remember tier 2's order of each profile by base model, for the next ranking's hold."""
+    base = {e.aa_id: e.base for e in parse(load().get("data") or [])}
+    store.set(
+        ORDER_KEY,
+        json.dumps(
+            {
+                p["profile"]: [base.get(x["aa_id"], x["aa_id"]) for x in p["tier2"]]
+                for p in entries_result["profiles"]
+            }
+        ),
+    )
 
 
 def _signature(result: dict[str, Any]) -> dict[str, list[str]]:
@@ -783,7 +1025,10 @@ async def weekly(ctx: Any) -> bool:
         ctx.config,
         mix=work_mix(ctx.store, ctx.slug, ctx.config),
         usage=token_costs(ctx.store, ctx.slug),
+        hub=True,
+        prev=last_order(ctx.store),
     )
+    keep_order(ctx.store, result)
     now = _signature(result)
     before = ctx.store.get(SNAPSHOT_KEY)
     ctx.store.set(SNAPSHOT_KEY, json.dumps(now))
