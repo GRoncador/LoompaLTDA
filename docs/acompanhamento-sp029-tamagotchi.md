@@ -38,22 +38,22 @@ Outros comportamentos bons vistos ao vivo:
 
 ## 2. Falhas e oportunidades
 
-- **[147 — média, não corrigida]** O conceito antigo da SF-033 (três destinos: estrela, fuga,
+- **[147 — média, corrigida `ec76361`]** O conceito antigo da SF-033 (três destinos: estrela, fuga,
   velhice) voltou três vezes mesmo com nota do fundador no SP-028: na pergunta antes das telas
   ("três finais", exemplo "virou uma estrela"), na primeira rodada de telas ("conforme as telas já
   aprovadas") e na revisão das telas (3 "problemas" por não ter três cenas). Causa: as telas
   aprovadas da rodada antiga da própria história continuam valendo como contrato e a spec foi
   escrita a partir delas. Uma correção de produto do fundador deveria invalidar as telas aprovadas
   antes dela.
-- **[148 — média, não corrigida]** A primeira entrega da SF-033 desviava claramente das telas
+- **[148 — média, corrigida `ec76361`]** A primeira entrega da SF-033 desviava claramente das telas
   aprovadas (barras visíveis, coração e nuvem minúsculos, frase sobre as barras, botão vazado) e
   passou como CONCERNS: o desvio visto pelo modelo de visão é "not blocking". O fundador pegou no
   olho. Para cena nova desenhada nesta história, um desvio grande deveria reprovar.
-- **[149 — baixa]** Mensagem de lacunas da spec corta cada item em 160 caracteres com "…": os dois
+- **[149 — baixa, corrigida `ec76361`]** Mensagem de lacunas da spec corta cada item em 160 caracteres com "…": os dois
   itens ficaram ilegíveis ("o spec remeteu o…", "em conflito direto com…").
-- **[150 — baixa]** A lacuna veio de uma nota antiga do fundador ("Registrar o destino final no
+- **[150 — baixa, corrigida `ec76361`]** A lacuna veio de uma nota antiga do fundador ("Registrar o destino final no
   save") que a SF-034 já atendeu: notas do fundador de sprints anteriores seguem vivas no card.
-- **[151 — baixa]** `loompa costs`, tabela "Nota da casa": tarefas com casas decimais
+- **[151 — baixa, corrigida `ec76361`]** `loompa costs`, tabela "Nota da casa": tarefas com casas decimais
   (`191.07135…`) e nomes de modelo cortados.
 - **[152 — baixa, externo]** 402 "Insufficient account balance" do provedor `xiaomi` a cada
   30–60 min; a fábrica pausa o provedor e segue pela OpenRouter, sem bloquear. Vale conferir o
@@ -79,7 +79,21 @@ Outros comportamentos bons vistos ao vivo:
 
 ## 5. Pendências
 
-- 147, 148 (abertas, média); 149–153.
+- 147–151 corrigidas depois do sprint (ver §6); 152 é externo (saldo da conta direta); 153 depende
+  da decisão sobre o teto por história (98/131).
 - 129, 140, 143 seguem sem caso ao vivo.
 - 98/131 teto por história (decisão do Gustavo).
 - Backlog: S-072 (divisão em três esperando o fundador), SF-035.
+
+## 6. Correções depois do sprint (25/10)
+
+| Achado | Commit | O que mudou |
+| --- | --- | --- |
+| 147 | `ec76361` | telas aprovadas num sprint anterior voltam ao fundador para confirmar com um clique (aprovar ou pedir ajuste), sem redesenhar |
+| 148 | `ec76361` | na tela da própria história, 3 ou mais diferenças nomeadas pelo modelo de visão bloqueiam mesmo com a visão só como conselho |
+| 149 | `ec76361` | cada lacuna da spec vai inteira até 320 caracteres, ou cortada no fim de uma frase |
+| 150 | `ec76361` | as notas do fundador vão numeradas, da mais antiga à mais nova, com a regra de que a mais nova vence (também contra a descrição do card e uma aprovação antiga) |
+| 151 | `ec76361` | a tabela "Nota da casa" mostra as tarefas arredondadas e o nome inteiro do modelo |
+
+Na mesma sessão, a pedido do Gustavo: o benchmark passou a ordenar por **custo por tarefa**, com
+uma sonda de verbosidade de até US$ 0,02 por modelo, aprovada no inbox (ADR-0066, `d3dc651`).
