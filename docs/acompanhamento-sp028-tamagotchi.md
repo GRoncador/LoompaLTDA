@@ -66,8 +66,8 @@ própria fábrica) e SF-034 (`1779d83`). US$ 8,72 no sprint, 633 chamadas, 13 re
   convenção do projeto de pular o teste quando a ferramenta do navegador falta.
 - **[144 — baixa, corrigida `a494cf0`]** A comparação visual da SF-034 usou uma tela aprovada de outra
   história (o presente do dia, S-079).
-- **[145 — baixa]** SF-034: 591 linhas de teste para 93 de produto.
-- **[146 — baixa]** O PO disse na reunião que a SF-034 não estava no backlog; estava.
+- **[145 — baixa]** SF-034: 591 linhas de teste para 93 de produto. Não é defeito (25/10): na última tarefa, quando o corte é checado, eram 554 para 93 (5,96×, abaixo dos 6×); o conserto pós-Inspector levou a 6,4×, e esse passo não checa de novo de propósito (ADR-0030, 12.1). O aviso de proporção acima de 5× funcionou.
+- **[146 — baixa]** O PO disse na reunião que a SF-034 não estava no backlog; estava. Causa: a limpeza do backlog deixa de fora os cards já no rascunho do sprint, e a SF-033 dependia de um deles. Corrigida: a limpeza recebe a lista do sprint como contexto, sem julgá-la.
 - **Erro meu de produto:** o card SF-034 falava em "destinos finais" como se fossem três (estrela,
   fuga, velhice, inventados pela tela da SF-033). A S-080 tem dois desfechos: bem cuidado e
   descuidado. Esclarecido por nota de fundador; vale para a SF-033.

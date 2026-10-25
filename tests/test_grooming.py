@@ -369,3 +369,25 @@ async def test_a_restored_card_with_its_spec_goes_on_at_the_review(factory: Fact
     assert po.backlog.admit(other)
     assert StoryState.from_row(ctx.store.get_story(other)).phase == "intake"
     await ctx.aclose()
+
+
+async def test_grooming_sees_the_sprint_cards_a_waiting_card_depends_on(factory: Factory):  # noqa: F811
+    # SP-028, finding 146: SF-034 was in the sprint draft, left out of the judging, and the
+    # Product Owner told the founder SF-033's prerequisite was not in the backlog
+    seen: dict[str, list[str]] = {}
+    ctx = make_ctx(factory, _meeting_script([], {}, seen))
+    po = ProductOwnerAgent(ctx)
+    base = po.add_item("Decidir o status de cuidado no fim de jogo").story_id
+    later = po.add_item("Cenas de despedida").story_id
+    po.add_item("Exportar o placar")
+    po.set_dependencies(later, [base])
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    chats.edit(conv.id, [{"op": "update", "ref": base, "in_sprint": True}])
+    conv = chats.board.require(conv.id)
+    await ProductOwnerAgent(ctx).groom(conv)
+    user = seen["groom"][0]
+    waiting, sprint = user.split("## Already in the sprint draft")
+    assert f"### {base}" not in waiting and f"depends on {base}" in waiting
+    assert f"- {base} · Decidir o status" in sprint.split("##")[0]
+    await ctx.aclose()
