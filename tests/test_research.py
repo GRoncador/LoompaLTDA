@@ -123,7 +123,7 @@ async def test_research_story_ends_in_a_report_for_the_founder(factory: Factory)
     # the founder gets a plain-language delivery with the follow-up as its own decision
     msg = ctx.store.get_message(state.blocked_message_id)
     assert msg.kind == "delivery" and msg.executive_audit() == []
-    assert msg.title.startswith("Pesquisa pronta") and "Começar pela A" in msg.context
+    assert msg.title.startswith("Pesquisa de") and "Começar pela A" in msg.context
     assert [o.key for o in msg.options] == ["approve", "changes"]
     # an ordinary finding waits for the sprint's close: it is no decision of this delivery (20.12)
     assert msg.decisions == []
@@ -418,7 +418,7 @@ async def test_dry_run_researches_without_touching_the_network(factory: Factory)
     extra = state.extra["research"]
     assert extra["web_available"] is False and "simulação" in extra["limitations"][0]
     msg = ctx.store.get_message(state.blocked_message_id)
-    assert msg.executive_audit() == [] and msg.title.startswith("Pesquisa pronta")
+    assert msg.executive_audit() == [] and msg.title.startswith("Pesquisa de")
     await ctx.aclose()
 
 

@@ -202,6 +202,11 @@ class FounderMessage(BaseModel):
         self.tidy_title()
         return self
 
+    def name_story(self) -> None:
+        """Put the story's id in the title (`story_title`), before it is cut to TITLE_MAX."""
+        if self.story_id:
+            self.title = story_title(self.title, self.story_id)
+
     def tidy_title(self) -> None:
         """Keep the title short (`TITLE_MAX`); a longer one opens the body instead. Also run
         after a writer sets `title` on a built message (`EngineContext.inbox`)."""
@@ -608,3 +613,35 @@ def compose_research_message(
         ],
         decisions=[card_decision(c) for c in cards or []],
     )
+
+
+# Generic titles of notes about a story, with the story's id where it reads naturally (Founder,
+# 25/10: "SF-031 pronta para revisão", not "Entrega pronta para revisão"); any other title stays,
+# and the inbox shows the id as a tag before it. Either way the id links to the story.
+_STORY_TITLES: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"^Entrega pronta para revisão(?::.*)?$"), "{sid} pronta para revisão"),
+    (re.compile(r"^Telas para aprovar$"), "Telas de {sid} para aprovar"),
+    (re.compile(r"^Pesquisa pronta(?::.*)?$"), "Pesquisa de {sid} pronta"),
+    (re.compile(r"^Parte do pedido ficou para depois$"), "Parte de {sid} ficou para depois"),
+    (
+        re.compile(r"^A especificação ainda não cobre o pedido$"),
+        "A especificação de {sid} ainda não cobre o pedido",
+    ),
+    (re.compile(r"^(\d+ perguntas?) antes das telas$"), "\\1 antes das telas de {sid}"),
+    (re.compile(r"^Custo passou do teto(.*)$"), "Custo de {sid} passou do teto\\1"),
+    (re.compile(r"^Precisamos da sua orientação(?: em .*)?$"), "{sid} precisa da sua orientação"),
+    (re.compile(r"^O mesmo problema voltou$"), "O mesmo problema voltou em {sid}"),
+    (re.compile(r"^Uma base desta história saiu do sprint$"), "Uma base de {sid} saiu do sprint"),
+]
+
+
+def story_title(title: str, sid: str) -> str:
+    """`title` naming the story `sid` where it reads naturally (a known generic title reworded);
+    any other title is kept, and the inbox shows the id as a tag beside it."""
+    if not sid or re.search(rf"\b{re.escape(sid)}\b", title):
+        return title
+    for pattern, template in _STORY_TITLES:
+        if pattern.match(title):
+            return pattern.sub(template.replace("{sid}", sid), title)
+    return title
+

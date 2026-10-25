@@ -29,6 +29,8 @@ export default function Inbox(props: {
 }) {
   const { messages } = props;
   const [read, setRead] = useState(loadRead);
+  // an accordion: opening a note closes the one that was open
+  const [openId, setOpenId] = useState<string | null>(null);
   const markRead = (id: string) => setRead((r) => {
     if (r.has(id)) return r;
     const next = new Set(r).add(id);
@@ -137,7 +139,7 @@ export default function Inbox(props: {
       </div>
       <div ref={listRef} className="scroll-thin flex-1 space-y-2 overflow-y-auto p-3">
         {paged.length === 0 && <p className="py-8 text-center text-sm text-slate-500">{onlyUnread && messages.length > 0 ? "Nenhuma nota não lida." : "Nada pendente. Aproveite o dia."}</p>}
-        {paged.map((m) => <MessageCard key={m.id} m={m} unread={isUnread(m)} onOpen={() => markRead(m.id)} onClose={() => setKept((k) => { const next = new Set(k); next.delete(m.id); return next; })} {...props} />)}
+        {paged.map((m) => <MessageCard key={m.id} m={m} unread={isUnread(m)} expanded={openId === m.id} onExpand={(v) => setOpenId(v ? m.id : null)} onOpen={() => markRead(m.id)} onClose={() => setKept((k) => { const next = new Set(k); next.delete(m.id); return next; })} {...props} />)}
       </div>
     </>
   );
@@ -224,16 +226,34 @@ function GuideBox({ m, closed }: { m: Message; closed: boolean }) {
   );
 }
 
+/** The title with the story's id as a link to the story's detail (the rest still opens the note). */
+function StoryTitle({ title, sid, onOpenStory }: { title: string; sid?: string | null; onOpenStory: (id: string) => void }) {
+  const at = sid ? title.indexOf(sid) : -1;
+  if (!sid || at < 0) return <>{title}</>;
+  return (
+    <>
+      {title.slice(0, at)}
+      <span role="link" tabIndex={0} className="text-brand underline decoration-dotted underline-offset-2 hover:text-white" title={`Abrir ${sid}`}
+        onClick={(e) => { e.stopPropagation(); onOpenStory(sid); }}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); onOpenStory(sid); } }}>{sid}</span>
+      {title.slice(at + sid.length)}
+    </>
+  );
+}
+
 /** A note that still needs the founder's answer: pending, with something to decide. Answered or
  *  withdrawn (the factory went on without it) it no longer waits. */
 export function awaiting(m: Message): boolean {
   return m.status === "pending" && ((m.options?.length ?? 0) > 0 || (m.decisions?.length ?? 0) > 0 || (m.questions?.length ?? 0) > 0);
 }
 
-export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArchive, onOpenStory, onOpenSprint, onOpenMeeting, onOpenSettings }: { m: Message; unread?: boolean; onOpen?: () => void; onClose?: () => void } &Pick<Parameters<typeof Inbox>[0], "onReply" | "onArchive" | "onOpenStory" | "onOpenSprint" | "onOpenMeeting" | "onOpenSettings">) {
+export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onClose, onReply, onArchive, onOpenStory, onOpenSprint, onOpenMeeting, onOpenSettings }: { m: Message; unread?: boolean; expanded?: boolean; onExpand?: (open: boolean) => void; onOpen?: () => void; onClose?: () => void } &Pick<Parameters<typeof Inbox>[0], "onReply" | "onArchive" | "onOpenStory" | "onOpenSprint" | "onOpenMeeting" | "onOpenSettings">) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
+  // an accordion when the list drives it (`expanded`/`onExpand`: one note open at a time), else its own
+  const [own, setOwn] = useState(false);
+  const open = expanded ?? own;
+  const setOpen = (v: boolean) => (onExpand ? onExpand(v) : setOwn(v));
   // minimizing a note is what closes it for the "unread only" list: it is read by then and leaves the list
   const collapse = () => { setOpen(false); onClose?.(); };
   const toggle = () => { if (open) collapse(); else { onOpen?.(); setOpen(true); } };
@@ -266,12 +286,19 @@ export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArc
       <div className="flex items-start gap-2">
         {/* the dot stays while the note waits for a decision, read or not; bold is for unread */}
         {(unread || awaiting(m)) && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand" title={awaiting(m) ? "Espera a sua decisão" : "Não lida"} />}
-        {m.sprint_id && (
-          <button type="button" className="chip shrink-0 bg-slate-800 font-mono text-slate-300 hover:text-white" title={`Do sprint ${m.sprint_id}: abrir o relatório`}
-            onClick={() => onOpenSprint(m.sprint_id!)}>{m.sprint_id}</button>
-        )}
         <span className={`chip ${k.cls} ${unread ? "" : "opacity-70"}`}>{k.label}</span>
-        <button className={`flex-1 text-left text-sm leading-snug ${unread ? "font-bold text-slate-50" : "font-normal text-slate-400"}`} onClick={toggle}>{m.title}</button>
+        {/* the story's id: in the title when it reads there, else as a tag before it */}
+        {m.story_id && !m.title.includes(m.story_id) && (
+          <button type="button" className="chip shrink-0 bg-slate-800 font-mono text-brand hover:text-white" title={`Abrir ${m.story_id}`}
+            onClick={() => onOpenStory(m.story_id!)}>{m.story_id}</button>
+        )}
+        <button type="button" aria-expanded={open} aria-label={open ? "Fechar a nota" : "Abrir a nota"} onClick={toggle}
+          className="mt-0.5 shrink-0 text-slate-500 hover:text-slate-200">
+          <Icon name="chevronRight" className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
+        </button>
+        <button className={`flex-1 text-left text-sm leading-snug ${unread ? "font-bold text-slate-50" : "font-normal text-slate-400"}`} onClick={toggle} aria-expanded={open}>
+          <StoryTitle title={m.title} sid={m.story_id} onOpenStory={onOpenStory} />
+        </button>
         {m.status === "answered" && <span title="Respondida"><Icon name="check" className="mt-0.5 h-3.5 w-3.5 text-emerald-400" /></span>}
         {m.status === "withdrawn" && <span title="Não vale mais"><Icon name="ban" className="mt-0.5 h-3.5 w-3.5 text-slate-500" /></span>}
         <time dateTime={m.created_at} className="shrink-0 whitespace-nowrap pt-0.5 text-[11px] text-slate-500" title="Data e hora em que chegou">{when(m.created_at)}</time>
@@ -279,6 +306,13 @@ export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArc
       {open && (
         <>
           <p className="mt-2 whitespace-pre-line text-sm text-slate-300">{m.context}</p>
+          {m.sprint_id && (
+            <p className="mt-1 text-xs text-slate-400">
+              Sprint:{" "}
+              <button type="button" className="text-brand underline decoration-dotted underline-offset-2 hover:text-white" title="Abrir o relatório do sprint"
+                onClick={() => onOpenSprint(m.sprint_id!)}>{m.sprint_id}</button>
+            </p>
+          )}
           {m.impact && <p className="mt-1 text-xs italic text-slate-400">{m.impact}</p>}
           {m.story_id && (m.images?.length ?? 0) > 0 && <Shots m={m} />}
           {(m.screens?.length ?? 0) > 0 && (

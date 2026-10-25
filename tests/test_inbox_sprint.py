@@ -21,3 +21,18 @@ def test_a_note_about_a_sprint_story_carries_the_sprint(factory):  # noqa: F811
     # an older note, stored before the factory recorded it, is labelled when listed
     old = FounderMessage(story_id=sid, kind=MessageKind.INFO, title="t", context="c")
     assert label_sprints(ctx.store, ctx.slug, [old])[0].sprint_id == sprint.id
+
+
+def test_a_note_about_a_story_names_it_where_the_title_reads_naturally():
+    from loompa.comms.executive import story_title
+
+    assert story_title("Entrega pronta para revisão", "SF-031") == "SF-031 pronta para revisão"
+    assert story_title("Custo passou do teto: US$ 5,11", "SF-031") == (
+        "Custo de SF-031 passou do teto: US$ 5,11"
+    )
+    assert story_title("4 perguntas antes das telas", "SF-031") == (
+        "4 perguntas antes das telas de SF-031"
+    )
+    # any other title stays: the inbox shows the id as a tag before it
+    assert story_title("Quem corrige o registro", "SF-031") == "Quem corrige o registro"
+    assert story_title("SF-031 já mudou", "SF-031") == "SF-031 já mudou"

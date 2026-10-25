@@ -131,7 +131,7 @@ async def test_a_card_whose_failures_left_the_base_closes_and_the_rest_gets_its_
     assert second["card"] and second["card"] != card
     assert second["targets"] == ["test_b_fails_now"]
     notes = [m.title for m in ctx.store.list_messages(ctx.slug, "pending")]
-    assert "O conserto da versão principal não é mais necessário" in notes
+    assert any("O conserto da versão principal não é mais necessário" in n for n in notes)
     await ctx.aclose()
 
 

@@ -183,9 +183,14 @@ def running_message(sprint: Sprint) -> str:
 
 
 def label_sprints(store: Store, slug: str, messages: list[Any]) -> list[Any]:
-    """Each note about a story, without a sprint, gets the sprint that story was in when the note
-    arrived (notes from before the factory recorded it): the inbox shows the sprint on every
-    note the same way (Founder, 25/10). Changes nothing stored."""
+    """Each note about a story names it in the title, and one without a sprint gets the sprint
+    that story was in when the note arrived (notes from before the factory recorded either): the
+    inbox shows both the same way on every note (Founder, 25/10). Changes nothing stored."""
+    from loompa.comms.executive import story_title
+
+    for m in messages:
+        if m.story_id:  # an older note's title names its story too (Founder, 25/10)
+            m.title = story_title(m.title, m.story_id)
     loose = [m for m in messages if m.story_id and not m.sprint_id]
     if not loose:
         return messages

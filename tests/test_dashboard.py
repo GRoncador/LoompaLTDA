@@ -411,7 +411,7 @@ def test_coderabbit_changes_send_the_delivery_back_to_the_worker(rabbit: TestCli
     assert st["founder_notes"] == []  # a bot's review is not the founder's guidance
     inbox = rabbit.get("/api/factories/demo-hq/inbox").json()
     assert not [m for m in inbox if m["kind"] == "delivery"]  # the stale delivery left the inbox
-    note = next(m for m in inbox if m["title"].startswith("A revisão automática pediu ajustes"))
+    note = next(m for m in inbox if "A revisão automática pediu ajustes" in m["title"])
     assert note["kind"] == "info"
     # the engine picks it up again and it comes back for review with the fix
     import time

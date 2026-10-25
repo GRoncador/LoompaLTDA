@@ -327,6 +327,9 @@ class EngineContext:
                 o.label = sanitize_for_founder(o.label, max_chars=160)
                 o.description = sanitize_for_founder(o.description, max_chars=400)
         msg.tidy_title()  # a title set after the message was built is kept short too
+        # then "SF-031 pronta para revisão": the id the inbox links to the story, after the cut,
+        # so a title that fit is never pushed into the body by the id
+        msg.name_story()
         msg.factory = self.slug
         if msg.story_id and not msg.sprint_id:
             # a note about a story of the running sprint carries the sprint: the inbox shows it
