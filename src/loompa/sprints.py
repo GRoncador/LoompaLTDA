@@ -12,6 +12,7 @@ Owner's call (`Backlog.admit`).
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -179,3 +180,21 @@ def running_message(sprint: Sprint) -> str:
         f"o {sprint.id} ainda está rodando e só um sprint roda por vez: ele precisa terminar, "
         "ou ser cancelado numa reunião de sprint, antes de outro começar"
     )
+
+
+def label_sprints(store: Store, slug: str, messages: list[Any]) -> list[Any]:
+    """Each note about a story, without a sprint, gets the sprint that story was in when the note
+    arrived (notes from before the factory recorded it): the inbox shows the sprint on every
+    note the same way (Founder, 25/10). Changes nothing stored."""
+    loose = [m for m in messages if m.story_id and not m.sprint_id]
+    if not loose:
+        return messages
+    sprints = [sp for sp in SprintBoard(store, slug).sprints() if sp.started_at]
+    for m in loose:
+        at = m.created_at.isoformat()
+        for sp in sprints:
+            if m.story_id in sp.story_ids and sp.started_at <= at <= (sp.closed_at or "9999"):
+                m.sprint_id = sp.id
+                break
+    return messages
+

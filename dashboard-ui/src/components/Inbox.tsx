@@ -224,6 +224,12 @@ function GuideBox({ m, closed }: { m: Message; closed: boolean }) {
   );
 }
 
+/** A note that still needs the founder's answer: pending, with something to decide. Answered or
+ *  withdrawn (the factory went on without it) it no longer waits. */
+export function awaiting(m: Message): boolean {
+  return m.status === "pending" && ((m.options?.length ?? 0) > 0 || (m.decisions?.length ?? 0) > 0 || (m.questions?.length ?? 0) > 0);
+}
+
 export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArchive, onOpenStory, onOpenSprint, onOpenMeeting, onOpenSettings }: { m: Message; unread?: boolean; onOpen?: () => void; onClose?: () => void } &Pick<Parameters<typeof Inbox>[0], "onReply" | "onArchive" | "onOpenStory" | "onOpenSprint" | "onOpenMeeting" | "onOpenSettings">) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -258,7 +264,12 @@ export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArc
   return (
     <article className={`rounded-md border p-3 ${unread ? "border-transparent bg-raised" : "border-transparent bg-raised/50"}`}>
       <div className="flex items-start gap-2">
-        {unread && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand" title="Não lida" />}
+        {/* the dot stays while the note waits for a decision, read or not; bold is for unread */}
+        {(unread || awaiting(m)) && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand" title={awaiting(m) ? "Espera a sua decisão" : "Não lida"} />}
+        {m.sprint_id && (
+          <button type="button" className="chip shrink-0 bg-slate-800 font-mono text-slate-300 hover:text-white" title={`Do sprint ${m.sprint_id}: abrir o relatório`}
+            onClick={() => onOpenSprint(m.sprint_id!)}>{m.sprint_id}</button>
+        )}
         <span className={`chip ${k.cls} ${unread ? "" : "opacity-70"}`}>{k.label}</span>
         <button className={`flex-1 text-left text-sm leading-snug ${unread ? "font-bold text-slate-50" : "font-normal text-slate-400"}`} onClick={toggle}>{m.title}</button>
         {m.status === "answered" && <span title="Respondida"><Icon name="check" className="mt-0.5 h-3.5 w-3.5 text-emerald-400" /></span>}
@@ -305,7 +316,6 @@ export function MessageCard({ m, unread = false, onOpen, onClose, onReply, onArc
             </button>
           )}
           {m.settings_tab && onOpenSettings && <button className="btn-primary mt-2 mr-2 text-xs" onClick={() => onOpenSettings(m.settings_tab!)}><Icon name="settings" /> Gerenciar modelos</button>}
-          {m.sprint_id && <button className="btn-ghost mt-2 text-xs" onClick={() => onOpenSprint(m.sprint_id!)}><Icon name="barChart" /> Ver o relatório do {m.sprint_id}</button>}
           {m.decisions.length > 0 && (
             <div className="mt-3 space-y-2 rounded-md border border-line bg-panel/60 p-2">
               <p className="text-xs font-semibold text-slate-300"><Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" /> Achados sugeridos — decida cada um</p>

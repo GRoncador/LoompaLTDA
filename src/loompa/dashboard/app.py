@@ -589,7 +589,11 @@ def create_app(
             a["cost_usd"] = _agent_cost(ctx, a["name"])
         # the inbox keeps what was answered or withdrawn, as history; only "arquivar" takes a
         # note out of it
-        inbox = ctx.store.list_messages(slug, exclude="archived", limit=150)
+        from loompa.sprints import label_sprints
+
+        inbox = label_sprints(
+            ctx.store, slug, ctx.store.list_messages(slug, exclude="archived", limit=150)
+        )
         budget = ctx.tracker.status()
         return {
             "factory": {
@@ -794,10 +798,11 @@ def create_app(
     # ------------------------------------------------------------------ inbox
     @app.get("/api/factories/{slug}/inbox")
     def inbox(slug: str, status: str | None = "pending") -> list[dict[str, Any]]:
+        from loompa.sprints import label_sprints
+
         ctx = hub.get(slug).ctx
-        return [
-            m.model_dump(mode="json") for m in ctx.store.list_messages(slug, status=status or None)
-        ]
+        found = ctx.store.list_messages(slug, status=status or None)
+        return [m.model_dump(mode="json") for m in label_sprints(ctx.store, slug, found)]
 
     @app.post("/api/factories/{slug}/inbox/{message_id}/reply")
     async def reply(slug: str, message_id: str, body: ReplyBody) -> dict[str, Any]:

@@ -328,6 +328,17 @@ class EngineContext:
                 o.description = sanitize_for_founder(o.description, max_chars=400)
         msg.tidy_title()  # a title set after the message was built is kept short too
         msg.factory = self.slug
+        if msg.story_id and not msg.sprint_id:
+            # a note about a story of the running sprint carries the sprint: the inbox shows it
+            # in the header, the same way on every note (Founder, 25/10)
+            try:
+                from loompa.sprints import SprintBoard
+
+                sprint = SprintBoard(self.store, self.slug).running()
+                if sprint and msg.story_id in sprint.story_ids:
+                    msg.sprint_id = sprint.id
+            except Exception:  # noqa: BLE001 - a note is never held back for its label
+                pass
         self.store.put_message(msg)
         self.emit(
             "inbox.new",
