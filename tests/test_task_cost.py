@@ -86,6 +86,32 @@ def test_tier_two_keeps_last_weeks_order_while_the_values_stay_inside_the_band()
     assert hold(order, by, ["acme/mid", "acme/cheap"], 0.2)[0] is b  # 30% better: moves up
 
 
+def test_the_trial_compares_each_pick_with_its_own_tiers_leader(factory):  # noqa: F811
+    ctx = make_ctx(factory)
+    cheap_call = {
+        **_result()["profiles"][0]["tier2"][0],
+        "openrouter_id": "acme/r",
+        "task_usd": 0.0005,
+        "task_low": 0.0003,
+        "task_value": 140000.0,
+    }
+    task = {**_result()["profiles"][0]["tier2"][0], "openrouter_id": "acme/e", "task_value": 1400.0}
+    result = {
+        "profiles": [
+            {
+                "profile": "routine",
+                "tier2": [
+                    {**cheap_call, "task_value": 200000.0, "openrouter_id": "lead"},
+                    cheap_call,
+                ],
+            },
+            {"profile": "engineering", "tier2": [task]},
+        ]
+    }
+    pick = trial.candidate(result, ctx.config, {"lead"})
+    assert pick["openrouter_id"] == "acme/e"  # not the per-call one, by orders of magnitude
+
+
 def _result(**pick):
     base = {
         "aa_id": "acme/new",

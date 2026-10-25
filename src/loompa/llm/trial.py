@@ -28,6 +28,7 @@ EVERY = 10
 WIDE = 0.2  # a range wider than this (relative) is still worth measuring
 DONE_WEIGHT = 0.5  # the trial ends once the factory's share of the estimate reaches this
 SENDER = "Ops Loompa"
+CLUSTER_ORDER = {"engineering": 3, "general": 3, "strategy": 2, "routine": 1}
 CLUSTER_LABEL = {
     "engineering": "Engenharia",
     "strategy": "Estratégia",
@@ -52,6 +53,9 @@ def candidate(result: dict[str, Any], config: Any, declined: set[str]) -> dict[s
         if (prof["profile"] == "general") == split:
             continue  # the clusters the factory runs: the three, or the single one
         cluster = prof["profile"]
+        # values per call and per task differ by orders of magnitude: each pick is measured
+        # against its own tier's leader, and the work that weighs more wins a tie
+        lead = max((x.get("task_value") or 0 for x in prof["tier2"]), default=0) or 1.0
         for pick in prof["tier2"]:
             oid = pick.get("openrouter_id")
             if not oid or oid in in_use or oid in declined or not pick.get("task_low"):
@@ -61,7 +65,7 @@ def candidate(result: dict[str, Any], config: Any, declined: set[str]) -> dict[s
             usd, low = pick["task_usd"], pick["task_low"]
             if (usd - low) / usd < WIDE:
                 continue
-            hope = pick["score"] / low
+            hope = (pick["score"] / low / lead, CLUSTER_ORDER.get(cluster, 0))
             if best is None or hope > best["hope"]:
                 best = {**pick, "cluster": cluster, "hope": hope}
     return best
