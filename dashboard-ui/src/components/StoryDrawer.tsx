@@ -32,7 +32,7 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
   // how the Product Owner read the request that became this card (ADR-0017)
   const triage = st.extra?.po_triage ?? null;
   const act = data.activity ?? null;
-  const cap = Number(data.story_cap_usd ?? 0);
+  const cap = Number(s.cost_limit ?? data.story_cap_usd ?? 0); // the forecast's limit (story_cap.py)
   const overCap = cap > 0 && Number(data.usage?.cost_usd ?? 0) >= cap;
   // same rule as the card: what holds it is anything not delivered or test-approved, plus what the gate reports
   const open = !["DONE", "CANCELLED"].includes(s.stage);
@@ -95,7 +95,8 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
             <Row k="Custo" v={
               <span className={overCap ? "text-amber-400" : ""}>
                 US$ {Number(data.usage?.cost_usd ?? 0).toFixed(4)} · {data.usage?.calls ?? 0} consultas
-                {cap > 0 ? ` · teto por história US$ ${cap.toFixed(2)}${overCap ? " (atingido)" : ""}` : ""}
+                {s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 ? ` · parecidas custam em geral US$ ${s.cost_typical.toFixed(2)}` : ""}
+                {cap > 0 ? ` · para e pergunta acima de US$ ${cap.toFixed(2)}${overCap ? " (atingido)" : ""}` : ""}
               </span>
             } />
             <Row k="Tentativas" v={`${s.attempts.tier2 + s.attempts.tier1 + 1}ª · tier 2: ${s.attempts.tier2} · tier 1: ${s.attempts.tier1} · agora no ${s.current_tier === "tier1" ? "tier 1 (modelos mais fortes)" : s.current_tier === "tier3" ? "tier 3 (gratuitos)" : "tier 2"}`} />

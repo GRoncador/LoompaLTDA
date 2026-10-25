@@ -629,6 +629,7 @@ _STORY_TITLES: list[tuple[re.Pattern[str], str]] = [
     ),
     (re.compile(r"^(\d+ perguntas?) antes das telas$"), "\\1 antes das telas de {sid}"),
     (re.compile(r"^Custo passou do teto(.*)$"), "Custo de {sid} passou do teto\\1"),
+    (re.compile(r"^Custo passou do previsto(.*)$"), "Custo de {sid} passou do previsto\\1"),
     (re.compile(r"^Precisamos da sua orientação(?: em .*)?$"), "{sid} precisa da sua orientação"),
     (re.compile(r"^O mesmo problema voltou$"), "O mesmo problema voltou em {sid}"),
     (re.compile(r"^Uma base desta história saiu do sprint$"), "Uma base de {sid} saiu do sprint"),

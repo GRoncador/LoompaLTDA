@@ -312,6 +312,14 @@ const MARKER_STYLE: Record<string, string> = {
   analytics: "bg-sky-950/80 text-sky-300 border border-sky-800/60",
 };
 
+/** The cost's hover: what was spent, what stories like this usually cost, where it would pause. */
+function costTip(s: StoryCard, over: boolean, limit: number): string {
+  const spent = `US$ ${s.cost_usd.toFixed(2)} gastos`;
+  if (!limit) return `${spent} nesta história`;
+  const typical = s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 ? `; histórias parecidas custam em geral US$ ${s.cost_typical.toFixed(2)}` : "";
+  return over ? `${spent}: passou do previsto (US$ ${limit.toFixed(2)})${typical}` : `${spent}${typical}; para e pergunta acima de US$ ${limit.toFixed(2)}`;
+}
+
 function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, deps }: { deps?: Map<string, StoryCard>; epicName?: string; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
   const pinned = s.priority_pinned && s.stage === "BACKLOG";
   const kind = kindOfCard(s);
@@ -351,7 +359,9 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
     });
   }
   // past the per-story cap the card stops and waits for the founder: the number says so first
-  const overCap = cap > 0 && s.cost_usd >= cap;
+  // the forecast for this kind of story (finance/story_cap.py); the fixed cap when none
+  const limit = s.cost_limit ?? cap;
+  const overCap = limit > 0 && s.cost_usd >= limit;
   const stalled = !!activity?.stalled;
   // what the card hangs on, in two tones. Closed padlock, solid: something really holds it (a
   // dependency missing, or its own delivery waiting behind another). Open padlock, outlined: it
@@ -395,7 +405,7 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
           )}
           {s.cost_usd > 0 && (
             <span className={`tabular-nums ${overCap ? "font-semibold text-amber-400" : "text-slate-500"}`}
-              title={overCap ? `US$ ${s.cost_usd.toFixed(2)} gastos: passou do teto de US$ ${cap.toFixed(2)} por história` : `US$ ${s.cost_usd.toFixed(2)} gastos nesta história`}>
+              title={costTip(s, overCap, limit)}>
               ${s.cost_usd.toFixed(2)}
             </span>
           )}

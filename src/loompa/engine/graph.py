@@ -113,6 +113,7 @@ from loompa.engine.state import (
     StoryState,
 )
 from loompa.finance.story_cap import CAP_BASE_KEY, over_cap
+from loompa.finance.story_cap import forecast as cap_forecast
 from loompa.hygiene import is_test_path, unsaved_changes
 from loompa.llm import LLMError
 from loompa.llm.router import TIER_ABOVE
@@ -1195,30 +1196,52 @@ def _plan_needs_review(state: StoryState, report: PlanReport) -> bool:
 async def cost_cap_block(ctx: EngineContext, state: StoryState, spent: float) -> StoryState:
     """The story spent its cap without finishing (finance/story_cap.py): it waits for the founder,
     and going on grants another cap from what it has spent now."""
-    cap = ctx.config.budget.story_cap_usd
+    f = cap_forecast(ctx, state)
+    cap = f.limit
     state.extra[CAP_BASE_KEY] = spent
-    ctx.emit("story.cost_cap", story_id=state.story_id, spent=round(spent, 4), cap=cap)
+    ctx.emit(
+        "story.cost_cap",
+        story_id=state.story_id,
+        spent=round(spent, 4),
+        cap=cap,
+        typical=f.typical,
+        stories=f.stories,
+        basis=f.basis,
+    )
+    usd = lambda v: f"US$ {v:.2f}".replace(".", ",")  # noqa: E731
+    if f.stories:
+        why = (
+            f"Histórias parecidas custam em geral {usd(f.typical)}; esta já gastou {usd(spent)}, "
+            f"acima de {usd(cap)}, o que só acontece em cerca de 1 de cada 40 delas (calculado "
+            f"sobre as últimas {f.stories} entregas"
+            + {"kind": " do mesmo tipo e tamanho", "complexity": " do mesmo tamanho"}.get(
+                f.basis, ""
+            )
+            + "). Quando isso acontece, em geral a abordagem não está funcionando, e seguir pode "
+            "gastar mais sem resultado."
+        )
+    else:
+        why = (
+            f"Esta entrega passou do teto de {usd(cap)} por história (a fábrica ainda não tem "
+            "entregas parecidas para prever o custo). Quando isso acontece, em geral a abordagem "
+            "não está funcionando, e seguir pode gastar mais sem resultado."
+        )
     return await block(
         ctx,
         state,
         BlockedReason.COST_CAP,
-        f"story spent US$ {spent:.4f}; cap US$ {cap:.2f}",
+        f"story spent US$ {spent:.4f}; limit US$ {cap:.2f} ({f.basis}, {f.stories} stories)",
         resume="dev",
         message=FounderMessage(
             factory=ctx.slug,
             story_id=state.story_id,
             kind=MessageKind.BLOCKED,
             sender="Finance Loompa",
-            title=f"Custo passou do teto: US$ {spent:.2f}",
-            context=with_subject(
-                state.title,
-                f"Esta entrega passou do teto de US$ {cap:.2f} por história. Quando isso "
-                "acontece, em geral a abordagem não está funcionando, e seguir pode gastar mais "
-                "sem resultado.",
-            ),
+            title=f"Custo passou do previsto: {usd(spent)}",
+            context=with_subject(state.title, why),
             impact="A entrega está pausada; as demais seguem normalmente.",
             options=[
-                Option(key="continue", label=f"Continuar (libera mais US$ {cap:.2f})"),
+                Option(key="continue", label=f"Continuar (libera mais {usd(cap)})"),
                 Option(key="skip", label="Deixar para depois (volta ao backlog)"),
                 Option(key="drop", label="Cancelar esta entrega"),
             ],

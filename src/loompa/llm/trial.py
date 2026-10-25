@@ -221,3 +221,88 @@ def at_start(ctx: Any) -> None:
     result = aa_rank.suggest(ctx.config, hub=True)
     if not review(ctx, result):
         propose(ctx, result)
+
+
+def status(ctx: Any) -> dict[str, Any]:
+    """What the Models screen shows: the running trial with its spend, or the candidate."""
+    from loompa.llm import aa_rank
+
+    t = ctx.config.models.trial
+    if t is not None:
+        spent = ctx.store.model_cost_since(ctx.slug, t.model, t.started_at)
+        return {
+            "running": True,
+            **t.model_dump(),
+            "spent_usd": round(spent, 4),
+            "cluster_label": CLUSTER_LABEL.get(t.cluster, t.cluster),
+        }
+    result = aa_rank.suggest(ctx.config, hub=True)
+    shares = aa_rank.work_mix(ctx.store, ctx.slug, ctx.config) or aa_rank.DEFAULT_MIX
+    declined = set(json.loads(ctx.store.get(DECLINED) or "[]"))
+    pick = candidate(result, ctx.config, declined, shares)
+    if pick is None:
+        return {"running": False, "candidate": None}
+    return {
+        "running": False,
+        "candidate": {
+            k: pick.get(k)
+            for k in ("name", "openrouter_id", "effort", "score", "task_usd", "task_low",
+                      "task_high", "cluster")
+        }
+        | {
+            "cluster_label": CLUSTER_LABEL.get(pick["cluster"], pick["cluster"]),
+            "unit": task_cost.UNIT_LABEL[task_cost.unit_cluster(pick["cluster"])],
+        },
+        "every": EVERY,
+        "budget_usd": BUDGET_USD,
+    }
+
+
+def configure(
+    ctx: Any, *, start: bool = False, every: Any = None, budget_usd: Any = None
+) -> None:
+    """The founder's settings: start the candidate as the trial, or change the running one."""
+    from loompa.config.schema import TrialSlot
+
+    t = ctx.config.models.trial
+    if start and t is None:
+        info = status(ctx).get("candidate")
+        if not info:
+            raise ValueError("nenhum modelo vale um teste agora")
+        t = TrialSlot(
+            cluster=info["cluster"],
+            model=info["openrouter_id"],
+            name=info["name"],
+            reasoning_effort=info.get("effort") or "",
+            every=EVERY,
+            budget_usd=BUDGET_USD,
+            started_at=datetime.now(UTC).isoformat(),
+        )
+        for old in ctx.store.list_messages(ctx.slug, status="pending"):
+            if ctx.store.get(KEY + old.id) is not None:
+                ctx.store.withdraw_message(old.id)  # the proposal is answered by the screen
+        ctx.emit("models.trial_started", model=t.model, cluster=t.cluster)
+    if t is None:
+        raise ValueError("não há teste em andamento")
+    if every is not None:
+        if int(every) < 2:
+            raise ValueError("o teste precisa ser de 1 a cada 2 histórias ou mais")
+        t.every = int(every)
+    if budget_usd is not None:
+        if float(budget_usd) <= 0:
+            raise ValueError("o limite do teste precisa ser maior que zero")
+        t.budget_usd = float(budget_usd)
+    ctx.config.models.trial = t
+    ctx.factory.save()
+
+
+def stop(ctx: Any) -> None:
+    """End the trial now: the founder's call, so no note follows."""
+    t = ctx.config.models.trial
+    if t is None:
+        return
+    spent = ctx.store.model_cost_since(ctx.slug, t.model, t.started_at)
+    ctx.config.models.trial = None
+    ctx.factory.save()
+    ctx.emit("models.trial_ended", model=t.model, spent=round(spent, 4), by="founder")
+

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { SettingsTab, AAPick, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
+import type { SettingsTab, TrialStatus, AAPick, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
 import { KindPicker } from "./KindPicker";
 import { Modal } from "./Modal";
 import { PROVIDER_NAMES, ProviderBadge, ProviderIcon, cleanModelName, cleanModelId } from "./ProviderIcon";
@@ -200,6 +200,65 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
           <ImagePicksTable picks={(sug?.[open] ?? []).slice(0, 10)} sortBy={open === "final" ? "elo" : "value"} onUse={(p) => { add(open, p.id, true); setOpen(null); }} />
         </SlotPopup>
       )}
+    </div>
+  );
+}
+
+/** ADR-0066: the trial slot — a promising model whose cost here is still an estimate gets the
+ *  tier-2 calls of one story in N, ahead of the slot's models, until its budget is spent. */
+function TrialCard({ slug }: { slug: string }) {
+  const [t, setT] = useState<TrialStatus | null>(null);
+  const [every, setEvery] = useState(10);
+  const [budget, setBudget] = useState(1);
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => api.modelsTrial(slug).then((x) => { setT(x); setEvery(x.every ?? 10); setBudget(x.budget_usd ?? 1); }).catch(() => {});
+  useEffect(() => { load(); }, [slug]);
+  const act = async (f: () => Promise<TrialStatus>) => {
+    setErr(null);
+    try { const x = await f(); setT(x); setEvery(x.every ?? 10); setBudget(x.budget_usd ?? 1); } catch (e) { setErr(String(e)); }
+  };
+  if (!t) return null;
+  const c = t.candidate;
+  const changed = t.running && (every !== t.every || budget !== t.budget_usd);
+  return (
+    <div className="space-y-1.5 rounded-lg border border-line/60 bg-raised p-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 font-semibold text-slate-100">
+          <Icon name="flask" className="h-3.5 w-3.5 text-slate-300" />Vaga de teste
+          <Tip text="Um modelo promissor cujo custo aqui ainda é só estimativa recebe as chamadas do tier 2 de 1 a cada N histórias não complexas, à frente dos modelos da vaga (que ficam como reserva), até o limite de gasto ou até o custo dele estar medido."><span className="text-[10px] font-normal text-slate-500">ⓘ</span></Tip>
+        </div>
+        {t.running && <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 text-[10px] text-emerald-300">em andamento</span>}
+      </div>
+      {t.running ? (
+        <>
+          <div className="text-slate-300">
+            <span className="font-mono text-cyan-300">{t.name || t.model}</span> no tier 2 de {t.cluster_label}
+            {t.reasoning_effort ? `, esforço ${t.reasoning_effort}` : ""} · desde {t.started_at ? new Date(t.started_at).toLocaleDateString("pt-BR") : "—"}
+          </div>
+          <div className="text-slate-400">Gasto: US$ {(t.spent_usd ?? 0).toFixed(2)} de US$ {(t.budget_usd ?? 0).toFixed(2)}</div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-[10px] text-slate-400">1 a cada (histórias)
+              <input type="number" min={2} step={1} className="mt-0.5 block w-20 rounded border border-line bg-ink px-1 py-0 text-[11px] text-slate-200" value={every} onChange={(e) => setEvery(Number(e.target.value))} />
+            </label>
+            <label className="text-[10px] text-slate-400">Limite de gasto (US$)
+              <input type="number" min={0.1} step={0.5} className="mt-0.5 block w-24 rounded border border-line bg-ink px-1 py-0 text-[11px] text-slate-200" value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
+            </label>
+            <button className="btn-primary text-xs" disabled={!changed} onClick={() => act(() => api.setModelsTrial(slug, { every, budget_usd: budget }))}>Salvar</button>
+            <button className="btn-ghost text-xs text-rose-300" onClick={() => act(() => api.stopModelsTrial(slug))}>Encerrar teste</button>
+          </div>
+        </>
+      ) : c ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+          <span>
+            Nenhum teste em andamento. Candidato: <span className="font-mono text-cyan-300">{c.name}</span> no tier 2 de {c.cluster_label} — nota {c.score.toFixed(0)},
+            custo estimado US$ {c.task_usd.toFixed(4)} por {c.unit} ({c.task_low.toFixed(4)}–{c.task_high.toFixed(4)}), 1 a cada {t.every} histórias, até US$ {(t.budget_usd ?? 1).toFixed(2)}.
+          </span>
+          <button className="btn-primary text-xs" onClick={() => act(() => api.setModelsTrial(slug, { start: true }))}>Testar</button>
+        </div>
+      ) : (
+        <p className="text-slate-400">Nenhum teste em andamento e nenhum modelo do tier 2 com custo ainda incerto vale um teste agora.</p>
+      )}
+      {err && <p className="text-[11px] text-red-300">{err}</p>}
     </div>
   );
 }
@@ -1496,6 +1555,8 @@ function ModelsPanel({
         </div>
       )}
 
+      <TrialCard slug={slug} />
+
       {/* ------------------------------------------------------------ the matrix */}
       <div className={`grid grid-cols-1 gap-3 ${clustersEnabled ? "lg:grid-cols-2 2xl:grid-cols-4" : "lg:grid-cols-2"}`}>
         {activeClusters.map((col) => (
@@ -1843,12 +1904,13 @@ function BudgetPanel({ s, onSave }: { s: Settings; onSave: (p: SettingsPatch) =>
           </label>
         </div>
         <label className="block text-xs text-slate-400">
-          Teto por história (US$)
+          Teto por história sem histórico (US$)
           <input type="number" min={0} step={0.5} className={`${input} mt-1`} value={b.story_cap_usd} onChange={(e) => setB({ ...b, story_cap_usd: Number(e.target.value) })} />
           <span className="mt-0.5 block text-[11px] text-slate-500">
+            Cada história é comparada com as últimas 30 entregas parecidas (mesmo tipo e tamanho): passou de 2 desvios-padrão acima do custo típico delas, ela para e espera a sua decisão, e no Kanban o custo fica amarelo.
             {b.story_cap_usd > 0
-              ? `Uma história que passa de US$ ${b.story_cap_usd.toFixed(2)} sem terminar para e espera a sua decisão; no Kanban o custo fica amarelo.`
-              : "Sem teto por história: nenhuma história para por causa do próprio custo."}
+              ? ` Enquanto a fábrica não tem 5 entregas parecidas, vale este teto: US$ ${b.story_cap_usd.toFixed(2)}.`
+              : " Sem teto fixo: sem histórico, nenhuma história para por causa do próprio custo."}
           </span>
         </label>
         <label className="block text-xs text-slate-400">

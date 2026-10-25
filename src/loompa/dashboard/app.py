@@ -544,8 +544,10 @@ def create_app(
         kept = set(latest.story_ids) if latest else None
         rows = {s["id"]: s for s in stories}
         queue = merge_queue(rows)
+        done = [s for s in stories if s["stage"] == "DONE"]
         for s in stories:
             card = _story_card(s)
+            _cost_forecast(card, s, done, ctx.config.budget.story_cap_usd)
             card["sprint_id"] = sprint_of.get(s["id"])
             card["merge_queue"] = _queue_place(queue, s["id"])
             if (s.get("state") or {}).get("extra", {}).get(WAIT_KEY):  # computed now (ADR-0021)
@@ -654,6 +656,12 @@ def create_app(
         }
         card = _story_card(row)
         all_rows = {r["id"]: r for r in ctx.store.list_stories(slug)}
+        _cost_forecast(
+            card,
+            row,
+            [r for r in all_rows.values() if r["stage"] == "DONE"],
+            ctx.config.budget.story_cap_usd,
+        )
         card["merge_queue"] = _queue_place(merge_queue(all_rows), story_id)
         if (row.get("state") or {}).get("extra", {}).get(WAIT_KEY):  # computed now (ADR-0021)
             card["waiting"] = plan_gate(all_rows, story_id).as_dict()
@@ -1455,6 +1463,40 @@ def create_app(
             "stale": aa_rank.stale(),
         }
 
+    @app.get("/api/factories/{slug}/models/trial")
+    def get_models_trial(slug: str) -> dict[str, Any]:
+        """ADR-0066: the trial slot as it stands (model, share, budget, spend), or the model
+        that would be proposed when none runs."""
+        from loompa.llm import trial
+
+        return trial.status(hub.get(slug).ctx)
+
+    @app.put("/api/factories/{slug}/models/trial")
+    def put_models_trial(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Start the proposed trial (`start`), or change the running one's share and budget."""
+        from loompa.llm import trial
+
+        ctx = hub.get(slug).ctx
+        try:
+            trial.configure(
+                ctx,
+                start=bool(body.get("start")),
+                every=body.get("every"),
+                budget_usd=body.get("budget_usd"),
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return trial.status(ctx)
+
+    @app.delete("/api/factories/{slug}/models/trial")
+    def delete_models_trial(slug: str) -> dict[str, Any]:
+        """End the trial now (the founder's call): nothing more goes to its model."""
+        from loompa.llm import trial
+
+        ctx = hub.get(slug).ctx
+        trial.stop(ctx)
+        return trial.status(ctx)
+
     @app.post("/api/factories/{slug}/models/aa/refresh")
     async def refresh_models_aa(slug: str) -> dict[str, Any]:
         from loompa.llm import aa_rank
@@ -1842,6 +1884,22 @@ def board_column(row: dict[str, Any]) -> str:
     if parked_before_review(row):
         return Stage.AWAITING_FOUNDER.value
     return kanban_column(row["stage"])
+
+
+def _cost_forecast(
+    card: dict[str, Any], row: dict[str, Any], done: list[dict[str, Any]], cap: float
+) -> None:
+    """What the story should cost and where it would pause (finance/story_cap.py), from the
+    factory's deliveries: the card's cost turns amber past `cost_limit`, counted from where the
+    founder last let it go on."""
+    from loompa.finance.story_cap import CAP_BASE_KEY, predict
+
+    st = row.get("state") or {}
+    f = predict(done, str(st.get("kind") or ""), str(st.get("complexity") or ""), cap, row["id"])
+    base = float((st.get("extra") or {}).get(CAP_BASE_KEY) or 0.0)
+    card["cost_typical"] = f.typical
+    card["cost_limit"] = round(base + f.limit, 4) if f.limit > 0 else 0.0
+    card["cost_basis"] = {"stories": f.stories, "basis": f.basis}
 
 
 def _story_card(s: dict[str, Any]) -> dict[str, Any]:

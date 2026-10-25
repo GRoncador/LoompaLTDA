@@ -13,6 +13,8 @@ export interface Agent {
 }
 
 export interface StoryCard {
+  /** finance/story_cap.py: what stories like it cost, and where it pauses for the founder */
+  cost_typical?: number; cost_limit?: number; cost_basis?: { stories: number; basis: string };
   id: string;
   title: string;
   epic: string;
@@ -648,3 +650,11 @@ export interface DayUsage {
 }
 
 export type SettingsTab = "factory" | "providers" | "models" | "budget" | "benchmark";
+
+/** ADR-0066: the trial slot, running or the model that would be proposed. */
+export interface TrialStatus {
+  running: boolean;
+  cluster?: string; cluster_label?: string; model?: string; name?: string; reasoning_effort?: string;
+  every?: number; budget_usd?: number; started_at?: string; spent_usd?: number;
+  candidate?: { name: string; openrouter_id: string; effort: string; score: number; task_usd: number; task_low: number; task_high: number; cluster: string; cluster_label: string; unit: string } | null;
+}

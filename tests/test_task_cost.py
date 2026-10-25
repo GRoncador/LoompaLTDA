@@ -172,3 +172,22 @@ def test_the_router_gives_the_trial_one_story_in_n_and_never_a_complex_one(facto
     assert router.trial_for("architect", "tier2", "", picked[0]) is None  # another cluster
     router._trial_spent, router._trial_checked_at = 5.0, 10**12  # the budget is spent
     assert router.trial_for("worker", "tier2", "", picked[0]) is None
+
+
+def test_the_founder_starts_tunes_and_ends_the_trial_from_the_screen(factory, monkeypatch):  # noqa: F811
+    ctx = make_ctx(factory)
+    monkeypatch.setattr(
+        trial, "status", lambda c: {"running": False, "candidate": {
+            "cluster": "engineering", "openrouter_id": "acme/new", "name": "New", "effort": "high",
+        }} if c.config.models.trial is None else {"running": True}
+    )
+    trial.configure(ctx, start=True)
+    assert ctx.config.models.trial.model == "acme/new" and ctx.config.models.trial.every == 10
+    trial.configure(ctx, every=5, budget_usd=2.5)
+    assert ctx.config.models.trial.every == 5 and ctx.config.models.trial.budget_usd == 2.5
+    import pytest
+
+    with pytest.raises(ValueError):
+        trial.configure(ctx, every=1)
+    trial.stop(ctx)
+    assert ctx.config.models.trial is None

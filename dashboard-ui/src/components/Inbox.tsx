@@ -1,5 +1,5 @@
 import type { SettingsTab } from "../types";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Message } from "../types";
 import { api } from "../api";
 import { DesignScreens } from "./DesignScreens";
@@ -29,8 +29,21 @@ export default function Inbox(props: {
 }) {
   const { messages } = props;
   const [read, setRead] = useState(loadRead);
-  // an accordion: opening a note closes the one that was open
+  // an accordion: opening a note closes the one that was open; the note clicked stays where it
+  // was on screen (closing a longer note above it would otherwise pull it up)
   const [openId, setOpenId] = useState<string | null>(null);
+  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const expand = (id: string, open: boolean) => {
+    const el = document.getElementById(`note-${id}`);
+    anchor.current = open && el ? { id, top: el.getBoundingClientRect().top } : null;
+    setOpenId(open ? id : null);
+  };
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    anchor.current = null;
+    const el = a && document.getElementById(`note-${a.id}`);
+    if (a && el && listRef.current) listRef.current.scrollTop += el.getBoundingClientRect().top - a.top;
+  }, [openId]);
   const markRead = (id: string) => setRead((r) => {
     if (r.has(id)) return r;
     const next = new Set(r).add(id);
@@ -139,7 +152,7 @@ export default function Inbox(props: {
       </div>
       <div ref={listRef} className="scroll-thin flex-1 space-y-2 overflow-y-auto p-3">
         {paged.length === 0 && <p className="py-8 text-center text-sm text-slate-500">{onlyUnread && messages.length > 0 ? "Nenhuma nota não lida." : "Nada pendente. Aproveite o dia."}</p>}
-        {paged.map((m) => <MessageCard key={m.id} m={m} unread={isUnread(m)} expanded={openId === m.id} onExpand={(v) => setOpenId(v ? m.id : null)} onOpen={() => markRead(m.id)} onClose={() => setKept((k) => { const next = new Set(k); next.delete(m.id); return next; })} {...props} />)}
+        {paged.map((m) => <MessageCard key={m.id} m={m} unread={isUnread(m)} expanded={openId === m.id} onExpand={(v) => expand(m.id, v)} onOpen={() => markRead(m.id)} onClose={() => setKept((k) => { const next = new Set(k); next.delete(m.id); return next; })} {...props} />)}
       </div>
     </>
   );
@@ -282,29 +295,34 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
     } finally { setBusy(false); }
   };
   return (
-    <article className={`rounded-md border p-3 ${unread ? "border-transparent bg-raised" : "border-transparent bg-raised/50"}`}>
-      <div className="flex items-start gap-2">
-        {/* the dot stays while the note waits for a decision, read or not; bold is for unread */}
-        {(unread || awaiting(m)) && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand" title={awaiting(m) ? "Espera a sua decisão" : "Não lida"} />}
+    <article id={`note-${m.id}`} className={`rounded-md border p-3 ${unread ? "border-transparent bg-raised" : "border-transparent bg-raised/50"}`}>
+      {/* the whole header opens and closes the note (an accordion); only the story's link does
+          something else. Status marks sit at the right, after the date. */}
+      <div role="button" tabIndex={0} aria-expanded={open} aria-label={open ? "Fechar a nota" : "Abrir a nota"}
+        className="flex cursor-pointer select-none items-start gap-2" onClick={toggle}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } }}>
+        <Icon name="chevronRight" className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${open ? "rotate-90" : ""}`} />
         <span className={`chip ${k.cls} ${unread ? "" : "opacity-70"}`}>{k.label}</span>
         {/* the story's id: in the title when it reads there, else as a tag before it */}
         {m.story_id && !m.title.includes(m.story_id) && (
           <button type="button" className="chip shrink-0 bg-slate-800 font-mono text-brand hover:text-white" title={`Abrir ${m.story_id}`}
-            onClick={() => onOpenStory(m.story_id!)}>{m.story_id}</button>
+            onClick={(e) => { e.stopPropagation(); onOpenStory(m.story_id!); }}>{m.story_id}</button>
         )}
-        <button type="button" aria-expanded={open} aria-label={open ? "Fechar a nota" : "Abrir a nota"} onClick={toggle}
-          className="mt-0.5 shrink-0 text-slate-500 hover:text-slate-200">
-          <Icon name="chevronRight" className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
-        </button>
-        <button className={`flex-1 text-left text-sm leading-snug ${unread ? "font-bold text-slate-50" : "font-normal text-slate-400"}`} onClick={toggle} aria-expanded={open}>
+        <span className={`flex-1 text-left text-sm leading-snug ${unread ? "font-bold text-slate-50" : "font-normal text-slate-400"}`}>
           <StoryTitle title={m.title} sid={m.story_id} onOpenStory={onOpenStory} />
-        </button>
-        {m.status === "answered" && <span title="Respondida"><Icon name="check" className="mt-0.5 h-3.5 w-3.5 text-emerald-400" /></span>}
-        {m.status === "withdrawn" && <span title="Não vale mais"><Icon name="ban" className="mt-0.5 h-3.5 w-3.5 text-slate-500" /></span>}
+        </span>
         <time dateTime={m.created_at} className="shrink-0 whitespace-nowrap pt-0.5 text-[11px] text-slate-500" title="Data e hora em que chegou">{when(m.created_at)}</time>
+        <span className="flex w-4 shrink-0 justify-center pt-0.5">
+          {m.status === "answered" ? <span title="Respondida"><Icon name="check" className="h-3.5 w-3.5 text-emerald-400" /></span>
+            : m.status === "withdrawn" ? <span title="Não vale mais"><Icon name="ban" className="h-3.5 w-3.5 text-slate-500" /></span>
+            : (unread || awaiting(m)) ? <span className="mt-1 h-2 w-2 rounded-full bg-brand" title={awaiting(m) ? "Espera a sua decisão" : "Não lida"} />
+            : null}
+        </span>
       </div>
       {open && (
         <>
+          {/* a discreet line between the header and the open note */}
+          <div className="mt-2 border-t border-line/50" />
           <p className="mt-2 whitespace-pre-line text-sm text-slate-300">{m.context}</p>
           {m.sprint_id && (
             <p className="mt-1 text-xs text-slate-400">
