@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from loompa.agents.base import AgentResult, LoompaAgent
+from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
 
 if TYPE_CHECKING:
     from loompa.engine.state import StoryState
@@ -122,11 +122,7 @@ class StorytellerAgent(LoompaAgent):
                 else ""
             )
             + f"{self.grounding(4000)}\n\n"
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            + founder_notes_block(state)
             + (f"## Handoff from spec\n{state.handoff_from('spec', 'spec_review', 'docs_review')}\n\n")
             + (
                 "## Your previous document (the review judged it)\n"

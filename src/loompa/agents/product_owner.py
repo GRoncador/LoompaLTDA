@@ -15,7 +15,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from loompa.agents.base import AgentResult, LoompaAgent
+from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
 from loompa.agents.conversation import TurnResult, founder_text
 from loompa.backlog import (
     DEFAULT_PRIORITY,
@@ -1686,11 +1686,7 @@ class ProductOwnerAgent(LoompaAgent):
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## The card (the Product Owner's reading of the request)\n{state.description or state.title}\n\n"
             + request_block(state.extra)
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            + founder_notes_block(state)
             + delivered_brief(self.ctx.store, state.story_id)
             + cited_screens_brief(self.ctx.root, state.story_id, story_text(state))
             + f"## Spec under review\n{fit_sections(spec, 16000, SPEC_FOR_REVIEW)}\n\n"
@@ -1718,11 +1714,7 @@ class ProductOwnerAgent(LoompaAgent):
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## Acceptance criteria\n{numbered}\n\n"
             + request_block(state.extra)
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            + founder_notes_block(state)
             + "## Automatic checks\n"
             + ("\n".join(f"- {p}" for p in problems) or "- nothing measured against the plan")
             + f"\n\n## Plan under review\n{fit_sections(plan, 12000, PLAN_FOR_REVIEW)}\n\n## Tasks\n{tasks[:3000]}\n\n"
@@ -1753,11 +1745,7 @@ class ProductOwnerAgent(LoompaAgent):
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## Founder's request\n"
             f"{state.description or state.title}\n\n"
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            + founder_notes_block(state)
             + f"## Acceptance criteria\n{numbered}\n\n"
             + "## Failing tests (all written for this story)\n"
             + "\n".join(f"- {t}" for t in failing[:15])
@@ -1798,11 +1786,7 @@ class ProductOwnerAgent(LoompaAgent):
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## Founder's request\n"
             f"{state.description or state.title}\n\n"
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            + founder_notes_block(state)
             + f"## Acceptance criteria\n{numbered}\n\n"
             + "## What the Inspector failed, twice, and why\n"
             + "\n".join(f"- {c['text'][:300]}: {c['reason'][:600]}" for c in failed[:6])
@@ -1961,11 +1945,7 @@ class ProductOwnerAgent(LoompaAgent):
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## The card (the Product Owner's reading of the request)\n{state.description or state.title}\n\n"
             + request_block(state.extra)
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            + founder_notes_block(state)
             + "## Automatic checks\n"
             + ("\n".join(f"- {p}" for p in problems) or "- all sources verified")
             + f"\n\n## Report under review\n{text[:7000]}"
@@ -1999,11 +1979,7 @@ class ProductOwnerAgent(LoompaAgent):
                 if state.acceptance
                 else ""
             )
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            + founder_notes_block(state)
             + f"## Document written ({doc.get('path', '')})\n{content[:7000]}"
         )
         return await self._verdict(

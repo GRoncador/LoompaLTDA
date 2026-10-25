@@ -737,6 +737,7 @@ def costs(
     store = Store(f.paths.state_db)
     r = cost_report(store, f.config.factory.slug, days)
     from loompa.finance.house import MIN_TASKS, house_scores
+    from loompa.llm.task_cost import MIN_TASKS as TASKS_TO_RANK
 
     house = [h for h in house_scores(store, f.config.factory.slug, f.config, days) if h.tasks]
     store.close()
@@ -814,15 +815,19 @@ def costs(
         console.print("Experimento de esforço: nenhuma tarefa no período.")
     if house:
         ht = Table(
-            title=f"Nota da casa: o Worker com cada modelo (pesa na sugestão a partir de {MIN_TASKS} tarefas)"
+            title="Nota da casa: o Worker com cada modelo (o US$ por tarefa entregue ordena a "
+            f"sugestão a partir de {TASKS_TO_RANK} tarefas; amostra pequena abaixo de {MIN_TASKS})"
         )
-        for col in ("modelo", "tarefas", "concluídas", "US$/entregue", "min/tarefa", ""):
+        # the model id whole (it folds), the steps rounded: a step shared between models counts
+        # by its share of the calls, and "191.07135…" read as noise (SP-029, finding 151)
+        ht.add_column("modelo", overflow="fold", min_width=24)
+        for col in ("tarefas", "concluídas", "US$/entregue", "min/tarefa", ""):
             ht.add_column(col)
         for h in sorted(house, key=lambda h: -h.tasks):
             d = h.as_dict()
             ht.add_row(
                 h.model,
-                str(h.tasks),
+                str(round(h.tasks)),
                 f"{d['done_rate']:.0%}",
                 f"{d['cost_per_done']:.4f}" if d["cost_per_done"] is not None else "—",
                 f"{d['minutes_per_task']}",

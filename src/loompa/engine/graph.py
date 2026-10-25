@@ -2922,6 +2922,19 @@ OVERLAP_KEY = "overlap_waits"  # dependencies added only to wait for shared file
 SPEC_GAPS_KEY = "spec_gaps_accepted"  # what the founder accepted the spec goes on without
 
 
+def _readable(text: str, limit: int = 320) -> str:
+    """One gap for the founder, whole up to `limit` and else cut at a sentence end: 160
+    characters left SF-033's two gaps as "o spec remeteu o…" (SP-029, finding 149)."""
+    out = sanitize_for_founder(text, max_chars=10_000)
+    if len(out) <= limit:
+        return out
+    head = out[:limit]
+    end = max(head.rfind(". "), head.rfind("; "))
+    if end >= limit // 2:
+        return head[: end + 1]
+    return head[: limit - 1].rsplit(" ", 1)[0] + "…"
+
+
 def spec_gaps_message(
     ctx: EngineContext,
     state: StoryState,
@@ -2931,7 +2944,7 @@ def spec_gaps_message(
     """The spec still misses part of the request after its review rounds (finding 108). Parts the
     spec left for later are asked here too, one decision each (finding 141)."""
     state.extra["spec_gaps"] = missing[:8]
-    lines = "\n".join(f"• {sanitize_for_founder(m, max_chars=160)}" for m in missing[:5])
+    lines = "\n".join(f"• {_readable(m)}" for m in missing[:5])
     body = (
         "A especificação ainda não cobre uma parte do pedido, mesmo depois das revisões:\n"
         f"{lines}\n\nSe seguir assim, essa parte não será feita nesta entrega."
@@ -2961,7 +2974,7 @@ def deferred_message(
     """The founder decides what a part of the request the spec left out becomes (finding 82);
     with more than one part, each gets its own decision (finding 141)."""
     lines = "\n".join(
-        f"• {sanitize_for_founder(str(d.get('title') or ''), max_chars=160)}" for d in parts
+        f"• {_readable(str(d.get('title') or ''))}" for d in parts
     )
     body = (
         "Para caber em uma entrega, a especificação deixou de fora uma parte do que foi pedido:\n"

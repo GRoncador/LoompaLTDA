@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from loompa import sprint_report
-from loompa.agents.base import LoompaAgent
+from loompa.agents.base import LoompaAgent, founder_notes_block
 from loompa.agents.conversation import (
     MAX_REPLY_CHARS,
     Conversations,
@@ -228,11 +228,7 @@ class MasterAgent(LoompaAgent):
         user = (
             (f"## Previous classification error (fix this):\n{feedback}\n\n" if feedback else "")
             + f"# Story {state.story_id}: {state.title}\n\n{state.description or '(no description)'}\n\n"
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            + founder_notes_block(state)
             + f"{self.grounding(1500)}"
         )
         out = Classification()

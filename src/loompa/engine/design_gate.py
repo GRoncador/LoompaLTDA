@@ -129,6 +129,17 @@ def opens_area(ctx: EngineContext, state: StoryState, mode: str) -> bool:
     return True
 
 
+def _sprint_id(ctx: EngineContext) -> str:
+    """The running sprint's id ("" outside one or on a bare context)."""
+    try:
+        from loompa.sprints import SprintBoard
+
+        sprint = SprintBoard(ctx.store, ctx.slug).running()
+    except Exception:  # noqa: BLE001 - no store: the approval is not tied to a sprint
+        return ""
+    return sprint.id if sprint else ""
+
+
 def _progress(state: StoryState) -> dict[str, Any]:
     return state.extra.setdefault(DESIGN_KEY, {"mode": "light"})
 
@@ -326,12 +337,29 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     ensure_gitignore(ctx.root)
     d = _progress(state)
     if d.get("approved") and approved_manifest(ctx.root, state.story_id):
+        sprint, was = _sprint_id(ctx), d.get("approved_sprint")
+        n = int(d["approved"])
+        if (
+            sprint
+            and was
+            and was != sprint
+            and DesignPaths.of(ctx.root).round(state.story_id, n).is_dir()
+        ):
+            # approved in an earlier sprint: the founder may have corrected the product since
+            # (SF-033, SP-029: the screens of three destinies outlived "two outcomes, not
+            # three" and were drawn on again; finding 147). One click to confirm, no redraw.
+            d["round"], d["reconfirm"] = n, True
+            d.pop("approved")
+            ctx.emit("design.reconfirm", story_id=state.story_id, round=n, approved_in=was)
+            return goto(state, "design_review")
+        d["approved_sprint"] = was or sprint  # an approval from before this record: kept
         # screens the founder approved stay approved when the spec is written again (records to
         # spec, a compliance round): tamagotchi SF-008 (14/10) asked for the same screens twice
         ctx.emit("design.kept", story_id=state.story_id, round=d["approved"])
         return goto(state, state.next_phase("design_review") or "plan")
     if (source := _inherit_approved(ctx, state)) is not None:
         d["approved"] = d.get("approved") or 1
+        d["approved_sprint"] = _sprint_id(ctx)
         ctx.emit("design.kept", story_id=state.story_id, round=d["approved"], inherited=source)
         state.note(
             f"As telas aprovadas na {source} são o contrato desta história; o que elas deixaram "
@@ -653,6 +681,12 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
         f"Desenhei {drawn} tela(s) para esta história, no computador e no celular. "
         "Aprovadas, elas viram o contrato: o código é feito e conferido contra elas."
     ]
+    if d.get("reconfirm"):
+        parts = [
+            f"Estas {drawn} tela(s) foram aprovadas num sprint anterior. Se o pedido mudou "
+            "depois disso, peça ajustes; se ainda valem, aprove e sigo com elas, sem desenhar "
+            "de novo."
+        ]
     if d.get("budget_spent"):
         parts.append(
             "O limite de imagens desta história acabou, então as telas não trazem imagens novas; "
@@ -781,6 +815,8 @@ def apply_design_answer(
             state.note(f"Ao aprovar as telas: {text}")
             _align_later(state, text)
         d["approved"] = n
+        d["approved_sprint"] = _sprint_id(ctx)
+        d.pop("reconfirm", None)
         ctx.emit("design.approved", story_id=state.story_id, round=n, alternative=alt)
         _judged_round(ctx, state, True)
         goto(state, state.next_phase("design_review") or "plan")
@@ -802,6 +838,7 @@ def apply_design_answer(
     )
     d["round"] = n + 1
     d["tries"] = 0
+    d.pop("reconfirm", None)
     d["redo_pieces"] = True  # the adjustment may be about a picture: the listed ones are redone
     goto(state, "design")
 

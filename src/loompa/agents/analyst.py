@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from loompa.aci.tools import ToolResult
-from loompa.agents.base import AgentResult, LoompaAgent
+from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
 from loompa.agents.revision import Revision
 from loompa.agents.toolbox import EXPLORE_TOOLS, MEMORY_TOOL, READ_TOOLS, normalize_url
 from loompa.comms import backstage_remarks, drop_backstage
@@ -470,11 +470,7 @@ class AnalystAgent(LoompaAgent):
         """What changes between rounds: the founder's notes, the review, the previous report."""
         feedback = state.handoff_from("research_review")
         return (
-            (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            founder_notes_block(state)
             + (f"## Review feedback (fix these first)\n{feedback}\n\n" if feedback else "")
             + (
                 "## Previous report (keep what is sound, fix what was flagged)\n"

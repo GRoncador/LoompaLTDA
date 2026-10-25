@@ -50,13 +50,9 @@ Answer with the whole JSON object again, in the same schema as before."""
 def founder_guidance(state: Any) -> str:
     """The founder's notes as every brief carries them: they change between rounds, so they go
     after what stays the same, and into a correction."""
-    if not state.founder_notes:
-        return ""
-    return (
-        "## Guidance from the founder (follow it)\n"
-        + "\n".join(f"- {n}" for n in state.founder_notes)
-        + "\n\n"
-    )
+    from loompa.agents.base import founder_notes_block
+
+    return founder_notes_block(state, "## Guidance from the founder (follow it)")
 
 
 @dataclass

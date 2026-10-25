@@ -831,14 +831,32 @@ OUTLINE_SUFFIXES = (
 )
 
 
+# Notes pile up over sprints: SF-033 (SP-029) kept "three destinies" from an old approval next to
+# the founder's later "two outcomes, not three", and the spec followed the older one (finding 150)
+NOTES_ORDER = (
+    "(oldest first; when two notes disagree, the later one is the founder's correction and wins, "
+    "and so does it over the card's description and any earlier approval)"
+)
+
+
+def notes_lines(state: StoryState) -> str:
+    return "\n".join(f"{i}. {n}" for i, n in enumerate(state.founder_notes, 1))
+
+
+def founder_notes_block(state: StoryState, heading: str = "## Founder's notes") -> str:
+    """The founder's notes, numbered in the order given, with the rule that the later one wins."""
+    if not state.founder_notes:
+        return ""
+    return f"{heading} {NOTES_ORDER}\n{notes_lines(state)}\n\n"
+
+
 def founder_guidance(state: StoryState, heading: str = "##") -> str:
     """The founder's answers so far, for a reviewer that judges against the spec: an answer can
     withdraw a criterion the spec still states (`contas` S-030's retry kept failing on one)."""
     if not state.founder_notes:
         return ""
-    lines = "\n".join(f"- {n}" for n in state.founder_notes)
-    return (
-        f"{heading} Guidance from the founder (overrides the spec where they disagree)\n{lines}\n\n"
+    return founder_notes_block(
+        state, f"{heading} Guidance from the founder (overrides the spec where they disagree)"
     )
 
 

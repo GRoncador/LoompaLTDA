@@ -201,6 +201,9 @@ def design_route(worktree: Path, route: str) -> bool:
     )
 
 
+LARGE_CHANGES = 3  # differences the vision model named on a story's own screen: blocks anyway
+
+
 async def check_design(
     root: Path,
     worktree: Path,
@@ -313,7 +316,12 @@ async def check_design(
             elif seen["deviation"] or seen["workaround"]:
                 why = "; ".join(seen["changes"]) or "differs from the approved screen"
                 kind = "bends layout or data to pass a check" if seen["workaround"] else "deviates"
-                if blocks:
+                # a screen drawn for this story and built far from it is not a nuance to trust
+                # the model on: SF-033 (SP-029, finding 148) hid nothing it was asked to, kept
+                # the bars, shrank the art to a corner, and passed as CONCERNS
+                # (the pixel share is no measure of it: fonts and rendering move pixels too)
+                large = len(seen["changes"]) >= LARGE_CHANGES
+                if blocks or (large and not data.get("inherited_from")):
                     out.problems.append(f"{where} {kind}: {why}")
                 else:
                     # a finding for the founder until they trust the model (`vision_blocks`)

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from loompa.agents.base import AgentResult, LoompaAgent
+from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
 from loompa.spec_rules import FACT_RULE, REGRESSION_RULE
 from loompa.speckit import story_dir
 from loompa.speckit.artifacts import fit_sections
@@ -74,11 +74,7 @@ class ComplianceAgent(LoompaAgent):
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## Founder's request\n"
             f"{state.description or state.title}\n\n"
-            + (
-                "## Founder's notes\n" + "\n".join(f"- {n}" for n in state.founder_notes) + "\n\n"
-                if state.founder_notes
-                else ""
-            )
+            + founder_notes_block(state)
             + f"## Spec under review\n{fit_sections(spec, 16000, ())}\n\n"
             + f"{self.grounding(3000)}\n\n{precedents}"
         )

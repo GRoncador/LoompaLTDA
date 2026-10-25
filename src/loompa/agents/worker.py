@@ -29,6 +29,7 @@ from loompa.agents.base import (
     AgentResult,
     LoompaAgent,
     founder_guidance,
+    founder_notes_block,
     lifted,
     repo_outline,
     routing_complexity,
@@ -1286,11 +1287,7 @@ class WorkerAgent(LoompaAgent):
                 + "\n"
             )
         notes = (
-            (
-                "\n## Guidance from the founder (follow it)\n"
-                + "\n".join(f"- {n}" for n in state.founder_notes)
-                + "\n"
-            )
+("\n" + founder_notes_block(state, "## Guidance from the founder (follow it)"))
             if state.founder_notes
             else ""
         )
