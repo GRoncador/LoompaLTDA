@@ -167,8 +167,12 @@ def review(ctx: Any, result: dict[str, Any] | None = None) -> bool:
     if t is None:
         return False
     spent = ctx.store.model_cost_since(ctx.slug, t.model, t.started_at)
-    if result is None:
-        result = aa_rank.suggest(ctx.config, hub=True)
+    if result is None or not result.get("fresh"):
+        # the trial looks at today's numbers, without moving the weekly snapshot the ranking reads
+        result = aa_rank.suggest(
+            ctx.config, hub=True, unit_stats=task_cost.hub_stats(fresh=True, save=False)
+        )
+        result["fresh"] = True
     pick = next(
         (
             x

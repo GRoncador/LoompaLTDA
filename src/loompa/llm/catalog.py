@@ -583,10 +583,14 @@ CLUSTER_SCORES: dict[str, Callable[[CatalogModel], float | None]] = {
 }
 
 
-def _model_summary(m: CatalogModel, score: float | None) -> dict[str, Any]:
-    """One model as the dashboard reads it: the three benchmarks, the price, and the score and
-    cost-benefit of every cluster, so a filter can change which number is shown without another
-    round trip. Every number is rounded here — a raw mean reaches the screen as 63.800000000000004."""
+def _model_summary(
+    m: CatalogModel, score: float | None, aa: dict[str, dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """One model as the dashboard reads it: the price, and the score and cost-benefit of every
+    cluster, so a filter can change which number is shown without another round trip. With the
+    benchmark's numbers for it (`aa`, profile -> row of `aa_rank.suggest()["table"]`), those are
+    the score, the cost per unit and the value of each cluster: the ranking's own. Every number
+    is rounded here — a raw mean reaches the screen as 63.800000000000004."""
     cost = round(m.blended or 0.0, 2)
     s = (
         round(score, 1)
@@ -612,7 +616,59 @@ def _model_summary(m: CatalogModel, score: float | None) -> dict[str, Any]:
         "cost_benefit": _cost_benefit(s, cost),
         "scores": scores,
         "cost_benefits": {c: _cost_benefit(v, cost) for c, v in scores.items()},
+        **(_aa_numbers(aa) if aa is not None else {"ranked": False}),
     }
+
+
+def _aa_numbers(aa: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The benchmark's numbers for one model in every cluster (ADR-0066), replacing the
+    catalogue's indices: the score that ranks, US$ per unit with its range, and the value."""
+    return {
+        "ranked": True,
+        "scores": {c: r["score"] for c, r in aa.items()},
+        "scores_aa": {c: r["score_aa"] for c, r in aa.items()},
+        "cost_benefits": {c: r["task_value"] for c, r in aa.items()},
+        "task": {
+            c: {k: r[k] for k in ("task_usd", "task_low", "task_high", "task_basis", "unit")}
+            for c, r in aa.items()
+        },
+        "effort": next(iter(aa.values()))["effort"] if aa else "",
+    }
+
+
+def _aa_clusters(
+    aa: dict[str, Any],
+    by_id: dict[str, CatalogModel],
+    policy: Policy,
+    today: date,
+    composite: bool,
+) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """Each cluster's tiers as the benchmark ranks them, keeping what this catalogue can serve
+    (tools, context, not expiring, reasoning that can be limited), one per maker (a fallback is
+    not the same outage), `policy.picks` each."""
+    table = aa.get("table") or {}
+    out: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for prof in aa.get("profiles") or []:
+        name = prof["profile"]
+        if (name == GENERAL_CLUSTER) == composite:
+            continue
+        out[name] = {}
+        for tier in ("tier1", "tier2", "tier3"):
+            rows, vendors = [], set()
+            for pick in prof[tier]:
+                m = by_id.get(pick.get("openrouter_id") or "")
+                if m is None or not m.tools or unavailable_reason(m, policy, today):
+                    continue
+                if m.vendor in vendors:
+                    continue
+                vendors.add(m.vendor)
+                row = _model_summary(m, pick["score"], table.get(m.id))
+                row["effort"] = pick.get("effort") or ""
+                rows.append(row)
+                if len(rows) >= policy.picks:
+                    break
+            out[name][tier] = rows
+    return out
 
 
 def rank_cluster(
@@ -667,14 +723,20 @@ def build_proposal(
     policy: Policy,
     today: date,
     house: Mapping[str, dict[str, Any]] | None = None,
+    aa: dict[str, Any] | None = None,
 ) -> Proposal:
-    """`house`: the Worker's record per model id (plan 9.5), shown on every row; information
-    only, it never changes the order (Founder, 20/10)."""
+    """`house`: the Worker's record per model id (plan 9.5), shown on every row. `aa`: the
+    benchmark's ranking (`aa_rank.suggest`, ADR-0066); given, the proposal is that ranking, the
+    same the lightbulb and the Benchmark tab show, filtered by what this catalogue can serve
+    (tools, context, not expiring, reasoning that can be limited). Without it (no Artificial
+    Analysis data yet) the catalogue's own indices rank, as before."""
     house = house or {}
     # three clusters: composite scores per cluster; one cluster: the intelligence index alone
     composite = config.models.clusters_enabled
     ranking = rank(models, policy, today, composite=composite)
     by_id = {m.id: m for m in models}
+    table = (aa or {}).get("table") or {}
+    aa_clusters = _aa_clusters(aa, by_id, policy, today, composite) if aa else None
     configured = {
         c.model for cands in config.models.tiers.values() for c in cands if c.provider == PROVIDER
     }
@@ -682,6 +744,11 @@ def build_proposal(
         raise CatalogError("esta fábrica não usa a OpenRouter em nenhum tier")
 
     picked = {"tier1": list(ranking.tier1), "tier2": list(ranking.tier2)}
+    if aa_clusters:
+        # the legacy lists: tier 1 from strategy, tier 2 from engineering (or the single cluster)
+        one = GENERAL_CLUSTER if not composite else None
+        for tier, cluster in (("tier1", one or "strategy"), ("tier2", one or "engineering")):
+            picked[tier] = [by_id[r["id"]] for r in aa_clusters.get(cluster, {}).get(tier, [])]
     tiers: dict[str, list[ModelCandidate]] = {}
     summary: dict[str, list[dict[str, Any]]] = {}
     for tier, current in config.models.tiers.items():
@@ -714,6 +781,7 @@ def build_proposal(
                 (m.score_tier1() if tier == "tier1" else m.score_tier2())
                 if composite
                 else m.score_general(),
+                table.get(m.id),
             )
             for m in picked[tier]
         ]
@@ -748,7 +816,7 @@ def build_proposal(
         for mid, price in pricing.items()
         if not _same_price(config.pricing.get(mid), Price(**price))
     ]
-    clusters = {
+    clusters = aa_clusters or {
         name: rank_cluster(ranking.eligible, free_eligible, score_fn, policy)
         for name, score_fn in CLUSTER_SCORES.items()
         if composite or name == GENERAL_CLUSTER
@@ -757,7 +825,7 @@ def build_proposal(
     # a model the filters rejected, so each row carries why it is not in the ranking.
     all_models = []
     for m in sorted(models, key=lambda m: (-(m.rating(composite) or -1.0), m.id)):
-        row = _model_summary(m, m.rating(composite))
+        row = _model_summary(m, m.rating(composite), table.get(m.id))
         reason = exclusion_reason(m, policy, today, composite=composite)
         row["eligible"] = reason is None
         row["excluded"] = REASONS.get(reason, reason) if reason else ""
@@ -820,11 +888,17 @@ def apply_proposal(config: LoompaConfig, proposal: Proposal) -> bool:
         for cluster_name, tier_map in proposal.clusters.items():
             matrix[cluster_name] = {}
             for t_name, cands_list in tier_map.items():
-                ids = [
-                    m["id"] if isinstance(m, dict) else getattr(m, "id", str(m)) for m in cands_list
-                ]
+                rows = [m if isinstance(m, dict) else {"id": getattr(m, "id", str(m))} for m in cands_list]
+                # the effort the ranking rated it at goes with it, fixed (as the lightbulb's "usar")
                 matrix[cluster_name][t_name] = [
-                    ModelCandidate(provider=PROVIDER, model=i, route=routes.get(i, "")) for i in ids
+                    ModelCandidate(
+                        provider=PROVIDER,
+                        model=r["id"],
+                        route=routes.get(r["id"], ""),
+                        reasoning_effort=r.get("effort") or "",
+                        **({"effort_mode": "fixed"} if r.get("effort") else {}),
+                    )
+                    for r in rows
                 ]
         config.models.matrix = matrix
     for model_id, price in proposal.pricing.items():

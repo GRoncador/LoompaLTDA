@@ -130,7 +130,6 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
 }) {
   const [sug, setSug] = useState<ImageSuggestion | null>(null);
   const [open, setOpen] = useState<ImageSlot | null>(null);
-  const [adding, setAdding] = useState<Record<ImageSlot, string>>({ draft: "", final: "" });
   useEffect(() => { api.imageSuggest(slug).then(setSug).catch(() => {}); }, [slug]);
   const known = useMemo(() => {
     const m: Record<string, ImagePick> = {};
@@ -148,65 +147,45 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
     const rest = slots[slot].filter((m) => m !== clean);
     write(slot, first ? [clean, ...rest] : [...rest, clean]);
   };
+  const slotLabel = IMAGE_SLOTS.find((x) => x.key === open);
   return (
     <div className="space-y-2.5 rounded-lg border border-line/60 bg-raised p-2.5 text-xs">
       <div className="space-y-1 border-b border-line/40 pb-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
-          <Icon name="image" className="h-4 w-4" />Imagem
+          <Icon name="image" className="h-3.5 w-3.5 text-slate-300" />Imagem
         </div>
-        <div className="text-[10px] text-slate-400">Loompas: Designer</div>
-        <div className="text-[10px] text-slate-500">Modelos de imagem da OpenRouter, cobrados por imagem e ranqueados pelo ELO da arena de imagens. Ficam fora do cluster geral: um bom modelo de texto não desenha, e vice-versa.</div>
+        <div className="text-[10px] text-slate-400">Loompas: Designer, UX, Inspector</div>
+        <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[10px]">
+          <Tip text="Modelos de imagem são cobrados por imagem e ranqueados pelo ELO da arena de imagens da Artificial Analysis; os de leitura, pela bancada de visão da fábrica."><span className="font-sans text-slate-500">Nota:</span></Tip>
+          <span className="rounded border border-line px-1 font-mono text-[9px] text-slate-300">ELO arena de imagens</span>
+          <span className="rounded border border-line px-1 font-mono text-[9px] text-slate-300">bancada de visão</span>
+        </div>
       </div>
       {IMAGE_SLOTS.map((slot) => {
         const list = slots[slot.key];
-        const picks = sug?.[slot.key] ?? [];
         return (
-          <div key={slot.key} className="space-y-1.5 rounded-md border border-line/60 bg-raised-hover p-2">
-            <div className="flex items-center justify-between">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span className={`rounded border px-1.5 text-[10px] font-semibold ${slot.badgeColor}`}>{slot.label}</span>
-                <span className="truncate text-[10px] text-slate-400">{slot.sublabel}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button type="button" className="btn-ghost px-1 py-0 text-[11px]" title={`Sugestões para a vaga ${slot.label.toLowerCase()} (${slot.rankedBy})`}
-                  onClick={() => setOpen(open === slot.key ? null : slot.key)}><Icon name="lightbulb" className="h-3.5 w-3.5" /></button>
-                <span className="font-mono text-[9px] text-slate-500">{list.length}/{MAX_MODELS_PER_SLOT}</span>
-              </div>
-            </div>
-            {list.length === 0 && <div className="py-1 text-center text-[10px] italic text-slate-500">Nenhum modelo: o Designer fica sem desenhar.</div>}
+          <SlotBox key={slot.key} label={slot.label} sublabel={slot.sublabel} badge={slot.badgeColor} count={list.length}
+            onSuggest={() => setOpen(slot.key)} onAdd={() => setOpen(slot.key)}
+            empty="Nenhum modelo: o Designer fica sem desenhar.">
             {list.map((id, i) => {
               const info = known[id];
+              const over = slot.key === "final" && !!info && info.price > ceiling;
               return (
-                <div key={id} className="flex min-w-0 items-center gap-1.5 rounded border border-line/60 bg-panel p-1.5">
-                  <span className="w-3 flex-shrink-0 font-mono text-[10px] text-slate-500">{i + 1}</span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-cyan-300" title={id}>{info?.name ?? id}</span>
-                  {info && <span className="flex-shrink-0 font-mono text-[10px] text-slate-400">US$ {info.price.toFixed(3)} · ELO {Math.round(info.elo)}</span>}
-                  {slot.key === "final" && info && info.price > ceiling && (
-                    <span className="flex-shrink-0 rounded border border-amber-800 bg-amber-950/80 px-1 text-[10px] text-amber-300">acima do teto</span>
+                <SlotRow key={id} index={i} name={info?.name ?? id} title={id} onOpen={() => setOpen(slot.key)}
+                  first={i === 0} last={i === list.length - 1}
+                  onUp={() => move(slot.key, i, -1)} onDown={() => move(slot.key, i, 1)} onRemove={() => write(slot.key, list.filter((m) => m !== id))}>
+                  {info && (
+                    <>
+                      <MetricBadge strong={slot.key === "final"} tip="Nota na arena de geração de imagens (ELO)">ELO {Math.round(info.elo)}</MetricBadge>
+                      <MetricBadge strong={slot.key === "draft"} value tip="ELO por dólar de uma imagem">{info.price > 0 ? `${Math.round(info.elo / info.price)} ELO/$` : "grátis"}</MetricBadge>
+                      <span className="font-mono text-slate-300">US$ {info.price.toFixed(3)}/imagem</span>
+                      {over && <OverCeiling text={`Acima do teto da vaga final: US$ ${ceiling.toFixed(2)} por imagem`} />}
+                    </>
                   )}
-                  <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={i === 0} title="Subir (prioridade maior)" onClick={() => move(slot.key, i, -1)}>↑</button>
-                  <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={i === list.length - 1} title="Descer (usado como reserva)" onClick={() => move(slot.key, i, 1)}>↓</button>
-                  <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-rose-400 hover:text-rose-200" title="Remover" onClick={() => write(slot.key, list.filter((m) => m !== id))}><Icon name="x" className="h-3 w-3" /></button>
-                </div>
+                </SlotRow>
               );
             })}
-            {list.length < MAX_MODELS_PER_SLOT && (
-              <div className="flex gap-1">
-                <input className="min-w-0 flex-1 rounded border border-line bg-ink px-1.5 py-0.5 font-mono text-[11px] text-slate-200"
-                  placeholder="id na OpenRouter, ex.: black-forest-labs/…" list="image-models" value={adding[slot.key]}
-                  onChange={(e) => setAdding({ ...adding, [slot.key]: e.target.value })}
-                  onKeyDown={(e) => { if (e.key === "Enter") { add(slot.key, adding[slot.key]); setAdding({ ...adding, [slot.key]: "" }); } }} />
-                <button type="button" className="btn-ghost px-1.5 py-0 text-[10px] text-brand" onClick={() => { add(slot.key, adding[slot.key]); setAdding({ ...adding, [slot.key]: "" }); }}>+ modelo</button>
-              </div>
-            )}
-            {open === slot.key && (
-              <div className="space-y-1 rounded border border-brand/40 bg-panel p-1.5">
-                <div className="text-[10px] text-slate-400">Sugestão · {slot.rankedBy}{slot.key === "final" ? ` (US$ ${ceiling.toFixed(2)})` : ""}</div>
-                {sug?.note && <p className="text-[10px] text-amber-300">{sug.note}</p>}
-                <ImagePicksTable picks={picks.slice(0, 5)} sortBy={slot.key === "final" ? "elo" : "value"} onUse={(p) => { add(slot.key, p.id, true); setOpen(null); }} />
-              </div>
-            )}
-          </div>
+          </SlotBox>
         );
       })}
       <VisionSlot slug={slug} vision={vision} setVision={setVision} />
@@ -214,7 +193,107 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
         Teto por imagem na vaga final (US$)
         <input type="number" min={0} step={0.01} className="w-20 rounded border border-line bg-ink px-1 py-0 text-[11px] text-slate-200" value={ceiling} onChange={(e) => setCeiling(Number(e.target.value))} />
       </label>
-      <datalist id="image-models">{Object.values(known).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</datalist>
+      {open && slotLabel && (
+        <SlotPopup title={`Imagem · ${slotLabel.label}`} note={`Ordenados por ${slotLabel.rankedBy}${open === "final" ? ` (teto US$ ${ceiling.toFixed(2)} por imagem)` : ""}.`}
+          warn={sug?.note} onClose={() => setOpen(null)}
+          onAddId={(id) => { add(open, id); setOpen(null); }} placeholder="id na OpenRouter, ex.: black-forest-labs/…">
+          <ImagePicksTable picks={(sug?.[open] ?? []).slice(0, 10)} sortBy={open === "final" ? "elo" : "value"} onUse={(p) => { add(open, p.id, true); setOpen(null); }} />
+        </SlotPopup>
+      )}
+    </div>
+  );
+}
+
+/** One slot of a cluster card (tier, image slot or reading slot): the same frame everywhere. */
+function SlotBox({ label, sublabel, badge, count, onSuggest, onAdd, empty, children }: {
+  label: string; sublabel: string; badge: string; count: number;
+  onSuggest?: () => void; onAdd?: () => void; empty: ReactNode; children: ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5 rounded-md border border-line/60 bg-raised-hover p-2">
+      <div className="flex items-center justify-between">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className={`rounded border px-1.5 text-[10px] font-semibold ${badge}`}>{label}</span>
+          <span className="truncate text-[10px] text-slate-400">{sublabel}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {onSuggest && (
+            <button type="button" className="btn-ghost px-1 py-0 text-[11px]" title="Sugestões para esta vaga" onClick={onSuggest}><Icon name="lightbulb" className="h-3.5 w-3.5" /></button>
+          )}
+          <span className="font-mono text-[9px] text-slate-500">{count}/{MAX_MODELS_PER_SLOT}</span>
+          {onAdd && count < MAX_MODELS_PER_SLOT && (
+            <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-brand hover:text-white" onClick={onAdd}>+</button>
+          )}
+        </div>
+      </div>
+      {count === 0 ? <div className="py-1 text-center text-[10px] italic text-slate-500">{empty}</div> : <div className="space-y-1.5">{children}</div>}
+    </div>
+  );
+}
+
+/** One model in a slot: number, the OpenRouter mark, the name (opens the suggestions), the moves;
+ *  its numbers below, as badges, like the text clusters' rows. */
+function SlotRow({ index, name, title, first, last, onOpen, onUp, onDown, onRemove, children }: {
+  index: number; name: string; title: string; first: boolean; last: boolean;
+  onOpen: () => void; onUp: () => void; onDown: () => void; onRemove: () => void; children?: ReactNode;
+}) {
+  return (
+    <div className="space-y-1 rounded border border-line/60 bg-panel p-1.5">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="w-3 flex-shrink-0 font-mono text-[10px] text-slate-500">{index + 1}</span>
+        <span className="flex-shrink-0 rounded border border-line bg-ink px-1 py-0.5"><ProviderBadge provider="openrouter" nameless className="h-3.5 w-3.5" /></span>
+        <button type="button" title={title} onClick={onOpen}
+          className="flex min-w-0 flex-1 items-center justify-between rounded border border-line bg-ink px-1.5 py-0.5 text-left text-[11px] text-slate-200 transition-colors hover:border-brand/70">
+          <span className="truncate font-mono font-medium text-cyan-300">{name}</span>
+          <span className="ml-1 flex-shrink-0 text-[9px] text-slate-400">▾</span>
+        </button>
+        <div className="flex flex-shrink-0 items-center gap-0.5">
+          <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={first} title="Subir (prioridade maior)" onClick={onUp}>↑</button>
+          <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={last} title="Descer (usado como reserva)" onClick={onDown}>↓</button>
+          <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-rose-400 hover:text-rose-200" title="Remover" onClick={onRemove}><Icon name="x" className="h-3 w-3" /></button>
+        </div>
+      </div>
+      {children && <div className="ml-4 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">{children}</div>}
+    </div>
+  );
+}
+
+/** A slot's number, in the box the text clusters use: amber for the score that orders the slot,
+ *  cyan for points per dollar. */
+function MetricBadge({ children, tip, value, strong }: { children: ReactNode; tip: string; value?: boolean; strong?: boolean }) {
+  return (
+    <Tip text={tip + (strong ? " (ordena esta vaga)" : "")}>
+      <span className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${value ? "border-cyan-800/60 bg-cyan-950/70 text-cyan-300" : "border-amber-800/60 bg-amber-950/60 text-amber-300"} ${strong ? "" : "opacity-70"}`}>{children}</span>
+    </Tip>
+  );
+}
+
+function OverCeiling({ text }: { text: string }) {
+  return <span className="rounded border border-amber-800 bg-amber-950/80 px-1 font-semibold text-amber-300" title={text}>acima do teto</span>;
+}
+
+/** The suggestions of a slot, in the same window as the text clusters' lightbulb; a model the list
+ *  does not have goes in by its OpenRouter id. */
+function SlotPopup({ title, note, warn, onClose, onAddId, placeholder, children }: {
+  title: string; note: string; warn?: string | null; onClose: () => void; onAddId: (id: string) => void; placeholder: string; children: ReactNode;
+}) {
+  const [id, setId] = useState("");
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="w-full max-w-4xl space-y-2 rounded-lg border border-line bg-panel p-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-1.5 font-semibold text-slate-100"><Icon name="lightbulb" className="h-3.5 w-3.5" /> {title}</div>
+          <button className="btn-ghost px-2 py-0 text-xs" onClick={onClose}><Icon name="x" className="h-3 w-3" /></button>
+        </div>
+        <p className="text-[11px] text-slate-400">{note} A escolha é sua; “usar” põe o modelo como 1º desta vaga.</p>
+        {warn && <p className="text-[11px] text-amber-300">{warn}</p>}
+        {children}
+        <div className="flex gap-1 border-t border-line/60 pt-2">
+          <input className="min-w-0 flex-1 rounded border border-line bg-ink px-1.5 py-0.5 font-mono text-[11px] text-slate-200" placeholder={placeholder}
+            value={id} onChange={(e) => setId(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && id.trim()) onAddId(id.trim()); }} />
+          <button type="button" className="btn-ghost px-1.5 py-0 text-[10px] text-brand" disabled={!id.trim()} onClick={() => onAddId(id.trim())}>+ por id</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -225,7 +304,6 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
 function VisionSlot({ slug, vision, setVision }: { slug: string; vision: Candidate[]; setVision: (v: Candidate[]) => void }) {
   const [sug, setSug] = useState<VisionSuggestion | null>(null);
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState("");
   useEffect(() => { api.visionSuggest(slug).then(setSug).catch(() => {}); }, [slug]);
   const known = useMemo(() => Object.fromEntries((sug?.picks ?? []).map((p) => [p.openrouter_id, p])), [sug]);
   const write = (list: Candidate[]) => setVision(list.slice(0, MAX_MODELS_PER_SLOT));
@@ -238,48 +316,29 @@ function VisionSlot({ slug, vision, setVision }: { slug: string; vision: Candida
   };
   const move = (i: number, d: number) => { const l = [...vision]; const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; write(l); };
   return (
-    <div className="space-y-1.5 rounded-md border border-line/60 bg-raised-hover p-2">
-      <div className="flex items-center justify-between">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 text-[10px] font-semibold text-emerald-300">Leitura</span>
-          <span className="truncate text-[10px] text-slate-400">Olhar telas e imagens · UX, Inspector e Designer</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button type="button" className="btn-ghost px-1 py-0 text-[11px]" title="Sugestões para a vaga de leitura de imagem" onClick={() => setOpen(!open)}><Icon name="lightbulb" className="h-3.5 w-3.5" /></button>
-          <span className="font-mono text-[9px] text-slate-500">{vision.length}/{MAX_MODELS_PER_SLOT}</span>
-        </div>
-      </div>
-      {vision.length === 0 && <div className="rounded border border-amber-800/60 bg-amber-950/30 px-1.5 py-1 text-[10px] text-amber-300">A fábrica está sem visão: o UX não olha as próprias telas e ninguém compara a página construída com a aprovada por imagem. A conferência em código continua.</div>}
-      {vision.map((c, i) => {
-        const info = known[c.model];
-        return (
-          <div key={`${c.provider}/${c.model}`} className="flex min-w-0 items-center gap-1.5 rounded border border-line/60 bg-panel p-1.5">
-            <span className="w-3 flex-shrink-0 font-mono text-[10px] text-slate-500">{i + 1}</span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-emerald-300" title={`${c.provider}/${c.model}`}>{info?.name ?? c.model}</span>
-            {info?.bench && <span className="flex-shrink-0 font-mono text-[10px] text-slate-400">acertou {info.bench.correct}/{info.bench.cases}</span>}
-            <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={i === 0} title="Subir" onClick={() => move(i, -1)}>↑</button>
-            <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={i === vision.length - 1} title="Descer (reserva)" onClick={() => move(i, 1)}>↓</button>
-            <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-rose-400 hover:text-rose-200" title="Remover" onClick={() => write(vision.filter((_, j) => j !== i))}><Icon name="x" className="h-3 w-3" /></button>
-          </div>
-        );
-      })}
-      {vision.length < MAX_MODELS_PER_SLOT && (
-        <div className="flex gap-1">
-          <input className="min-w-0 flex-1 rounded border border-line bg-ink px-1.5 py-0.5 font-mono text-[11px] text-slate-200" placeholder="id na OpenRouter, ex.: google/gemini-…" list="vision-models"
-            value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { add(adding); setAdding(""); } }} />
-          <button type="button" className="btn-ghost px-1.5 py-0 text-[10px] text-brand" onClick={() => { add(adding); setAdding(""); }}>+ modelo</button>
-        </div>
-      )}
+    <>
+      <SlotBox label="Leitura" sublabel="Olhar telas e imagens · UX, Inspector e Designer" badge="text-emerald-300 border-emerald-800/60 bg-emerald-950/40"
+        count={vision.length} onSuggest={() => setOpen(true)} onAdd={() => setOpen(true)}
+        empty={<span className="not-italic text-amber-300">A fábrica está sem visão: o UX não olha as próprias telas e ninguém compara a página construída com a aprovada por imagem. A conferência em código continua.</span>}>
+        {vision.map((c, i) => {
+          const info = known[c.model];
+          return (
+            <SlotRow key={`${c.provider}/${c.model}`} index={i} name={info?.name ?? c.model} title={`${c.provider}/${c.model}`}
+              first={i === 0} last={i === vision.length - 1} onOpen={() => setOpen(true)}
+              onUp={() => move(i, -1)} onDown={() => move(i, 1)} onRemove={() => write(vision.filter((_, j) => j !== i))}>
+              {info?.bench && <MetricBadge strong tip="Acertos na bancada de visão da fábrica">acertou {info.bench.correct}/{info.bench.cases}</MetricBadge>}
+            </SlotRow>
+          );
+        })}
+      </SlotBox>
       {open && (
-        <div className="space-y-1 rounded border border-brand/40 bg-panel p-1.5">
-          <div className="text-[10px] text-slate-400">Sugestão · {sug?.basis === "bench" ? "bancada de visão da fábrica" : "índice geral da Artificial Analysis por preço"}</div>
-          {sug?.note && <p className="text-[10px] text-amber-300">{sug.note}</p>}
-          {sug ? <VisionPicksTable sug={sug} limit={6} onUse={(m) => { add(m.openrouter_id, true); setOpen(false); }} /> : <p className="text-[10px] text-slate-500">carregando…</p>}
+        <SlotPopup title="Imagem · Leitura" note={sug?.basis === "bench" ? "Ordenados pelos acertos na bancada de visão da fábrica." : "Ordenados pelo índice geral da Artificial Analysis por preço (não mede leitura de tela)."}
+          warn={sug?.note} onClose={() => setOpen(false)} onAddId={(id) => { add(id); setOpen(false); }} placeholder="id na OpenRouter, ex.: google/gemini-…">
+          {sug ? <VisionPicksTable sug={sug} limit={10} onUse={(m) => { add(m.openrouter_id, true); setOpen(false); }} /> : <p className="text-[10px] text-slate-500">carregando…</p>}
           {sug && <p className="text-[9px] text-slate-500">{sug.attribution}</p>}
-        </div>
+        </SlotPopup>
       )}
-      <datalist id="vision-models">{(sug?.picks ?? []).map((p) => <option key={p.openrouter_id} value={p.openrouter_id}>{p.name}</option>)}</datalist>
-    </div>
+    </>
   );
 }
 
@@ -620,14 +679,14 @@ const TIERS_CONFIG = [
     key: "tier1",
     label: "Tier 1",
     sublabel: "Alta Cognição / Raciocínio",
-    rankedBy: "maior nota do cluster, abaixo do teto de custo",
+    rankedBy: "maior nota do cluster (movida pelo que o modelo entregou aqui), com custo por tarefa abaixo do teto",
     badgeColor: "text-amber-300 border-amber-800/60 bg-amber-950/40",
   },
   {
     key: "tier2",
     label: "Tier 2",
     sublabel: "Custo-Benefício / Execução Ágil",
-    rankedBy: "melhor custo-benefício (pontos por US$ 1M de tokens) entre os que atingem o piso de nota",
+    rankedBy: "melhor custo-benefício (pontos de nota por US$ gasto por tarefa) entre os que atingem o piso de nota",
     badgeColor: "text-cyan-300 border-cyan-800/60 bg-cyan-950/40",
   },
   {
@@ -652,10 +711,25 @@ function clusterScore(m: ModelPick, cluster: ClusterName): number | null {
 }
 function clusterValue(m: ModelPick, cluster: ClusterName): number | null {
   const declared = m.cost_benefits?.[cluster];
-  if (declared != null) return declared;
+  if (declared != null || m.ranked) return declared ?? null;
   const s = clusterScore(m, cluster);
   return s != null && m.price > 0 ? Math.round((s / m.price) * 10) / 10 : null;
 }
+/** Over the tier-1 ceiling by the benchmark's own number (US$ per unit against the ceiling in the
+ *  same unit, ADR-0066); a model the benchmark does not rate falls back to the API price. */
+function overCeilingOf(m: ModelPick | undefined, cluster: string, ceiling: number, ceilingUnit?: number | null): boolean {
+  if (!m) return false;
+  const t = m.task?.[cluster as ClusterName];
+  if (m.ranked && t?.task_usd != null && ceilingUnit != null) return t.task_usd > ceilingUnit;
+  return m.price > ceiling;
+}
+function ceilingText(cluster: string, ceiling: number, ceilingUnit?: number | null, m?: ModelPick): string {
+  const unit = m?.task?.[cluster as ClusterName]?.unit;
+  return ceilingUnit != null && unit
+    ? `Acima do teto do Tier 1: US$ ${ceilingUnit.toFixed(4)} por ${unit} (US$ ${ceiling.toFixed(2)}/milhão convertido)`
+    : `Acima do teto do Tier 1 (US$ ${ceiling.toFixed(2)}/milhão)`;
+}
+
 function isFree(m: ModelPick): boolean {
   return m.free ?? m.price === 0;
 }
@@ -735,6 +809,22 @@ function Benchmarks({ m }: { m: ModelPick }) {
   );
 }
 
+/** ADR-0066: the ranking's cost per unit for this cluster, with its range and how much was measured. */
+function RankedCost({ m, cluster }: { m: ModelPick; cluster: ClusterName | null }) {
+  const t = cluster ? m.task?.[cluster] : null;
+  if (!t || t.task_usd == null) {
+    return <span className="font-mono text-[10px] text-slate-500">{cluster ? "sem preço para estimar" : "escolha um cluster para ver nota e custo"}</span>;
+  }
+  const aa = cluster ? m.scores_aa?.[cluster] : null;
+  return (
+    <span className="font-mono text-[10px] text-slate-400">
+      {TASK_MARK[t.task_basis] ?? ""} US$ {usd(t.task_usd)}/{t.unit}
+      {t.task_low != null && t.task_high != null && <span className="text-slate-500"> ({usd(t.task_low)}–{usd(t.task_high)})</span>}
+      {aa != null && cluster && Math.abs((m.scores?.[cluster] ?? aa) - aa) >= 0.1 && <span className="text-slate-500"> · nota AA {aa.toFixed(1)}</span>}
+    </span>
+  );
+}
+
 /** The cluster's own number, carrying the cluster's emoji so several stay distinguishable. */
 function ClusterScore({ cluster, m, mode }: { cluster: ClusterName; m: ModelPick; mode: "score" | "value" }) {
   const v = mode === "value" ? clusterValue(m, cluster) : clusterScore(m, cluster);
@@ -750,7 +840,7 @@ function ClusterScore({ cluster, m, mode }: { cluster: ClusterName; m: ModelPick
       }`}
       title={
         mode === "value"
-          ? "Custo-benefício: pontos de benchmark por US$ 1M de tokens"
+          ? (m.ranked ? "Custo-benefício: pontos de nota por US$ gasto por tarefa (o mesmo do ranking)" : "Custo-benefício: pontos de benchmark por US$ 1M de tokens")
           : cluster === "general"
             ? "Nota de inteligência"
             : "Nota deste cluster"
@@ -781,9 +871,25 @@ const RECOMMENDED_PER_TIER = 12;
  * that reach `floor` of Tier 1's best (the same rule as `_value_tier` in the catalogue), Tier 3 by
  * score among the free ones. The catalogue's own picks (one per vendor) are flagged, not the only
  * thing offered. */
-function recommendedFor(all: ModelPick[], cluster: ClusterName, tier: TierKey, ceiling: number, floor: number): ModelPick[] {
+function recommendedFor(all: ModelPick[], cluster: ClusterName, tier: TierKey, ceiling: number, floor: number, ceilingUnit?: number | null): ModelPick[] {
   // `eligible === false` already excludes every alias; the explicit check says why out loud.
   const eligible = all.filter((m) => m.eligible !== false && !m.alias);
+  if (eligible.some((m) => m.ranked)) {
+    // ADR-0066: the benchmark ranking's rules and numbers, the same as the lightbulb's
+    const ranked = eligible.filter((m) => m.ranked && clusterScore(m, cluster) != null);
+    const cost = (m: ModelPick) => m.task?.[cluster]?.task_usd ?? null;
+    if (tier === "tier3") {
+      return ranked.filter(isFree).sort((a, b) => (clusterScore(b, cluster) ?? 0) - (clusterScore(a, cluster) ?? 0)).slice(0, RECOMMENDED_PER_TIER);
+    }
+    const under = ranked.filter((m) => !isFree(m) && cost(m) != null && (ceilingUnit == null || cost(m)! <= ceilingUnit));
+    const byScore = [...under].sort((a, b) => (clusterScore(b, cluster) ?? 0) - (clusterScore(a, cluster) ?? 0));
+    if (tier === "tier1") return byScore.slice(0, RECOMMENDED_PER_TIER);
+    const best = clusterScore(byScore[0] ?? ({} as ModelPick), cluster) ?? 0;
+    return under
+      .filter((m) => (clusterScore(m, cluster) ?? 0) >= floor * best)
+      .sort((a, b) => (clusterValue(b, cluster) ?? 0) - (clusterValue(a, cluster) ?? 0))
+      .slice(0, RECOMMENDED_PER_TIER);
+  }
   if (tier === "tier3") {
     return eligible
       .filter(isFree)
@@ -874,7 +980,7 @@ function ModelRow({
           </div>
           <div className="truncate font-mono text-[11px] text-slate-400">{m.id}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2">
-            <Benchmarks m={m} />
+            {m.ranked ? <RankedCost m={m} cluster={cluster} /> : <Benchmarks m={m} />}
             {m.created && <span className="font-mono text-[10px] text-slate-600">{m.created.slice(0, 7)}</span>}
           </div>
         </div>
@@ -902,6 +1008,7 @@ function ModelPickerModal({
   clusterTarget,
   tier1Ceiling,
   tier2Floor,
+  ceilingUnit,
   catalog,
   clusters,
 }: {
@@ -911,6 +1018,7 @@ function ModelPickerModal({
   clusterTarget: ClusterName;
   tier1Ceiling: number;
   tier2Floor: number;
+  ceilingUnit?: number | null;
   catalog: ModelProposalDTO | null;
   clusters: ClusterConfig[];
 }) {
@@ -936,7 +1044,7 @@ function ModelPickerModal({
     return m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || (m.vendor ?? "").toLowerCase().includes(q);
   };
 
-  const recommended = recommendedFor(all, clusterTarget, tierTarget, tier1Ceiling, tier2Floor).filter(matches);
+  const recommended = recommendedFor(all, clusterTarget, tierTarget, tier1Ceiling, tier2Floor, ceilingUnit).filter(matches);
   const activeCluster: ClusterName | null = cluster === "all" ? null : cluster;
   const extendedList = sortModels(all.filter(matches), sort, activeCluster);
 
@@ -1020,7 +1128,7 @@ function ModelPickerModal({
                 cluster={extended ? activeCluster : clusterTarget}
                 mode={extended ? (sort === "value" ? "value" : "score") : mode}
                 suggested={!extended && suggested.has(m.id)}
-                overCeiling={tierTarget === "tier1" && m.price > tier1Ceiling}
+                overCeiling={tierTarget === "tier1" && overCeilingOf(m, extended ? (activeCluster ?? clusterTarget) : clusterTarget, tier1Ceiling, ceilingUnit)}
                 onSelect={pick}
               />
             ))
@@ -1453,7 +1561,8 @@ function ModelsPanel({
                         {candidates.map((c, i) => {
                           const info = modelsMap[c.model];
                           const provider = s.providers.find((p) => p.name === c.provider);
-                          const overCeiling = t.key === "tier1" && info && info.price > ceiling;
+                          const unitCeiling = aa?.profiles.find((p) => p.profile === col.key)?.ceiling_unit;
+                          const overCeiling = t.key === "tier1" && overCeilingOf(info, col.key, ceiling, unitCeiling);
                           const probeKey = `${col.key}:${t.key}:${i}`;
                           const probe = probes[probeKey];
                           return (
@@ -1559,9 +1668,13 @@ function ModelsPanel({
                               {info && (
                                 <div className="ml-4 flex flex-wrap items-center gap-1.5 text-[10px]">
                                   <ClusterScore cluster={col.key as ClusterName} m={info} mode={t.key === "tier2" ? "value" : "score"} />
-                                  <span className={`font-mono ${info.price === 0 ? "font-semibold text-emerald-400" : "text-slate-300"}`}>
-                                    {priceLabel(info.price)}
-                                  </span>
+                                  {info.ranked && info.task?.[col.key as ClusterName]?.task_usd != null ? (
+                                    <RankedCost m={info} cluster={col.key as ClusterName} />
+                                  ) : (
+                                    <span className={`font-mono ${info.price === 0 ? "font-semibold text-emerald-400" : "text-slate-300"}`}>
+                                      {priceLabel(info.price)}
+                                    </span>
+                                  )}
                                   {info.house && info.house.tasks > 0 && (
                                     <span
                                       className={`rounded border px-1 ${info.house.flagged ? "border-amber-700/60 bg-amber-950/40 text-amber-300" : "border-line text-slate-300"}`}
@@ -1578,7 +1691,7 @@ function ModelsPanel({
                                   )}
                                   {overCeiling && (
                                     <span className="rounded border border-amber-800 bg-amber-950/80 px-1 font-semibold text-amber-300"
-                                      title={`Acima do teto do Tier 1 (US$ ${ceiling.toFixed(2)})`}>
+                                      title={ceilingText(col.key, ceiling, unitCeiling, info)}>
                                       acima do teto
                                     </span>
                                   )}
@@ -1626,6 +1739,7 @@ function ModelsPanel({
           tierTarget={pickerTarget.tier}
           tier1Ceiling={ceiling}
           tier2Floor={s.models?.tier2_floor ?? 0.75}
+          ceilingUnit={aa?.profiles.find((p) => p.profile === pickerTarget.cluster)?.ceiling_unit}
           catalog={catalog}
           clusters={activeClusters}
         />
@@ -2119,6 +2233,7 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
                   return `${MIX_LABEL[c]} ×${u.factor.toFixed(2)} (erro ±${Math.round(u.error * 100)}%${u.models >= 2 ? `, ${u.models} modelos medidos` : ", ainda sem modelos suficientes"})`;
                 }).join("; ")}. Uma tarefa do Programador leva {data.calls_per_task} chamadas em média
                 {data.units.engineering.source === "hub" ? " (medido nas fábricas do hub)" : " (padrão, enquanto o hub não tem as suas)"}.
+                {data.stats_at ? ` Os números da fábrica são de ${new Date(data.stats_at * 1000).toLocaleDateString("pt-BR")} e atualizam uma vez por semana, com as notas (ou no botão Atualizar benchmark): poucas chamadas não mudam a ordem no meio da semana.` : ""}
               </p>
             )}
           </div>

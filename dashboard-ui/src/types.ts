@@ -380,6 +380,11 @@ export interface ModelPick {
   /** score of every cluster, so a filter can change which number is shown without a round trip */
   scores?: Partial<Record<ClusterName, number | null>>;
   cost_benefits?: Partial<Record<ClusterName, number | null>>;
+  /** ADR-0066: the benchmark ranking's own numbers replace the catalogue's when it rates the model */
+  ranked?: boolean;
+  scores_aa?: Partial<Record<ClusterName, number | null>>;
+  task?: Partial<Record<ClusterName, { task_usd: number | null; task_low: number | null; task_high: number | null; task_basis: string; unit: string }>>;
+  effort?: string;
   /** plan 9.5: what this factory's Worker measured with the model */
   house?: { tasks: number; done_rate: number | null; enough: boolean; flagged: boolean; cost_per_done: number | null };
   /** only on the full catalogue list: whether the ranking would consider it, and why not */
@@ -574,6 +579,7 @@ export interface AASuggestion {
   price_note: string; profiles: AAProfile[]; key: boolean; stale: boolean;
   units?: Record<string, { tokens: number; source: "hub" | "default"; factor: number; error: number; models: number }>;
   calls_per_task?: number;
+  stats_at?: number | null;
 }
 
 /** One span of a story's trace: a phase, a task, a round of the tool loop, a model or tool call. */

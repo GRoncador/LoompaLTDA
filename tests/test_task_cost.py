@@ -124,7 +124,11 @@ def _result(**pick):
         "task_high": 0.07,
         "task_weight": 0.0,
     }
-    return {"profiles": [{"profile": "engineering", "tier2": [{**base, **pick}], "tier1": []}]}
+    # "fresh": the trial's review takes it as today's numbers instead of reading the factories
+    return {
+        "fresh": True,
+        "profiles": [{"profile": "engineering", "tier2": [{**base, **pick}], "tier1": []}],
+    }
 
 
 def test_the_trial_slot_waits_for_the_founder_and_ends_with_a_report(factory, monkeypatch):  # noqa: F811

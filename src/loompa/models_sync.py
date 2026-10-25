@@ -72,7 +72,25 @@ def plan(
         tier2_floor=config.models.tier2_floor,
     )
     models = fetch_catalog(config, client=client, force_refresh=force_refresh)
-    return build_proposal(config, models, pol, today or date.today(), house=house)
+    return build_proposal(
+        config, models, pol, today or date.today(), house=house, aa=_ranking(config, pol)
+    )
+
+
+def _ranking(config: LoompaConfig, pol: Policy) -> dict[str, Any] | None:
+    """The benchmark's ranking at this proposal's ceiling and floor (ADR-0066): the proposal is
+    that ranking, so the list it offers is the one the lightbulb and the Benchmark tab show.
+    None without Artificial Analysis data (the catalogue's indices rank then)."""
+    from loompa.llm import aa_rank
+
+    if not aa_rank.load().get("data"):
+        return None
+    cfg = config.model_copy(deep=True)
+    cfg.models.tier1_ceiling, cfg.models.tier2_floor = pol.tier1_ceiling, pol.tier2_floor
+    try:
+        return aa_rank.suggest(cfg, hub=True)
+    except Exception:  # noqa: BLE001 - the catalogue's own ranking stands
+        return None
 
 
 def house_for(store: Any, factory: str, config: LoompaConfig) -> dict[str, dict[str, Any]]:
@@ -93,6 +111,18 @@ def house_roles_for(
         )
     except Exception:  # noqa: BLE001 - the suggestion stands on the external index alone
         return {}
+
+
+def _cost_line(m: dict[str, Any], tier: str) -> str:
+    """A proposed model as the ranking rates it (ADR-0066): its score and cost per unit in the
+    cluster its tier is drawn from; the API price per million when the benchmark does not rate it."""
+    cluster = "strategy" if tier == "tier1" else "engineering"
+    t = (m.get("task") or {}).get(cluster) or (m.get("task") or {}).get("general") or {}
+    score = (m.get("scores") or {}).get(cluster) or m.get("score") or 0
+    if m.get("ranked") and t.get("task_usd") is not None:
+        cost = f"US$ {t['task_usd']:.4f}".replace(".", ",")
+        return f"nota {score:.0f}, {cost} por {t.get('unit') or 'tarefa'}"
+    return f"nota {score:.0f}, {_usd(m['price'])} por milhão de tokens"
 
 
 class ModelSync:
@@ -119,10 +149,7 @@ class ModelSync:
         ]
         for tier, picks in p.summary.items():
             lines.append(f"\n{TIER_LABEL.get(tier, tier)}:")
-            lines += [
-                f"- {m['name']}: nota {m['score']:.0f}, {_usd(m['price'])} por milhão de tokens"
-                for m in picks
-            ]
+            lines += [f"- {m['name']}: {_cost_line(m, tier)}" for m in picks]
         if p.added:
             lines.append(f"\nEntram: {', '.join(p.added)}.")
         if p.removed:

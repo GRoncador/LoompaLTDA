@@ -904,3 +904,50 @@ async def test_an_account_with_no_credit_is_told_once_until_it_answers_again(fac
     watch.billing_back("xiaomi")  # a call answered: the next refusal is news again
     watch.billing_refused("xiaomi")
     assert len(ctx.store.list_messages(factory.slug, status="pending")) == 2
+
+
+def test_the_proposal_is_the_benchmark_ranking_filtered_by_what_the_catalogue_serves():
+    """ADR-0066: the OpenRouter list proposal, the lightbulb and the Benchmark tab are one ranking.
+    The catalogue only filters (tools, context, expiry, limitable reasoning) and prices."""
+
+    def pick(oid: str, score: float, effort: str = "") -> dict[str, Any]:
+        return {"openrouter_id": oid, "score": score, "effort": effort}
+
+    def row(score: float, usd: float) -> dict[str, Any]:
+        return {
+            "score": score,
+            "score_aa": score,
+            "effort": "high",
+            "task_value": score / usd,
+            "task_usd": usd,
+            "task_low": usd / 2,
+            "task_high": usd * 2,
+            "task_basis": "api",
+            "unit": "tarefa",
+        }
+
+    tiers = {
+        "tier1": [pick("g/notools", 90), pick("c/mid", 80, "high"), pick("b/strong", 75)],
+        "tier2": [pick("d/cheap", 60), pick("l/short", 59), pick("c/mid", 80)],
+        "tier3": [],
+    }
+    aa = {
+        "profiles": [{"profile": c, **tiers} for c in ("strategy", "engineering", "routine")],
+        "table": {
+            "c/mid": {"engineering": row(80, 0.1)},
+            "d/cheap": {"engineering": row(60, 0.02)},
+        },
+    }
+    config = openrouter_config()
+    proposal = build_proposal(config, parse_catalog({"data": CATALOG}), POLICY, TODAY, aa=aa)
+    eng = proposal.clusters["engineering"]
+    # no tools and a short context are filtered out; the ranking's order and effort stay
+    assert [r["id"] for r in eng["tier1"]] == ["c/mid", "b/strong"]
+    assert [r["id"] for r in eng["tier2"]] == ["d/cheap", "c/mid"]
+    assert eng["tier1"][0]["effort"] == "high" and eng["tier1"][0]["ranked"]
+    mid = next(r for r in proposal.all_models if r["id"] == "c/mid")
+    assert mid["scores"]["engineering"] == 80 and mid["task"]["engineering"]["task_usd"] == 0.1
+    assert apply_proposal(config, proposal)
+    first = config.models.matrix["engineering"]["tier1"][0]
+    assert first.model == "c/mid" and first.reasoning_effort == "high"
+    assert first.effort_mode == "fixed"

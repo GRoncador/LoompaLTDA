@@ -892,6 +892,36 @@ def suggest(
                 scores=scores[c],
             ).as_dict()
         )
+    # every entry with a route, per profile: the numbers the ranking used (ADR-0066), for the
+    # model picker and the OpenRouter list proposal
+    table: dict[str, dict[str, dict[str, Any]]] = {}
+    for p in profiles:
+        c = task_cost.unit_cluster(p)
+        _w, raw, _n = _scored(entries, p, mix)
+        for e, sc, _cov, _f in raw:
+            oid = route.get(e.aa_id) or route.get(e.base)
+            cost = units[c].get(e.aa_id)
+            if not oid:
+                continue
+            factor, w = scores[c].get(e.aa_id, (1.0, 0.0))
+            moved = round(sc * factor, 1)
+            row = {
+                "aa_id": e.aa_id,
+                "name": e.name,
+                "effort": e.effort,
+                "score": moved,
+                "score_aa": sc,
+                "quality_weight": w,
+                "unit": task_cost.UNIT_LABEL[c],
+                "task_usd": cost.usd if cost else None,
+                "task_low": cost.low if cost else None,
+                "task_high": cost.high if cost else None,
+                "task_basis": cost.basis if cost else "",
+                "task_value": round(moved / cost.usd, 1) if cost and cost.usd else None,
+            }
+            have = table.setdefault(oid, {}).get(p)
+            if have is None or moved > have["score"]:  # one per model: its best effort
+                table[oid][p] = row
     for prof in profiles_out:
         for key in ("tier1", "tier2", "tier3", "unpriced"):
             for pick in prof[key]:
@@ -938,6 +968,8 @@ def suggest(
             for c in task_cost.CLUSTERS
         },
         "calls_per_task": round(st.calls_per_task, 1),
+        "stats_at": task_cost.stats_taken_at() if hub and unit_stats is None else None,
+        "table": table,
     }
 
 
@@ -998,6 +1030,12 @@ def _house_scores(
     return out
 
 
+def model_table(result: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
+    """OpenRouter id -> profile -> the numbers the ranking used for it (`suggest(...)["table"]`):
+    every screen that shows a model shows these, so a list and the lightbulb never disagree."""
+    return result.get("table") or {}
+
+
 SNAPSHOT_KEY = "aa:suggestion"
 ORDER_KEY = "aa:tier2_order"  # each profile's tier-2 order last shown (ADR-0066 hold band)
 
@@ -1046,6 +1084,9 @@ async def weekly(ctx: Any) -> bool:
         await refresh(key, tool.base_url, timeout_s=20.0)
     except Exception:  # noqa: BLE001 - offline or refused: the old list stands
         return False
+    from loompa.llm import task_cost
+
+    task_cost.hub_stats(fresh=True)  # the factory's numbers move with the list: once a week
     result = suggest(
         ctx.config,
         mix=work_mix(ctx.store, ctx.slug, ctx.config),
@@ -1085,115 +1126,3 @@ async def weekly(ctx: Any) -> bool:
     return True
 
 
-MEASURED_KEY = "aa:measured"
-
-
-def _lists(result: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    return {f"{p['profile']}.{t}": p[t] for p in result["profiles"] for t in ("tier1", "tier2")}
-
-
-def measured_shifts(config: Any, mix: Any, usage: dict[str, Any]) -> list[dict[str, Any]]:
-    """The models in use whose place in a list moved (or that entered or left it) because the
-    ranking prices them at what their calls really cost here instead of at the estimate."""
-    real = _lists(suggest(config, mix=mix, usage=usage))
-    listed = _lists(suggest(config, mix=mix, usage=usage, observe=False))
-    in_use = set(slot_efforts(config))
-    out = []
-    for key, picks in real.items():
-        after = {x["name"]: (i, x) for i, x in enumerate(picks, 1)}
-        before = {x["name"]: (i, x) for i, x in enumerate(listed[key], 1)}
-        tier = key.split(".")[1]
-        for name in after.keys() | before.keys():
-            new, old = after.get(name), before.get(name)
-            pick = (new or old)[1]
-            if old and not new:
-                pick = {**pick, "observed": bool(real_pick(real, name))}
-            if pick.get("openrouter_id") not in in_use or (new and old and new[0] == old[0]):
-                continue
-            if not pick["observed"] and not (new and new[1]["observed"]):
-                continue  # moved only because a measured neighbour did
-            if tier == "tier1" and new and old:
-                continue  # tier 1 is ordered by rating: the price only lets a model in or out
-            profile = key.split(".")[0]
-            out.append(
-                {
-                    "profile": profile,
-                    "tier": tier,
-                    "name": name,
-                    "before": old[0] if old else None,
-                    "after": new[0] if new else None,
-                    "price": new[1]["price"] if new else None,
-                    "price_est": pick.get("price_est"),
-                }
-            )
-    return sorted(out, key=lambda r: (r["profile"], r["tier"], r["name"]))
-
-
-def real_pick(real: dict[str, list[dict[str, Any]]], name: str) -> dict[str, Any] | None:
-    """`name` as the measured ranking priced it in any list (None when it was not measured)."""
-    for picks in real.values():
-        for x in picks:
-            if x["name"] == name and x["observed"]:
-                return x
-    return None
-
-
-def _place(n: int | None) -> str:
-    return f"{n}º" if n else "fora da lista"
-
-
-def _usd_br(v: float | None) -> str:
-    return f"US$ {v:.2f}".replace(".", ",") if v is not None else "–"
-
-
-def notify_measured(ctx: Any) -> bool:
-    """At engine start: tell the founder when the real cost of a model in use moved it in the
-    ranking, once per change (information only, ADR-0011). True when a notice was sent."""
-    from loompa.comms import FounderMessage, MessageKind
-
-    usage = token_costs(ctx.store, ctx.slug)
-    if not usage or not load().get("data"):
-        return False
-    shifts = [
-        r
-        for r in measured_shifts(ctx.config, work_mix(ctx.store, ctx.slug, ctx.config), usage)
-        # only what changes a tier's first place is worth a notice: moves below it changed no
-        # suggestion the founder acts on (Gustavo, 20/10)
-        if 1 in (r["before"], r["after"])
-    ]
-    now = [[r["profile"], r["tier"], r["name"], r["before"], r["after"]] for r in shifts]
-    before = ctx.store.get(MEASURED_KEY)
-    ctx.store.set(MEASURED_KEY, json.dumps(now))
-    if not shifts or (before and json.loads(before) == now):
-        return False
-    by_model: dict[str, list[dict[str, Any]]] = {}
-    for r in shifts:
-        by_model.setdefault(r["name"], []).append(r)
-    lines = []
-    for name, rows in sorted(by_model.items()):
-        priced = next((r for r in rows if r["price"] is not None), rows[0])
-        moves = "; ".join(
-            f"{PROFILE_LABEL.get(r['profile'], r['profile']).split(' (')[0]} "
-            f"{r['tier'].replace('tier', 'tier ')} {_place(r['before'])} → {_place(r['after'])}"
-            for r in rows
-        )
-        lines.append(
-            f"• {name}: custo real {_usd_br(priced['price'])}, estimado "
-            f"{_usd_br(priced['price_est'])} por milhão de tokens\n  {moves}"
-        )
-    ctx.inbox(
-        FounderMessage(
-            factory=ctx.slug,
-            kind=MessageKind.INFO,
-            sender="Master Loompa",
-            title="O custo real mudou o 1º lugar de um tier",
-            context="Com o custo medido nas chamadas desta fábrica, o 1º lugar da sugestão de "
-            "modelos mudou:\n" + "\n".join(lines),
-            impact="Nada mudou na fábrica. Veja a aba Sugestão de modelos nas Configurações e "
-            "troque o que quiser.",
-            allow_free_text=False,
-            settings_tab="models",
-        )
-    )
-    ctx.emit("models.aa_measured", changed=len(lines))
-    return True

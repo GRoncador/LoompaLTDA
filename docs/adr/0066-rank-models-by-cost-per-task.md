@@ -73,7 +73,22 @@ the model's own behaviour (loops, turns), which only the factory can measure.
 - A cheaper-per-million model that spends more turns ranks below the model it would have replaced
   once it has calls here. Before that, its range shows how little is known.
 - A model's real cost per task still mixes task difficulty: a tier-1 model gets the harder tasks.
-- The cluster cards of "Modelos e papéis" now show the benchmarks the ranking weighs (from the
-  server) and the cluster's full roles. They used to show INTEL/CODE/AGENTIC weights that belong
-  to the older OpenRouter list proposal (`loompa models sync`, `llm/catalog.py`), which still ranks
-  by its own indices and the blended price per million.
+- One ranking for the whole model management (25/10):
+  - The OpenRouter list proposal (`loompa models sync`, the Models screen's proposal) is now the
+    benchmark ranking. The catalogue only filters what it can serve (tools, context, not expiring,
+    reasoning that can be limited), keeps one model per maker and `picks` per tier, and prices.
+    Its indices rank only when there is no Artificial Analysis data.
+  - Applying a proposal fixes the effort the ranking rated each model at.
+  - The model picker's recommended lists, its extended search, the slot rows and the "acima do
+    teto" badge all use the ranking's numbers: score, US$ per unit with its range, value, and the
+    ceiling in the same unit.
+  - The cluster cards show the benchmarks the ranking weighs and every role of the cluster.
+  - The Image cluster's cards (Final, Rascunho, Leitura) use the same frame, rows, badges and
+    suggestion window as the text clusters.
+  - The "real cost moved a first place" notice is removed: the ranking no longer reacts to the
+    observed price per million, and the weekly change notice covers it.
+- Weekly snapshot: the factory's numbers (costs, calls per task, done rates, correction factors)
+  are read into a snapshot (`~/.loompa/cache/ranking_stats.json`). It is renewed only when the
+  Artificial Analysis list is (weekly at engine start, or by the founder's refresh button). A few
+  calls never reorder anything in the middle of the week. The trial slot's review alone reads
+  today's numbers, without moving the snapshot.

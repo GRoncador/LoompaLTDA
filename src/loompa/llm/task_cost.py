@@ -107,13 +107,79 @@ def stats(scores: list[Any]) -> Stats:
     return Stats(tokens, cpt, source, real, rates)
 
 
-def hub_stats(days: int = 30) -> Stats:
+STATS_FILE = "ranking_stats.json"
+STATS_TTL_S = 7 * 24 * 3600  # the factory's numbers move the ranking once a week, not per call
+
+
+def _stats_path() -> Any:
+    from loompa.llm.modelsdev import hub_cache_dir
+
+    return hub_cache_dir() / STATS_FILE
+
+
+def hub_stats(days: int = 30, *, fresh: bool = False, save: bool = True) -> Stats:
+    """The hub's numbers as of the last weekly snapshot (Founder, 25/10: a ranking that moves
+    with every call is noise): a few calls of a model do not reorder anything until the next
+    snapshot, taken when the Artificial Analysis list is refreshed (weekly, or by the founder's
+    button). `fresh` reads the factories now; `save` keeps that as the new snapshot."""
+    import json
+    import time
+
+    path = _stats_path()
+    if not fresh:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if time.time() - float(data["at"]) < STATS_TTL_S:
+                return _load(data)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
     from loompa.finance.house import hub_house_scores
 
     try:
-        return stats(hub_house_scores(days))
+        st = stats(hub_house_scores(days))
     except Exception:  # noqa: BLE001 - no hub: the defaults price every cluster
         return stats([])
+    if save:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(_dump(st)), encoding="utf-8")
+        except OSError:
+            pass
+    return st
+
+
+def stats_taken_at() -> float | None:
+    """When the snapshot the ranking reads was taken (epoch seconds), None without one."""
+    import json
+
+    try:
+        return float(json.loads(_stats_path().read_text(encoding="utf-8"))["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _dump(st: Stats) -> dict[str, Any]:
+    import time
+    from dataclasses import asdict
+
+    return {
+        "at": time.time(),
+        "tokens": st.tokens,
+        "calls_per_task": st.calls_per_task,
+        "source": st.source,
+        "done_rate": st.done_rate,
+        "real": {c: {m: asdict(r) for m, r in recs.items()} for c, recs in st.real.items()},
+    }
+
+
+def _load(data: dict[str, Any]) -> Stats:
+    return Stats(
+        tokens={k: float(v) for k, v in data["tokens"].items()},
+        calls_per_task=float(data["calls_per_task"]),
+        source=dict(data["source"]),
+        real={c: {m: Record(**r) for m, r in recs.items()} for c, recs in data["real"].items()},
+        done_rate=dict(data.get("done_rate") or {}),
+    )
 
 
 @dataclass

@@ -275,7 +275,6 @@ class Hub:
                 await refresh_if_stale()
                 await aa_rank.weekly(rt.ctx)
                 try:
-                    aa_rank.notify_measured(rt.ctx)
                     notify_flagged(rt.ctx)
                     trial.at_start(rt.ctx)  # ADR-0066: end or propose the trial slot, on the founder's go
                 except Exception:  # noqa: BLE001 - a notice never keeps the line from starting
@@ -1444,6 +1443,7 @@ def create_app(
             prev=aa_rank.last_order(ctx.store),
         )
         aa_rank.keep_order(ctx.store, result)
+        result.pop("table", None)  # per-model numbers go with the catalogue (`/models/catalog`)
         return {
             **result,
             "key": bool(ctx.secrets.get(tool.api_key_env)),
@@ -1468,6 +1468,9 @@ def create_app(
             raise HTTPException(
                 502, "Não consegui consultar a Artificial Analysis agora. Tente de novo mais tarde."
             ) from None
+        from loompa.llm import task_cost
+
+        task_cost.hub_stats(fresh=True)  # the founder's button takes a new weekly snapshot too
         return get_models_aa(slug)
 
     @app.post("/api/factories/{slug}/models/preview-sync")
