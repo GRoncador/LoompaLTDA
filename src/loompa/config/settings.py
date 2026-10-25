@@ -189,6 +189,7 @@ class BudgetPatch(BaseModel):
     warn_at_fraction: float | None = None
     on_exceed: str | None = None
     story_cap_usd: float | None = None
+    story_percentile: float | None = None
 
 
 class SettingsPatch(BaseModel):
@@ -390,6 +391,8 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
             raise ValueError("período do orçamento deve ser 'weekly' ou 'monthly'")
         if fields.get("on_exceed") not in (None, "pause", "tier3"):
             raise ValueError("comportamento ao estourar deve ser 'pause' ou 'tier3'")
+        if fields.get("story_percentile") not in (None, 0.8, 0.9, 0.95):
+            raise ValueError("o percentil por história deve ser 80, 90 ou 95")
         for k, v in fields.items():
             setattr(config.budget, k, v)
         notes.append("orçamento atualizado")

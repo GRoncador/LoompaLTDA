@@ -7,12 +7,14 @@ and the founder decides whether it deserves more.
 A fixed cap did not fit (SP-029, finding 153: a refactor passed US$ 1 twice and was worth it,
 while a small fix at US$ 1 is already lost). Since 25/10 the limit is a **forecast from the
 factory's own deliveries** (Founder): the last `WINDOW` delivered stories of the same kind and
-complexity (a moving window), else of the same complexity, else all. Story costs are skewed (most
-cost cents, a few cost dollars), so the spread is measured on the logarithm: the typical cost is
-the geometric mean, and the alert comes past the mean plus two standard deviations
-(`exp(mean + 2 sd)`), about the 97th percentile of similar stories. With fewer than `MIN_STORIES`
-behind it, the founder's fixed `budget.story_cap_usd` stands. Continuing grants the same room
-again from where the story stopped.
+complexity (a moving window), else of the same complexity, else all, with at least `MIN_STORIES`.
+The story pauses past a **percentile** of their costs, the founder's `budget.story_percentile`
+(0.9 by default: dearer than 9 in 10 similar deliveries). Mean plus two standard deviations was tried first: the costs of one group form two
+blocks (cents, and dollars), so the spread was wide and the limit too high (US$ 12.98 for a
+complex code story); one deviation would have paused one story in five, and the robust median
+plus MAD rose where the blocks split. A percentile moves little for one extreme delivery. The
+typical cost shown is the geometric mean. With too few deliveries, the founder's fixed
+`budget.story_cap_usd` stands. Continuing grants the same room again from where it stopped.
 """
 
 from __future__ import annotations
@@ -29,14 +31,22 @@ if TYPE_CHECKING:
 # The story's cost when the founder last let it go on (or 0): the limit counts from there.
 CAP_BASE_KEY = "cost_cap_base"
 WINDOW = 30  # the delivered stories the forecast reads, newest first (a moving window)
-MIN_STORIES = 5  # fewer similar deliveries than this: a broader group, then the fixed cap
-SIGMAS = 2.0
+MIN_STORIES = 10  # fewer similar deliveries than this: a broader group, then the fixed cap
+
+
+def percentile(values: list[float], q: float) -> float:
+    """The `q` quantile, linear between the two nearest values."""
+    xs = sorted(values)
+    at = q * (len(xs) - 1)
+    lo = math.floor(at)
+    hi = min(lo + 1, len(xs) - 1)
+    return xs[lo] + (xs[hi] - xs[lo]) * (at - lo)
 
 
 @dataclass
 class Forecast:
     typical: float  # US$: what a story like this usually costs (geometric mean)
-    limit: float  # US$: past this (from the base) the founder is asked
+    limit: float  # US$: past this (from the base) the founder is asked (the 90th percentile)
     stories: int  # deliveries it was measured on (0: the fixed cap)
     basis: str  # "kind" | "complexity" | "all" | "cap"
 
@@ -62,11 +72,17 @@ def forecast(ctx: EngineContext, state: StoryState) -> Forecast:
     kind = getattr(state.kind, "value", state.kind) or ""
     complexity = getattr(state.complexity, "value", state.complexity) or ""
     done = ctx.store.list_stories(ctx.slug, stage="DONE")
-    return predict(done, kind, complexity, ctx.config.budget.story_cap_usd, state.story_id)
+    b = ctx.config.budget
+    return predict(done, kind, complexity, b.story_cap_usd, state.story_id, b.story_percentile)
 
 
 def predict(
-    done: list[dict[str, Any]], kind: str, complexity: str, cap: float, skip: str = ""
+    done: list[dict[str, Any]],
+    kind: str,
+    complexity: str,
+    cap: float,
+    skip: str = "",
+    q: float = 0.9,
 ) -> Forecast:
     """`forecast` from already-read delivered rows (the board reads them once for every card)."""
     rows = [r for r in done if float(r.get("cost_usd") or 0) > 0 and r["id"] != skip]
@@ -80,11 +96,9 @@ def predict(
         costs = [float(r["cost_usd"]) for r in rows if keep(r)][:WINDOW]
         if len(costs) >= MIN_STORIES:
             logs = [math.log(c) for c in costs]
-            mean = sum(logs) / len(logs)
-            sd = math.sqrt(sum((x - mean) ** 2 for x in logs) / (len(logs) - 1))
             return Forecast(
-                round(math.exp(mean), 4),
-                round(math.exp(mean + SIGMAS * sd), 4),
+                round(math.exp(sum(logs) / len(logs)), 4),
+                round(percentile(costs, q), 4),
                 len(costs),
                 basis,
             )

@@ -143,6 +143,9 @@ class BudgetConfig(BaseModel):
     on_exceed: OnExceed = "pause"
     # One story past this without finishing pauses for the founder (finance/story_cap.py); 0 = off.
     story_cap_usd: float = Field(1.0, ge=0)
+    # The percentile of similar deliveries a story pauses past (finance/story_cap.py, 25/10): 0.9 =
+    # dearer than 9 in 10 of them. The founder picks 0.8, 0.9 or 0.95 in the settings.
+    story_percentile: float = Field(0.9, ge=0.5, le=0.99)
 
     @model_validator(mode="before")
     @classmethod

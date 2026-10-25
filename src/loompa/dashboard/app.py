@@ -547,7 +547,8 @@ def create_app(
         done = [s for s in stories if s["stage"] == "DONE"]
         for s in stories:
             card = _story_card(s)
-            _cost_forecast(card, s, done, ctx.config.budget.story_cap_usd)
+            b = ctx.config.budget
+            _cost_forecast(card, s, done, b.story_cap_usd, b.story_percentile)
             card["sprint_id"] = sprint_of.get(s["id"])
             card["merge_queue"] = _queue_place(queue, s["id"])
             if (s.get("state") or {}).get("extra", {}).get(WAIT_KEY):  # computed now (ADR-0021)
@@ -661,6 +662,7 @@ def create_app(
             row,
             [r for r in all_rows.values() if r["stage"] == "DONE"],
             ctx.config.budget.story_cap_usd,
+            ctx.config.budget.story_percentile,
         )
         card["merge_queue"] = _queue_place(merge_queue(all_rows), story_id)
         if (row.get("state") or {}).get("extra", {}).get(WAIT_KEY):  # computed now (ADR-0021)
@@ -1887,7 +1889,7 @@ def board_column(row: dict[str, Any]) -> str:
 
 
 def _cost_forecast(
-    card: dict[str, Any], row: dict[str, Any], done: list[dict[str, Any]], cap: float
+    card: dict[str, Any], row: dict[str, Any], done: list[dict[str, Any]], cap: float, q: float
 ) -> None:
     """What the story should cost and where it would pause (finance/story_cap.py), from the
     factory's deliveries: the card's cost turns amber past `cost_limit`, counted from where the
@@ -1895,7 +1897,9 @@ def _cost_forecast(
     from loompa.finance.story_cap import CAP_BASE_KEY, predict
 
     st = row.get("state") or {}
-    f = predict(done, str(st.get("kind") or ""), str(st.get("complexity") or ""), cap, row["id"])
+    f = predict(
+        done, str(st.get("kind") or ""), str(st.get("complexity") or ""), cap, row["id"], q
+    )
     base = float((st.get("extra") or {}).get(CAP_BASE_KEY) or 0.0)
     card["cost_typical"] = f.typical
     card["cost_limit"] = round(base + f.limit, 4) if f.limit > 0 else 0.0

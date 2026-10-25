@@ -1193,6 +1193,14 @@ def _plan_needs_review(state: StoryState, report: PlanReport) -> bool:
     )
 
 
+def _share(q: float) -> str:
+    """0.9 -> "9 de cada 10", 0.95 -> "19 de cada 20": the percentile in the founder's words."""
+    for n in (10, 20, 100):
+        if abs(q * n - round(q * n)) < 1e-9:
+            return f"{round(q * n)} de cada {n}"
+    return f"{round(q * 100)}%"
+
+
 async def cost_cap_block(ctx: EngineContext, state: StoryState, spent: float) -> StoryState:
     """The story spent its cap without finishing (finance/story_cap.py): it waits for the founder,
     and going on grants another cap from what it has spent now."""
@@ -1212,7 +1220,8 @@ async def cost_cap_block(ctx: EngineContext, state: StoryState, spent: float) ->
     if f.stories:
         why = (
             f"Histórias parecidas custam em geral {usd(f.typical)}; esta já gastou {usd(spent)}, "
-            f"acima de {usd(cap)}, o que só acontece em cerca de 1 de cada 40 delas (calculado "
+            f"acima de {usd(cap)}, mais do que {_share(ctx.config.budget.story_percentile)} "
+            "delas custaram (calculado "
             f"sobre as últimas {f.stories} entregas"
             + {"kind": " do mesmo tipo e tamanho", "complexity": " do mesmo tamanho"}.get(
                 f.basis, ""

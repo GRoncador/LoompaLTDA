@@ -1904,12 +1904,21 @@ function BudgetPanel({ s, onSave }: { s: Settings; onSave: (p: SettingsPatch) =>
           </label>
         </div>
         <label className="block text-xs text-slate-400">
+          Quando uma história para por custo
+          <select className={`${input} mt-1`} value={b.story_percentile ?? 0.9} onChange={(e) => setB({ ...b, story_percentile: Number(e.target.value) })}>
+            <option value={0.8}>acima de 8 em cada 10 parecidas (percentil 80: para mais vezes)</option>
+            <option value={0.9}>acima de 9 em cada 10 parecidas (percentil 90, recomendado)</option>
+            <option value={0.95}>acima de 19 em cada 20 parecidas (percentil 95: para menos vezes)</option>
+          </select>
+          <span className="mt-0.5 block text-[11px] text-slate-500">Comparada com as últimas 30 entregas do mesmo tipo e tamanho; um caso extremo isolado quase não mexe no limite.</span>
+        </label>
+        <label className="block text-xs text-slate-400">
           Teto por história sem histórico (US$)
           <input type="number" min={0} step={0.5} className={`${input} mt-1`} value={b.story_cap_usd} onChange={(e) => setB({ ...b, story_cap_usd: Number(e.target.value) })} />
           <span className="mt-0.5 block text-[11px] text-slate-500">
-            Cada história é comparada com as últimas 30 entregas parecidas (mesmo tipo e tamanho): passou de 2 desvios-padrão acima do custo típico delas, ela para e espera a sua decisão, e no Kanban o custo fica amarelo.
+            Passou do limite acima, a história para e espera a sua decisão, e no Kanban o custo fica amarelo.
             {b.story_cap_usd > 0
-              ? ` Enquanto a fábrica não tem 5 entregas parecidas, vale este teto: US$ ${b.story_cap_usd.toFixed(2)}.`
+              ? ` Enquanto a fábrica não tem 10 entregas parecidas, vale este teto: US$ ${b.story_cap_usd.toFixed(2)}.`
               : " Sem teto fixo: sem histórico, nenhuma história para por causa do próprio custo."}
           </span>
         </label>

@@ -41,7 +41,8 @@ budget:
   cap_usd: 5.0              # spending cap of one period
   warn_at_fraction: 0.8     # Finance Loompa alerts the inbox at 80% of the cap
   on_exceed: pause          # pause (stop dispatch until the next period) | tier3 (every role on free models)
-  story_cap_usd: 1.0        # one story past this without finishing waits for the founder (0 = off)
+  story_cap_usd: 1.0        # without 10 similar deliveries: one story past this waits for the founder (0 = off)
+  story_percentile: 0.9     # a story pauses past this percentile of similar deliveries (0.8, 0.9, 0.95)
 
 models:
   clusters_enabled: true    # false: every role shares one "general" cluster with the same 3 tiers
