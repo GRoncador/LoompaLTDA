@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from loompa.comms import FounderMessage, MessageKind, Option
@@ -32,8 +32,15 @@ def cost_source_scope(source: str):
 # like every `created_at`. At UTC midnight the week turned on Sunday at 21:00 in São Paulo, and
 # the Sunday-night meeting of tamagotchi SP-023 read "US$ 0,02 this week" with SP-022's US$ 1.60
 # spent that weekend (finding 57).
+# Each midnight takes the offset of its own date: today's offset moved to last Monday put the week's
+# start at 01:00 on the Monday after a summer-time change (25/10/2026, the test of finding 57).
 def _local_midnight(now: datetime | None = None) -> datetime:
-    return (now or datetime.now().astimezone()).replace(hour=0, minute=0, second=0, microsecond=0)
+    return _midnight_of((now or datetime.now().astimezone()).date())
+
+
+def _midnight_of(day: date) -> datetime:
+    """00:00 of `day` in the machine's time zone, with that date's own offset."""
+    return datetime(day.year, day.month, day.day).astimezone()
 
 
 def today_start_iso() -> str:
@@ -41,13 +48,13 @@ def today_start_iso() -> str:
 
 
 def month_start_iso() -> str:
-    return _local_midnight().replace(day=1).astimezone(UTC).isoformat()
+    return _midnight_of(_local_midnight().date().replace(day=1)).astimezone(UTC).isoformat()
 
 
 def week_start_iso() -> str:
     """Monday 00:00 of the current week: the founder reads a week as Monday to Sunday."""
-    day = _local_midnight()
-    return (day - timedelta(days=day.weekday())).astimezone(UTC).isoformat()
+    day = _local_midnight().date()
+    return _midnight_of(day - timedelta(days=day.weekday())).astimezone(UTC).isoformat()
 
 
 def period_start_iso(period: str) -> str:
