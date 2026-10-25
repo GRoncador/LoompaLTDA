@@ -277,7 +277,10 @@ def ask(ctx: Any, items: list[dict[str, Any]]) -> Any:
             return None
         ctx.store.withdraw_message(old.id)
     total = sum(i["worst_usd"] for i in todo)
-    lines = [f"• {i['name']}: até {_usd(i['worst_usd'])}" for i in todo]
+    lines = [
+        f"• {i['name']}: " + (f"até {_usd(i['worst_usd'])}" if i["worst_usd"] else "grátis")
+        for i in todo
+    ]
     pricey = [i["name"] for i in items if i["too_expensive"]]
     context = (
         "Para comparar o custo por tarefa, e não só o preço por milhão de tokens, preciso medir "
@@ -296,8 +299,8 @@ def ask(ctx: Any, items: list[dict[str, Any]]) -> Any:
             sender=SENDER,
             title="Medir quanto escrevem os modelos novos",
             context=context,
-            impact="Sem a medida, esses modelos ficam com custo por tarefa estimado por cima e "
-            "não entram no tier 2.",
+            impact="Sem a medida, esses modelos ficam só com uma estimativa grosseira do custo "
+            "por tarefa e não entram no tier 2.",
             options=[
                 Option(key="run", label="Medir agora", recommended=True),
                 Option(key="later", label="Agora não"),
