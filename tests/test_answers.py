@@ -282,3 +282,46 @@ async def test_a_withdrawn_step_is_not_the_next_one(factory: Factory):  # noqa: 
     assert state.extra["tasks_withdrawn"] == [1]
     assert state.stage == Stage.AWAITING_FOUNDER and state.blocked_reason == "delivery"
     await ctx.aclose()
+
+
+def test_redrawing_the_screens_sends_a_built_delivery_back_to_design_then_to_its_test(
+    factory: Factory,  # noqa: F811
+    monkeypatch,
+):
+    # SP-030, SF-037: "revise the reference screen" went to the Worker, who cannot draw, and the
+    # comparison with the old screens was reused unchanged
+    from loompa.agents.inspector import DESIGN_CHECK_KEY
+    from loompa.comms import FounderMessage, MessageKind, Option
+    from loompa.comms.answers import REDESIGN
+    from loompa.engine import design_gate
+    from loompa.engine.graph import apply_founder_answer
+    from loompa.engine.state import BlockedReason
+
+    label = "Manter só a pintura e revisar a tela de referência para o produto de hoje"
+    assert by_words(label) == REDESIGN
+    assert "aprovação" in executable_options([label])[0].description
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Pintar o ovo")
+    state = load_state(ctx, sid)
+    state.extra[design_gate.DESIGN_KEY] = {"approved": 2, "round": 2}
+    state.extra[DESIGN_CHECK_KEY] = {"key": "x"}
+    state.blocked_reason = BlockedReason.QUESTION
+    state.phase = "dev"
+    msg = FounderMessage(
+        kind=MessageKind.BLOCKED, title="t", context="c", impact="i",
+        options=[Option(key="redesign", label=label)],
+    )
+    state = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="redesign"))
+    d = state.extra[design_gate.DESIGN_KEY]
+    assert state.phase == "design" and d["round"] == 3 and "approved" not in d
+    assert d["resume"] == "test" and label in d["feedback"]
+    assert DESIGN_CHECK_KEY not in state.extra
+    # the new screens approved: the delivery goes to its test, not to a new plan
+    monkeypatch.setattr(design_gate, "approve_round", lambda *a, **k: None)
+    state.blocked_reason = BlockedReason.DESIGN
+    approve = FounderMessage(
+        kind=MessageKind.DECISION, title="t", context="c", impact="i",
+        options=[Option(key="approve", label="Aprovar")],
+    )
+    state = apply_founder_answer(ctx, state, approve, FounderAnswer(option_key="approve"))
+    assert state.phase == "test" and d["approved"] == 3 and "resume" not in d

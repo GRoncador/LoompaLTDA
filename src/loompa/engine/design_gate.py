@@ -819,14 +819,21 @@ def apply_design_answer(
         d.pop("reconfirm", None)
         ctx.emit("design.approved", story_id=state.story_id, round=n, alternative=alt)
         _judged_round(ctx, state, True)
-        goto(state, state.next_phase("design_review") or "plan")
+        # screens redrawn for a built delivery (`redraw_screens`): its code is checked again
+        # against them, not planned and built again
+        goto(state, d.pop("resume", "") or state.next_phase("design_review") or "plan")
         return
-    # every adjustment the founder asked still holds: replaced round by round, round 3 of
-    # SF-003 forgot round 2's "the buttons are not greyed" and drew them greyed again (14/10)
     _judged_round(ctx, state, False)
     if text or guidance:
         _align_later(state, text or guidance)
-    asked = [*(d.get("adjustments") or []), f"Round {n}: {text or guidance}"]
+    _next_round(state, d, n, text or guidance)
+
+
+def _next_round(state: StoryState, d: dict, n: int, asked_now: str) -> None:
+    """Round `n + 1` of the screens, with every adjustment asked so far."""
+    # every adjustment the founder asked still holds: replaced round by round, round 3 of
+    # SF-003 forgot round 2's "the buttons are not greyed" and drew them greyed again (14/10)
+    asked = [*(d.get("adjustments") or []), f"Round {n}: {asked_now}"]
     d["adjustments"] = asked
     # the decisions the founder just answered do not come back as "o que eu decidi sozinho":
     # SF-033 (SP-027, finding 118) showed round 1's selection rule again after the founder
@@ -841,6 +848,25 @@ def apply_design_answer(
     d.pop("reconfirm", None)
     d["redo_pieces"] = True  # the adjustment may be about a picture: the listed ones are redone
     goto(state, "design")
+
+
+def redraw_screens(state: StoryState, guidance: str) -> bool:
+    """The founder chose, at a team question, to draw the approved screens again. SP-030, SF-037:
+    the approved screen showed an old save and an older style, the built page could never match
+    it, and "review the reference screen" went to the Worker as guidance, who cannot draw, while
+    the comparison was reused unchanged. The screens get another round with the guidance and come
+    back for approval; the delivery then returns to its test. False when nothing was approved."""
+    from loompa.agents.inspector import DESIGN_CHECK_KEY
+
+    d = state.extra.get(DESIGN_KEY) or {}
+    n = int(d.get("approved") or 0)
+    if not n:
+        return False
+    d.pop("approved", None)
+    d["resume"] = "test"
+    state.extra.pop(DESIGN_CHECK_KEY, None)  # the last comparison was against the old screens
+    _next_round(state, d, n, guidance or "Draw the screens as the product is today.")
+    return True
 
 
 ALIGN_KEY = "align_criteria"  # graph.ALIGN_KEY: the Product Owner revises the criteria first
@@ -1158,6 +1184,7 @@ register(
 
 __all__ = [
     "DESIGN_KEY",
+    "redraw_screens",
     "DESIGN_REASONS",
     "apply_design_answer",
     "base_pending",

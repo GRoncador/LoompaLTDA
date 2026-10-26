@@ -17,13 +17,18 @@ from loompa.comms.executive import Option
 GUIDE = "guide"  # the label goes to the team as guidance (keys opt1, opt2, … as before)
 RESPEC = "respec"  # the spec is rewritten with the guidance before the work goes on
 RESOLVED = "resolved"  # the story closes without a delivery: what it asks already holds
+REDESIGN = "redesign"  # the approved screens are drawn again with the guidance, then checked anew
 SKIP = "skip"  # back to the backlog
 DROP = "drop"  # cancelled
-ACTIONS = (GUIDE, RESPEC, RESOLVED, SKIP, DROP)
+ACTIONS = (GUIDE, RESPEC, RESOLVED, REDESIGN, SKIP, DROP)
 
 # What the founder reads under an option: what the factory does when it is chosen.
 ACTION_NOTE = {
     RESPEC: "A especificação é reescrita com essa orientação antes de o trabalho seguir.",
+    REDESIGN: (
+        "As telas são desenhadas de novo com essa orientação e voltam para a sua aprovação; "
+        "depois, a entrega é conferida contra as telas novas."
+    ),
     RESOLVED: (
         "A história é encerrada sem entrega, como já resolvida. Se as verificações que a "
         "motivaram ainda falharem na versão principal, a fábrica avisa você em vez de encerrar."
@@ -55,6 +60,14 @@ _BY_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"j[áa] (?:est[áa] |foi |foram |)(?:resolvid|corrigid|consertad)|"
             r"(?:encerrar|fechar|concluir)\b.{0,60}\b(?:resolvid|sem (?:nenhuma )?(?:altera|mudan|entrega))|"
             r"already (?:resolved|fixed)|nothing (?:left )?to (?:do|fix)",
+            re.I,
+        ),
+    ),
+    (
+        REDESIGN,
+        re.compile(
+            r"(?:refazer|revisar|redesenhar|atualizar|corrigir) (?:a |as )?(?:tela|imagem)s? "
+            r"(?:de refer[êe]ncia|aprovadas?)|redraw the (?:approved |reference )?screens?",
             re.I,
         ),
     ),

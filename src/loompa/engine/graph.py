@@ -70,7 +70,7 @@ from loompa.comms import (
     sanitize_for_founder,
     with_subject,
 )
-from loompa.comms.answers import RESOLVED, RESPEC, action_of, executable_options
+from loompa.comms.answers import REDESIGN, RESOLVED, RESPEC, action_of, executable_options
 from loompa.comms.executive import Decision
 from loompa.dependencies import (
     BUILT_ON_KEY,
@@ -3388,6 +3388,9 @@ def apply_founder_answer(
         # checked and closed by `resolve`, which runs the failures the story was opened for
         state.extra[RESOLVE_KEY] = {"why": guidance, "resume": resume or "dev", "founder": True}
         goto(state, "resolve")
+    elif action_of(key) == REDESIGN and redraw_screens(state, guidance):
+        if guidance:  # QUESTION: "the approved screens do not show the product"
+            state.note(guidance)
     elif action_of(key) == RESPEC:  # QUESTION: "rewrite the requirements first"
         if guidance:
             state.note(guidance)
@@ -3424,4 +3427,5 @@ from loompa.engine.design_gate import (  # noqa: E402
     gated,
     opens_area,
     place_pieces,
+    redraw_screens,
 )

@@ -29,7 +29,15 @@ from loompa.comms import (
     plain_words,
     sanitize_for_founder,
 )
-from loompa.comms.answers import DROP, GUIDE, RESOLVED, RESPEC, SKIP, executable_options
+from loompa.comms.answers import (
+    DROP,
+    GUIDE,
+    REDESIGN,
+    RESOLVED,
+    RESPEC,
+    SKIP,
+    executable_options,
+)
 from loompa.comms.executive import MAX_FOUNDER_CHARS, clip
 from loompa.conversations import (
     CommitResult,
@@ -110,6 +118,7 @@ _ACTION_WORDS = {
     "guide": GUIDE,
     "respec": RESPEC,
     "resolved": RESOLVED,
+    "redesign": REDESIGN,
     "later": SKIP,
     "skip": SKIP,
     "cancel": DROP,
@@ -154,8 +163,9 @@ Respond with JSON only: {{"title": str, "context": str, "impact": str,
 - options: one per listed option, same order and count. `label` is the option in plain words;
   `action` is what the team does when the founder picks it: "guide" (the work goes on following
   that choice), "respec" (the story's requirements are rewritten with it before the work goes
-  on), "resolved" (the story closes without a delivery, because what it asks already holds or
-  is no longer needed), "later" (the story waits in the backlog) or "cancel" (the story is
+  on), "redesign" (the approved screens are drawn again with it, for a story whose delivery is
+  compared with approved screens that do not show the product as it is), "resolved" (the story
+  closes without a delivery, because what it asks already holds or is no longer needed), "later" (the story waits in the backlog) or "cancel" (the story is
   dropped). Why: the factory carries out the action, not the words, and an option read as the
   wrong action does something the founder did not choose. When unsure, use "guide".
 """
