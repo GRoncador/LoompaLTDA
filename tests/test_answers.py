@@ -300,6 +300,9 @@ def test_redrawing_the_screens_sends_a_built_delivery_back_to_design_then_to_its
     label = "Manter só a pintura e revisar a tela de referência para o produto de hoje"
     assert by_words(label) == REDESIGN
     assert "aprovação" in executable_options([label])[0].description
+    # the words win over a model's "guide": the Worker never redraws approved screens itself
+    worded = "Autorizar a equipe a atualizar a referência visual para o produto real"
+    assert executable_options([worded], ["guide"])[0].key == "redesign"
     ctx = make_ctx(factory)
     sid = seed_story(ctx, "Pintar o ovo")
     state = load_state(ctx, sid)

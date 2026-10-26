@@ -66,8 +66,9 @@ _BY_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         REDESIGN,
         re.compile(
-            r"(?:refazer|revisar|redesenhar|atualizar|corrigir) (?:a |as )?(?:tela|imagem)s? "
-            r"(?:de refer[êe]ncia|aprovadas?)|redraw the (?:approved |reference )?screens?",
+            r"(?:refazer|revisar|redesenhar|atualizar|corrigir) (?:a |as )?(?:(?:tela|imagem)s? "
+            r"(?:de refer[êe]ncia|aprovadas?)|refer[êe]ncias? visua(?:l|is))|"
+            r"redraw the (?:approved |reference )?screens?|update the (?:visual )?reference",
             re.I,
         ),
     ),
@@ -109,6 +110,10 @@ def executable_options(
     for i, label in enumerate(labels):
         given = (actions[i] if actions and i < len(actions) else None) or ""
         action = given if given in ACTIONS else by_words(label)
+        if action == GUIDE and by_words(label) == REDESIGN:
+            # SP-030, SF-037: the Master read "update the visual reference" as guidance, and the
+            # Worker would have redrawn the approved screens itself, past the founder's approval
+            action = REDESIGN
         if action == GUIDE:
             guides += 1
             key = f"opt{guides}"
