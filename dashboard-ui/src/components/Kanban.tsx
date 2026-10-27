@@ -262,6 +262,9 @@ function working(s: StoryCard, live: Record<string, StoryActivity>, now: number,
   if (!AT_WORK.has(s.stage) || s.waiting?.gate === "wait" || behindInQueue(s)) return false;
   const a = latest(s.activity, live[s.id]);
   if (!a || a.stalled) return false;
+  // a model call or a tool (tests, terminal) running right now is work, however long it has
+  // been silent (Founder, 27/10: a long test run turned the card off)
+  if (a.live || a.tool_running) return true;
   return (now - Date.parse(a.last_at)) / 1000 <= 300;
 }
 
@@ -278,7 +281,7 @@ export const KIND_ICON: Record<string, { icon: IconName; label: string; color: s
   upkeep: { icon: "refresh", label: "manutenção", color: "text-teal-400" },
 };
 
-function kindOfCard(s: StoryCard): { icon: IconName; label: string; color: string } {
+export function kindOfCard(s: Pick<StoryCard, "id"> & { kind?: string | null }): { icon: IconName; label: string; color: string } {
   if (s.kind && KIND_ICON[s.kind]) return KIND_ICON[s.kind];
   const p = s.id?.split("-")[0]?.toUpperCase();
   if (p === "SF") return KIND_ICON.feature;
@@ -408,8 +411,8 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
           </span>
         ))}
         {s.sprint_id && (
-          <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-500/80 hover:text-sky-300" title={`Sprint ${s.sprint_id}: passe o mouse para destacar as histórias dele`}
-            onMouseEnter={() => onHl?.({ sprint: s.sprint_id ?? undefined })} onMouseLeave={() => onHl?.({})}>{s.sprint_id}</span>
+          // one sprint runs at a time: the tag says which, with no highlighting (Founder, 27/10)
+          <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-500/80" title={`Sprint ${s.sprint_id}`}>{s.sprint_id}</span>
         )}
         {epicName && <span className="max-w-[7rem] truncate rounded bg-violet-950/70 px-1 text-violet-300/90" title={`Épico: ${epicName}`}>{epicName}</span>}
         <span className="ml-auto flex items-center gap-1">

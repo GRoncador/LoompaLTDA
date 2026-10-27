@@ -5,12 +5,13 @@ import { api } from "../api";
 import { DesignScreens } from "./DesignScreens";
 import { Icon } from "./Icon";
 import { loompaName } from "../names";
+import { kindOfCard } from "./Kanban";
 
 const KIND: Record<Message["kind"], { label: string; cls: string }> = {
   decision: { label: "Decisão", cls: "bg-violet-900/60 text-violet-200" },
   blocked: { label: "Bloqueada", cls: "bg-red-900/60 text-red-200" },
   delivery: { label: "Entrega", cls: "bg-emerald-900/60 text-emerald-200" },
-  info: { label: "Informe", cls: "bg-slate-800 text-slate-300" },
+  info: { label: "Informe", cls: "bg-sky-900/60 text-sky-200" },
   finance: { label: "Finanças", cls: "bg-amber-900/60 text-amber-200" },
   kaizen: { label: "Kaizen", cls: "bg-lime-900/60 text-lime-200" },
 };
@@ -240,18 +241,23 @@ function GuideBox({ m, closed }: { m: Message; closed: boolean }) {
 }
 
 /** The title with the story's id as a link to the story's detail (the rest still opens the note). */
-function StoryTitle({ title, sid, onOpenStory }: { title: string; sid?: string | null; onOpenStory: (id: string) => void }) {
-  const at = sid ? title.indexOf(sid) : -1;
-  if (!sid || at < 0) return <>{title}</>;
+/** The story a note is about, the same tag everywhere in the inbox: grey, the coloured icon of
+ *  its kind, its id in grey; a click opens it. */
+export function StoryTag({ sid, onOpenStory }: { sid: string; onOpenStory: (id: string) => void }) {
+  const kind = kindOfCard({ id: sid });
   return (
-    <>
-      {title.slice(0, at)}
-      <span role="link" tabIndex={0} className="text-brand underline decoration-dotted underline-offset-2 hover:text-white" title={`Abrir ${sid}`}
-        onClick={(e) => { e.stopPropagation(); onOpenStory(sid); }}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); onOpenStory(sid); } }}>{sid}</span>
-      {title.slice(at + sid.length)}
-    </>
+    <button type="button" className="chip inline-flex shrink-0 items-center gap-1 bg-slate-800 font-mono text-slate-400 hover:text-slate-200" title={`Abrir ${sid} (${kind.label})`}
+      onClick={(e) => { e.stopPropagation(); onOpenStory(sid); }}>
+      <Icon name={kind.icon} className={`h-3 w-3 ${kind.color}`} />{sid}
+    </button>
   );
+}
+
+/** The title without the story's id, which the tag beside it already says. */
+function withoutId(title: string, sid?: string | null): string {
+  if (!sid || !title.includes(sid)) return title;
+  const out = title.replace(sid, "").replace(/\s{2,}/g, " ").replace(/^[\s:·—-]+|[\s:·—-]+$/g, "").trim();
+  return out ? out.charAt(0).toUpperCase() + out.slice(1) : title;
 }
 
 /** A note that still needs the founder's answer: pending, with something to decide. Answered or
@@ -303,13 +309,11 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } }}>
         <Icon name="chevronRight" className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${open ? "rotate-90" : ""}`} />
         <span className={`chip ${k.cls} ${unread ? "" : "opacity-70"}`}>{k.label}</span>
-        {/* the story's id: in the title when it reads there, else as a tag before it */}
-        {m.story_id && !m.title.includes(m.story_id) && (
-          <button type="button" className="chip shrink-0 bg-slate-800 font-mono text-brand hover:text-white" title={`Abrir ${m.story_id}`}
-            onClick={(e) => { e.stopPropagation(); onOpenStory(m.story_id!); }}>{m.story_id}</button>
-        )}
+        {/* the story always as one tag before the title: grey, the kind's coloured icon, the id
+            in grey (Founder, 27/10); the id is taken out of the title's words */}
+        {m.story_id && <StoryTag sid={m.story_id} onOpenStory={onOpenStory} />}
         <span className={`flex-1 text-left text-sm leading-snug ${unread ? "font-bold text-slate-50" : "font-normal text-slate-400"}`}>
-          <StoryTitle title={m.title} sid={m.story_id} onOpenStory={onOpenStory} />
+          {withoutId(m.title, m.story_id)}
         </span>
         <time dateTime={m.created_at} className="shrink-0 whitespace-nowrap pt-0.5 text-[11px] text-slate-500" title="Data e hora em que chegou">{when(m.created_at)}</time>
         <span className="flex w-4 shrink-0 justify-center pt-0.5">
@@ -417,7 +421,7 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
             </div>
           )}
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-            <span>{loompaName(m.sender)}{m.story_id && <> · <button className="text-sky-300 hover:underline" onClick={() => onOpenStory(m.story_id!)}>{m.story_id}</button></>}</span>
+            <span className="inline-flex items-center gap-1">{loompaName(m.sender)}{m.story_id && <> · <StoryTag sid={m.story_id} onOpenStory={onOpenStory} /></>}</span>
             <button className="hover:text-slate-300" onClick={() => onArchive(m)}>arquivar</button>
           </div>
         </>
