@@ -93,7 +93,8 @@ def start(endpoint: str, log_dir: Path | None = None) -> bool:
             stdout=out,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
-            env={**os.environ, "PHOENIX_PORT": str(port)},
+            # only this machine: the spans carry prompts with the product's code
+            env={**os.environ, "PHOENIX_PORT": str(port), "PHOENIX_HOST": "127.0.0.1"},
             start_new_session=True,  # it outlives the panel: it is a tool of its own
         )
     except OSError:

@@ -157,13 +157,13 @@ def test_phoenix_starts_only_on_a_local_endpoint_that_is_down(monkeypatch, tmp_p
     assert phoenix.ui_url("http://localhost:6006/v1/traces") == "http://localhost:6006/"
     assert not phoenix.is_local("https://cloud.langfuse.com/api/public/otel/v1/traces")
     started: list = []
-    monkeypatch.setattr(phoenix.subprocess, "Popen", lambda cmd, **kw: started.append((cmd, kw["env"]["PHOENIX_PORT"])))
+    monkeypatch.setattr(phoenix.subprocess, "Popen", lambda cmd, **kw: started.append((cmd, kw["env"]["PHOENIX_PORT"], kw["env"]["PHOENIX_HOST"])))
     monkeypatch.setattr(phoenix.shutil, "which", lambda name: "/usr/bin/uvx")
     monkeypatch.setattr(phoenix, "is_up", lambda endpoint, fresh=False: False)
     phoenix._started.clear()
     assert not phoenix.start("https://cloud.langfuse.com/v1/traces", tmp_path)  # not this machine
     assert phoenix.start("http://localhost:6007/v1/traces", tmp_path)
-    assert started == [(phoenix.COMMAND, "6007")]
+    assert started == [(phoenix.COMMAND, "6007", "127.0.0.1")]  # never the whole network
     phoenix._started.clear()
     monkeypatch.setattr(phoenix, "is_up", lambda endpoint, fresh=False: True)
     assert phoenix.start("http://localhost:6007/v1/traces", tmp_path) and len(started) == 1
