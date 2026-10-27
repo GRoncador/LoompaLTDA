@@ -238,6 +238,9 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                 ]
             }
         )
+    if role == "architect" and "## Worker's question" in messages[-1].content:
+        # the simulation leaves every question to the founder, as before the team decided (P7)
+        return json.dumps({"founder": True, "decision": "", "why": "simulação"})
     if role == "architect" and "## Finding to judge" in messages[-1].content:
         # a finding that may jump the queue: the simulation never does (plan 20.12)
         return json.dumps({"urgent": False, "reason": "simulação", "needed_by": ""})

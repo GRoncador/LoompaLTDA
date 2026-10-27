@@ -313,6 +313,13 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         default_tier="tier2",
     ),
     RoleTask(
+        key="architect.team_decision",
+        role="architect",
+        label="Decidir a pergunta técnica de um Programador",
+        hint="lê a pergunta e o código; responde ele mesmo o que é de construção e deixa ao fundador só o que é de produto",
+        default_tier="tier2",
+    ),
+    RoleTask(
         key="architect.kaizen_urgent",
         role="architect",
         label="Julgar um achado que pode furar a fila",
