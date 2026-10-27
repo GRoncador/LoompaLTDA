@@ -30,6 +30,14 @@ if TYPE_CHECKING:
 
 # The story's cost when the founder last let it go on (or 0): the limit counts from there.
 CAP_BASE_KEY = "cost_cap_base"
+# how many times the founder let the story go on past its cap: each grant reaches further (1x, 2x,
+# 3x the limit), so a big story asks a few times, not at every limit (SP-030B asked seven times)
+CAP_GRANTS_KEY = "cost_cap_grants"
+
+
+def cap_limit(limit: float, state: StoryState) -> float:
+    """The limit for the story's next stretch: the forecast's, times the grants so far plus one."""
+    return limit * (1 + int(state.extra.get(CAP_GRANTS_KEY) or 0))
 WINDOW = 30  # the delivered stories the forecast reads, newest first (a moving window)
 MIN_STORIES = 10  # fewer similar deliveries than this: a broader group, then the fixed cap
 
@@ -113,4 +121,4 @@ def over_cap(ctx: EngineContext, state: StoryState) -> float | None:
         return None
     spent = story_spent(ctx, state.story_id)
     base = float(state.extra.get(CAP_BASE_KEY) or 0.0)
-    return spent if spent - base >= f.limit else None
+    return spent if spent - base >= cap_limit(f.limit, state) else None

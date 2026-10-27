@@ -2000,7 +2000,7 @@ def _cost_forecast(
     """What the story should cost and where it would pause (finance/story_cap.py), from the
     factory's deliveries: the card's cost turns amber past `cost_limit`, counted from where the
     founder last let it go on."""
-    from loompa.finance.story_cap import CAP_BASE_KEY, predict
+    from loompa.finance.story_cap import CAP_BASE_KEY, CAP_GRANTS_KEY, predict
 
     st = row.get("state") or {}
     f = predict(
@@ -2008,7 +2008,8 @@ def _cost_forecast(
     )
     base = float((st.get("extra") or {}).get(CAP_BASE_KEY) or 0.0)
     card["cost_typical"] = f.typical
-    card["cost_limit"] = round(base + f.limit, 4) if f.limit > 0 else 0.0
+    grants = int((st.get("extra") or {}).get(CAP_GRANTS_KEY) or 0)
+    card["cost_limit"] = round(base + f.limit * (1 + grants), 4) if f.limit > 0 else 0.0
     card["cost_basis"] = {"stories": f.stories, "basis": f.basis}
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from loompa.finance.story_cap import predict
+from test_engine import factory  # noqa: F401
 
 
 def done(sid: str, cost: float, kind: str = "code", complexity: str = "SIMPLE") -> dict:
@@ -32,3 +33,33 @@ def test_the_founder_picks_how_often_a_story_pauses():
     p80 = predict(rows, "code", "SIMPLE", cap=1.0, q=0.8).limit
     p95 = predict(rows, "code", "SIMPLE", cap=1.0, q=0.95).limit
     assert p80 < predict(rows, "code", "SIMPLE", cap=1.0).limit < p95
+
+
+def test_each_grant_reaches_further_and_a_story_back_from_the_backlog_starts_from_its_spend():
+    """SP-030B stopped seven times at the same limit; SF-036 and SF-038 came back to a sprint
+    carrying the spend of the one before (SP-031)."""
+    from loompa.engine.state import StoryState
+    from loompa.finance.story_cap import CAP_GRANTS_KEY, cap_limit
+
+    st = StoryState(story_id="S-1", title="t")
+    assert cap_limit(2.0, st) == 2.0
+    st.extra[CAP_GRANTS_KEY] = 2
+    assert cap_limit(2.0, st) == 6.0
+
+
+async def test_back_to_the_backlog_the_spend_so_far_becomes_the_cap_base(factory, monkeypatch):  # noqa: F811
+    from loompa.finance import story_cap
+
+    monkeypatch.setattr(story_cap, "story_spent", lambda ctx, sid: 3.25)
+    from loompa.engine import load_state
+    from loompa.engine.graph import back_to_backlog
+    from loompa.finance.story_cap import CAP_BASE_KEY, CAP_GRANTS_KEY
+    from test_engine import make_ctx, seed_story
+
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Tela de boas-vindas")
+    state = load_state(ctx, sid)
+    state.extra[CAP_GRANTS_KEY] = 2
+    back_to_backlog(ctx, state)
+    assert state.extra[CAP_BASE_KEY] == 3.25 and CAP_GRANTS_KEY not in state.extra
+    await ctx.aclose()
