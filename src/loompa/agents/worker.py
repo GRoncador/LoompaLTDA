@@ -276,13 +276,17 @@ _TRACE_LINE = re.compile(r"^\W*Crit[ée]rio (\d+) → (.+)$", re.M)
 _QUOTED_NAME = re.compile(r"[`'\"“]([^`'\"”\n]{4,160})[`'\"”]")
 
 
-def untraced(plan: str, task_text: str, root: Path) -> list[str]:
+def untraced(
+    plan: str, task_text: str, root: Path, deferred: set[str] | frozenset[str] = frozenset()
+) -> list[str]:
     """The planned tests of the plan's traceability ("Critério N → file 'test name'") that live in
     a file this task names and are not there: the file is missing, or no test in it carries the
-    quoted name. A name the plan did not quote is not checked: only what can be told for sure."""
+    quoted name. A name the plan did not quote is not checked: only what can be told for sure.
+    `deferred`: test files a later open task also names (`shared_later`): their planned tests are
+    checked at the last task that writes the file, not before."""
     from loompa.hygiene import is_test_path
 
-    named = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(task_text)}
+    named = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(task_text)} - set(deferred)
     missing: list[str] = []
     for m in _TRACE_LINE.finditer(plan):
         for ref in m.group(2).split(";"):
@@ -323,6 +327,21 @@ def later_tests(tasks_md: str, number: int) -> dict[str, int]:
             if is_test_path(p) and p not in own:
                 owners.setdefault(p, t.number)
     return owners
+
+
+def shared_later(tasks_md: str, number: int) -> set[str]:
+    """Test files an open task after `number` names, whether or not task `number` names them too.
+    SF-038 (SP-031, 27/10): all nine tasks wrote tests/escolha_ovo.test.js, so task 1 (a pure
+    module) was held to the plan's 31 criterion tests, page tests of tasks 5-7 included; it was
+    sent back nine times, spread over eleven files trying to do the whole story, and never ended."""
+    from loompa.hygiene import is_test_path
+
+    out: set[str] = set()
+    for t in tasks_from_markdown(tasks_md):
+        if t.number <= number or t.done:
+            continue
+        out |= {p for m in _TEST_PATH.findall(t.text) if is_test_path(p := m.strip("`'\".,;:()"))}
+    return out
 
 
 def unfinished(result: AgentResult) -> bool:
@@ -800,7 +819,7 @@ class WorkerAgent(LoompaAgent):
         # the plan's traceability, checked in code: a criterion's planned test in a file this task
         # writes is there by its end, not found missing by the judge on tier 1 (SP-025)
         if not reproducer and not self.ctx.dry_run:  # the simulation writes no planned test
-            missing += untraced(plan, text, wt.path)
+            missing += untraced(plan, text, wt.path, shared_later(tasks_md, number))
         # a red test is the reproducer's goal; a yolo story trusts hygiene and the Inspector
         if not reproducer and state.autonomy != Autonomy.YOLO:
             missing += self._keep_fenced_changes(
@@ -1260,6 +1279,9 @@ class WorkerAgent(LoompaAgent):
     ) -> AgentResult:
         started = time.monotonic()
         aci.task_started = started  # the test tool says how long the task has been running
+        # each pass of a task (the first, a self-check, a fix) numbers its rounds from 1 in the
+        # trace: the card counts from here too, or it read "Rodada 34" over a trace at 14 (27/10)
+        self.ctx.emit("worker.pass", story_id=state.story_id, agent=self.name, task=number, label=label)
         task_complexity = (task_item.complexity if task_item else "STANDARD").upper()
         task_attempts = state.extra.get("task_attempts") or {}
         task_attempt = int(task_attempts.get(str(number), 1))

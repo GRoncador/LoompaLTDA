@@ -99,6 +99,25 @@ def test_a_planned_test_file_that_does_not_exist_is_named(tmp_path: Path):
     assert got and all("does not exist yet" in g for g in got)
 
 
+def test_a_test_file_every_task_writes_is_held_to_the_plan_only_at_its_last_task(tmp_path: Path):
+    """SF-038 (SP-031): nine tasks wrote tests/escolha_ovo.test.js; task 1 was held to all 31
+    planned tests and sent back nine times. A later open task naming the file defers the check."""
+    from loompa.agents.worker import shared_later
+
+    tasks = (
+        "- [ ] T1: [STANDARD] Criar src/escolha.js e tests/historico.test.js com os casos de unidade\n"
+        "- [ ] T2: [STANDARD] Ligar a página; testes de página em tests/historico.test.js\n"
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "historico.test.js").write_text("it('unidade')\n")
+    deferred = shared_later(tasks, 1)
+    assert deferred == {"tests/historico.test.js"}
+    assert untraced(PLAN, "Criar tests/historico.test.js", tmp_path, deferred) == []
+    # at the last task that writes it, the whole plan is checked
+    assert shared_later(tasks, 2) == set()
+    assert len(untraced(PLAN, "testes em tests/historico.test.js", tmp_path, shared_later(tasks, 2))) == 2
+
+
 # ------------------------------------------------------------ 6. failures a later task owns
 
 
