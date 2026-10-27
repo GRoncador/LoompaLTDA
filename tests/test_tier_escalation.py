@@ -26,6 +26,7 @@ from loompa.factory import bootstrap_factory
 from loompa.llm import MockProvider, ModelRouter, ToolCall
 from loompa.plan_check import check_plan, task_complexity_problems
 from loompa.speckit.artifacts import TaskItem, tasks_from_markdown
+from test_engine import factory  # noqa: F401
 
 
 def test_relative_tier_stepping_from_configured_default():
@@ -443,3 +444,63 @@ def test_the_plan_and_the_worker_test_a_users_criterion_on_the_users_path():
                 assert USER_PATH_RULE in variant_text(text, prompt, variant)
     assert USER_PATH_RULE in architect.SIMPLE_SYSTEM
     assert "the way the criterion's user does" in JUDGE_SYSTEM
+
+
+def test_a_conflict_between_two_checks_offers_one_option_per_side():
+    """Finding 158 (SP-030): "you decide which requirement wins" came with only try again,
+    later and cancel; the founder had to write the answer."""
+    from loompa.engine.graph import conflict_choices
+
+    a = "[design] FAIL\n- a cor não bate"
+    b = "[tests] FAIL\n- critério 3"
+    opts = conflict_choices([a, b])
+    labels = [o.label for o in opts]
+    assert labels[0].startswith("Vale a comparação com as telas aprovadas")
+    assert labels[1].startswith("Vale os testes automáticos")
+    assert opts[0].key == "opt1" and opts[1].key == "opt2"  # guidance the team gets with the retry
+    assert {o.key for o in opts} >= {"skip", "drop"}  # later and cancel stay
+    assert conflict_choices([a, a]) == []
+
+
+async def test_many_criteria_failed_twice_become_tasks_instead_of_another_fix_pass(factory, monkeypatch):  # noqa: F811
+    """Review of 27/10 (P4): SF-030B went through 9 reviews, failing 33 -> 22 criteria, each fix
+    pass meeting a few. Twice in a row with five or more, the Architect plans them as tasks."""
+    from loompa.agents.base import AgentResult
+    from loompa.engine import graph
+    from loompa.engine.graph import CRITERIA_TASKS_KEY, node_test
+    from test_engine import make_ctx, seed_story
+
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Tela de boas-vindas")
+    from loompa.engine import load_state
+
+    state = load_state(ctx, sid)
+    state.route = ["intake", "spec", "plan", "dev", "test", "review"]
+    failed = [{"text": f"critério {i} não cumprido"} for i in range(6)]
+
+    async def review(self, st, wt):
+        return AgentResult(ok=False, summary="[acceptance] FAIL", data={"verdict": "FAIL", "failed_criteria": failed})
+
+    amended: list[str] = []
+
+    async def amend(self, st, guidance, *, source="founder", suite=""):
+        amended.append(guidance)
+        return AgentResult(ok=True, summary="ok")
+
+    monkeypatch.setattr(graph.InspectorAgent, "run", review)
+    monkeypatch.setattr(graph.ArchitectAgent, "amend", amend)
+    monkeypatch.setattr(graph.DeployerAgent, "as_it_lands", lambda self, st, wt: None)
+    monkeypatch.setattr(graph.ProductOwnerAgent, "review_judged_criteria",
+                        lambda self, st, j: _nok())
+    first = await node_test(ctx, state)
+    assert not amended  # once is a fix pass
+    second = await node_test(ctx, first)
+    assert len(amended) == 1 and "critério 5 não cumprido" in amended[0]
+    assert second.phase == "dev" and second.extra[CRITERIA_TASKS_KEY]
+    await ctx.aclose()
+
+
+async def _nok():
+    from loompa.agents.base import AgentResult
+
+    return AgentResult(ok=False, summary="")

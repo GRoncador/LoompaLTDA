@@ -70,7 +70,7 @@ from loompa.comms import (
     sanitize_for_founder,
     with_subject,
 )
-from loompa.comms.answers import REDESIGN, RESOLVED, RESPEC, action_of, executable_options
+from loompa.comms.answers import GUIDE, REDESIGN, RESOLVED, RESPEC, action_of, executable_options
 from loompa.comms.executive import Decision
 from loompa.dependencies import (
     BUILT_ON_KEY,
@@ -112,7 +112,7 @@ from loompa.engine.state import (
     StoryKind,
     StoryState,
 )
-from loompa.finance.story_cap import CAP_BASE_KEY, over_cap
+from loompa.finance.story_cap import CAP_BASE_KEY, CAP_GRANTS_KEY, cap_limit, over_cap
 from loompa.finance.story_cap import forecast as cap_forecast
 from loompa.hygiene import is_test_path, unsaved_changes
 from loompa.llm import LLMError
@@ -153,6 +153,7 @@ async def block(
     executive: str | None = None,
     message: FounderMessage | None = None,
     cause: str | None = None,
+    choices: list[Option] | None = None,
 ) -> StoryState:
     """Isolate the story: write an executive inbox message and pause. Never blocks the line.
     `resume` is the phase to continue from after the founder answers (defaults to the current).
@@ -197,6 +198,8 @@ async def block(
         msg = await master.blocked_message(
             state, technical, options=options, technical_ref=ref, executive=executive
         )
+        if choices:  # options the code knows better than a model's reading (a conflict's sides)
+            msg.options = choices
         if stalls > 1:
             msg.context = f"{REPEAT_NOTE} {msg.context}"
         ctx.inbox(msg)
@@ -1205,8 +1208,10 @@ async def cost_cap_block(ctx: EngineContext, state: StoryState, spent: float) ->
     """The story spent its cap without finishing (finance/story_cap.py): it waits for the founder,
     and going on grants another cap from what it has spent now."""
     f = cap_forecast(ctx, state)
-    cap = f.limit
+    cap = cap_limit(f.limit, state)
     state.extra[CAP_BASE_KEY] = spent
+    # going on is the founder's grant: the next stretch reaches further (story_cap.cap_limit)
+    state.extra[CAP_GRANTS_KEY] = int(state.extra.get(CAP_GRANTS_KEY) or 0) + 1
     ctx.emit(
         "story.cost_cap",
         story_id=state.story_id,
@@ -1645,15 +1650,8 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
     # was read here that nothing ever wrote.
     opencode = ctx.config.worker.backend == "opencode"
     worker_cls = OpenCodeWorker if opencode else WorkerAgent
-    label = " ".join(
-        p
-        for p in (
-            "Worker Loompa",
-            "Sr" if state.current_tier == "tier1" else "",
-            "(OpenCode)" if opencode else "",
-        )
-        if p
-    )
+    # one Worker whatever the tier: the tier is shown with the model, not as a senior title
+    label = "Worker Loompa (OpenCode)" if opencode else "Worker Loompa"
     worker = worker_cls(ctx, name=label)
     res = await worker.run(state, wt)
     # Each stop is the Architect's first, every time: tamagotchi S-112's second run stopped at
@@ -1829,6 +1827,35 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
                 return goto(state, "dev")
     else:
         state.extra.pop(JUDGED_FAILURES_KEY, None)
+    # Many criteria failed twice in a row: a fix pass meets a few each round (SF-030B, SP-028:
+    # 9 reviews, 33 -> 22 criteria failing). The Architect plans the unmet ones as tasks, once.
+    if (
+        len(judged) >= MANY_CRITERIA
+        and "plan" in state.route
+        and not state.extra.get(CRITERIA_TASKS_KEY)
+    ):
+        twice = int(state.extra.get(MANY_FAILED_KEY) or 0) >= MANY_CRITERIA
+        state.extra[MANY_FAILED_KEY] = len(judged)
+        if twice:
+            state.extra[CRITERIA_TASKS_KEY] = True
+            unmet = "; ".join(" ".join(str(c["text"]).split())[:160] for c in judged[:20])
+            guidance = (
+                f"The review failed {len(judged)} acceptance criteria twice in a row, and a fix "
+                "pass meets only a few of them each round. Add tasks after the ones done, one per "
+                "group of criteria that belong together, each naming its criteria and the test "
+                f"that proves them; do not redo finished tasks. Unmet criteria: {unmet}"
+            )
+            try:
+                amended = await ArchitectAgent(ctx).amend(state, guidance, source="review")
+            except LLMError as exc:
+                ctx.emit("plan.amend_failed", story_id=state.story_id, error=str(exc)[:200])
+                amended = None
+            if amended is not None and amended.ok:
+                ctx.emit("plan.criteria_tasks", story_id=state.story_id, criteria=len(judged))
+                state.failure_history.append(guidance)
+                return goto(state, "dev")
+    else:
+        state.extra.pop(MANY_FAILED_KEY, None)
     failing = list((res.data or {}).get("failing") or [])
     origin = test_origin(ctx.worktrees, wt, failing) if failing else None
     own_only = bool(
@@ -1868,6 +1895,9 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
 OWN_FAILURES_KEY = "own_failures"  # the story's own failing tests at the last test run
 JUDGED_FAILURES_KEY = "judged_failures"  # the criteria the Inspector failed at the last run
 JUDGED_REVIEW_KEY = "judged_review"  # the Product Owner reviewed them once already
+MANY_CRITERIA = 5  # failed criteria at which a fix pass gives way to tasks (review of 27/10, P4)
+MANY_FAILED_KEY = "many_failed"  # how many criteria the last review failed, when many
+CRITERIA_TASKS_KEY = "criteria_tasks"  # the unmet criteria were planned as tasks once
 GENERIC_EXECUTIVE = (
     "As verificações automáticas continuam falhando após várias tentativas, inclusive com o "
     "especialista sênior. O detalhe técnico ficou registrado para a equipe."
@@ -2058,6 +2088,7 @@ async def climb(
         (conflict + "\n\n" if conflict else "") + failure,
         resume="dev",
         executive=(f"{conflict}\n\n{executive}" if conflict else executive),
+        choices=conflict_choices(state.failure_history) or None,
     )
 
 
@@ -2077,6 +2108,37 @@ def checks_in_conflict(history: list[str]) -> str:
         f"The last two tries failed different checks: first {before}, then {after}. Fixing one "
         "broke the other, so another try will not settle it: the founder decides which "
         "requirement wins, or changes one of them (a free-text answer)."
+    )
+
+
+# the checks in the founder's words, for the sides of a conflict
+CHECK_WORDS = {
+    "tests": "os testes automáticos",
+    "design": "a comparação com as telas aprovadas",
+    "smoke": "a abertura do produto no navegador",
+    "hygiene": "a checagem de limpeza do código",
+    "run": "o jeito de instalar e abrir o produto",
+    "criteria": "os critérios de aceite",
+    "acceptance": "a checagem dos critérios de aceite",
+}
+
+
+def conflict_choices(history: list[str]) -> list[Option]:
+    """One option per side when the last two tries failed different checks (finding 158,
+    SP-030: the question said "you decide which requirement wins" and offered only "try again",
+    "later" and "cancel"; the founder had to write the answer). Each side is guidance the team
+    gets with the retry; "later" and "cancel" stay."""
+    tries = [set(_CHECK.findall(h)) for h in history[-2:]]
+    if len(tries) < 2 or not tries[0] or not tries[1] or tries[0] & tries[1]:
+        return []
+    words = lambda t: " e ".join(CHECK_WORDS.get(c, f"a verificação {c}") for c in sorted(t))  # noqa: E731
+    a, b = words(tries[0]), words(tries[1])
+    return executable_options(
+        [
+            f"Vale {a}: ajustar o resto para cumprir isso",
+            f"Vale {b}: ajustar o resto para cumprir isso",
+        ],
+        [GUIDE, GUIDE],
     )
 
 
@@ -2900,6 +2962,13 @@ def back_to_backlog(
         running = board.running()
         if running is not None and state.story_id in running.story_ids:
             board.withdraw(state.story_id)
+    # what it spent so far is the base of its cap when a sprint takes it again: the new run is
+    # measured from there, not stopped at once for what an earlier sprint spent (SP-031: SF-036
+    # and SF-038 came back carrying SP-030's spend). The card still shows the whole cost.
+    from loompa.finance.story_cap import story_spent as _spent
+
+    state.extra[CAP_BASE_KEY] = _spent(ctx, state.story_id)
+    state.extra.pop(CAP_GRANTS_KEY, None)
     po = ProductOwnerAgent(ctx)
     po.set_status(state.story_id, Stage.BACKLOG)
     if priority is not None:
