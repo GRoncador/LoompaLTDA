@@ -57,3 +57,30 @@ def test_the_time_a_story_ran_counts_models_and_tools_only_and_reads_appended_li
         fh.write(span("llm", 5_000) + "\n" + '{"t":"span","kind":"tool","ms":7')  # half a line
     assert busy_ms(path) == 86_000
     assert busy_ms(tmp_path / "none.jsonl") == 0
+
+
+def test_a_failed_step_opens_with_its_error_and_what_the_model_wrote(tmp_path: Path):
+    """Founder, 27/10: a step that went wrong could not be opened in the backstage."""
+    from loompa import trace_view
+
+    traces = tmp_path / ".loompa" / "traces"
+    traces.mkdir(parents=True)
+    tries = [
+        {"model": "openrouter/a/b", "outcome": "cut", "error": None, "tail": "…metade do arquivo",
+         "reasoning_tail": "I will write the module", "ms": 9000},
+        {"model": "openrouter/c/d", "outcome": "ok", "ms": 2000},
+    ]
+    lines = [
+        {"t": "span", "id": "1", "trace": "t", "parent": None, "story": "S-1", "kind": "llm", "name": "Worker",
+         "start": "2026-10-27T10:00:00+00:00", "end": "2026-10-27T10:00:11+00:00", "ms": 11000,
+         "status": "ok", "attrs": {"attempts": tries}},
+        {"t": "span", "id": "2", "trace": "t", "parent": None, "story": "S-1", "kind": "task", "name": "T1",
+         "start": "2026-10-27T10:00:00+00:00", "end": "2026-10-27T10:00:12+00:00", "ms": 12000,
+         "status": "ok", "attrs": {"outcome": "unfinished"}},
+    ]
+    (traces / "S-1.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    rows = {r["id"]: r for r in trace_view.outline(tmp_path, "S-1")["spans"]}
+    assert rows["1"]["has_detail"] and rows["2"]["has_detail"]
+    d = trace_view.detail(tmp_path, "S-1", "1")
+    assert d["failed"] and d["attempts"][0]["tail"] == "…metade do arquivo"
+    assert d["attempts"][0]["reasoning_tail"] == "I will write the module"

@@ -72,6 +72,39 @@ def _attempts(attrs: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _failed(span: dict[str, Any], attrs: dict[str, Any]) -> bool:
+    """A span that went wrong: an error status, an error text, a model try that failed or was
+    cut, a task that did not finish."""
+    if span.get("status") not in (None, "ok") or span.get("error") or attrs.get("error"):
+        return True
+    if any(
+        isinstance(t, dict) and t.get("outcome") not in (None, "ok")
+        for t in attrs.get("attempts") or []
+    ):
+        return True
+    return attrs.get("outcome") not in (None, "finished", "done")
+
+
+def _tries(attrs: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every try of a model call in full: the error, and what it wrote (its answer's and its
+    reasoning's last characters) before it failed or was cut."""
+    out = []
+    for t in attrs.get("attempts") or []:
+        if not isinstance(t, dict):
+            continue
+        out.append(
+            {
+                k: _clip(t.get(k), 4000)
+                for k in (
+                    "model", "outcome", "status", "error", "finish_reason", "output_tokens",
+                    "cost_usd", "ms", "served_by", "tail", "reasoning_tail",
+                )
+                if t.get(k) is not None
+            }
+        )
+    return out
+
+
 def _span(node: TraceNode, depth: int) -> dict[str, Any]:
     s, a = node.span, node.attrs
     out: dict[str, Any] = {
@@ -82,7 +115,9 @@ def _span(node: TraceNode, depth: int) -> dict[str, Any]:
         "start": s.get("start"),
         "ms": s.get("ms"),
         "status": s.get("status"),
-        "has_detail": bool(a.get("messages") or a.get("response") or a.get("result")),
+        # a step that failed opens too: its error and what the model wrote before it (27/10)
+        "has_detail": bool(a.get("messages") or a.get("response") or a.get("result"))
+        or _failed(s, a),
     }
     if s.get("error"):
         out["error"] = _clip(s["error"], 300)
@@ -164,6 +199,8 @@ def detail(root: Path, story_id: str, span_id: str) -> dict[str, Any] | None:
     if span is None:
         return None
     attrs = dict(span.get("attrs") or {})
+    tries = _tries(attrs)
+    attrs.pop("attempts", None)
     hashes = attrs.pop("messages", None) or []
     response = attrs.pop("response", None)
     result = attrs.pop("result", None)
@@ -174,7 +211,9 @@ def detail(root: Path, story_id: str, span_id: str) -> dict[str, Any] | None:
         "start": span.get("start"),
         "ms": span.get("ms"),
         "status": span.get("status"),
-        "error": span.get("error"),
+        "error": span.get("error") or attrs.get("error"),
+        "failed": _failed(span, dict(span.get("attrs") or {})),
+        "attempts": tries,
         "attrs": _clip(attrs, 2000),
         "messages": [m for m in (_message(trace, h) for h in hashes) if m],
         "response": _message(trace, response) if response else None,

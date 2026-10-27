@@ -29,7 +29,6 @@ export default function AgentTrace({ slug, id, live = false, activity = null, st
       try {
         const d = await api.storyTrace(slug, id, version.current);
         if (!alive || d.unchanged) return; // nothing was written since the last poll
-        stick.current = atBottom(); // decided before the list grows under the reader
         version.current = d.version;
         setData(d);
       } catch {
@@ -50,10 +49,19 @@ export default function AgentTrace({ slug, id, live = false, activity = null, st
     const el = scroller();
     if (data && el && stick.current) el.scrollTop = el.scrollHeight;
   }, [data]);
+  // whether the reader is at the end is decided when they scroll, not after the text grew under
+  // them (the stream did not follow: by then the end had moved away, 27/10)
   useEffect(() => {
     const el = scroller();
-    if (el && atBottom()) el.scrollTop = el.scrollHeight;
-  }, [activity?.live_tail, activity?.tool_running, activity?.live]);
+    if (!el) return;
+    const onScroll = () => { stick.current = atBottom(); };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [data !== null]);
+  useEffect(() => {
+    const el = scroller();
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [activity?.live_tail, activity?.tool_running, activity?.live, activity?.thinking]);
   const t = data?.totals;
   const [phoenix, setPhoenix] = useState<PhoenixStatus | null>(null);
   useEffect(() => { api.phoenix(slug).then(setPhoenix).catch(() => {}); }, [slug]);
@@ -145,7 +153,21 @@ function Detail({ slug, id, spanId }: { slug: string; id: string; spanId: string
   if (!d) return <p className="px-6 py-1 text-[11px] text-slate-500">carregando…</p>;
   return (
     <div className="my-1 space-y-2 rounded-md border border-line bg-ink/60 p-2">
-      {d.error && <p className="text-[11px] text-red-300">{d.error}</p>}
+      {d.error && <pre className="scroll-thin max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-red-900/60 bg-red-950/30 p-1.5 font-mono text-[11px] text-red-200">{d.error}</pre>}
+      {d.kind === "task" && d.failed && typeof d.attrs.outcome === "string" && (
+        <p className="text-[11px] text-amber-200">A tarefa terminou como “{OUTCOME[d.attrs.outcome] ?? d.attrs.outcome}”. Os passos dela, logo abaixo desta linha, mostram cada consulta e ferramenta.</p>
+      )}
+      {(d.attempts ?? []).filter((t) => t.outcome && t.outcome !== "ok").map((t, i) => (
+        <div key={i} className="space-y-1 rounded border border-red-900/50 bg-red-950/20 p-1.5">
+          <div className="text-[11px] text-red-200">
+            tentativa com {String(t.model ?? "?").split("/").pop()}: {TRY[t.outcome ?? ""] ?? t.outcome}
+            {t.status ? ` · código ${t.status}` : ""}{t.output_tokens ? ` · ${k(t.output_tokens)} tokens escritos` : ""}{t.ms ? ` · ${dur(t.ms)}` : ""}
+          </div>
+          {t.error && <pre className="scroll-thin max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-red-300">{t.error}</pre>}
+          {t.reasoning_tail && <Written title="o que estava pensando antes de parar" text={t.reasoning_tail} tone="italic text-slate-400" />}
+          {t.tail && <Written title="o que estava escrevendo antes de parar" text={t.tail} tone="text-slate-300" />}
+        </div>
+      ))}
       {d.messages.length > 0 && <Part title={`enviado (${d.messages.length} mensagens)`} items={d.messages} collapsed />}
       {d.response && <Part title="resposta" items={[d.response]} />}
       {d.result && <Part title="resultado da ferramenta" items={[d.result]} />}
@@ -158,6 +180,21 @@ function Detail({ slug, id, spanId }: { slug: string; id: string; spanId: string
     </div>
   );
 }
+
+function Written({ title, text, tone }: { title: string; text: string; tone: string }) {
+  return (
+    <details open>
+      <summary className="cursor-pointer text-[10px] uppercase tracking-wide text-slate-500">{title}</summary>
+      <pre className={`scroll-thin mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] ${tone}`}>…{text}</pre>
+    </details>
+  );
+}
+
+const TRY: Record<string, string> = {
+  error: "erro", cut: "resposta cortada no limite de tamanho", loop: "entrou em repetição e foi cortada", storm: "pediu ferramentas demais de uma vez",
+  timeout: "não respondeu a tempo", quota: "sem crédito ou cota", gone: "modelo indisponível", refused: "recusou",
+};
+const OUTCOME: Record<string, string> = { unfinished: "não concluída", blocked: "parada com pergunta", paused: "pausada", limit: "no limite de passos" };
 
 function Part({ title, items, collapsed = false }: { title: string; items: TraceDetail["messages"]; collapsed?: boolean }) {
   return (
@@ -240,7 +277,7 @@ function LiveBlock({ activity, story }: { activity: StoryActivity | null; story:
         <div className="text-[11px] text-slate-500">entre um passo e outro: o próximo aparece aqui assim que começar</div>
       )}
       {tail && (
-        <pre className={`scroll-thin max-h-60 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-snug ${tone}`}>{tail.trimStart()}<span className="animate-pulse text-emerald-400">▍</span></pre>
+        <pre className={`whitespace-pre-wrap break-words text-[11px] leading-snug ${tone}`}>{tail.trimStart()}<span className="animate-pulse text-emerald-400">▍</span></pre>
       )}
     </div>
   );

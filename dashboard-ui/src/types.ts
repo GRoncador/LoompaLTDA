@@ -642,6 +642,9 @@ export interface TraceMessage { role: string; name?: string | null; content: str
 
 export interface TraceDetail {
   id: string; kind: string; name: string; start: string; ms: number; status: string; error?: string | null;
+  failed?: boolean;
+  /** every try of a model call: the error and what it wrote before failing or being cut */
+  attempts?: { model?: string; outcome?: string; status?: number; error?: string; finish_reason?: string; output_tokens?: number; cost_usd?: number; ms?: number; served_by?: string; tail?: string; reasoning_tail?: string }[];
   attrs: Record<string, unknown>;
   messages: TraceMessage[]; response: TraceMessage | null; result: TraceMessage | null;
 }
