@@ -193,3 +193,27 @@ def test_a_new_factory_estimates_at_the_other_factories_mix_before_the_api(tmp_p
     r = aa_rank.suggest(default_config(), tmp_path, catalog=[], usage={}, hub=True)
     assert r["mix_source"] == "" and {x["basis"] for x in picks(r)} == {"aa"}
     assert picks(r)[0]["price"] == 0.5
+
+
+def test_every_role_a_model_was_measured_in_reaches_each_profile(tmp_path, monkeypatch):
+    """Founder, 27/10: a model with hundreds of Worker tasks showed "—" in the strategy table;
+    every judged role goes with the pick, and the profile's own roles say which head the cell."""
+    import json
+
+    from loompa.config.store import default_config
+    from loompa.llm import aa_rank
+
+    e = entry("used", "Used", 0.5, terminalbench_v4_0=0.5, scicode=0.5, lcr=0.5, hle=0.5, tau_banking=0.5)
+    e["pricing"].update(price_1m_input_tokens=0.25, price_1m_output_tokens=1.25)
+    (tmp_path / aa_rank.CACHE_FILE).write_text(json.dumps({"data": [e]}))
+    monkeypatch.setattr(aa_rank, "hub_mix", lambda days=30: {})
+    record = {"tasks": 10, "done_rate": 0.8, "enough": True, "flagged": False,
+              "tiers": {"tier2": 10}, "tiers_done": {"tier2": 8}}
+    r = aa_rank.suggest(default_config(), tmp_path, catalog=[], usage={}, hub=True,
+                        house={"worker": {"acme/used-0731": record}})
+    for prof in r["profiles"]:
+        pick = next(p for t in ("tier1", "tier2") for p in prof[t] if p["aa_id"] == "acme/used")
+        assert pick["house"] is not None, prof["profile"]  # strategy and routine too
+        assert pick["house"]["worker"]["approx"] is True
+        assert pick["house"]["worker"]["tiers_done"] == {"tier2": 8}
+        assert pick["house_roles"] == list(aa_rank.HOUSE_ROLES_OF[prof["profile"]])

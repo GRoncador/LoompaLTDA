@@ -36,6 +36,12 @@ def test_the_estimate_moves_from_the_api_to_the_factory_as_calls_come_in():
     a = task_cost.per_unit("engineering", 1.0, st, cal, looping)
     b = task_cost.per_unit("engineering", 1.0, st, cal, terse)
     assert a.usd > 2 * b.usd
+    # the conversion is kept step by step for the founder's hover, and multiplies out
+    c = a.chain
+    assert c["real_cpt"] == 50 and c["hub_cpt"] == round(st.calls_per_task, 1)
+    assert abs(c["call"] * c["cpt"] - a.usd) / a.usd < 0.01
+    assert c["prior_call"] == round(1.0 * st.tokens["engineering"] / 1_000_000, 6)
+    assert "cpt" not in many.chain and many.chain["real_calls"] == 1000
 
 
 def test_the_house_moves_the_score_by_the_done_rate_as_steps_come_in():
@@ -191,3 +197,14 @@ def test_the_founder_starts_tunes_and_ends_the_trial_from_the_screen(factory, mo
         trial.configure(ctx, every=1)
     trial.stop(ctx)
     assert ctx.config.models.trial is None
+
+
+def test_a_house_record_reaches_the_benchmark_by_a_dated_id_and_in_every_role():
+    """Founder, 27/10: deepseek-v4-flash-0731 (37 Worker tasks) showed nothing, the benchmark
+    lists that model undated; and MiMo Flash's Worker record showed "—" in the strategy table."""
+    from loompa.llm.aa_rank import house_aa_id
+
+    known = {"deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash-0420"}
+    assert house_aa_id("deepseek/deepseek-v4-flash-0420", known) == ("deepseek/deepseek-v4-flash-0420", False)
+    assert house_aa_id("deepseek/deepseek-v4-flash-0731", known) == ("deepseek/deepseek-v4-flash", True)
+    assert house_aa_id("deepseek/deepseek-v4-pro-0731", known) == (None, False)

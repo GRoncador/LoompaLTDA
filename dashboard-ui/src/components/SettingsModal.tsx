@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { SettingsTab, TrialStatus, AAPick, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
+import type { SettingsTab, TrialStatus, AAPick, AAHouse, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
 import { KindPicker } from "./KindPicker";
 import { Modal } from "./Modal";
 import { PROVIDER_NAMES, ProviderBadge, ProviderIcon, cleanModelName, cleanModelId } from "./ProviderIcon";
@@ -2005,7 +2005,7 @@ function Tip({ text, children }: { text: string; children: ReactNode }) {
       {children}
       {at && createPortal(
         <span role="tooltip" style={{ position: "fixed", left: at.x, top: at.y - 6, transform: "translate(-50%, -100%)" }}
-          className="pointer-events-none z-[1000] block w-max max-w-xs whitespace-normal rounded-md border border-line bg-ink px-2 py-1 text-left text-[11px] font-normal normal-case leading-snug tracking-normal text-slate-200 shadow-lg">
+          className="pointer-events-none z-[1000] block w-max max-w-xs whitespace-pre-line rounded-md border border-line bg-ink px-2 py-1 text-left text-[11px] font-normal normal-case leading-snug tracking-normal text-slate-200 shadow-lg">
           {text}
         </span>,
         document.body,
@@ -2040,14 +2040,28 @@ function Measured({ basis, first, aa, digits, calls, cache }: { basis?: string; 
 
 const TASK_MARK: Record<string, string> = { real: "●", mixed: "◐", api: "○" };
 const usd = (n: number) => (n < 0.01 ? n.toFixed(4) : n.toFixed(3));
+const BASIS_NOTE: Record<string, string> = {
+  real: "● quase todo medido nas fábricas do hub",
+  mixed: "◐ meio medido, meio estimativa da API",
+  api: "○ quase só estimativa da API, corrigida pelo hub",
+};
 const taskTip = (p: AAPick, unit: string) => {
-  const share = Math.round((p.task_weight ?? 0) * 100);
-  const learned = unit === "tarefa"
-    ? `${p.task_calls ?? 0} chamadas e ${Math.round(p.task_tasks ?? 0)} tarefas entregues`
-    : `${p.task_calls ?? 0} chamadas`;
-  return `US$ por ${unit}: ${share}% vem do que este modelo custou nas fábricas do hub (${learned} em 30 dias), o resto da estimativa da API corrigida pelo hub` +
-    (p.task_prior != null ? ` (só a estimativa daria US$ ${usd(p.task_prior)})` : "") +
-    `. Provavelmente entre US$ ${usd(p.task_low ?? 0)} e US$ ${usd(p.task_high ?? 0)}. Ordena a lista.`;
+  const c = p.task_chain;
+  const range = p.task_low != null && p.task_high != null ? `Faixa provável: US$ ${usd(p.task_low)} a US$ ${usd(p.task_high)}; estreita conforme o modelo é usado.` : "";
+  const basis = BASIS_NOTE[p.task_basis ?? ""] ?? "";
+  if (!c) return [`US$ por ${unit}. ${basis}`, range, "Ordena a lista."].filter(Boolean).join("\n");
+  const tokens = `${Math.round(c.tokens_call).toLocaleString("pt-BR")} tokens por chamada (${c.tokens_source === "hub" ? "média do hub" : "padrão, até o hub ter a sua"})`;
+  const prior = `estimativa da API: US$ ${c.price_1m.toFixed(2)}/1M × ${tokens} × correção ${c.factor.toFixed(2)} = US$ ${usd(c.prior_call)}`;
+  const real = c.real_call != null ? `medido: US$ ${usd(c.real_call)} em ${c.real_calls} chamadas` : "ainda não medido";
+  const call = `• Por chamada: ${prior}; ${real}. Juntos (o medido pesa mais quanto mais chamadas): US$ ${usd(c.call)}.`;
+  const lines = unit === "tarefa" && c.cpt != null
+    ? [
+        `US$ ${usd(p.task_usd ?? 0)} por tarefa = US$ ${usd(c.call)} por chamada × ${c.cpt.toLocaleString("pt-BR")} chamadas por tarefa.`,
+        call,
+        `• Chamadas por tarefa: média do hub ${c.hub_cpt?.toLocaleString("pt-BR")}; ${c.real_cpt != null ? `este modelo, ${c.real_cpt.toLocaleString("pt-BR")} em ${Math.round(c.real_tasks ?? 0)} tarefas entregues` : "este modelo ainda sem tarefas entregues"}. Juntos: ${c.cpt.toLocaleString("pt-BR")}.`,
+      ]
+    : [`US$ ${usd(p.task_usd ?? 0)} por chamada.`, call];
+  return [...lines, basis, range, "Entre parênteses, o preço por milhão de tokens: só consulta. Ordena a lista."].filter(Boolean).join("\n");
 };
 
 /** ADR-0066: the number that ranks, US$ per unit with how much of it was measured here; the
@@ -2098,9 +2112,11 @@ const LEGEND: [string, string][] = [
   ["○", "custo por tarefa quase só da estimativa da API, corrigida pelo hub"],
   ["a–b", "a faixa em que o custo provavelmente está; estreita conforme o modelo é usado"],
   ["( )", "na nota: a da Artificial Analysis antes do que o modelo entregou aqui; no custo: o preço por milhão de tokens, só consulta"],
+  ["$/un.", "custo por tarefa (Engenharia, Geral) ou por chamada (Estratégia, Rotina: não têm tarefas); a conta, passo a passo, no hover"],
   ["*", "na nota: um benchmark não medido, substituído pelo Índice de Inteligência do modelo"],
   ["*", "na casa: amostra pequena, menos de 8 etapas"],
-  ["▼", "na casa: bem abaixo do melhor modelo deste papel (só consulta); em negrito, um bom resultado"],
+  ["cinza", "na casa: sem etapas neste tier, a taxa geral dos papéis do perfil; com °, medido só em outro papel"],
+  ["⚠", "na casa: bem abaixo do melhor modelo deste papel (só consulta); em negrito, um bom resultado"],
   ["amarelo", "a coluna que ordena o tier: a nota nos tiers 1 e 3, nota/$ no tier 2"],
   ["—", "a fonte não informa"],
 ];
@@ -2111,7 +2127,7 @@ function AALegend() {
       <div className="mb-1 font-semibold text-slate-300">Legenda</div>
       <div className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
         {LEGEND.map(([mark, text]) => (
-          <div key={mark} className="flex gap-2"><span className={`w-14 flex-shrink-0 text-center font-mono ${mark === "amarelo" ? "text-amber-300" : mark === "negrito" ? "font-bold text-slate-200" : "text-slate-200"}`}>{mark}</span><span>{text}</span></div>
+          <div key={mark} className="flex gap-2"><span className={`w-14 flex-shrink-0 text-center font-mono ${mark === "amarelo" ? "text-amber-300" : mark === "cinza" ? "text-slate-500" : mark === "negrito" ? "font-bold text-slate-200" : "text-slate-200"}`}>{mark}</span><span>{text}</span></div>
         ))}
       </div>
     </div>
@@ -2125,33 +2141,59 @@ const HOUSE_STEP: Record<string, string> = { worker: "tarefas concluídas", ux: 
  * model with only a share of one shows "<1", never a fraction like 0.1. */
 const steps = (n: number) => (n < 1 ? "<1" : String(Math.round(n)));
 
-/** The house record of each judged role of the profile, one line each (information only). */
-function HouseCell({ house }: { house?: AAPick["house"] }) {
+const HOUSE_TIER: Record<string, string> = { tier1: "tier 1", tier2: "tier 2", tier3: "tier 3", vision: "visão" };
+const rate = (done: number, n: number) => `${Math.round((done / n) * 100)}% de ${steps(n)}`;
+
+/** The house record (information only): the rate of the profile's roles at this table's tier;
+ *  with no step at this tier, their overall rate in grey; measured only in other roles, those in
+ *  grey with a "°". Every role at every tier, and the overall rate, are in the hover. */
+function HouseCell({ house, roles, tier }: { house?: AAPick["house"]; roles?: string[]; tier: string }) {
   const rows = Object.entries(house ?? {}).filter(([, h]) => h.tasks > 0);
-  if (rows.length === 0) return <span className="text-slate-500">—</span>;
+  if (rows.length === 0) return <Tip text="Nenhuma etapa julgada deste modelo nas fábricas do hub nos últimos 30 dias."><span className="text-slate-500">—</span></Tip>;
+  const sum = (list: typeof rows, pick: (h: AAHouse) => [number, number]) =>
+    list.reduce((a, [, h]) => { const [n, d] = pick(h); return { n: a.n + n, d: a.d + d }; }, { n: 0, d: 0 });
+  const overall = (h: AAHouse): [number, number] => [h.tasks, (h.done_rate ?? 0) * h.tasks];
+  const own = rows.filter(([r]) => (roles ?? []).includes(r));
+  const atTier = sum(own, (h) => [h.tiers?.[tier] ?? 0, h.tiers_done?.[tier] ?? 0]);
+  const ownAll = sum(own, overall);
+  const every = sum(rows, overall);
+  const [kind, shown] = atTier.n >= 1 ? ["tier", atTier] as const : ownAll.n > 0 ? ["own", ownAll] as const : ["other", every] as const;
+  const flagged = own.some(([, h]) => h.flagged);
+  const lines = rows.map(([role, h]) => {
+    const tiers = Object.keys(h.tiers ?? {}).sort().filter((t) => (h.tiers![t] ?? 0) > 0)
+      .map((t) => `${HOUSE_TIER[t] ?? t} ${rate(h.tiers_done?.[t] ?? 0, h.tiers![t])}`);
+    const near = h.approx && h.openrouter_id ? ` (medido como ${h.openrouter_id}, uma versão que o benchmark não lista)` : "";
+    return `• ${HOUSE_ROLE[role] ?? role}, ${HOUSE_STEP[role] ?? role}: ${[...tiers, `geral ${rate((h.done_rate ?? 0) * h.tasks, h.tasks)}`].join(" · ")}${h.flagged ? " · bem abaixo do melhor deste papel no mesmo tier" : ""}${near}`;
+  });
+  const names = (roles ?? []).map((r) => HOUSE_ROLE[r] ?? r).join(" e ");
+  const head = kind === "tier"
+    ? `Na célula: ${names}, só as etapas no ${HOUSE_TIER[tier] ?? tier}.`
+    : kind === "own"
+      ? `Na célula, em cinza: ${names} sem etapas no ${HOUSE_TIER[tier] ?? tier}; a taxa geral desses papéis.`
+      : `Na célula, em cinza com °: medido só em outros papéis${names ? ` (este perfil julga ${names})` : " (este perfil não tem etapas julgadas)"}.`;
+  const tip = [
+    "Etapas que deram certo nas fábricas do hub, últimos 30 dias (só consulta, não muda a ordem):",
+    ...lines,
+    rows.length > 1 ? `• Geral, todos os papéis: ${rate(every.d, every.n)}` : "",
+    head,
+    shown.n < 8 ? "* amostra pequena, menos de 8 etapas." : "",
+    "Uma etapa feita por dois modelos conta para cada um pela parte das chamadas.",
+  ].filter(Boolean).join("\n");
+  const good = kind === "tier" && shown.n >= 8 && !flagged;
   return (
-    <span className="flex flex-col text-slate-500">
-      {rows.map(([role, h]) => {
-        const tiers = Object.entries(h.tiers ?? {}).map(([t, n]) => `${t.replace("tier", "tier ")}: ${n}`).join(", ");
-        const note = `${HOUSE_ROLE[role] ?? role}, ${HOUSE_STEP[role] ?? role}: ${Math.round((h.done_rate ?? 0) * 100)}% de ${steps(h.tasks)} etapas${h.tasks % 1 ? " (etapas divididas com outros modelos contam pela parte das chamadas)" : ""}${tiers ? ` (${tiers})` : ""}${h.enough ? "" : "; * = amostra pequena"}${h.flagged ? "; bem abaixo do melhor deste papel" : ""}. Só consulta: não muda a ordem.`;
-        const good = h.enough && !h.flagged;
-        return (
-          <span key={role} className={`whitespace-nowrap ${good ? "font-bold" : ""}`}>
-            <Tip text={note}>
-              <span className={h.flagged ? "text-amber-300" : ""}>
-                {h.flagged ? "⚠ " : ""}{Math.round((h.done_rate ?? 0) * 100)}% de {steps(h.tasks)}{h.enough ? "" : "*"}{h.flagged ? " (rende pouco aqui)" : ""}
-              </span>
-            </Tip>
-          </span>
-        );
-      })}
+    <span className={`whitespace-nowrap ${good ? "font-bold" : ""}`}>
+      <Tip text={tip}>
+        <span className={kind !== "tier" ? "text-slate-500" : flagged ? "text-amber-300" : ""}>
+          {flagged && kind === "tier" ? "⚠ " : ""}{rate(shown.d, shown.n)}{shown.n < 8 ? "*" : ""}{kind === "other" ? "°" : ""}
+        </span>
+      </Tip>
     </span>
   );
 }
 
 /** One tier of the Artificial Analysis ranking (ADR-0025): the same table in the popup of a slot and
  *  in the Benchmark tab. `onUse` adds the "usar" column (the popup only). */
-function AATable({ picks, onUse, tier, unit = "tarefa" }: { picks: AAPick[]; onUse?: (p: AAPick) => void; tier: string; unit?: string }) {
+function AATable({ picks, onUse, tier, unit = "tarefa", ceilingUnit }: { picks: AAPick[]; onUse?: (p: AAPick) => void; tier: string; unit?: string; ceilingUnit?: number | null }) {
   // the column that orders the tier is yellow: the score in tiers 1 and 3, points per dollar in 2
   const byValue = tier === "tier2";
   const scoreColor = byValue ? "text-slate-100" : "text-amber-300";
@@ -2163,10 +2205,10 @@ function AATable({ picks, onUse, tier, unit = "tarefa" }: { picks: AAPick[]; onU
         <thead className="text-left text-[10px] text-slate-500">
           <tr>
             <th className="py-1 pr-2">#</th><th className="pr-2">modelo</th><th className="pr-2">esforço</th><th className="pr-2"><Tip text="A nota que ordena: os benchmarks deste cluster, movida pelo que o modelo entregou aqui quando há etapas julgadas; entre parênteses, a da Artificial Analysis.">nota (AA)</Tip></th>
-            <th className="pr-2"><Tip text={`US$ por ${unit}: ● medido aqui, ◐ meio a meio, ○ estimativa da API corrigida pelo hub, com a faixa provável. Entre parênteses, US$ por milhão de tokens.`}>{`US$/${unit} ($/M)`}</Tip></th>
+            <th className="pr-2"><Tip text={`US$ por ${unit}: ● medido aqui, ◐ meio a meio, ○ estimativa da API corrigida pelo hub, com a faixa provável. Entre parênteses, US$ por milhão de tokens. Passe o mouse num valor para ver a conta, passo a passo.${unit === "chamada" ? " Este perfil não tem tarefas: planos, specs e reuniões são chamadas soltas." : ""}${ceilingUnit != null ? ` O teto do tier 1, na mesma unidade: US$ ${usd(ceilingUnit)}.` : ""}`}>{`US$/${unit} ($/M)`}{ceilingUnit != null && <span className="pl-1 font-normal text-amber-300/80">· teto {usd(ceilingUnit)}</span>}</Tip></th>
             <th className="pr-2"><Tip text={`Pontos de nota por dólar gasto por ${unit}; entre parênteses, por dólar do milhão de tokens.`}>nota/$ ($/M)</Tip></th>
             <th className="pr-2 text-right"><Tip text="Velocidade de saída medida pela Artificial Analysis (mediana, tokens por segundo); — quando ela não informa.">tok/s</Tip></th>
-            <th className="pr-2"><Tip text="Só consulta, não muda a ordem: em quantas etapas julgadas cada papel acertou com este modelo (tarefa concluída, plano aprovado, tela aprovada, relatório aprovado). Uma etapa feita por dois modelos conta para cada um na proporção das chamadas.">na casa</Tip></th><th className="pr-2">rota OpenRouter</th>{onUse && <th />}
+            <th className="pr-2"><Tip text="Só consulta, não muda a ordem: quantas etapas julgadas deram certo com este modelo (tarefa concluída, plano aprovado, tela aprovada, relatório aprovado), nos papéis deste perfil e neste tier. Passe o mouse para ver cada papel em cada tier e a taxa geral.">na casa</Tip></th><th className="pr-2">rota OpenRouter</th>{onUse && <th />}
           </tr>
         </thead>
         <tbody>
@@ -2179,7 +2221,7 @@ function AATable({ picks, onUse, tier, unit = "tarefa" }: { picks: AAPick[]; onU
               <td className="pr-2 font-mono text-slate-300"><UnitCost p={p} unit={unit} /></td>
               <td className={`pr-2 font-mono ${valueColor}`}><UnitCost p={p} unit={unit} value /></td>
               <td className="pr-2 text-right font-mono text-slate-300">{p.speed ? Math.round(p.speed) : "—"}</td>
-              <td className="pr-2 text-slate-300"><HouseCell house={p.house} /></td>
+              <td className="pr-2 text-slate-300"><HouseCell house={p.house} roles={p.house_roles} tier={tier} /></td>
               <td className="pr-2 font-mono text-[10px] text-slate-400">{p.openrouter_id ?? "-"}</td>
               {onUse && (
                 <td className="text-right">
@@ -2245,7 +2287,7 @@ function SuggestPopup({ data, cluster, tier, onUse, onClose }: {
         <p className="text-[11px] text-slate-400">
           {tierNote(data, tier, prof?.floor, prof)} A escolha e a chave são suas; “usar” põe o modelo como 1º desta vaga, com o esforço fixo.
         </p>
-        <AATable picks={picks} tier={tier} unit={prof?.unit} onUse={(p) => onUse(cluster, tier, p)} />
+        <AATable picks={picks} tier={tier} unit={prof?.unit} ceilingUnit={tier === "tier1" ? prof?.ceiling_unit : null} onUse={(p) => onUse(cluster, tier, p)} />
         <p className="text-[10px] text-amber-300/80">{data.price_note}</p>
         <AALegend />
       </div>
@@ -2271,6 +2313,10 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
   // ADR-0066: US$ per million -> per delivered task, the conversion the server uses for the ceiling
   const engineering = data?.profiles.find((p) => p.profile === "engineering");
   const perTask = engineering?.ceiling_unit && data?.ceiling ? engineering.ceiling_unit / data.ceiling : 0.58;
+  const perCall = (["strategy", "routine"] as const).flatMap((c) => {
+    const prof = data?.profiles.find((p) => p.profile === c);
+    return prof?.ceiling_unit && data?.ceiling ? [[MIX_LABEL[c] ?? c, (prof.ceiling_unit / data.ceiling) * ceiling] as [string, number]] : [];
+  });
   const quarter = Math.round(((s.budget?.cap_usd ?? 0) / 4) * 100) / 100;
   // the same switch as Modelos e papéis: the general profile alone, or the three split ones
   const split = s.models?.clusters_enabled ?? true;
@@ -2324,6 +2370,12 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
             <input type="number" min={0} step={0.25} className={`${input} mt-1 w-32`} value={Number(ceiling.toFixed(3))} onChange={(e) => setCeiling(Number(e.target.value))} />
           </label>
           <button className="btn-primary text-xs" disabled={ceiling === (s.models?.tier1_ceiling ?? 1.25)} onClick={saveCeiling}>Salvar teto</button>
+          {perCall.length > 0 && (
+            <span className="text-[11px] text-slate-500">
+              ≈ {perCall.map(([label, v]) => `US$ ${usd(v)} por chamada em ${label}`).join(" · ")}
+              <Tip text="O mesmo teto nas unidades das tabelas que não têm tarefa, pela conta que a fábrica usa: tokens por chamada medidos no hub × o preço × a correção da estimativa da API. Uma tarefa do Programador junta várias chamadas."><span className="pl-1 text-slate-400">ⓘ</span></Tip>
+            </span>
+          )}
           {quarter > 0 && Math.abs(ceiling - quarter) > 0.01 && (
             <button type="button" className="text-[11px] text-brand hover:underline" onClick={() => setCeiling(quarter)}>
               usar US$ {quarter.toFixed(2)} (um quarto do teto de gastos)
@@ -2344,7 +2396,7 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
           {(["tier1", "tier2", "tier3"] as const).map((tier) => (
             <div key={tier}>
               <div className="mb-1 mt-2 text-[10px] uppercase tracking-wide text-slate-500">{TIER_TITLE[tier]} · <span className="normal-case">{tierNote(data, tier, prof.floor, prof)}</span></div>
-              <AATable picks={prof[tier]} tier={tier} unit={prof.unit} />
+              <AATable picks={prof[tier]} tier={tier} unit={prof.unit} ceilingUnit={tier === "tier1" ? (prof.ceiling_unit ?? 0) / (data.ceiling || 1) * ceiling : null} />
             </div>
           ))}
         </div>

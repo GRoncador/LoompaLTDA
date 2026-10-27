@@ -198,6 +198,8 @@ def test_a_step_two_models_shared_credits_each_with_its_share_of_the_calls():
     one, two = roles["worker"]["a/one"], roles["worker"]["b/two"]
     assert (one["tasks"], one["done"], one["tiers"]) == (0.8, 0.8, {"tier2": 0.8})
     assert (two["tasks"], two["tiers"]) == (0.2, {"tier1": 0.2})
+    # the steps that ended well at each tier, so the benchmark shows the rate of each tier
+    assert one["tiers_done"] == {"tier2": 0.8} and roles["ux"]["a/one"]["tiers_done"] == {"tier2": 1}
     assert roles["ux"]["a/one"]["tasks"] == 2 and roles["ux"]["a/one"]["done_rate"] == 0.5
 
 

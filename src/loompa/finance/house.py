@@ -44,6 +44,7 @@ class HouseScore:
     seconds: float = 0.0
     flagged: bool = False
     tiers: dict[str, float] = field(default_factory=dict)  # the steps' share run at each tier
+    tiers_done: dict[str, float] = field(default_factory=dict)  # of those, the ones that ended well
 
     @property
     def done_rate(self) -> float | None:
@@ -63,6 +64,7 @@ class HouseScore:
             "tasks": round(self.tasks, 1),
             "done": round(self.done, 1),
             "tiers": {k: round(v, 1) for k, v in sorted(self.tiers.items())},
+            "tiers_done": {k: round(v, 1) for k, v in sorted(self.tiers_done.items())},
             "done_rate": self.done_rate,
             "enough": self.enough,
             "cost_per_done": self.cost_per_done,
@@ -127,6 +129,7 @@ def house_scores(
             s.seconds += share * secs
             tier = str(c.get("tier") or "")
             s.tiers[tier] = s.tiers.get(tier, 0.0) + share
+            s.tiers_done[tier] = s.tiers_done.get(tier, 0.0) + share * ok
 
     for e in events:
         p = e.get("payload") or {}
@@ -158,6 +161,7 @@ def house_scores(
         s.seconds += secs
         tier = str(inside[-1].get("tier") or "")
         s.tiers[tier] = s.tiers.get(tier, 0.0) + 1
+        s.tiers_done[tier] = s.tiers_done.get(tier, 0.0) + (ended in DONE)
     return _finish(list(scores.values()))
 
 
@@ -226,6 +230,8 @@ def hub_house_scores(days: int = 30) -> list[HouseScore]:
                 setattr(m, name, getattr(m, name) + getattr(h, name))
             for tier, share in h.tiers.items():
                 m.tiers[tier] = m.tiers.get(tier, 0.0) + share
+            for tier, share in h.tiers_done.items():
+                m.tiers_done[tier] = m.tiers_done.get(tier, 0.0) + share
     return _finish(list(merged.values()))
 
 

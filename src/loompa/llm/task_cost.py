@@ -224,6 +224,10 @@ class TaskCost:
     calls: int = 0  # priced calls it learned from
     tasks: float = 0.0  # delivered tasks it learned from (engineering)
     prior_usd: float = 0.0  # the API side alone, calibrated
+    # the conversion, step by step, for the founder: tokens per call (the cluster's, measured in
+    # the hub or the default) x price x correction = API estimate per call; blended with the
+    # model's own cost per call; x calls per delivered task in engineering
+    chain: dict[str, Any] = field(default_factory=dict)
 
     @property
     def basis(self) -> str:
@@ -254,15 +258,31 @@ def per_unit(
     call, w = blend(prior_call, rec.per_call, rec.priced, K_CALLS)
     err = cal.error * math.sqrt(K_CALLS / (rec.priced + K_CALLS))
     usd, prior, weight = call, prior_call, w
+    chain: dict[str, Any] = {
+        "price_1m": round(price_1m, 4),
+        "tokens_call": round(st.tokens[cluster]),
+        "tokens_source": st.source.get(cluster, "default"),
+        "factor": cal.factor,
+        "prior_call": round(prior_call, 6),
+        "real_call": round(rec.per_call, 6) if rec.per_call else None,
+        "real_calls": rec.priced,
+        "call": round(call, 6),
+    }
     if cluster in UNIT_ROLES:
         own = rec.unit_calls / rec.done if rec.done else None
         cpt, wt = blend(st.calls_per_task, own, rec.done, K_TASKS)
         err = math.hypot(err, DEFAULT_ERROR * math.sqrt(K_TASKS / (rec.done + K_TASKS)))
         usd, prior = call * cpt, prior_call * st.calls_per_task
         weight = (w + wt) / 2
+        chain |= {
+            "hub_cpt": round(st.calls_per_task, 1),
+            "real_cpt": round(own, 1) if own else None,
+            "real_tasks": round(rec.done, 1),
+            "cpt": round(cpt, 1),
+        }
     return TaskCost(
         round(usd, 6), round(err, 3), round(weight, 2), rec.priced, round(rec.done, 1),
-        round(prior, 6),
+        round(prior, 6), chain,
     )
 
 

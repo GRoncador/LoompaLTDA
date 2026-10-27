@@ -492,6 +492,7 @@ class Pick:
     task_calls: int = 0  # priced calls it learned from
     task_tasks: float = 0.0  # delivered tasks it learned from (engineering)
     task_prior: float | None = None  # the API side alone, calibrated
+    task_chain: dict[str, Any] = field(default_factory=dict)  # the conversion (`TaskCost.chain`)
     task_value: float | None = None  # score (moved by the house) per US$ per unit
     score_aa: float | None = None  # the AA score before the house moved it
     quality_weight: float = 0.0  # 0..1, the house's share of `score`
@@ -565,6 +566,7 @@ def _pick(
             "task_calls": cost.calls,
             "task_tasks": cost.tasks,
             "task_prior": cost.prior_usd,
+            "task_chain": cost.chain,
             "task_value": round(s / cost.usd, 1) if cost.usd else None,
         }
     if aa is not None:
@@ -786,6 +788,23 @@ def aa_id_of(openrouter_id: str, known: set[str]) -> str | None:
     return None
 
 
+DATED = re.compile(r"-\d{4}$")
+
+
+def house_aa_id(openrouter_id: str, known: set[str]) -> tuple[str | None, bool]:
+    """(AA id, approximate) for a house record: `aa_id_of`, else, for a dated OpenRouter id the
+    benchmark does not list (deepseek-v4-flash-0731), the undated AA entry of the same model.
+    Display only: the house record never orders a ranking, and the founder is told it is near."""
+    aid = aa_id_of(openrouter_id, known)
+    if aid:
+        return aid, False
+    base = DATED.sub("", openrouter_id.split(":")[0])
+    if base == openrouter_id.split(":")[0]:
+        return None, False
+    aid = aa_id_of(base, known)
+    return aid, aid is not None
+
+
 def routes(entries: list[Entry], catalog: list[dict[str, Any]]) -> dict[str, str]:
     """AA base id -> a paid OpenRouter id for it, so "usar" can fill a slot. Display help only:
     the ranking never depends on it, and the founder can set any other route by hand."""
@@ -860,10 +879,13 @@ def suggest(
     known = {e.aa_id for e in entries} | {e.base for e in entries}
     by_aa: dict[str, dict[str, dict[str, Any]]] = {}
     for role, records in (house or {}).items():
-        for oid, record in records.items():
-            aid = aa_id_of(oid, known)
-            if aid:
-                by_aa.setdefault(aid, {})[role] = {**record, "openrouter_id": oid}
+        # an exact id first, so a near one only fills a role the exact one left empty
+        found = [(oid, rec, *house_aa_id(oid, known)) for oid, rec in records.items()]
+        for oid, record, aid, approx in sorted(found, key=lambda f: f[3]):
+            if aid and role not in by_aa.get(aid, {}):
+                by_aa.setdefault(aid, {})[role] = {
+                    **record, "openrouter_id": oid, "approx": approx,
+                }
     base_of = {e.aa_id: e.base for e in entries}
     ceiling = config.models.tier1_ceiling
     floor = config.models.tier2_floor
@@ -931,8 +953,11 @@ def suggest(
                     oid = pick["free_at"][0].removeprefix("OpenRouter (").removesuffix(")")
                 pick["openrouter_id"] = oid
                 record = by_aa.get(pick["aa_id"]) or by_aa.get(base) or {}
-                roles = HOUSE_ROLES_OF.get(prof["profile"], ())
-                pick["house"] = {r: record[r] for r in roles if r in record} or None
+                # every judged role the model was measured in; the profile's own roles head the
+                # cell, the others reach the hover (Founder, 27/10: MiMo Flash's 699 Worker tasks
+                # showed "—" in the strategy table)
+                pick["house"] = dict(record) or None
+                pick["house_roles"] = list(HOUSE_ROLES_OF.get(prof["profile"], ()))
     return {
         "fetched_at": cached.get("fetched_at"),
         "entries": len(entries),

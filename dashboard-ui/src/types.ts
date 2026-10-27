@@ -567,9 +567,22 @@ export interface AAPick {
   /** ADR-0066: US$ per unit (a delivered Worker task, or a call) and how much to trust it */
   task_usd?: number | null; task_low?: number | null; task_high?: number | null; task_basis?: "real" | "mixed" | "api" | "";
   task_weight?: number; task_calls?: number; task_tasks?: number; task_prior?: number | null; task_value?: number | null;
+  /** the conversion behind task_usd, step by step (per million -> per call -> per task) */
+  task_chain?: AAChain;
   score_aa?: number | null; quality_weight?: number;
-  /** role -> its house record: information only, never the order (Founder, 20/10) */
-  house?: Record<string, { tasks: number; done_rate: number | null; enough: boolean; flagged: boolean; tiers?: Record<string, number> }> | null;
+  /** role -> its house record, every judged role it was measured in: information only, never the order (Founder, 20/10) */
+  house?: Record<string, AAHouse> | null;
+  /** the judged roles of this profile: they head the cell, the others are in the hover */
+  house_roles?: string[];
+}
+export interface AAHouse {
+  tasks: number; done_rate: number | null; enough: boolean; flagged: boolean;
+  tiers?: Record<string, number>; tiers_done?: Record<string, number>; openrouter_id?: string; approx?: boolean;
+}
+export interface AAChain {
+  price_1m: number; tokens_call: number; tokens_source: "hub" | "default"; factor: number;
+  prior_call: number; real_call: number | null; real_calls: number; call: number;
+  hub_cpt?: number; real_cpt?: number | null; real_tasks?: number; cpt?: number;
 }
 export interface AAProfile {
   profile: string; label: string; weights: Record<string, number>; mix: Record<string, number>;
