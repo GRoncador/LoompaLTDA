@@ -165,14 +165,6 @@ def _check_trace_export(f: Factory) -> None:
     endpoint = f.config.trace.otlp.endpoint.strip()
     if not endpoint:
         return
-    try:
-        import opentelemetry.exporter.otlp.proto.http  # noqa: F401
-    except ImportError:
-        console.print(
-            "[yellow]![/yellow] Rastro por OTLP configurado, mas a exportação não está instalada: "
-            "pip install 'loompa-core[trace]'."
-        )
-        return
     import httpx
 
     try:
@@ -180,7 +172,8 @@ def _check_trace_export(f: Factory) -> None:
     except httpx.HTTPError:
         console.print(
             f"[yellow]![/yellow] O visor do rastro não responde em {endpoint} "
-            "(o rastro local continua; suba o Phoenix com `phoenix serve`)."
+            "(o rastro local continua; o painel sobe o Phoenix sozinho, ou rode "
+            "`uvx --from arize-phoenix phoenix serve`)."
         )
         return
     console.print(f"[green]✓[/green] Rastro também enviado por OTLP para {endpoint}.")

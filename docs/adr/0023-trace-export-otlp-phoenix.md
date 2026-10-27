@@ -48,3 +48,16 @@ the session, model, provider, tokens, finish reason and readable messages in the
   OpenRouter's models; the real cost is in `llm.cost.total` and `loompa.cost_usd`.
 - A model call sends at most its last 60 messages as attributes (the file keeps all).
 - Phoenix is ELv2 and is not shipped with Loompa; Loompa only speaks OTLP.
+
+## Amendment (2026-10-27): on by default
+
+The founder asked for Phoenix as an extra tool that is on by default. `trace.otlp.endpoint` defaults
+to `http://localhost:6006/v1/traces`; config revision 10 replaces the old saved empty value once (an
+endpoint emptied after that stays off). The OpenTelemetry SDK and exporter are core dependencies; the
+`trace` extra is kept empty. When the endpoint is on this machine and nothing answers, the panel
+starts Phoenix in the background with `uvx --from arize-phoenix phoenix serve` (`trace.otlp.autostart`,
+`loompa/phoenix.py`); `uvx` fetches it on the founder's machine, so Loompa still never ships it (ELv2).
+A viewer that does not answer gets no spans: the exporter asks at most once a minute (a TCP connect)
+and drops the spans meanwhile, which stay in the trace file and can be replayed with
+`loompa trace <story> --otlp config`. The panel has a "Rastros" button (state, open, start, a short
+manual) and a "ver no Phoenix" link in each story's trace.

@@ -125,6 +125,10 @@ def _upgrade(data: dict) -> dict:
                     del tasks[key]
     if int(data.get("revision") or 0) < 9 and models.get("billing_pause_s") == 21600.0:
         del models["billing_pause_s"]  # 2026-10-19: a 402 rests the provider 30 min, not 6 h
+    if int(data.get("revision") or 0) < 10:  # 2026-10-27: Phoenix on by default (ADR-0023)
+        otlp = (data.get("trace") or {}).get("otlp") if isinstance(data.get("trace"), dict) else None
+        if isinstance(otlp, dict) and otlp.get("endpoint") == "":
+            del otlp["endpoint"]
     data["revision"] = max(int(data.get("revision") or 0), CONFIG_REVISION)
     return data
 

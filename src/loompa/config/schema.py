@@ -872,11 +872,13 @@ class DashboardConfig(BaseModel):
 
 
 class OtlpConfig(BaseModel):
-    """Optional export of the trace by OTLP/HTTP (`loompa/trace_export.py`). Off while
-    `endpoint` is empty. `headers` maps a header to the NAME of a variable in the secrets files,
-    never to its value."""
+    """The copy of the trace by OTLP/HTTP (`loompa/trace_export.py`), to Phoenix on this machine
+    by default (Founder, 27/10); off when `endpoint` is empty. `headers` maps a header to the NAME
+    of a variable in the secrets files, never to its value."""
 
-    endpoint: str = ""  # e.g. http://localhost:6006/v1/traces (Phoenix)
+    endpoint: str = "http://localhost:6006/v1/traces"  # Phoenix; Langfuse or any OTLP viewer
+    # the panel starts Phoenix (`uvx`) when the endpoint is local and nothing answers
+    autostart: bool = True
     headers: dict[str, str] = Field(default_factory=dict)
     project: str = ""  # the viewer's project; the factory slug when empty
 
@@ -907,7 +909,7 @@ RETIRED_PROVIDERS: tuple[str, ...] = ("groq",)
 
 # Bumped when a default changes in a way an existing config.yaml must pick up (every save writes
 # the whole config, so an old default would otherwise stay forever); see config/store.py.
-CONFIG_REVISION = 9
+CONFIG_REVISION = 10
 
 
 class LoompaConfig(BaseModel):

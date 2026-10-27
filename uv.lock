@@ -1385,6 +1385,8 @@ dependencies = [
     { name = "mcp" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
     { name = "pillow" },
     { name = "pydantic" },
     { name = "python-multipart" },
@@ -1399,15 +1401,9 @@ dependencies = [
 all = [
     { name = "anthropic" },
     { name = "faster-whisper" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
 ]
 anthropic = [
     { name = "anthropic" },
-]
-trace = [
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
 ]
 voice = [
     { name = "faster-whisper" },
@@ -1440,8 +1436,8 @@ requires-dist = [
     { name = "loompa-core", extras = ["embeddings", "voice", "anthropic", "trace"], marker = "extra == 'all'" },
     { name = "mcp", specifier = ">=2.2,<3" },
     { name = "numpy", specifier = ">=1.26" },
-    { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'trace'", specifier = ">=1.30" },
-    { name = "opentelemetry-sdk", marker = "extra == 'trace'", specifier = ">=1.30" },
+    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.30" },
+    { name = "opentelemetry-sdk", specifier = ">=1.30" },
     { name = "pillow", specifier = ">=10" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "python-multipart", specifier = ">=0.0.9" },

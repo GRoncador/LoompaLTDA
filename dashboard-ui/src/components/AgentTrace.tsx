@@ -4,7 +4,7 @@
  * server resolves from the trace file only when asked. */
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { TraceDetail, TraceRun, TraceSpan } from "../types";
+import type { PhoenixStatus, TraceDetail, TraceRun, TraceSpan } from "../types";
 import { loompaName } from "../names";
 
 export default function AgentTrace({ slug, id, live = false }: { slug: string; id: string; live?: boolean }) {
@@ -49,6 +49,8 @@ export default function AgentTrace({ slug, id, live = false }: { slug: string; i
     if (data && el && stick.current) el.scrollTop = el.scrollHeight;
   }, [data]);
   const t = data?.totals;
+  const [phoenix, setPhoenix] = useState<PhoenixStatus | null>(null);
+  useEffect(() => { api.phoenix(slug).then(setPhoenix).catch(() => {}); }, [slug]);
   return (
     <div ref={box} className="space-y-2 text-xs">
       {error && <p className="text-slate-400">Não foi possível ler o registro desta história.</p>}
@@ -63,6 +65,7 @@ export default function AgentTrace({ slug, id, live = false }: { slug: string; i
           {data.truncated ? " · mostrando o trecho mais recente" : ""}
         </span>
         <span className="ml-auto">do começo (topo) ao mais recente (fim)</span>
+        {phoenix?.up && <a className="text-brand hover:underline" href={phoenix.url} target="_blank" rel="noreferrer" title={`No Phoenix, abra Sessões e filtre por ${id}`}>ver no Phoenix ↗</a>}
       </div>
       <ol className="space-y-0.5">
         {data.spans.map((s) => (

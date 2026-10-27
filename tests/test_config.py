@@ -288,6 +288,24 @@ def test_revision_4_ends_the_effort_experiment_but_keeps_a_share_someone_chose(t
         assert load_config(tmp_path).schedule.effort_ab_low_share == expected
 
 
+def test_revision_10_turns_phoenix_on_where_the_old_empty_default_was_saved(tmp_path):
+    """Founder, 27/10: Phoenix on by default; a factory that saved the old empty endpoint gets
+    it once, and one emptied after that stays off."""
+    import yaml
+
+    from loompa.config.store import load_config
+
+    (tmp_path / ".loompa").mkdir()
+    for revision, expected in ((9, "http://localhost:6006/v1/traces"), (10, "")):
+        old = {
+            "revision": revision,
+            "models": {"full_output_tokens": 96000},
+            "trace": {"otlp": {"endpoint": "", "headers": {}, "project": ""}},
+        }
+        (tmp_path / ".loompa" / "config.yaml").write_text(yaml.safe_dump(old), encoding="utf-8")
+        assert load_config(tmp_path).trace.otlp.endpoint == expected
+
+
 def test_the_per_story_cap_comes_back_from_the_budget_tab(tmp_path: Path):
     """The cap that pauses one story (finance/story_cap.py) is the founder's to set, and the
     Kanban reads it to paint a card's cost as past it."""

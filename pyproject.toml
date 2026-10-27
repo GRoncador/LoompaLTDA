@@ -40,14 +40,16 @@ dependencies = [
     "pillow>=10",
     # the chosen logo traced to a vector locally, before any paid vector model (plan 15.14)
     "vtracer>=0.6",
+    # the per-story trace also goes to Phoenix by OTLP, on by default (ADR-0023, 27/10)
+    "opentelemetry-sdk>=1.30",
+    "opentelemetry-exporter-otlp-proto-http>=1.30",
 ]
 
 [project.optional-dependencies]
 embeddings = []  # kept so `loompa-core[embeddings]` still installs; fastembed is a core dependency
 voice = ["faster-whisper>=1.0"]
 anthropic = ["anthropic>=0.30"]
-# export the per-story trace by OTLP (Phoenix, Langfuse…); off until `trace.otlp.endpoint` is set
-trace = ["opentelemetry-sdk>=1.30", "opentelemetry-exporter-otlp-proto-http>=1.30"]
+trace = []  # kept so `loompa-core[trace]` still installs; the OTLP export is core since 27/10
 all = ["loompa-core[embeddings,voice,anthropic,trace]"]
 
 [project.scripts]

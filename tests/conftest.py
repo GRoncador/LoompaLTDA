@@ -161,6 +161,13 @@ def short_browser_waits(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def no_trace_viewer(monkeypatch: pytest.MonkeyPatch):
+    """The trace goes to Phoenix on this machine by default (27/10): no test sends it there, nor
+    starts a batch thread per context. `test_trace_export` builds its exporters by hand."""
+    monkeypatch.setattr("loompa.engine.context.EngineContext._export_traces", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
 def close_leaked_contexts(monkeypatch: pytest.MonkeyPatch):
     """A test that fails before `await ctx.aclose()` would leave the aiosqlite checkpointer
     thread alive and pytest would never exit. Track every EngineContext and close it."""

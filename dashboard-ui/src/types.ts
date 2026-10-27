@@ -575,6 +575,11 @@ export interface AAPick {
   /** the judged roles of this profile: they head the cell, the others are in the hover */
   house_roles?: string[];
 }
+/** ADR-0023: Arize Phoenix, the trace viewer on this machine (on by default since 27/10). */
+export interface PhoenixStatus {
+  endpoint: string; enabled: boolean; url: string; up: boolean; local: boolean; can_start: boolean;
+  autostart: boolean; command: string; docs_url: string;
+}
 export interface AAHouse {
   tasks: number; done_rate: number | null; enough: boolean; flagged: boolean;
   tiers?: Record<string, number>; tiers_done?: Record<string, number>; openrouter_id?: string; approx?: boolean;

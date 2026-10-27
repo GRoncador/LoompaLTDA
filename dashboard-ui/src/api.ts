@@ -1,4 +1,4 @@
-import type { AASuggestion, TrialStatus, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
+import type { AASuggestion, PhoenixStatus, TrialStatus, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
 import type { TraceDetail, TraceOutline } from "./types";
 import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, PreviewView, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
 import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
@@ -39,6 +39,8 @@ export const api = {
   modelsAvailable: (slug: string, refresh = false) =>
     req<AvailableDTO>(`/api/factories/${slug}/models/available${refresh ? "?refresh=true" : ""}`),
   modelsAA: (slug: string) => req<AASuggestion>(`/api/factories/${slug}/models/aa`),
+  phoenix: (slug: string) => req<PhoenixStatus>(`/api/factories/${slug}/phoenix`),
+  startPhoenix: (slug: string) => req<PhoenixStatus>(`/api/factories/${slug}/phoenix/start`, { method: "POST" }),
   refreshModelsAA: (slug: string) => req<AASuggestion>(`/api/factories/${slug}/models/aa/refresh`, { method: "POST" }),
   modelsCatalog: (slug: string) => req<ModelProposalDTO>(`/api/factories/${slug}/models/catalog`),
   previewModelSync: (slug: string, body?: { tier1_ceiling?: number; tier2_floor?: number; force_refresh?: boolean }) =>

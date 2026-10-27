@@ -5,8 +5,8 @@ sends the same spans, as they are written, to an OpenTelemetry collector — the
 Arize Phoenix running on this machine (`phoenix serve`, port 6006), so prompts that carry product
 code never leave it. Langfuse or any OTLP backend works by changing the endpoint and headers.
 
-Off by default. On only when `trace.otlp.endpoint` is set and the `loompa-core[trace]` extra is
-installed; the config holds the endpoint and, for headers, the *names* of the variables whose values
+On by default since 27/10 (Phoenix on this machine, `loompa/phoenix.py`); off when
+`trace.otlp.endpoint` is emptied. The config holds the endpoint and, for headers, the *names* of the variables whose values
 live in the secrets files, like every other key.
 
 Each span keeps the trace's own ids, so the tree in the viewer is the tree in the file (node → task
@@ -212,6 +212,7 @@ class OtlpExporter:
         project: str = "",
         redact: Callable[[str], str] | None = None,
         batch: bool = True,
+        endpoint: str = "",
     ):
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
@@ -227,6 +228,9 @@ class OtlpExporter:
         self.redact = redact or (lambda text: text)
         self._docs: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._warned = False
+        # on by default (27/10): with the viewer down the spans are dropped, not retried; the
+        # file keeps them and `loompa trace <story> --otlp` sends them later
+        self.endpoint = endpoint
 
     @classmethod
     def from_config(
@@ -256,6 +260,7 @@ class OtlpExporter:
             factory=factory,
             project=getattr(cfg, "project", "") or "",
             redact=redact,
+            endpoint=endpoint,
         )
 
     # ------------------------------------------------------------------ input
@@ -267,6 +272,11 @@ class OtlpExporter:
             self._docs.popitem(last=False)
 
     def export(self, record: dict[str, Any]) -> None:
+        if self.endpoint:
+            from loompa.phoenix import is_up
+
+            if not is_up(self.endpoint):
+                return
         try:
             self.processor.on_end(self._span(record))
         except Exception:  # noqa: BLE001 - tracing never breaks the work

@@ -21,6 +21,7 @@ import ProductModal from "./components/ProductModal";
 import GrowthModal from "./components/GrowthModal";
 import PublishModal from "./components/PublishModal";
 import VaultModal from "./components/VaultModal";
+import PhoenixModal from "./components/PhoenixModal";
 import { Icon } from "./components/Icon";
 import { PanelStrip, usePanels, WindowButton } from "./components/Panels";
 
@@ -40,6 +41,7 @@ export default function App() {
   const [growthOpen, setGrowthOpen] = useState(false); // marketing drafts (plan 17)
   const [publishOpen, setPublishOpen] = useState(false); // staging, production, upkeep (plan 18)
   const [vaultOpen, setVaultOpen] = useState(false); // documents vault (ADR-0050)
+  const [phoenixOpen, setPhoenixOpen] = useState(false); // trace viewer (ADR-0023)
   // the Sprints tab (10.8): open, and on which sprint ("" = the current one)
   const [sprintsAt, setSprintsAt] = useState<string | null>(null);
   const [agentName, setAgentName] = useState<string | null>(null);
@@ -137,7 +139,7 @@ export default function App() {
       )}
       <Header
         factories={factories} slug={slug} overview={overview} connected={connected}
-        onSwitch={switchFactory} onNewFactory={() => setNewFactoryOpen(true)} onEngine={engineAction} onSettings={() => setSettingsOpen("providers")} onFinance={() => setFinanceOpen(true)} onSprints={() => setSprintsAt("")} onFactory={() => setFactoryOpen(true)} onDesign={() => setDesign({})} onDocuments={() => setVaultOpen(true)} onGrowth={overview?.factory.kind === "commercial" ? () => setGrowthOpen(true) : undefined} onPublish={() => setPublishOpen(true)}
+        onSwitch={switchFactory} onNewFactory={() => setNewFactoryOpen(true)} onEngine={engineAction} onSettings={() => setSettingsOpen("providers")} onFinance={() => setFinanceOpen(true)} onSprints={() => setSprintsAt("")} onFactory={() => setFactoryOpen(true)} onDesign={() => setDesign({})} onDocuments={() => setVaultOpen(true)} onPhoenix={() => setPhoenixOpen(true)} onGrowth={overview?.factory.kind === "commercial" ? () => setGrowthOpen(true) : undefined} onPublish={() => setPublishOpen(true)}
         designPending={(overview?.inbox ?? []).filter((m) => m.status === "pending" && ((m.screens?.length ?? 0) > 0 || (m.questions?.length ?? 0) > 0)).length}
       />
       {ready && (
@@ -187,6 +189,7 @@ export default function App() {
       {factoryOpen && slug && <FactoryModal slug={slug} onClose={() => setFactoryOpen(false)} onOpenSprint={(id) => { setFactoryOpen(false); setSprintsAt(id); }} onOpenStory={setStoryId} />}
       {growthOpen && slug && <GrowthModal slug={slug} onClose={() => { setGrowthOpen(false); refresh(); }} />}
       {publishOpen && slug && <PublishModal slug={slug} onClose={() => { setPublishOpen(false); refresh(); }} />}
+      {phoenixOpen && slug && <PhoenixModal slug={slug} onClose={() => setPhoenixOpen(false)} />}
       {vaultOpen && slug && (
         <VaultModal
           slug={slug}

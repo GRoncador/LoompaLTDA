@@ -9,7 +9,6 @@ from opentelemetry.trace import StatusCode
 
 from loompa.config.schema import OtlpConfig
 from loompa.config.secrets import Secrets
-from loompa.factory import Factory
 from loompa.llm import Message
 from loompa.llm.providers import ToolCall
 from loompa.trace import Tracer
@@ -105,11 +104,10 @@ def test_a_failed_span_is_an_error_and_a_written_file_can_be_replayed(tmp_path: 
     assert llm.attributes["llm.input_messages.1.message.content"] == "Fix the bug"
 
 
-async def test_off_by_default_and_headers_come_from_the_secrets(factory: Factory, monkeypatch):  # noqa: F811
-    assert OtlpExporter.from_config(OtlpConfig(), factory="f") is None
-    ctx = make_ctx(factory, dry_run=True)
-    assert ctx.tracer.exporter is None  # nothing configured, nothing sent
-    await ctx.aclose()
+async def test_on_by_default_off_when_emptied_and_headers_come_from_the_secrets(monkeypatch):
+    """Phoenix on this machine by default (Founder, 27/10); an empty endpoint turns it off."""
+    assert OtlpConfig().endpoint == "http://localhost:6006/v1/traces"
+    assert OtlpExporter.from_config(OtlpConfig(endpoint=""), factory="f") is None
     from opentelemetry.exporter.otlp.proto.http import trace_exporter
 
     made: dict = {}
@@ -129,3 +127,43 @@ async def test_off_by_default_and_headers_come_from_the_secrets(factory: Factory
         "Authorization": "Bearer x"
     }  # the value from the secrets, never config
     exp.close()
+
+
+def test_a_viewer_that_does_not_answer_gets_no_spans_and_costs_one_probe_a_minute(monkeypatch):
+    """With Phoenix down the spans are dropped (the file keeps them), not queued and retried."""
+    from loompa import phoenix
+
+    probes: list = []
+
+    def connect(hp, timeout):
+        probes.append(hp)
+        raise OSError("refused")
+
+    monkeypatch.setattr(phoenix.socket, "create_connection", connect)
+    phoenix._probes.clear()
+    memory = InMemorySpanExporter()
+    exp = OtlpExporter(memory, factory="f", batch=False, endpoint="http://localhost:6999/v1/traces")
+    rec = {"t": "span", "trace": "1" * 32, "id": "2" * 16, "parent": None, "kind": "node",
+           "name": "plan", "start": "2026-10-27T10:00:00+00:00", "end": "2026-10-27T10:00:01+00:00",
+           "status": "ok", "attrs": {}}
+    exp.export(rec)
+    exp.export(rec)
+    assert memory.get_finished_spans() == () and probes == [("localhost", 6999)]
+
+
+def test_phoenix_starts_only_on_a_local_endpoint_that_is_down(monkeypatch, tmp_path: Path):
+    from loompa import phoenix
+
+    assert phoenix.ui_url("http://localhost:6006/v1/traces") == "http://localhost:6006/"
+    assert not phoenix.is_local("https://cloud.langfuse.com/api/public/otel/v1/traces")
+    started: list = []
+    monkeypatch.setattr(phoenix.subprocess, "Popen", lambda cmd, **kw: started.append((cmd, kw["env"]["PHOENIX_PORT"])))
+    monkeypatch.setattr(phoenix.shutil, "which", lambda name: "/usr/bin/uvx")
+    monkeypatch.setattr(phoenix, "is_up", lambda endpoint, fresh=False: False)
+    phoenix._started.clear()
+    assert not phoenix.start("https://cloud.langfuse.com/v1/traces", tmp_path)  # not this machine
+    assert phoenix.start("http://localhost:6007/v1/traces", tmp_path)
+    assert started == [(phoenix.COMMAND, "6007")]
+    phoenix._started.clear()
+    monkeypatch.setattr(phoenix, "is_up", lambda endpoint, fresh=False: True)
+    assert phoenix.start("http://localhost:6007/v1/traces", tmp_path) and len(started) == 1

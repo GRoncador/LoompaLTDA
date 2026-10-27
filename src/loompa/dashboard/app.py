@@ -407,6 +407,17 @@ async def _expire_previews(hub: Hub) -> None:
                 Previews(rt.ctx).expire()
 
 
+def _phoenix_autostart(hub: Hub) -> None:
+    """Phoenix on by default (27/10): the panel starts it in the background when the active
+    factory exports to a local endpoint that does not answer. Never in the way of the panel."""
+    from loompa import phoenix
+
+    with contextlib.suppress(Exception):
+        slug = hub.active_slug()
+        if slug:
+            phoenix.autostart(hub.get(slug).ctx.config.trace.otlp)
+
+
 def create_app(
     *, dry_run: bool = False, run_engine: bool = True, store: ConfigStore | None = None
 ) -> FastAPI:
@@ -417,6 +428,8 @@ def create_app(
         if hub.run_engine:
             with contextlib.suppress(HTTPException):
                 await hub.start_engine(hub.active_slug(), keep_pause=True)
+        if hub.run_engine and not hub.dry_run:
+            _phoenix_autostart(hub)
         janitor = asyncio.create_task(_expire_previews(hub), name="previews")
         yield
         janitor.cancel()
@@ -686,6 +699,25 @@ def create_app(
             if ctx.worktrees.get(story_id)
             else [],
         }
+
+    @app.get("/api/factories/{slug}/phoenix")
+    def phoenix_status(slug: str) -> dict[str, Any]:
+        """The trace viewer (ADR-0023, on by default since 27/10): where, up or not, startable."""
+        from loompa import phoenix
+
+        return phoenix.status(hub.get(slug).ctx.config.trace.otlp)
+
+    @app.post("/api/factories/{slug}/phoenix/start")
+    def phoenix_start(slug: str) -> dict[str, Any]:
+        """Start Phoenix in the background (the first run downloads it: a minute or two)."""
+        from loompa import phoenix
+
+        cfg = hub.get(slug).ctx.config.trace.otlp
+        if not cfg.endpoint.strip():
+            raise HTTPException(400, "O envio do rastro está desligado nas configurações.")
+        if not phoenix.start(cfg.endpoint.strip()):
+            raise HTTPException(400, "Não dá para iniciar daqui: o endereço não é desta máquina ou falta o uv.")
+        return phoenix.status(cfg)
 
     @app.get("/api/factories/{slug}/stories/{story_id}/trace")
     def story_trace(slug: str, story_id: str, known: str | None = None) -> dict[str, Any]:
