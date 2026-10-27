@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import shlex
 import shutil
@@ -23,6 +24,9 @@ class CommandResult:
     timed_out: bool = False
     duration_ms: int = 0
     idle: bool = False  # ended because nothing came out for `idle_timeout` seconds
+    # the command ended but something it started kept running and holding the output open (a
+    # server or a browser a test did not close); it was ended so the run could finish
+    leftover: bool = False
 
     @property
     def ok(self) -> bool:
@@ -64,6 +68,9 @@ def _forget_bytecode(cwd: Path) -> None:
                     child.unlink(missing_ok=True)
 
 
+LEFTOVER_GRACE_S = 2.0  # after the command ended, the rest of its output arrives within this
+
+
 class _Silent(Exception):
     """Nothing came out of the run for its idle timeout."""
 
@@ -73,6 +80,7 @@ async def _streamed(
     on_output: Callable[[str], None] | None,
     chunks: dict[str, list[bytes]],
     idle_timeout: float | None = None,
+    flags: dict[str, bool] | None = None,
 ) -> tuple[bytes, bytes]:
     """`communicate()`, telling each piece of output as it comes and filling `chunks` (the
     caller keeps them when the run is ended). A listener that fails is dropped: the run never
@@ -98,15 +106,36 @@ async def _streamed(
     )
     try:
         while not work.done():
-            done, _ = await asyncio.wait({work}, timeout=5)
-            if not done and idle_timeout and loop.time() - last[0] > idle_timeout:
+            done, _ = await asyncio.wait({work}, timeout=1)
+            if done:
+                break
+            # `proc.wait()` resolves only once the output closes; the exit code is set at once
+            if proc.returncode is not None:
+                # the command is over: what it still had to say comes within a moment; past
+                # that, whatever holds the output open was left behind by it, and goes
+                done, _ = await asyncio.wait({work}, timeout=LEFTOVER_GRACE_S)
+                if not done:
+                    if flags is not None:
+                        flags["leftover"] = True
+                    _kill(proc)
+                    await asyncio.wait({work}, timeout=LEFTOVER_GRACE_S)
+                break
+            if idle_timeout and loop.time() - last[0] > idle_timeout:
                 raise _Silent
-        await work
+        if work.done():
+            await work
     finally:
         if not work.done():
             work.cancel()
-    await proc.wait()
+    await _reap(proc)
     return b"".join(chunks["out"]), b"".join(chunks["err"])
+
+
+async def _reap(proc: asyncio.subprocess.Process) -> None:
+    """Wait for the command's end, bounded: a process outside its group that still holds the
+    output would make `wait()` last forever."""
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(proc.wait(), timeout=LEFTOVER_GRACE_S * 2)
 
 
 def _kill(proc: asyncio.subprocess.Process) -> None:
@@ -174,28 +203,26 @@ async def run_command(
             stdout="",
             stderr=f"could not run `{command}`: {exc}",
         )
+    # always read as it comes, never `communicate()`: that waits for the output to close, and a
+    # process a test started and left running keeps it open after the command itself ended
+    # (SP-031: suites done in 64 s sat until the 900 s limit, and one stuck for 44 minutes)
     got: dict[str, list[bytes]] = {"out": [], "err": []}
     idle = False
+    flags = {"leftover": False}
     try:
-        if on_output is None and idle_timeout is None:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        else:
-            out, err = await asyncio.wait_for(
-                _streamed(proc, on_output, got, idle_timeout), timeout=timeout
-            )
+        out, err = await asyncio.wait_for(
+            _streamed(proc, on_output, got, idle_timeout, flags), timeout=timeout
+        )
         timed_out = False
     except _Silent:
         _kill(proc)
-        await proc.wait()
+        await _reap(proc)
         out, err = b"".join(got["out"]), b"".join(got["err"])
         timed_out = idle = True
     except TimeoutError:
         _kill(proc)
-        if on_output is None and idle_timeout is None:
-            out, err = await proc.communicate()
-        else:
-            await proc.wait()
-            out, err = b"".join(got["out"]), b"".join(got["err"])
+        await _reap(proc)
+        out, err = b"".join(got["out"]), b"".join(got["err"])
         timed_out = True
     except asyncio.CancelledError:
         # the story was cancelled mid-run (the stall watchdog, Ctrl-C): nothing may keep running
@@ -210,4 +237,5 @@ async def run_command(
         timed_out=timed_out,
         duration_ms=duration,
         idle=idle,
+        leftover=flags["leftover"],
     )

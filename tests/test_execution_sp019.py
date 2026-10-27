@@ -147,3 +147,32 @@ async def test_after_a_hang_each_file_runs_alone_and_the_one_that_hangs_is_named
     assert "nothing came out" in text and "Started and never finished: cobre o ovo" in text
     assert "tests/b.test.js hangs" in text and "tests/a.test.js" not in text.split("[isolated]")[1]
     assert "[isolated]" not in await aci.tool_run_tests()  # once per task: no second sweep
+
+
+async def test_a_run_ends_with_its_command_even_when_something_it_started_holds_the_output(tmp_path: Path):
+    """SP-031: a test left a process running that kept the output open; the factory waited for it
+    until the 900 s limit, and once for 44 minutes. The run ends with the command, and says so."""
+    from loompa.aci.runner import run_command
+
+    res = await run_command('sh -c "sleep 30 & echo pronto"', tmp_path, timeout=60)
+    assert res.returncode == 0 and "pronto" in res.output and res.leftover
+    assert not res.timed_out and res.duration_ms < 10_000
+    plain = await run_command('sh -c "echo ok"', tmp_path, timeout=60)
+    assert plain.ok and not plain.leftover
+
+
+async def test_failures_in_a_later_tasks_file_say_which_passed_before_the_story(tmp_path: Path, monkeypatch):
+    """Review of 27/10 (P5): SF-038's task 1 closed with regressions left to the task that
+    adapts the file. The Worker hears which of those tests passed before the story began."""
+    out = (
+        "TAP version 13\nnot ok 1 - botões com a classe botao-fisico\n  ---\n  location: 'tests/casca.test.js:695:3'\n  ...\n"
+        "not ok 2 - recomeçar abre a escolha\n  ---\n  location: 'tests/casca.test.js:900:3'\n  ...\n1..2\n# pass 0\n# fail 2\n"
+    )
+    monkeypatch.setattr(aci_tools, "run_command", _fake_run(out, 1))
+    aci = ACI(tmp_path, test_command="npm test")
+    aci.later_tests = {"tests/casca.test.js": 8}
+    aci.base_failing = {"recomeçar abre a escolha"}  # already red before the story
+    text = await aci.tool_run_tests()
+    assert "[later task]" in text and "passed before this story began" in text
+    assert "botões com a classe botao-fisico" in text.split("passed before this story began")[1]
+    assert "recomeçar abre a escolha" not in text.split("passed before this story began")[1]

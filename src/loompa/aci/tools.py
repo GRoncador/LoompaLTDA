@@ -55,6 +55,11 @@ SUITE_MIN_S = 120
 SUITE_FACTOR = 5  # times the last green run
 IDLE_S = 180  # nothing written for this long: the run hangs
 ISOLATE_S = 90  # one test file alone, after a hang
+LEFTOVER_NOTE = (
+    "[left running] The tests ended but something they started (a server, a browser, a child "
+    "process) kept running and holding the output; the factory stopped it. Close what your tests "
+    "start (after/afterEach, server.close(), browser.close()), or the next run may hang."
+)
 _green_ms: dict[tuple[str, str], int] = {}  # (repository, command) -> the last green full run
 HUNG_NOTE = (
     "[tests] FAIL: the run was ended: {why}. What it wrote last:\n{tail}"
@@ -75,6 +80,11 @@ LATER_TASK_NOTE = (
     "({owners}). A failure that comes from the new behaviour that task plans is its own: leave "
     "it. One your change broke by mistake (a rule duplicated, an element lost, a message now "
     "empty) is yours: fix it now, the later task will not."
+)
+
+REGRESSION_NOTE = (
+    "These passed before this story began, so the story changed what they check: {names}. "
+    "If the later task plans that change, leave them; if not, your change broke them: fix it now."
 )
 
 SHRINK_MIN_LINES = 100  # a whole-file rewrite of a file this long may not drop below a fifth
@@ -367,6 +377,8 @@ class ACI:
         # terminal, 27/10); set by the tool loop around each call
         self.on_output: Callable[[str], None] | None = None
         self.work_ms = 0  # the model's and the tools' own time in the current task (the tool loop adds)
+        # the test names that failed on the base before the story (None: not measured)
+        self.base_failing: set[str] | None = None
         self._time_noted = False
         self._isolated = False
 
@@ -759,6 +771,8 @@ class ACI:
             return text + note
         summary = summarize_tests(res.output, res.returncode)
         text = summary.compact()
+        if getattr(res, "leftover", False):
+            note += "\n\n" + LEFTOVER_NOTE
         if installed:
             note += f"\n\n[install] the run contract's install failed: {installed}"
         outside = sorted(
@@ -783,6 +797,10 @@ class ACI:
             note += "\n\n" + LATER_TASK_NOTE.format(
                 owners=", ".join(f"{f} (T{n})" for f, n in owners.items())
             )
+            if self.base_failing is not None:
+                passed = [f.name for f in summary.failures if f.name not in self.base_failing]
+                if passed:
+                    note += "\n" + REGRESSION_NOTE.format(names="; ".join(passed[:8]))
         if (
             self.expected_red
             and summary.failures
