@@ -241,6 +241,14 @@ import error or a typo). Only test files are writable in this task; the fix come
 # correction of ~45 s ran three times from a fresh session, each one not knowing the last had
 # already been tried, before the founder was asked.
 FIX_ROUND = "fix"
+# The founder's pause stops a task between two rounds; its conversation is kept under this key
+# and the task goes on from it on resume, instead of a fresh conversation that read everything
+# again (SP-031, 27/10: SF-038's task 1 started over after every pause)
+PAUSED_KEY = "paused-T{number}"
+PAUSE_RESUME = """## Resumed after a pause
+
+The run was paused between two of your rounds and has resumed now. The conversation above is
+intact: nothing you did is lost. {changed}Go on from where you stopped.{note}"""
 FIX_AGAIN = """## Your fix did not clear it
 After your change above, the checks report this (filtered):
 {note}
@@ -1382,7 +1390,22 @@ class WorkerAgent(LoompaAgent):
             and not state.failure_history[-1].startswith(FOUNDER_CHANGES)
             else None
         )
-        if saved is not None:
+        paused_key = PAUSED_KEY.format(number=number)
+        paused = revision_mod.resumable(
+            self.ctx.root, state.story_id, paused_key, system.format(language=self.language)
+        )
+        if paused is not None:
+            # stopped by the founder's pause: the same conversation goes on (27/10)
+            messages = revision_mod.continue_with(paused, "", PAUSE_RESUME)
+            saved = None
+            self.ctx.emit(
+                "worker.pause_resumed",
+                story_id=state.story_id,
+                agent=self.name,
+                task=number,
+                label=str(paused.get("label") or ""),
+            )
+        elif saved is not None:
             # the last fix pass goes on with what it read and tried (finding 129)
             messages = revision_mod.continue_with(
                 saved, state.failure_history[-1][:2500], FIX_AGAIN
@@ -1398,21 +1421,34 @@ class WorkerAgent(LoompaAgent):
         toolbox = Toolbox(
             aci, PROFILES["worker"], diagnosis=diagnosis or state.kind == StoryKind.BUGFIX
         )
-        loop = await self.tool_loop(
-            messages,
-            toolbox,
-            story=state,
-            max_iterations=sched.worker_max_iterations,
-            tier_override=tier or self.tier_override,
-            terminal=("done", "blocked"),
-            nudge="Continue with the tools, or call `done` if the task is complete and its checks are green.",
-            keep_tool_results=sched.worker_keep_tool_results,
-            guard=guard,
-            label=label,
-            reasoning_effort="low" if light else None,
-            raise_on_trouble=light,
-            red_tests_ok=red_tests_ok,
-        )
+        try:
+            loop = await self.tool_loop(
+                messages,
+                toolbox,
+                story=state,
+                max_iterations=sched.worker_max_iterations,
+                tier_override=tier or self.tier_override,
+                terminal=("done", "blocked"),
+                nudge="Continue with the tools, or call `done` if the task is complete and its checks are green.",
+                keep_tool_results=sched.worker_keep_tool_results,
+                guard=guard,
+                label=label,
+                reasoning_effort="low" if light else None,
+                raise_on_trouble=light,
+                red_tests_ok=red_tests_ok,
+            )
+        except EnginePaused:
+            revision_mod.save(
+                self.ctx.root,
+                state.story_id,
+                paused_key,
+                revision_mod.close_calls(messages),
+                rounds=0,
+                files_root=aci.root,
+                label=label,
+            )
+            raise
+        revision_mod.forget(self.ctx.root, state.story_id, paused_key)
         if label == "fix":
             revision_mod.save(
                 self.ctx.root,

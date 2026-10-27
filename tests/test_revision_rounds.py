@@ -308,3 +308,39 @@ async def test_a_fix_that_did_not_clear_the_finding_continues_its_conversation(f
     answered = {m.tool_call_id for m in again if m.role == "tool"}
     assert ids <= answered  # every call the last pass made has its result
     await ctx.aclose()
+
+
+async def test_a_task_stopped_by_the_pause_goes_on_from_its_conversation(factory: Factory):  # noqa: F811
+    """SP-031 (27/10): after every pause SF-038's task 1 started a fresh conversation and read
+    everything again. The pause keeps it, and the task goes on from where it stopped."""
+    import pytest
+
+    from loompa.agents.worker import PAUSE_RESUME, WorkerAgent
+    from loompa.llm import EnginePaused
+
+    seen: list[list[Message]] = []
+    calls = {"n": 0}
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "worker":
+            calls["n"] += 1
+            seen.append(list(messages))
+            if calls["n"] == 2:
+                raise EnginePaused("worker")  # the founder paused between two rounds
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Tela de boas-vindas")
+    state = load_state(ctx, sid)
+    wt = ctx.worktrees.create(sid, title=state.title)
+    state.failure_history = ['[findings]\n- UX-1 (medium): o texto some [in a.js] quoting: "x"']
+    worker = WorkerAgent(ctx)
+    with pytest.raises(EnginePaused):
+        await worker._fix_pass(state, wt)
+    before = seen[-1]
+    await worker._fix_pass(state, wt)
+    resumed = seen[2]
+    assert resumed[0].content == before[0].content and len(resumed) > len(before)
+    assert PAUSE_RESUME.splitlines()[0] in resumed[-1].content
+    assert "worker.pause_resumed" in [e["type"] for e in ctx.store.events_between(ctx.slug, "2000", "2999")]
+    await ctx.aclose()

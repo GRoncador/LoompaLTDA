@@ -105,7 +105,14 @@ def _read_paths(messages: list[Message]) -> list[str]:
 
 
 def save(
-    root: Path, story_id: str, key: str, messages: list[Message], *, rounds: int, files_root: Path
+    root: Path,
+    story_id: str,
+    key: str,
+    messages: list[Message],
+    *,
+    rounds: int,
+    files_root: Path,
+    label: str = "",
 ) -> None:
     files = {p: _hash(files_root / p) for p in _read_paths(messages)}
     target = path_for(root, story_id, key)
@@ -118,6 +125,7 @@ def save(
                     "messages": [_dump(m) for m in messages],
                     "files": files,
                     "files_root": str(files_root),
+                    **({"label": label} if label else {}),
                 },
                 ensure_ascii=False,
             ),
