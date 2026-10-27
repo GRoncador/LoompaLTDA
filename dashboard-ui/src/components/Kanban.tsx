@@ -701,13 +701,14 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
   return (
     <div className="mt-1.5 flex items-center gap-1.5">
       {/* one bar: the steps are there, with no line between them; each delivered step in its
-          phase's colour, the one being done lighter and flowing while someone works on it */}
-      <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+          phase's colour, the one being done in the same colour with a band flowing over it while
+          someone works on it (paused, it shows as not delivered yet); the rest black */}
+      <div className="flex h-[9px] flex-1 overflow-hidden rounded-full border border-slate-600/70 bg-black">
         {steps.map((x, i) => {
           const c = PHASE_BAR[x.phase] ?? PHASE_BAR.intake;
           return (
             <div key={`${x.phase}-${x.task ?? 0}`} title={`Passo ${i + 1} de ${total}: ${stepName(x, s.tasks_total)} · ${state(i)}`}
-              className={`h-full flex-1 ${i < done ? c[0] : i === done ? `${c[1]} ${running ? "life-live" : "opacity-60"}` : ""}`} />
+              className={`h-full flex-1 ${i < done ? c[0] : i === done && running ? `${c[0]} life-live` : ""}`} />
           );
         })}
       </div>
