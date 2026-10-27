@@ -314,3 +314,17 @@ def test_rounds_count_from_the_start_of_the_tasks_current_pass():
         s.emit("f", "llm.call", story_id="S-001", agent="Worker Loompa", model="w")
     a = s.story_activity("S-001")
     assert (a["rounds"], a["pass_label"]) == (14, "self_check")
+
+
+def test_the_senior_worker_is_the_worker_in_an_older_database(tmp_path):
+    """Founder, 27/10: one Loompa per role, the tier is the only difference; the office showed a
+    second figure, "Worker Loompa Sr", for the tier-1 runs."""
+    path = tmp_path / "state.db"
+    old = Store(path)
+    old.set_agent("Worker Loompa Sr", "worker", "IDLE")
+    old.set_agent("Worker Loompa", "worker", "IDLE")
+    old.record_usage(factory="f", agent="Worker Loompa Sr", role="worker", provider="p", model="m", tier="tier1", cost_usd=0.5)
+    old.close()
+    s = Store(path)
+    assert [a["name"] for a in s.list_agents()] == ["Worker Loompa"]
+    assert [r["key"] for r in s.usage_by("agent", "f")] == ["Worker Loompa"]

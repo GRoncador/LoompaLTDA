@@ -309,7 +309,14 @@ class Store:
     # Agent names that became another Loompa: the spec writer is the Analyst since ADR-0045. Its
     # old row in `agents` would put a second figure in the office, and its spending would stay
     # under a name nobody sees; the `role` column keeps the spec and the research apart.
-    RENAMED_AGENTS = {"Spec Loompa": "Analyst Loompa", "Product Loompa": "Analyst Loompa"}
+    # A tier-1 Worker was "Worker Loompa Sr", a second figure in the office; one Loompa per role,
+    # the tier is the only difference (Founder, 27/10).
+    RENAMED_AGENTS = {
+        "Spec Loompa": "Analyst Loompa",
+        "Product Loompa": "Analyst Loompa",
+        "Worker Loompa Sr": "Worker Loompa",
+        "Worker Loompa Sr (OpenCode)": "Worker Loompa (OpenCode)",
+    }
 
     def _migrate(self) -> None:
         for table, columns in self.ADDED_COLUMNS.items():
