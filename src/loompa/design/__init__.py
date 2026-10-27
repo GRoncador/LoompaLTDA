@@ -134,6 +134,25 @@ def tokens_css(tokens: dict[str, Any]) -> str:
     return ":root {\n" + "\n".join(lines) + "\n}\n"
 
 
+# the product's home page as the browser built it, saved beside its pictures for the UX
+CURRENT_MARKUP = "home.html"
+
+
+def current_markup(pictures: list[Path], max_chars: int = 20_000) -> str:
+    """The markup saved beside the home page's pictures (`CURRENT_MARKUP`), without scripts and
+    comments, cut with a note past `max_chars`. Empty when there is none."""
+    if not pictures:
+        return ""
+    path = Path(pictures[0]).parent / CURRENT_MARKUP
+    if not path.is_file():
+        return ""
+    html = strip_scripts(path.read_text("utf-8", errors="ignore"))
+    html = re.sub(r"<!--.*?-->", "", html, flags=re.S).strip()
+    if len(html) > max_chars:
+        html = html[:max_chars] + f"\n<!-- cut here: {len(html) - max_chars} more characters -->"
+    return html
+
+
 def strip_scripts(html: str) -> str:
     """Screens carry no logic: a script a model wrote anyway is removed before the page opens."""
     return re.sub(r"<script\b.*?</script>", "", html, flags=re.S | re.I)
@@ -331,9 +350,11 @@ def screen_files(folder: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def approved_html(factory_root: Path, story_id: str, max_chars: int = 12_000) -> str:
+def approved_html(factory_root: Path, story_id: str, max_chars: int = 40_000) -> str:
     """The approved screens' HTML, for the Architect and the Worker (15.5 §8): the contract the
-    story is built and checked against. Empty when the story has none."""
+    story is built and checked against. Empty when the story has none. A screen too long for the
+    room says where it was cut: at 12 000 characters the SVG pet of SF-036 (SP-030) ended halfway
+    with nothing to say so, and the Worker redrew it from a text description for US$ 5."""
     paths = DesignPaths.of(factory_root)
     data = approved_manifest(factory_root, story_id)
     if not data:
@@ -345,7 +366,11 @@ def approved_html(factory_root: Path, story_id: str, max_chars: int = 12_000) ->
         body = re.sub(
             rf"<style {TOKENS_MARK}>.*?</style>\s*", "", f["html"].read_text("utf-8"), flags=re.S
         )
-        body = body[:left]
+        if len(body) > left:
+            body = (
+                body[:left] + f"\n<!-- cut here: {len(body) - left} more characters of this "
+                "screen are not shown; do not guess what they hold -->"
+            )
         left -= len(body)
         route = f" (route `{f['route']}`)" if f["route"] else ""
         setup = ""

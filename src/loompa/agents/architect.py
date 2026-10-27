@@ -852,7 +852,7 @@ class ArchitectAgent(LoompaAgent):
         )
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## Spec\n{fit_sections(spec, 16000, SPEC_FOR_REVIEW)}\n\n"
-            + approved_html(self.ctx.root, state.story_id, 10_000)
+            + approved_html(self.ctx.root, state.story_id, 30_000)
             + delivered_brief(self.ctx.store, state.story_id)
             + self._waiting_cards(state)
             + (

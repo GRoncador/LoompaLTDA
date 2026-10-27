@@ -272,6 +272,27 @@ def test_approved_screens_tell_the_plan_their_saved_data_and_the_tokens(git_repo
     assert "--color-surface: #F7F3EA" in text and "declare them" in text
 
 
+def test_an_approved_screen_with_a_long_drawing_reaches_the_worker_whole_or_says_where_it_was_cut(
+    git_repo: Path, hub
+):
+    """tamagotchi SF-036 (SP-030): the pet was an 11 000-character SVG cut silently at 12 000
+    characters, and the Worker redrew it from a text description for US$ 5."""
+    from loompa.design import DesignPaths, approved_html
+
+    root = bootstrap_factory(git_repo, name="Shop", store=hub).factory.root
+    folder = DesignPaths.of(root).approved("SF-036")
+    (folder / "lcd").mkdir(parents=True)
+    pet = "".join(f'<rect x="{i}" y="{i}" width="8" height="8"/>' for i in range(400))
+    (folder / "lcd" / "main.html").write_text(f"<p>Fome</p><svg>{pet}</svg><p>5 dias</p>")
+    manifest = {"screens": [{"id": "lcd", "dir": "lcd", "states": ["main"]}]}
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    assert len(pet) > 12_000
+    whole = approved_html(root, "SF-036")
+    assert pet in whole and "5 dias" in whole and "cut here" not in whole
+    short = approved_html(root, "SF-036", 2_000)
+    assert "5 dias" not in short and "more characters of this screen are not shown" in short
+
+
 def test_a_figma_link_names_its_file_and_frame():
     from loompa.design.figma import FigmaError, parse_link
 
