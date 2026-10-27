@@ -44,6 +44,7 @@ class PageLook:
     fonts: dict[str, str] = field(default_factory=dict)  # element -> computed font-family
     # selectors of the setup's actions that matched nothing: the approved state was not reached
     setup_missed: list[str] = field(default_factory=list)
+    html: str = ""  # the page as the browser built it, when `look_at(markup=True)`
 
     @property
     def problems(self) -> list[str]:
@@ -67,6 +68,7 @@ async def look_at(
     chrome: str | None = None,
     accessibility: bool = True,
     settle_s: float | None = None,
+    markup: bool = False,
 ) -> list[PageLook] | None:
     """Open each `(url, picture prefix[, setup])` and photograph it at both widths, as
     `<prefix>.desktop.png` and `<prefix>.mobile.png`. None when there is no browser to look with."""
@@ -129,6 +131,8 @@ async def look_at(
                 except ValueError:
                     found = []
                 look.a11y = [v for v in found if v.get("impact") in AXE_IMPACTS]
+            if markup:
+                look.html = await page.evaluate("document.documentElement.outerHTML") or ""
             look.errors = list(page.errors)
             # a state the setup does not reach is said, not photographed as if it were reached
             look.setup_missed = sorted(missed)

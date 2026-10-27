@@ -68,7 +68,10 @@ async def test_the_ux_gets_a_picture_of_the_product_as_built(tmp_path):
 
     if find_chrome() is None:
         pytest.skip("no Chrome or Chromium here")
-    (tmp_path / "index.html").write_text("<!doctype html><title>t</title><h1>Jogo</h1>")
+    (tmp_path / "index.html").write_text(
+        "<!doctype html><title>t</title><h1>Jogo</h1><div id='carca'></div>"
+        "<script>document.getElementById('carca').innerHTML = '<i class=barra></i>'</script>"
+    )
     (tmp_path / "loompa.run.yaml").write_text(
         f'interface: web\nstart: ["{sys.executable}", "-m", "http.server", "{{port}}"]\n'
     )
@@ -84,6 +87,11 @@ async def test_the_ux_gets_a_picture_of_the_product_as_built(tmp_path):
     assert [p.name for p in shots] == ["home.desktop.png", "home.mobile.png"]
     assert events == ["design.current"]
     assert await _current_pictures(ctx, state) == shots and events == ["design.current"]
+    # SP-030: the markup as the browser built it goes with the pictures, without its scripts
+    from loompa.design import current_markup
+
+    markup = current_markup(shots)
+    assert "id=\"carca\"" in markup and "barra" in markup and "<script" not in markup
 
 
 async def test_a_screen_a_first_visit_does_not_show_needs_a_setup(tmp_path):

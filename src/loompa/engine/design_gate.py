@@ -41,6 +41,7 @@ from loompa.comms import (
 )
 from loompa.dependencies import WAIT_KEY
 from loompa.design import (
+    CURRENT_MARKUP,
     DesignPaths,
     approve_round,
     approved_manifest,
@@ -50,6 +51,7 @@ from loompa.design import (
     load_tokens,
     read_json,
     screen_files,
+    strip_scripts,
     token_colours,
     write_frontend_section,
     write_json,
@@ -486,11 +488,15 @@ async def _current_pictures(ctx: EngineContext, state: StoryState) -> list[Path]
         async with served(ctx.root, run.start, ready=run.ready) as app:
             if not app.base:
                 return []
-            looks = await look_at([(app.base, folder / "home")], accessibility=False)
+            looks = await look_at([(app.base, folder / "home")], accessibility=False, markup=True)
     except Exception:  # noqa: BLE001 - a picture for the UX, never a reason to stop drawing
         ctx.emit("design.current_skipped", story_id=state.story_id)
         return []
     found = [p for p in shots if p.is_file()] if looks else []
+    if found and looks[0].html:
+        # the markup beside the pictures: the UX starts from it instead of redrawing the page
+        # from a photo (SP-030: SF-036's egg came out round, SF-037's screen lost its bars)
+        (folder / CURRENT_MARKUP).write_text(strip_scripts(looks[0].html), encoding="utf-8")
     if found:
         ctx.emit("design.current", story_id=state.story_id, pictures=len(found))
     return found
