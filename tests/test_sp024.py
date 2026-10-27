@@ -92,6 +92,9 @@ async def test_the_ux_gets_a_picture_of_the_product_as_built(tmp_path):
 
     markup = current_markup(shots)
     assert "id=\"carca\"" in markup and "barra" in markup and "<script" not in markup
+    # pictures from before the markup was kept are taken again, once
+    (shots[0].parent / "home.html").unlink()
+    assert await _current_pictures(ctx, state) == shots and current_markup(shots)
 
 
 async def test_a_screen_a_first_visit_does_not_show_needs_a_setup(tmp_path):

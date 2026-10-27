@@ -473,8 +473,8 @@ async def _current_pictures(ctx: EngineContext, state: StoryState) -> list[Path]
     page it was changing. Empty when the product has no page to open or no browser."""
     folder = DesignPaths.of(ctx.root).story(state.story_id) / CURRENT_DIR
     shots = [folder / "home.desktop.png", folder / "home.mobile.png"]
-    if all(p.is_file() for p in shots):
-        return shots
+    if all(p.is_file() for p in shots) and (folder / CURRENT_MARKUP).is_file():
+        return shots  # pictures taken before the markup was kept are taken again (SP-031)
     if ctx.dry_run:
         return []
     try:
