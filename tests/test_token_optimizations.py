@@ -164,3 +164,39 @@ def test_old_edit_file_texts_are_compacted_too():
     args = [m.tool_calls[0].arguments for m in msgs if m.role == "assistant"]
     assert all(a["old"].startswith(PRUNED) and a["new"].startswith(PRUNED) for a in args[:3])
     assert args[3]["new"] == big and args[0]["path"] == "sprites.js"
+
+
+async def test_a_task_out_of_calls_while_writing_goes_on_in_the_same_conversation(tmp_path, monkeypatch):
+    """Review of 27/10 (P2): 30 tasks ended at the call limit and each started over, reading
+    everything again. Still writing and not looping, it gets the same budget once more there."""
+    from loompa.agents.worker import LIMIT_CONTINUE, WorkerAgent
+    from loompa.engine import EngineContext, StoryState
+    from loompa.factory import bootstrap_factory
+    from loompa.llm import MockProvider, ModelRouter
+
+    monkeypatch.setenv("LOOMPA_HOME", str(tmp_path / "hub"))
+    f = bootstrap_factory(tmp_path / "repo", name="P", preset="custom").factory
+    f.config.schedule.worker_max_iterations = 2
+    seen: list[list[Message]] = []
+    n = {"i": 0}
+
+    def script(model, messages, tools):
+        seen.append(list(messages))
+        n["i"] += 1
+        if any(LIMIT_CONTINUE.splitlines()[0] in (m.content or "") for m in messages):
+            return [ToolCall("d", "done", {"summary": "ok"})]
+        return [ToolCall(f"w{n['i']}", "write_file", {"path": f"src/a{n['i']}.py", "content": "x = 1\n"})]
+
+    provider = MockProvider("m", script=script)
+    ctx = EngineContext.build(
+        f, router=ModelRouter(f.config, providers=dict.fromkeys(f.config.providers, provider)), dry_run=True
+    )
+    state = StoryState(story_id="S-001", title="Login", allowed_paths=["src/"])
+    aci = ctx.aci_for(tmp_path / "repo")
+    res = await WorkerAgent(ctx)._run_task(state, aci, 1, "criar tela", "SPEC", "PLAN", "- [ ] T1: criar tela")
+    assert res.ok
+    after = next(m for m in seen if any(LIMIT_CONTINUE.splitlines()[0] in (x.content or "") for x in m))
+    # the same conversation: the first rounds' calls and results are still in it
+    assert {"w1", "w2"} <= {m.tool_call_id for m in after if m.role == "tool"}
+    assert "worker.continued" in [e["type"] for e in ctx.store.events_since(0, limit=1000)]
+    await ctx.aclose()

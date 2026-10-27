@@ -28,6 +28,7 @@ from loompa.agents.architect import (
 from loompa.agents.base import (
     AgentResult,
     LoompaAgent,
+    LoopResult,
     founder_guidance,
     founder_notes_block,
     lifted,
@@ -52,7 +53,6 @@ from loompa.hygiene import (
 )
 from loompa.llm import EnginePaused, Message
 from loompa.llm.router import TIER_ABOVE
-from loompa.plan_check import test_task
 from loompa.prompt_ab import prompt_for
 from loompa.quality import CODE_QUALITY_PROMPT, VISUAL_RULE
 from loompa.run_contract import CONTRACT
@@ -244,6 +244,12 @@ FIX_ROUND = "fix"
 # The founder's pause stops a task between two rounds; its conversation is kept under this key
 # and the task goes on from it on resume, instead of a fresh conversation that read everything
 # again (SP-031, 27/10: SF-038's task 1 started over after every pause)
+LIMIT_CONTINUE = """## More room
+
+You used this pass's tool calls while still making progress, so you get the same budget again
+in this same conversation. Finish the task: write what is left, run its tests, and call `done`
+(or `blocked` if only a person can decide). Do not read again what is above unless you need one
+exact line."""
 PAUSED_KEY = "paused-T{number}"
 PAUSE_RESUME = """## Resumed after a pause
 
@@ -335,6 +341,13 @@ def later_tests(tasks_md: str, number: int) -> dict[str, int]:
             if is_test_path(p) and p not in own:
                 owners.setdefault(p, t.number)
     return owners
+
+
+def _test_task(text: str) -> bool:
+    # here and not at the top: plan_check imports the agents package, which imports this module
+    from loompa.plan_check import test_task
+
+    return test_task(text)
 
 
 def shared_later(tasks_md: str, number: int) -> set[str]:
@@ -472,7 +485,7 @@ class WorkerAgent(LoompaAgent):
         worker_default = self.ctx.config.models.tier_for("worker")
         if self.tier_override:
             base = self.tier_override
-        elif task.complexity == "COMPLEX" and not test_task(task.text):
+        elif task.complexity == "COMPLEX" and not _test_task(task.text):
             # a task that writes tests stays on the default: SB-011's browser tests ran an hour
             # on tier 1 for a 5-line fix (SP-023, finding 65)
             # a task follows its own complexity, never the story's: a simple task of a complex
@@ -756,6 +769,10 @@ class WorkerAgent(LoompaAgent):
             # red on purpose until the fix: the tasks in between are told so by the test tool
             task_aci.expected_red = set(repro.get("failing") or [])
         task_aci.later_tests = later_tests(tasks_md, number)
+        # the tests that already failed before the story: a failure that is not one of them was
+        # passing, so it is the story's own regression (review of 27/10, P5)
+        base = state.extra.get("baseline") or {}
+        task_aci.base_failing = set(base.get("failing") or []) if "failing" in base else None
         result = await self._run_task(
             state,
             task_aci,
@@ -1421,8 +1438,8 @@ class WorkerAgent(LoompaAgent):
         toolbox = Toolbox(
             aci, PROFILES["worker"], diagnosis=diagnosis or state.kind == StoryKind.BUGFIX
         )
-        try:
-            loop = await self.tool_loop(
+        async def run_loop() -> LoopResult:
+            return await self.tool_loop(
                 messages,
                 toolbox,
                 story=state,
@@ -1437,6 +1454,19 @@ class WorkerAgent(LoompaAgent):
                 raise_on_trouble=light,
                 red_tests_ok=red_tests_ok,
             )
+
+        try:
+            loop = await run_loop()
+            # out of calls while still writing, with no loop: the same conversation goes on with
+            # a fresh budget, once, instead of a new one that reads everything again (review of
+            # 27/10, P2: 30 unfinished tasks, each started over)
+            if loop.ended_by == "limit" and guard.writes > 0 and not guard.stuck:
+                self.ctx.emit(
+                    "worker.continued", story_id=state.story_id, agent=self.name, task=number,
+                    label=label, writes=guard.writes,
+                )
+                messages.append(Message("user", LIMIT_CONTINUE))
+                loop = await run_loop()
         except EnginePaused:
             revision_mod.save(
                 self.ctx.root,
@@ -1564,7 +1594,7 @@ class WorkerAgent(LoompaAgent):
                 agent=self.name,
                 story_id=state.story_id,
                 task="worker.self_check",
-                # a Senior Worker (tier 1) is not checked by a weaker model than itself
+                # a Worker on tier 1 is not checked by a weaker model than itself
                 tier_override=self.tier_override,
                 json_mode=True,
                 max_tokens=600,
