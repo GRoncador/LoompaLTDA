@@ -30,7 +30,7 @@ const KIND_LABEL: Record<string, string> = {
   upkeep: "manutenção",
 };
 
-export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, kickoff = false, epics = {}, phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
+export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, epics = {}, phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
   onOpenSprint: (id: string) => void; kickoff?: boolean;
   epics?: Record<string, string>; // product epics by id (plan 16.7)
   phase?: { name: string; percent: number; cards: number } | null; onProduct?: () => void;
@@ -38,6 +38,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
   conversations: ConversationSummary[]; live: Record<string, StoryActivity>; now: number;
   storyCap?: number; // o teto por história da aba Orçamento (0 = sem teto)
   engine?: boolean; // a esteira está rodando: só então um card pode estar em execução
+  pausing?: string[]; // pausando: só as histórias com uma chamada terminando seguem em execução
   onChat: (kind: ConversationKind, resumeId?: string, text?: string) => void; onOpen: (id: string) => void;
   onCreate: (title: string) => Promise<QuickStoryResult | null>; onReorder: (ids: string[], dragged: string | null) => Promise<void>; onUnpin: (id: string) => Promise<void>;
   windowButton?: ReactNode;
@@ -74,7 +75,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
     }
     // a card a Loompa is working on right now goes to the top of its column: the first cards
     // are the ones running, then the ones next in line (11.2). Archived cards go last (Concluído)
-    return [...c.stories].sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || Number(working(b, live, now, engine)) - Number(working(a, live, now, engine)));
+    return [...c.stories].sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || Number(working(b, live, now, engine, pausing)) - Number(working(a, live, now, engine, pausing)));
   };
   const dragOver = (overId: string) => {
     if (!dragId || dragId === overId) return;
@@ -226,7 +227,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
                   </div>
                 ) : (
                   <div key={s.id} className={s.archived ? "opacity-60" : undefined}>
-                    <Card s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, now, engine)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
+                    <Card s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, now, engine, pausing)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
                   </div>
                 ),
               )}
@@ -253,9 +254,10 @@ function behindInQueue(s: StoryCard): boolean {
 
 /** A card is being worked on when it sits in a working stage and the factory gave a sign of
  * life on it in the last five minutes. Those cards rise to the top and get the amber ring. */
-function working(s: StoryCard, live: Record<string, StoryActivity>, now: number, engine: boolean): boolean {
-  // the belt stopped: nothing is running, however recent the last sign of life was
-  if (!engine) return false;
+function working(s: StoryCard, live: Record<string, StoryActivity>, now: number, engine: boolean, pausing: string[] = []): boolean {
+  // the belt stopped or paused: nothing is running, however recent the last sign of life was;
+  // while it pauses, only a story whose call is still finishing
+  if (!engine && !pausing.includes(s.id)) return false;
   if (!AT_WORK.has(s.stage) || s.waiting?.gate === "wait" || behindInQueue(s)) return false;
   const a = latest(s.activity, live[s.id]);
   if (!a || a.stalled) return false;
@@ -333,7 +335,7 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
   if (failed > 0) {
     const t1 = s.current_tier === "tier1";
     alerts.push({
-      text: `${failed + 1}ª tentativa${t1 ? " · T1" : ""}`,
+      text: `${failed + 1}ª tentativa${t1 ? " · tier 1" : ""}`,
       cls: !open ? "bg-slate-800 text-slate-400" : t1 ? "bg-red-900/60 text-red-200" : "bg-amber-900/60 text-amber-200",
       title: `${failed} ${failed === 1 ? "tentativa" : "tentativas"} sem sucesso${t1 ? ", agora com os modelos mais fortes (Tier 1)" : ""}. Depois de três, a história para e a decisão é sua.`,
     });
@@ -432,17 +434,10 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
             </span>
           </div>
         )}
-        {s.tasks_total > 0 && (
-          <div className="mt-1.5 flex items-center gap-1.5" title={`${s.tasks_done} de ${s.tasks_total} tarefas do plano concluídas`}>
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-              <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, (100 * s.tasks_done) / s.tasks_total)}%` }} />
-            </div>
-            <span className="text-[10px] tabular-nums text-slate-400">{s.tasks_done}/{s.tasks_total}</span>
-          </div>
-        )}
+        <LifeBar s={s} running={running} />
         {/* what the Loompa says it is doing, right above its figure and aligned with it; it
             may take two lines and nothing below moves because of that */}
-        {activity && !parked && (
+        {activity && running && !parked && (
           <div className="mt-1 break-words text-right text-[10px] text-slate-400" title={doing(activity).title}>
             {doing(activity).text}
             {/* the token counter never shares a line: it is the part that keeps moving */}
@@ -452,11 +447,16 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
         {/* the stage/phase tag in the bottom-left corner, the Loompa in the bottom-right one */}
         {(AT_WORK.has(s.stage) || agent || stalled) && (
           <div className="mt-1.5 flex items-end gap-1 text-[10px]">
-            <Stage stage={s.stage} phase={s.phase} since={activity?.stage_since} now={now} parked={parked} ready={!!s.waiting?.ready} />
+            {/* the clock is the present: it goes with the card's work, and stops showing with it */}
+            <Stage stage={s.stage} phase={s.phase} since={activity?.stage_since} now={running ? now : undefined} parked={parked} ready={!!s.waiting?.ready} />
             <span className="flex-1" />
             {stalled ? (
               <span className="shrink-0 rounded bg-red-900/60 px-1 text-red-200" title="Nenhum sinal da fábrica há muito tempo: o Ops foi avisado"><Icon name="pause" className="h-3 w-3" /></span>
-            ) : agent && !parked ? <Avatar agent={agent} tier={ownCall(agent, activity) ? activity?.tier ?? s.current_tier : s.current_tier} model={ownCall(agent, activity) ? activity?.model : null} /> : null}
+            ) : agent && !parked ? (
+              running
+                ? <Avatar agent={agent} tier={ownCall(agent, activity) ? activity?.tier ?? s.current_tier : s.current_tier} model={ownCall(agent, activity) ? activity?.model : null} effort={ownCall(agent, activity) ? activity?.effort : null} />
+                : <Avatar agent={agent} />
+            ) : null}
           </div>
         )}
       </button>
@@ -466,22 +466,31 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
 
 /** The Loompa holding the card, with the tier and the model it is on. No life dot here: the
  * card's amber border already says which ones are being worked on right now (11.2). */
-function Avatar({ agent, tier, model }: { agent: Agent; tier?: string; model?: string | null }) {
+function Avatar({ agent, tier, model, effort }: { agent: Agent; tier?: string; model?: string | null; effort?: string | null }) {
   const short = shortModel(model ?? "");
+  const said = effort ? EFFORT_SHORT[effort] ?? effort : "";
   return (
-    // two lines of text with the figure standing beside them, as tall as both
+    // two lines of text with the figure standing beside them, as tall as both; the name in the
+    // colour of the tier it runs on, as on the models screen (Founder, 27/10)
     <span className="flex min-w-0 shrink-0 items-end gap-1.5 text-[10px] text-slate-300"
-      title={`${loompaName(agent.name)} está com este card${tier ? ` · ${TIER_NAME[tier] ?? tier}` : ""}${model ? ` · ${model}` : ""}${agent.detail ? ` · ${agent.detail}` : ""}`}>
+      title={`${loompaName(agent.name)} está com este card${tier ? ` · ${TIER_NAME[tier] ?? tier}` : ""}${model ? ` · ${model}` : ""}${said ? ` · esforço ${said}` : ""}${agent.detail ? ` · ${agent.detail}` : ""}`}>
       <span className="flex min-w-0 flex-col items-end">
-        <span className="whitespace-nowrap">{tier ? `(${TIER_SHORT[tier] ?? tier}) ` : ""}{loompaName(agent.name)}</span>
-        {short && <span className="break-all text-right text-slate-500">{short}</span>}
+        <span className={`whitespace-nowrap ${tier ? TIER_COLOR[tier] ?? "" : ""}`}>{loompaName(agent.name)}</span>
+        {short && (
+          <span className="break-all text-right text-slate-500">
+            {tier && <span className={TIER_COLOR[tier] ?? ""}>{TIER_WORD[tier] ?? tier}</span>}{tier ? " · " : ""}{short}{said ? ` (${said})` : ""}
+          </span>
+        )}
       </span>
       <LoompaFigure role={agent.role} lg={!!short} />
     </span>
   );
 }
 
-const TIER_SHORT: Record<string, string> = { tier1: "T1", tier2: "T2", tier3: "T3" };
+const TIER_WORD: Record<string, string> = { tier1: "tier 1", tier2: "tier 2", tier3: "tier 3", vision: "visão" };
+// the colours of the models screen: amber tier 1, blue tier 2, green tier 3
+const TIER_COLOR: Record<string, string> = { tier1: "text-amber-300", tier2: "text-sky-300", tier3: "text-emerald-300" };
+const EFFORT_SHORT: Record<string, string> = { none: "sem raciocínio", minimal: "mínimo", low: "baixo", medium: "médio", high: "alto", xhigh: "muito alto", max: "máximo" };
 const TIER_NAME: Record<string, string> = {
   tier1: "Tier 1 (os mais fortes)", tier2: "Tier 2 (custo-benefício)", tier3: "Tier 3 (gratuitos)",
 };
@@ -618,18 +627,75 @@ function doing(a: StoryActivity): { text: string; thinking: string; title: strin
   const target = a.last_target ? ` ${a.last_target.split("/").pop()}` : "";
   // a streamed call still writing: how much it has written so far (ADR-0016). It goes on a
   // line of its own, because it is the one number that changes every second.
-  const thinking = a.thinking ? `pensando · ${tokens(a.thinking)} tokens` : "";
+  // the call in flight climbs every ~2 s, to the token (Founder, 27/10)
+  const thinking = a.thinking != null && (a.live || a.thinking > 0) ? `${a.live ? "escrevendo" : "pensando"} · ${a.thinking.toLocaleString("pt-BR")} tokens` : "";
+  const rounds = a.rounds ?? 0;
+  const roundsTip = `(${rounds}) ${rounds === 1 ? "chamada" : "chamadas"} ao modelo`;
   if (a.task) {
-    // "T3 (6)": the task and the tool calls it has made so far, then the one in progress
+    // "Tar. 3 (12)": the task and the model calls made in it so far, then the tool in progress
     const tool = a.last_tool ? `${DOING[a.last_tool] ?? a.last_tool}${target}` : "";
     return {
-      text: `T${a.task} (${a.calls ?? 0})${tool ? ` · ${tool}` : ""}`,
+      text: `Tar. ${a.task} (${rounds})${tool ? ` · ${tool}` : ""}`,
       thinking,
-      title: `${a.task_text ? `T${a.task}: ${a.task_text}\n` : ""}(${a.calls ?? 0}) ferramentas usadas nesta tarefa`,
+      title: `${a.task_text ? `Tarefa ${a.task}: ${a.task_text}\n` : ""}${roundsTip} nesta tarefa`,
     };
   }
   // the Worker's own detail is "T3: texto da tarefa", already said by the branch above
   const said = a.detail && !/^T\d+:/.test(a.detail) ? a.detail : "";
-  const text = said || (thinking ? "" : HAPPENING[a.last_event] || "trabalhando");
-  return { text, thinking, title: [text, thinking].filter(Boolean).join(" · ") };
+  const base = said || (thinking ? "" : HAPPENING[a.last_event] || "trabalhando");
+  const text = base && rounds > 0 ? `${base} (${rounds})` : base;
+  return { text, thinking, title: [text, thinking, rounds > 0 ? `${roundsTip} nesta etapa` : ""].filter(Boolean).join(" · ") };
+}
+
+/** The story's whole life as steps (Founder, 27/10): one per phase of its route, and the
+ * development phase counts one per task of the plan (4 phases with 5 tasks: 3 + 5). A step fills
+ * when it ends; the counter says the step in progress (it starts at 1). The step being done
+ * shimmers while someone works on it and goes still when the card pauses, stops or waits. */
+export function lifeSteps(s: Pick<StoryCard, "route" | "phase" | "stage" | "tasks_done" | "tasks_total">): { steps: { phase: string; task?: number }[]; done: number } | null {
+  const route = s.route ?? [];
+  if (route.length === 0) return null;
+  const steps: { phase: string; task?: number }[] = [];
+  for (const phase of route) {
+    if (phase === "dev" && s.tasks_total > 0) {
+      for (let t = 1; t <= s.tasks_total; t++) steps.push({ phase, task: t });
+    } else steps.push({ phase });
+  }
+  if (s.stage === "DONE") return { steps, done: steps.length };
+  let at = route.indexOf(s.phase);
+  if (at < 0) at = route.indexOf(STAGE_PHASE[s.stage] ?? "");
+  if (at < 0) return { steps, done: 0 };
+  let done = steps.findIndex((x) => x.phase === route[at]);
+  if (route[at] === "dev" && s.tasks_total > 0) done += Math.min(s.tasks_done, s.tasks_total);
+  return { steps, done: Math.min(done, steps.length) };
+}
+
+const STAGE_PHASE: Record<string, string> = { SPEC: "spec", PLAN: "plan", DEV: "dev", TEST: "test", REVIEW: "review" };
+
+function stepName(x: { phase: string; task?: number }, total: number): string {
+  const name = PHASE_TAG[x.phase]?.title.split(":")[0] ?? x.phase;
+  return x.task ? `${name}, tarefa ${x.task} de ${total}` : name;
+}
+
+function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
+  if (s.stage === "BACKLOG" || s.stage === "CANCELLED") return null;
+  const life = lifeSteps(s);
+  if (!life) return null;
+  const { steps, done } = life;
+  const total = steps.length;
+  const current = Math.min(done + 1, total);
+  const now = steps[done];
+  const tip = s.stage === "DONE"
+    ? `Entregue: os ${total} passos concluídos`
+    : `Passo ${current} de ${total}${now ? `: ${stepName(now, s.tasks_total)}` : ""}${running ? " (em andamento)" : " (parado)"}\n${done} ${done === 1 ? "passo concluído" : "passos concluídos"}`;
+  return (
+    <div className="mt-1.5 flex items-center gap-1.5" title={tip}>
+      <div className="flex h-1.5 flex-1 gap-px overflow-hidden rounded-full bg-slate-900">
+        {steps.map((x, i) => (
+          <div key={`${x.phase}-${x.task ?? 0}`}
+            className={`h-full flex-1 ${i < done ? "bg-emerald-500" : i === done && running ? "life-live" : i === done ? "bg-slate-600" : "bg-slate-800"}`} />
+        ))}
+      </div>
+      <span className="text-[10px] tabular-nums text-slate-400">{current}/{total}</span>
+    </div>
+  );
 }

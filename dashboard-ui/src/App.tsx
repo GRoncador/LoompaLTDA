@@ -79,7 +79,8 @@ export default function App() {
   useEffect(() => { setLive({}); }, [slug]);
 
   const onEvent = useCallback((e: LoompaEvent) => {
-    setEvents((prev) => [...prev.slice(-199), e]);
+    // the call in flight speaks every 2 s: it moves the card, never the event ticker
+    if (e.type !== "llm.live") setEvents((prev) => [...prev.slice(-199), e]);
     const sid = e.story_id;
     if (sid && e.type !== "scheduler.dispatch") {
       setLive((prev) => ({ ...prev, [sid]: advance(prev[sid] ?? snapshot(overviewRef.current, sid), e) }));
@@ -173,7 +174,8 @@ export default function App() {
           <Kanban
             windowButton={<WindowButton on={panels.max === "kanban"} label="o Kanban" onClick={() => panels.toggle("kanban")} />}
             onOpenSprint={setSprintsAt}
-            columns={overview?.columns ?? []} agents={overview?.factory.engine ? overview.agents : []} sprint={overview?.sprint ?? null} nextSprint={overview?.next_sprint ?? null} conversations={overview?.conversations ?? []} live={live} now={now} storyCap={overview?.finance.story_cap_usd ?? 0} engine={!!overview?.factory.engine}
+            columns={overview?.columns ?? []} agents={overview?.factory.engine ? overview.agents : []} sprint={overview?.sprint ?? null} nextSprint={overview?.next_sprint ?? null} conversations={overview?.conversations ?? []} live={live} now={now} storyCap={overview?.finance.story_cap_usd ?? 0} engine={overview?.factory.engine_state ? overview.factory.engine_state === "running" : !!overview?.factory.engine}
+            pausing={overview?.factory.engine_state === "pausing" ? (overview.factory.in_flight ?? []).map((f) => f.story) : []}
             kickoff={!!overview?.factory.kickoff}
             epics={overview?.epics ?? {}} phase={overview?.phase ?? null} onProduct={() => setProductOpen2(true)}
             onChat={(kind, resumeId, text) => setChat({ kind, resumeId, text })} onOpen={setStoryId}
@@ -225,12 +227,27 @@ function advance(base: StoryActivity | undefined, e: LoompaEvent): StoryActivity
   if (e.type === "story.stalled") return { ...(base ?? { last_event: e.type, last_agent: "", last_at: new Date().toISOString() }), stalled: true };
   const next: StoryActivity = { ...(base ?? {}), last_event: e.type, last_agent: e.agent ?? "", last_at: new Date().toISOString(), stalled: false };
   if (e.type === "worker.task_started") {
-    Object.assign(next, { task: Number(p.task), task_text: String(p.text ?? ""), origin: String(p.origin ?? ""), calls: 0, last_tool: null, last_target: null, task_since: next.last_at });
+    Object.assign(next, { task: Number(p.task), task_text: String(p.text ?? ""), origin: String(p.origin ?? ""), calls: 0, rounds: 0, last_tool: null, last_target: null, task_since: next.last_at });
   } else if (e.type === "worker.task_finished") {
-    Object.assign(next, { task: null, task_text: null, calls: null, last_tool: null, last_target: null, task_since: null });
-  } else if (e.type === "story.stage" && p.stage && p.stage !== next.stage) {
+    Object.assign(next, { task: null, task_text: null, calls: null, rounds: 0, last_tool: null, last_target: null, task_since: null });
+  } else if (e.type === "story.stage") {
+    // a node ended: the next step's model calls count from zero (a task resets on its own)
+    if (!next.task) next.rounds = 0;
     // the engine repeats the stage after every node: only a new one restarts the clock
-    Object.assign(next, { stage: String(p.stage), stage_since: next.last_at });
+    if (p.stage && p.stage !== next.stage) Object.assign(next, { stage: String(p.stage), stage_since: next.last_at });
+  } else if (e.type === "llm.live") {
+    // the call in flight (never stored): who, on which model, tier and effort, and its tokens
+    if (p.phase === "end") {
+      Object.assign(next, { live: false, thinking: null, call_since: null });
+    } else {
+      const fresh = p.phase === "start" || !next.live;
+      Object.assign(next, {
+        live: true, thinking: Number(p.tokens ?? 0), call_since: fresh ? next.last_at : next.call_since,
+        model: String(p.model ?? "").replace(/^openrouter\//, ""), model_agent: e.agent ?? "",
+        tier: p.tier ? String(p.tier) : next.tier, effort: String(p.effort ?? ""),
+      });
+    }
+    return next;
   } else if (e.type === "agent.state") {
     // the Loompa's own words for what it is doing; it goes quiet when the agent stops
     next.detail = ["WORKING", "TESTING"].includes(String(p.state)) ? String(p.detail ?? "") || null : null;
@@ -242,7 +259,13 @@ function advance(base: StoryActivity | undefined, e: LoompaEvent): StoryActivity
     if ((e.agent ?? "") !== (next.model_agent ?? "")) next.tier = null;
     Object.assign(next, { model: String(p.model), model_agent: e.agent ?? "" });
   }
-  if (e.type === "llm.call" && p.tier) next.tier = String(p.tier);
-  next.thinking = e.type === "llm.progress" ? Number(p.tokens ?? 0) : null;
+  if (e.type === "llm.call") {
+    if (p.tier) next.tier = String(p.tier);
+    next.effort = String(p.effort ?? "");
+    next.rounds = (next.rounds ?? 0) + 1;
+    Object.assign(next, { live: false, thinking: null, call_since: null });
+  }
+  // the 30 s heartbeat of a stream only fills in when the live counter is not there
+  if (e.type === "llm.progress" && !next.live) next.thinking = Number(p.tokens ?? 0);
   return next;
 }

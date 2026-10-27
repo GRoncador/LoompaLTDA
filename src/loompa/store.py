@@ -1122,6 +1122,7 @@ class Store:
             # "(T2)" over SB-011's tier-1 Worker (SP-023)
             if call.get("tier"):
                 out["tier"] = str(call["tier"])
+            out["effort"] = str(call.get("effort") or "")
         started = self._q(
             "SELECT id, payload_json, created_at FROM events WHERE story_id = ? "
             "AND type = 'worker.task_started' ORDER BY id DESC LIMIT 1",
@@ -1149,6 +1150,18 @@ class Store:
             row = self._q("SELECT payload_json FROM events WHERE id = ?", (tools[0]["last"],))
             p = json.loads(row[0]["payload_json"] or "{}") if row else {}
             out.update(last_tool=p.get("tool"), last_target=p.get("path") or p.get("query"))
+        # the model calls of the task in progress, or of the step running now (since the last
+        # node ended) when there is no task: the card's "(12)" counts rounds of the model, not
+        # tool calls (Founder, 27/10)
+        node = self._q(
+            "SELECT MAX(id) AS id FROM events WHERE story_id = ? AND type = 'story.stage'",
+            (story_id,),
+        )
+        rounds = self._q(
+            "SELECT COUNT(*) AS n FROM events WHERE story_id = ? AND type = 'llm.call' AND id > ?",
+            (story_id, since or (node[0]["id"] if node else None) or 0),
+        )
+        out["rounds"] = int(rounds[0]["n"]) if rounds else 0
         stalled = self._q(
             "SELECT payload_json FROM events WHERE story_id = ? AND type = 'story.stalled' "
             "AND id > ? ORDER BY id DESC LIMIT 1",

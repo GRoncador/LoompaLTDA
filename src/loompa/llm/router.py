@@ -114,6 +114,7 @@ TIER_ABOVE = {"tier3": "tier2", "tier2": "tier1", "tier1": "tier1"}
 TIER_RANK = {"tier1": 1, "tier2": 2, "tier3": 3}
 
 PROGRESS_EVERY_S = 30.0  # how often a streaming call says it is still writing
+LIVE_EVERY_S = 2.0  # how often the panel hears the tokens of a call still writing (not stored)
 
 
 @dataclass
@@ -126,6 +127,7 @@ class RoutedCall:
     cuts: int = 0  # answers cut at the output limit and asked again with more room
     span_id: str = ""  # the call's span in the story's trace
     story_id: str | None = None
+    effort: str = ""  # the reasoning effort it ran at ("" = the provider's default)
 
 
 @dataclass
@@ -168,6 +170,9 @@ class ModelRouter:
         # `(type, *, story_id, agent, **payload)`: cuts and fall-through become events, so a call
         # that spends minutes retrying is not silence to the stall watchdog or to the dashboard.
         self.on_event = on_event
+        # `(phase, *, story_id, agent, **payload)`: the call in flight, for the panel only (not
+        # stored): "start" with model, tier and effort, "tokens" while it streams, "end".
+        self.on_live: Callable[..., None] | None = None
         # `(provider, what it said)`: a 402, the account has no credit. The engine turns it into
         # one inbox note per provider (loompa.models_sync.ModelWatch.billing_refused).
         self.on_billing = on_billing
@@ -639,16 +644,35 @@ class ModelRouter:
         tamagotchi (SP-024) every cut was 96k of thinking with the model's 128k unused."""
         return max(self.config.models.max_output_ceiling, cand.max_output_tokens or 0)
 
+    def _live(self, phase: str, story_id: str | None, agent: str, **payload: Any) -> None:
+        if self.on_live is None or not story_id:
+            return
+        try:
+            self.on_live(phase, story_id=story_id, agent=agent, **payload)
+        except Exception:  # noqa: BLE001 - the panel's view never stops a call
+            log.exception("could not report the call in flight")
+
     def _progress(
-        self, story_id: str | None, agent: str, key: str, role: str, started: float
+        self,
+        story_id: str | None,
+        agent: str,
+        key: str,
+        role: str,
+        started: float,
+        live: dict[str, Any] | None = None,
     ) -> Callable[[int], None]:
         """While a call streams, one `llm.progress` every PROGRESS_EVERY_S with the tokens so
-        far: the stall watchdog hears the story is alive, and the card shows it thinking."""
+        far: the stall watchdog hears the story is alive. The panel hears the tokens every
+        LIVE_EVERY_S, not stored (the card's counter climbs as the model writes)."""
         loop = asyncio.get_running_loop()
         last = [started]
+        shown = [started]
 
         def report(tokens: int) -> None:
             now = loop.time()
+            if now - shown[0] >= LIVE_EVERY_S:
+                shown[0] = now
+                self._live("tokens", story_id, agent, tokens=tokens, **(live or {}))
             if now - last[0] >= PROGRESS_EVERY_S:
                 last[0] = now
                 self._event(
@@ -804,8 +828,10 @@ class ModelRouter:
                 calls.attempts.append(attempt)
                 started = loop.time()
                 streamed = bool(getattr(prov, "streams", False))
+                live = dict(model=key, role=role, tier=tier, effort=effort or "")
+                self._live("start", story_id, who, **live)
                 extra: dict[str, Any] = (
-                    {"on_progress": self._progress(story_id, who, key, role, started)}
+                    {"on_progress": self._progress(story_id, who, key, role, started, live)}
                     if streamed
                     else {}
                 )
@@ -957,6 +983,8 @@ class ModelRouter:
                         self._cooldown[key] = loop.time() + self.config.models.error_rest_s
                     resp = None
                     break
+                finally:
+                    self._live("end", story_id, who)  # answered, failed or cancelled
                 cost = self._record(resp, cand, tier, role, agent, story_id)
                 calls.spent += cost
                 self._refusals.pop(cand.provider, None)  # it answered: the account has credit
@@ -1041,6 +1069,7 @@ class ModelRouter:
                     cost_usd=round(calls.spent, 6),
                     attempts=calls.count,
                     cuts=calls.cuts,
+                    effort=effort or "",
                 )
         return None
 

@@ -14,6 +14,7 @@ import respx
 from loompa.config import default_config
 from loompa.llm import LLMError, Message, ModelRouter, OpenAICompatibleProvider
 from loompa.llm.providers import _StreamedAnswer
+from test_engine import factory  # noqa: F401
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 SSE = {"content-type": "text/event-stream"}
@@ -399,3 +400,51 @@ async def test_claude_through_openrouter_asks_for_the_prompt_cache(monkeypatch):
     assert first["cache_control"] == {"type": "ephemeral"}
     assert "cache_control" not in second
     await p.aclose()
+
+
+@respx.mock
+async def test_the_call_in_flight_is_told_live_from_start_to_end(monkeypatch):
+    """Founder, 27/10: the card's tokens climb while the model writes. The router tells the
+    panel the call's start (model, tier, effort), its tokens every LIVE_EVERY_S and its end."""
+    from loompa.llm import router as router_mod
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(router_mod, "LIVE_EVERY_S", 0.0)
+
+    async def slow() -> AsyncIterator[bytes]:
+        for word in ("um ", "dois ", "três"):
+            await asyncio.sleep(0.02)
+            yield sse(delta(content=word))
+        yield sse(
+            {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {}},
+            "data: [DONE]",
+        )
+
+    respx.post(URL).mock(return_value=httpx.Response(200, headers=SSE, content=slow()))
+    live: list[tuple[str, dict]] = []
+    router = ModelRouter(default_config())
+    router.on_live = lambda phase, **kw: live.append((phase, kw))
+    rc = await router.complete("worker", [Message("user", "u")], story_id="S-1", agent="Worker Loompa")
+    phases = [p for p, _ in live]
+    assert phases[0] == "start" and phases[-1] == "end" and "tokens" in phases
+    assert live[0][1]["tier"] == rc.tier and live[0][1]["agent"] == "Worker Loompa"
+    assert max(kw.get("tokens", 0) for _, kw in live) == len("um dois três") // 4
+    await router.aclose()
+
+
+async def test_the_live_call_is_kept_for_the_panel_and_never_stored(factory):  # noqa: F811
+    from test_engine import make_ctx
+
+    ctx = make_ctx(factory, dry_run=True)
+    before = len(ctx.store.events_between(ctx.slug, "2000-01-01", "2999-01-01"))
+    heard: list[dict] = []
+    ctx.listeners.append(heard.append)
+    ctx._on_live("start", story_id="S-1", agent="Worker Loompa", model="openrouter/a/b", tier="tier2", effort="high")
+    ctx._on_live("tokens", story_id="S-1", agent="Worker Loompa", model="openrouter/a/b", tier="tier2", effort="high", tokens=640)
+    assert ctx.live_calls["S-1"]["tokens"] == 640 and ctx.live_calls["S-1"]["effort"] == "high"
+    ctx._on_live("end", story_id="S-1", agent="Worker Loompa")
+    assert "S-1" not in ctx.live_calls
+    assert [e["payload"]["phase"] for e in heard] == ["start", "tokens", "end"]
+    assert all(e["id"] is None and e["type"] == "llm.live" for e in heard)  # no store row
+    assert len(ctx.store.events_between(ctx.slug, "2000-01-01", "2999-01-01")) == before
+    await ctx.aclose()

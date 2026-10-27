@@ -20,7 +20,7 @@ from loompa.llm import ModelRouter
 from loompa.mcp import McpHub
 from loompa.memory import MemoryStore, get_embedder
 from loompa.memory.sources import answered_documents
-from loompa.store import Store
+from loompa.store import Store, now_iso
 from loompa.trace import Tracer
 from loompa.worktrees import WorktreeManager
 
@@ -51,6 +51,9 @@ class EngineContext:
     step_calls: dict[str, dict[tuple[str, str, str, str], int]] = field(
         default_factory=dict, repr=False
     )
+    # The model call in flight per story, for the panel only (never stored): agent, model, tier,
+    # effort, tokens so far and when it began. A reloaded panel reads it with the overview.
+    live_calls: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
 
     @property
     def mcp(self) -> McpHub:
@@ -122,6 +125,8 @@ class EngineContext:
             ctx.router.on_model_gone = ctx._on_model_gone
         if ctx.router.on_event is None:
             ctx.router.on_event = ctx.emit
+        if getattr(ctx.router, "on_live", "absent") is None:
+            ctx.router.on_live = ctx._on_live
         if getattr(ctx.router, "on_billing", "absent") is None:
             ctx.router.on_billing = ctx._on_billing
         return ctx
@@ -201,6 +206,7 @@ class EngineContext:
             role=role,
             model=routed.candidate.model,
             tier=routed.tier,
+            **({"effort": routed.effort} if getattr(routed, "effort", "") else {}),
             cost_usd=routed.cost_usd,
             input_tokens=resp.input_tokens,
             output_tokens=resp.output_tokens,
@@ -261,6 +267,44 @@ class EngineContext:
             log.exception("could not check whether a model alias moved")
 
     # ----------------------------------------------------------------- events
+    def _on_live(self, phase: str, *, story_id: str, agent: str, **payload: Any) -> None:
+        """The call in flight (`ModelRouter.on_live`): kept in `live_calls` and told to the panel
+        as `llm.live`, never written to the store (one every 2 s while a call streams)."""
+        if phase == "end":
+            if (self.live_calls.get(story_id) or {}).get("agent") == agent:
+                self.live_calls.pop(story_id, None)
+        else:
+            now = now_iso()
+            was = self.live_calls.get(story_id) or {}
+            since = was.get("since") if phase == "tokens" and was.get("agent") == agent else now
+            self.live_calls[story_id] = {
+                "agent": agent,
+                "model": payload.get("model", ""),
+                "tier": payload.get("tier", ""),
+                "effort": payload.get("effort", ""),
+                "tokens": int(payload.get("tokens") or 0),
+                "since": since,
+            }
+        self.broadcast("llm.live", story_id=story_id, agent=agent, phase=phase, **payload)
+
+    def broadcast(
+        self, type_: str, *, story_id: str | None = None, agent: str = "", **payload: Any
+    ) -> None:
+        """An event for the panel's listeners only: not stored, no id."""
+        event = {
+            "id": None,
+            "factory": self.slug,
+            "type": type_,
+            "story_id": story_id,
+            "agent": agent,
+            "payload": payload,
+        }
+        for listener in list(self.listeners):
+            try:
+                listener(event)
+            except Exception:  # noqa: BLE001
+                log.exception("listener failed")
+
     def emit(
         self, type_: str, *, story_id: str | None = None, agent: str = "", **payload: Any
     ) -> None:

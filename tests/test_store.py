@@ -281,3 +281,21 @@ def test_story_activity_says_whose_model_the_card_shows():
     s.emit("f", "llm.progress", story_id="S-001", agent="Architect Loompa", model="a/pro", tokens=900)
     a = s.story_activity("S-001")
     assert (a["model"], a["model_agent"]) == ("a/pro", "Architect Loompa") and "tier" not in a
+
+
+def test_story_activity_counts_model_calls_and_says_the_effort():
+    """Founder, 27/10: the card's "(12)" is rounds of the model in the task (or in the step
+    running now), not tool calls; and the effort goes beside the model."""
+    s = Store(":memory:")
+    s.upsert_story({"id": "S-001", "factory": "f", "title": "x", "stage": "DEV"})
+    s.emit("f", "llm.call", story_id="S-001", agent="Architect Loompa", model="a/pro")
+    s.emit("f", "story.stage", story_id="S-001", stage="DEV", phase="dev")
+    s.emit("f", "llm.call", story_id="S-001", agent="Worker Loompa", model="w/flash")
+    assert s.story_activity("S-001")["rounds"] == 1  # the plan's call was the step before
+    s.emit("f", "worker.task_started", story_id="S-001", task=2, text="ligar o botão")
+    for _ in range(3):
+        s.emit("f", "llm.call", story_id="S-001", agent="Worker Loompa", model="w/flash", effort="high")
+        s.emit("f", "tool.call", story_id="S-001", agent="Worker Loompa", tool="read_file")
+        s.emit("f", "tool.call", story_id="S-001", agent="Worker Loompa", tool="edit_file")
+    a = s.story_activity("S-001")
+    assert (a["rounds"], a["calls"], a["effort"]) == (3, 6, "high")

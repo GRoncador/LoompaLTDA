@@ -407,6 +407,26 @@ async def _expire_previews(hub: Hub) -> None:
                 Previews(rt.ctx).expire()
 
 
+def _with_live(activity: dict[str, Any] | None, ctx: Any, story_id: str) -> dict[str, Any] | None:
+    """The card's activity with the model call in flight (`EngineContext.live_calls`, never
+    stored): a reloaded panel shows the counter of the call still writing, not the last one."""
+    call = getattr(ctx, "live_calls", {}).get(story_id)
+    if not call:
+        return activity
+    out = dict(activity or {"last_event": "llm.live", "last_agent": call["agent"], "stalled": False})
+    out.update(
+        live=True,
+        thinking=call["tokens"],
+        call_since=call["since"],
+        model=call["model"].split("/", 1)[-1] if call["model"].startswith("openrouter/") else call["model"],
+        model_agent=call["agent"],
+        tier=call["tier"] or out.get("tier"),
+        effort=call["effort"],
+        last_at=max(str(out.get("last_at") or ""), call["since"]),
+    )
+    return out
+
+
 def _phoenix_autostart(hub: Hub) -> None:
     """Phoenix on by default (27/10): the panel starts it in the background when the active
     factory exports to a local endpoint that does not answer. Never in the way of the panel."""
@@ -567,7 +587,7 @@ def create_app(
             if (s.get("state") or {}).get("extra", {}).get(WAIT_KEY):  # computed now (ADR-0021)
                 card["waiting"] = plan_gate(rows, s["id"]).as_dict()
             if s["stage"] in LIVE_STAGES:  # only a story at work has something to show
-                card["activity"] = ctx.store.story_activity(s["id"])
+                card["activity"] = _with_live(ctx.store.story_activity(s["id"]), ctx, s["id"])
             if parked_before_review(s):
                 # the note as it is written today, also for a row parked by an older version:
                 # nothing holds this card but the delivery before it (11.5)

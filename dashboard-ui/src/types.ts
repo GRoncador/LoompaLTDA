@@ -67,7 +67,11 @@ export interface StoryActivity {
   model?: string | null; // the model the last call on this story used
   model_agent?: string | null; // whose call that was: a model is shown only on its own Loompa
   tier?: string | null; // and its tier: a COMPLEX task runs on tier 1 in a tier-2 story
-  thinking?: number | null; // tokens a streamed call has written so far
+  thinking?: number | null; // tokens the call in flight has written so far (live, every ~2 s)
+  live?: boolean; // a model call is in flight right now (`llm.live`, never stored)
+  call_since?: string | null; // when that call began
+  effort?: string | null; // the reasoning effort of the last or current call ("" = default)
+  rounds?: number | null; // model calls in the task in progress, or in the step running now
   stage?: string | null; // the stage the clock below counts in
   stage_since?: string | null; // when the story entered that stage (a retry in it keeps the clock)
   task_since?: string | null; // when the task in progress began
