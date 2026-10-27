@@ -61,12 +61,14 @@ def test_the_message_of_a_story_others_wait_on_does_not_say_the_rest_goes_on():
     deps.rows_by_id = lambda store, slug: {
         "SB-002": {"stage": "AWAITING_FOUNDER", "depends_on": [], "state": {}},
         "SF-010": {"stage": "PLAN", "depends_on": ["SB-002"], "state": {}},
+        "S-072": {"stage": "BACKLOG", "depends_on": ["SB-002"], "state": {}},  # waits for nothing now
     }
     try:
         note_dependents(store, "f", msg)
     finally:
         deps.rows_by_id = orig
     assert "seguem normalmente" not in msg.impact and "SF-010" in msg.impact
+    assert "S-072" not in msg.impact  # SP-031: a backlog story was said to wait on the answer
 
 
 def test_the_factorys_own_ignores_never_dirty_a_versioned_gitignore(tmp_path):

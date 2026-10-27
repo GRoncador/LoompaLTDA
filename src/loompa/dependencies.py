@@ -487,7 +487,11 @@ def missing_from(
 def note_dependents(store: Any, slug: str, msg: Any) -> None:
     """A story others depend on asks the founder something: say so in its message, since one
     answer unblocks them all (ADR-0021)."""
-    waiting = dependents(rows_by_id(store, slug), msg.story_id)
+    rows = rows_by_id(store, slug)
+    # only the ones that stand still behind it now: a dependent in the backlog waits for no
+    # answer (SP-031: "A S-072 depende desta: sua resposta destrava as duas" while S-072 was in
+    # the backlog, outside the sprint)
+    waiting = [d for d in dependents(rows, msg.story_id) if rows[d]["stage"] != Stage.BACKLOG]
     if not waiting:
         return
     one = len(waiting) == 1
