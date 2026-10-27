@@ -14,6 +14,7 @@ import shlex
 import subprocess
 import time
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -331,6 +332,9 @@ class ACI:
         # task's (tamagotchi SF-024 T5, SP-025 finding 88: it asked the founder about 9 of them)
         self.later_tests: dict[str, int] = {}
         self.task_started: float | None = None  # time.monotonic() when the Worker's task began
+        # hears the output of the tests, lint and commands as they run (the backstage's live
+        # terminal, 27/10); set by the tool loop around each call
+        self.on_output: Callable[[str], None] | None = None
 
     # ------------------------------------------------------------------ helpers
     def _resolve(self, path: str, *, for_write: bool = False) -> Path:
@@ -692,7 +696,7 @@ class ACI:
 
         installed = await ensure_installed(self.root)
         before = new_files(self.root)
-        res = await run_command(cmd, self.root, timeout=900)
+        res = await run_command(cmd, self.root, timeout=900, on_output=self.on_output)
         created = [p for p in run_residue(before, new_files(self.root)) if p not in self.touched]
         self.test_residue.update(created)
         note = ("\n\n" + RESIDUE_NOTE.format(files=", ".join(created[:5]))) if created else ""
@@ -744,10 +748,12 @@ class ACI:
     async def tool_run_lint(self) -> str:
         parts = []
         if self.lint_command:
-            res = await run_command(self.lint_command, self.root, timeout=300)
+            res = await run_command(self.lint_command, self.root, timeout=300, on_output=self.on_output)
             parts.append(summarize_lint(res.output, res.returncode).compact())
         if self.typecheck_command:
-            res = await run_command(self.typecheck_command, self.root, timeout=600)
+            res = await run_command(
+                self.typecheck_command, self.root, timeout=600, on_output=self.on_output
+            )
             parts.append(summarize_typecheck(res.output, res.returncode).compact())
         return "\n".join(parts) or "[lint] no command configured"
 

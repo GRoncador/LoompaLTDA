@@ -490,3 +490,34 @@ def test_the_panel_gets_only_what_is_new_and_can_rebuild_the_whole_stream():
     assert a.news() == [["thinking", " Depois edito."], ["tool:edit_file", '{"path": "a.js"}']]
     assert a.news() == []
     assert "".join(t for _, t in a.log) == 'Primeiro eu leio. Depois edito.{"path": "a.js"}'
+
+
+async def test_a_command_tells_its_output_as_it_runs(tmp_path):
+    """Founder, 27/10: the backstage shows the terminal of the tests while they run."""
+    from loompa.aci.runner import run_command
+
+    heard: list[str] = []
+    res = await run_command("python3 -c \"print('um'); print('dois')\"", tmp_path, on_output=heard.append)
+    assert "um" in "".join(heard) and "dois" in "".join(heard) and "dois" in res.stdout
+
+
+@respx.mock
+async def test_each_rounds_thinking_is_kept_in_the_trace(tmp_path, monkeypatch):
+    """Founder, 27/10: a past round's thinking could not be read again; only its answer was kept."""
+    from loompa import trace_view
+    from loompa.trace import Tracer
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+
+    async def stream() -> AsyncIterator[bytes]:
+        yield sse(delta(reasoning="Primeiro eu leio o arquivo, depois edito."))
+        yield sse(delta(content="ok"))
+        yield sse({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {}}, "data: [DONE]")
+
+    respx.post(URL).mock(return_value=httpx.Response(200, headers=SSE, content=stream()))
+    traces = tmp_path / ".loompa" / "traces"
+    router = ModelRouter(default_config(), tracer=Tracer(traces))
+    rc = await router.complete("worker", [Message("user", "u")], story_id="S-1", agent="Worker Loompa")
+    d = trace_view.detail(tmp_path, "S-1", rc.span_id)
+    assert d["thought"]["content"] == "Primeiro eu leio o arquivo, depois edito."
+    await router.aclose()

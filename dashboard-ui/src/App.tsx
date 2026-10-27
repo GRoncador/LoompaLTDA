@@ -272,6 +272,11 @@ function advance(base: StoryActivity | undefined, e: LoompaEvent): StoryActivity
     return next;
   } else if (e.type === "tool.live") {
     // a tool executing between two model calls (never stored): "rodando os testes · 40 s"
+    if (p.phase === "output") {
+      // the terminal's output as it runs (27/10): appended, its last 60k characters kept
+      if (next.tool_running) next.tool_running = { ...next.tool_running, output: ((next.tool_running.output ?? "") + String(p.text ?? "")).slice(-60_000) };
+      return next;
+    }
     next.tool_running = p.phase === "start"
       ? { tool: String(p.tool ?? ""), path: p.path ? String(p.path) : undefined, query: p.query ? String(p.query) : undefined, since: next.last_at }
       : null;

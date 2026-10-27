@@ -88,7 +88,7 @@ export interface StoryActivity {
   live_path?: string | null; // and the file that tool will touch
   live_tail?: string | null; // the last characters of that stream (backstage only)
   live_text?: [string, string][] | null; // everything the call in flight wrote, as (kind, text) pieces
-  tool_running?: { tool: string; path?: string; query?: string; since: string } | null; // a tool executing now
+  tool_running?: { tool: string; path?: string; query?: string; since: string; output?: string } | null; // a tool executing now, and its terminal output so far
   stage?: string | null; // the stage the clock below counts in
   stage_since?: string | null; // when the story entered that stage (a retry in it keeps the clock)
   task_since?: string | null; // when the task in progress began
@@ -649,6 +649,7 @@ export interface TraceDetail {
   attempts?: { model?: string; outcome?: string; status?: number; error?: string; finish_reason?: string; output_tokens?: number; cost_usd?: number; ms?: number; served_by?: string; tail?: string; reasoning_tail?: string }[];
   attrs: Record<string, unknown>;
   messages: TraceMessage[]; response: TraceMessage | null; result: TraceMessage | null;
+  thought?: TraceMessage | null; // the round's whole reasoning, when the provider sent it
 }
 
 /** stopped · running · pausing (the model calls in flight are finishing) · paused */

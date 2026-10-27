@@ -307,9 +307,29 @@ class EngineContext:
         há 40 s" instead of silence between two model calls. Never stored."""
         if not story_id:
             return
-        if phase == "start":
+        import time
+
+        entry = self.live_tools.get(story_id) or {}
+        if phase == "output":
+            # the terminal's output as it runs: kept (its last 60k characters) for a backstage
+            # opened in the middle, and sent at most once a second
+            if not entry:
+                return
+            text = str(facts.get("text") or "")
+            entry["output"] = (entry.get("output", "") + text)[-60_000:]
+            entry["pending"] = entry.get("pending", "") + text
+            if time.monotonic() - entry.get("sent", 0.0) < 1.0:
+                return
+            facts = {"text": entry.pop("pending")}
+            entry["sent"] = time.monotonic()
+        elif phase == "start":
             self.live_tools[story_id] = {"agent": agent, "tool": tool, "since": now_iso(), **facts}
-        elif (self.live_tools.get(story_id) or {}).get("tool") == tool:
+        elif entry.get("tool") == tool:
+            if entry.get("pending"):
+                self.broadcast(
+                    "tool.live", story_id=story_id, agent=agent, phase="output", tool=tool,
+                    text=entry.pop("pending"),
+                )
             self.live_tools.pop(story_id, None)
         self.broadcast("tool.live", story_id=story_id, agent=agent, phase=phase, tool=tool, **facts)
 

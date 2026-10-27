@@ -34,7 +34,7 @@ async def test_no_contract_or_no_install_is_nothing_to_do(tmp_path: Path):
 
 
 def _fake_run(output: str, code: int = 1):
-    async def run(cmd, cwd, timeout=900):
+    async def run(cmd, cwd, timeout=900, on_output=None):
         return SimpleNamespace(output=output, returncode=code, timed_out=False, duration_ms=1000)
 
     return run

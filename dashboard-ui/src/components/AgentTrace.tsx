@@ -170,6 +170,7 @@ function Detail({ slug, id, spanId }: { slug: string; id: string; spanId: string
         </div>
       ))}
       {d.messages.length > 0 && <Part title={`enviado (${d.messages.length} mensagens)`} items={d.messages} collapsed />}
+      {d.thought?.content && <Written title="o que pensou" text={d.thought.content} tone="italic text-slate-400" whole />}
       {d.response && <Part title="resposta" items={[d.response]} />}
       {d.result && <Part title="resultado da ferramenta" items={[d.result]} />}
       {Object.keys(d.attrs ?? {}).length > 0 && (
@@ -182,11 +183,11 @@ function Detail({ slug, id, spanId }: { slug: string; id: string; spanId: string
   );
 }
 
-function Written({ title, text, tone }: { title: string; text: string; tone: string }) {
+function Written({ title, text, tone, whole = false }: { title: string; text: string; tone: string; whole?: boolean }) {
   return (
     <details open>
       <summary className="cursor-pointer text-[10px] uppercase tracking-wide text-slate-500">{title}</summary>
-      <pre className={`scroll-thin mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] ${tone}`}>…{text}</pre>
+      <pre className={`scroll-thin mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] ${tone}`}>{whole ? "" : "…"}{text}</pre>
     </details>
   );
 }
@@ -252,14 +253,17 @@ function LiveBlock({ slug, id, activity, story, scroller }: { slug: string; id: 
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const a = activity;
   // opened in the middle of a call: what it wrote before this window was open, once
-  const [early, setEarly] = useState<{ since?: string; text: [string, string][] } | null>(null);
+  const [early, setEarly] = useState<{ since?: string; text: [string, string][]; output?: string } | null>(null);
+  const running = a?.tool_running?.tool ?? "";
   useEffect(() => {
-    if (!a?.live) { setEarly(null); return; }
-    api.storyLive(slug, id).then((r) => setEarly(r.call ? { since: r.call.since, text: r.call.text ?? [] } : null)).catch(() => {});
-  }, [slug, id, a?.call_since, a?.live]);
+    if (!a?.live && !running) { setEarly(null); return; }
+    api.storyLive(slug, id).then((r) => setEarly({ since: r.call?.since, text: r.call?.text ?? [], output: r.tool?.output ?? "" })).catch(() => {});
+  }, [slug, id, a?.call_since, a?.live, running]);
+  // the terminal of the tool running now, as it writes (27/10)
+  const output = running ? (a?.tool_running?.output || early?.output || "") : "";
   const pieces: [string, string][] = a?.live
     ? (a.live_text?.length ? a.live_text : early?.text ?? [])
-    : [];
+    : output ? [["terminal", output]] : [];
   // the stream scrolls inside its own box, at most half of the backstage's height; it follows
   // the end while the reader is there and stops following once they scroll up to read (27/10)
   const box = useRef<HTMLDivElement>(null);
@@ -306,7 +310,8 @@ function LiveBlock({ slug, id, activity, story, scroller }: { slug: string; id: 
           {pieces.map(([kind, text], i) => (
             <div key={i} className="mb-1">
               {kind.startsWith("tool:") && <div className="text-[10px] uppercase tracking-wide text-emerald-500/80">→ {kind.slice(5)}</div>}
-              <pre className={`whitespace-pre-wrap break-words text-[11px] leading-snug ${kind === "thinking" ? "italic text-slate-400" : kind.startsWith("tool:") ? "font-mono text-emerald-300" : "text-slate-200"}`}>
+              {kind === "terminal" && <div className="text-[10px] uppercase tracking-wide text-amber-400/80">terminal</div>}
+              <pre className={`whitespace-pre-wrap break-words text-[11px] leading-snug ${kind === "thinking" ? "italic text-slate-400" : kind.startsWith("tool:") ? "font-mono text-emerald-300" : kind === "terminal" ? "rounded bg-black/60 p-1 font-mono text-slate-300" : "text-slate-200"}`}>
                 {text}{i === pieces.length - 1 && <span className="animate-pulse text-emerald-400">▍</span>}
               </pre>
             </div>

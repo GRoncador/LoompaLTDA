@@ -120,7 +120,7 @@ def span_attributes(
         out["session.id"] = record["story"]
         out["loompa.story"] = record["story"]
     for key, value in attrs.items():
-        if key in ("messages", "response", "result", "args"):
+        if key in ("messages", "response", "result", "args", "thought"):
             continue
         out[f"loompa.{key}"] = _scalar(value)
     span_name = f"{kind} {name}"
@@ -129,6 +129,9 @@ def span_attributes(
         span_name = f"chat {model}".strip()
         sent = [d for h in attrs.get("messages") or [] if (d := resolve(h))][-MAX_MESSAGES:]
         answer = resolve(attrs["response"]) if attrs.get("response") else None
+        thought = resolve(attrs["thought"]) if attrs.get("thought") else None
+        if thought and thought.get("content"):
+            out["loompa.reasoning"] = _clip(str(thought["content"]))  # the round's thinking
         out.update(
             {
                 "gen_ai.operation.name": "chat",

@@ -126,7 +126,7 @@ def _span(node: TraceNode, depth: int) -> dict[str, Any]:
         "ms": s.get("ms"),
         "status": s.get("status"),
         # a step that failed opens too: its error and what the model wrote before it (27/10)
-        "has_detail": bool(a.get("messages") or a.get("response") or a.get("result"))
+        "has_detail": bool(a.get("messages") or a.get("response") or a.get("result") or a.get("thought"))
         or _failed(s, a),
     }
     if s.get("error"):
@@ -213,6 +213,7 @@ def detail(root: Path, story_id: str, span_id: str) -> dict[str, Any] | None:
     tries = _tries(attrs)
     attrs.pop("attempts", None)
     hashes = attrs.pop("messages", None) or []
+    thought = attrs.pop("thought", None)
     response = attrs.pop("response", None)
     result = attrs.pop("result", None)
     return {
@@ -228,5 +229,7 @@ def detail(root: Path, story_id: str, span_id: str) -> dict[str, Any] | None:
         "attrs": _clip(attrs, 2000),
         "messages": [m for m in (_message(trace, h) for h in hashes) if m],
         "response": _message(trace, response) if response else None,
+        # the round's whole reasoning, when the provider sent it (kept since 27/10)
+        "thought": _message(trace, thought) if thought else None,
         "result": _message(trace, result) if result else None,
     }

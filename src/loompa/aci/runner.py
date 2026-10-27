@@ -9,6 +9,7 @@ import shutil
 import signal
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +63,30 @@ def _forget_bytecode(cwd: Path) -> None:
                     child.unlink(missing_ok=True)
 
 
+async def _streamed(
+    proc: asyncio.subprocess.Process, on_output: Callable[[str], None]
+) -> tuple[bytes, bytes]:
+    """`communicate()`, telling each piece of output as it comes. A listener that fails is
+    dropped: the run never depends on who watches it."""
+    chunks: dict[str, list[bytes]] = {"out": [], "err": []}
+    alive = [True]
+
+    async def pump(stream: asyncio.StreamReader | None, key: str) -> None:
+        if stream is None:
+            return
+        while piece := await stream.read(4096):
+            chunks[key].append(piece)
+            if alive[0]:
+                try:
+                    on_output(piece.decode("utf-8", "replace"))
+                except Exception:  # noqa: BLE001
+                    alive[0] = False
+
+    await asyncio.gather(pump(proc.stdout, "out"), pump(proc.stderr, "err"))
+    await proc.wait()
+    return b"".join(chunks["out"]), b"".join(chunks["err"])
+
+
 def _kill(proc: asyncio.subprocess.Process) -> None:
     """The command and everything it started."""
     try:
@@ -83,7 +108,10 @@ async def run_command(
     # 16/10). The cap is only a guard against a runaway log
     max_output: int = 20_000_000,
     env: dict[str, str] | None = None,
+    on_output: Callable[[str], None] | None = None,
 ) -> CommandResult:
+    """Run `command` in `cwd`. `on_output` hears the output as it arrives (stdout and stderr
+    together), for the panel's live terminal (27/10); the result holds all of it either way."""
     loop = asyncio.get_running_loop()
     start = loop.time()
     _forget_bytecode(cwd)
@@ -122,7 +150,10 @@ async def run_command(
             stderr=f"could not run `{command}`: {exc}",
         )
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        if on_output is None:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        else:
+            out, err = await asyncio.wait_for(_streamed(proc, on_output), timeout=timeout)
         timed_out = False
     except TimeoutError:
         _kill(proc)

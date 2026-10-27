@@ -113,6 +113,7 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
                 </button>
               );
             })}{blockers.length && s.waiting?.label ? <span className="text-red-300">· {s.waiting.label}</span> : null}</span>} />}
+            {stories?.get(id)?.sprint_id && !["DONE", "CANCELLED", "BACKLOG"].includes(s.stage) && <Row k="No sprint" v={<Later slug={slug} id={id} />} />}
             {s.blocked_reason && <Row k="Esperando você" v={<span className="text-amber-200">{BLOCKED_LABEL[s.blocked_reason] ?? s.blocked_reason}</span>} />}
             {testable && <Row k="Testar" v={<TestThis slug={slug} id={s.id} />} />}
             {st.qa_verdict && <Row k="Veredito do Revisor" v={
@@ -209,6 +210,26 @@ function ago(iso: string): string {
 }
 
 type Step = { id: number; at: string; node: string; stage: string; role: string; summary: string };
+
+/** "Deixar para depois" on a story of the running sprint (finding 157, 27/10): back to the
+ * backlog, out of the sprint. Refused while a Loompa is on it: pause the line first. */
+function Later({ slug, id }: { slug: string; id: string }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (!window.confirm(`Deixar ${id} para depois?\n\nEla sai do sprint e volta ao backlog. O que já foi feito fica guardado na pasta dela, e uma pergunta que ela tinha para você é retirada.`)) return;
+    setBusy(true); setMsg(null);
+    try { await api.withdraw(slug, id); setMsg("Voltou ao backlog."); }
+    catch (e) { setMsg(String(e).replace(/^Error: \d+ /, "").replace(/^\{"detail":"(.*)"\}$/, "$1")); }
+    finally { setBusy(false); }
+  };
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <button className="btn-ghost px-2 py-0.5 text-xs" disabled={busy} onClick={go} title="Tira a história do sprint em andamento e devolve ao backlog">Deixar para depois</button>
+      {msg && <span className="text-xs text-slate-400">{msg}</span>}
+    </span>
+  );
+}
 
 /** Every way the story went back (Founder, 27/10): the rework total, one chip per kind, and the
  * loops one by one in the order they happened, so its evolution reads at a glance. */

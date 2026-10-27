@@ -39,7 +39,7 @@ export const api = {
   modelsAvailable: (slug: string, refresh = false) =>
     req<AvailableDTO>(`/api/factories/${slug}/models/available${refresh ? "?refresh=true" : ""}`),
   modelsAA: (slug: string) => req<AASuggestion>(`/api/factories/${slug}/models/aa`),
-  storyLive: (slug: string, id: string) => req<{ call: { text?: [string, string][]; since?: string } | null; tool: unknown }>(`/api/factories/${slug}/stories/${id}/live`),
+  storyLive: (slug: string, id: string) => req<{ call: { text?: [string, string][]; since?: string } | null; tool: { tool?: string; output?: string } | null }>(`/api/factories/${slug}/stories/${id}/live`),
   phoenix: (slug: string) => req<PhoenixStatus>(`/api/factories/${slug}/phoenix`),
   startPhoenix: (slug: string) => req<PhoenixStatus>(`/api/factories/${slug}/phoenix/start`, { method: "POST" }),
   refreshModelsAA: (slug: string) => req<AASuggestion>(`/api/factories/${slug}/models/aa/refresh`, { method: "POST" }),
@@ -102,6 +102,7 @@ export const api = {
   createStory: (slug: string, title: string, description: string) =>
     req<QuickStoryResult>(`/api/factories/${slug}/stories`, { method: "POST", body: JSON.stringify({ title, description }) }),
   unpin: (slug: string, id: string) => req(`/api/factories/${slug}/stories/${id}/unpin`, { method: "POST" }),
+  withdraw: (slug: string, id: string) => req<{ id: string; stage: string }>(`/api/factories/${slug}/stories/${id}/withdraw`, { method: "POST" }),
   storyDiff: (slug: string, id: string) =>
     req<{ source: "branch" | "merged" | "none"; ref: string; stat: string; diff: string }>(`/api/factories/${slug}/stories/${id}/diff`),
   /** The founder's drag-and-drop order for the backlog; applied by the Product Owner. The

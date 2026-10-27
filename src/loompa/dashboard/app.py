@@ -847,6 +847,25 @@ def create_app(
 
         return {"order": ProductOwnerAgent(ctx).reorder(body.story_ids, dragged=body.dragged)}
 
+    @app.post("/api/factories/{slug}/stories/{story_id}/withdraw")
+    async def withdraw_story(slug: str, story_id: str) -> dict[str, Any]:
+        """"Deixar para depois" on a story of the running sprint (finding 157, 27/10): it goes back
+        to the backlog, out of the sprint, its question to the founder withdrawn. Not while a
+        Loompa is on it: a call in flight would be lost (pause first)."""
+        rt = hub.get(slug)
+        sched = rt.scheduler or Scheduler(rt.ctx)
+        try:
+            state = await sched.withdraw_story(story_id)
+        except RuntimeError:
+            raise HTTPException(
+                409,
+                "Um Loompa está trabalhando nesta história agora. Pause a esteira, espere ela "
+                "parar e tente de novo, para não perder o trabalho em andamento.",
+            ) from None
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return {"id": story_id, "stage": state.stage.value}
+
     @app.post("/api/factories/{slug}/stories/{story_id}/unpin")
     def unpin_story(slug: str, story_id: str) -> dict[str, Any]:
         """Hand a pinned card's place back to the Product Owner's ranking."""

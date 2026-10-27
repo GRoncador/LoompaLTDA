@@ -74,6 +74,16 @@ UPSTREAM_REST_S = 6 * 3600.0
 REASONING_KEEP_CHARS = 12_000  # the loop detector's window: enough to tell a loop from thinking
 
 
+THOUGHT_KEEP_CHARS = 200_000  # a round's reasoning kept in the trace (about 50k tokens)
+
+
+def _reasoning(resp: LLMResponse) -> str:
+    """The reasoning text of an answer, when the provider sent it (some only summarize or hide it)."""
+    msg = ((resp.raw or {}).get("choices") or [{}])[0].get("message") or {}
+    text = msg.get("reasoning") or msg.get("reasoning_content") or ""
+    return text if isinstance(text, str) else ""
+
+
 def _cut_tail(resp: LLMResponse, keep: Any = None) -> dict[str, str]:
     """The end of what a cut answer was writing, for the trace: a plan that runs past 16k
     tokens is either thinking in circles or repeating itself in the output, and only the tail
@@ -546,6 +556,14 @@ class ModelRouter:
             answer = self.tracer.messages(
                 span.story_id, [Message("assistant", resp.text, tool_calls=resp.tool_calls)]
             )
+            # what it thought before answering, kept whole up to a bound: the backstage reads a
+            # past round's thinking, not only the live one (Founder, 27/10)
+            thought = _reasoning(resp)
+            kept = (
+                self.tracer.messages(span.story_id, [Message("reasoning", thought[:THOUGHT_KEEP_CHARS])])
+                if thought
+                else []
+            )
             span.set(
                 provider=routed.candidate.provider,
                 model=routed.candidate.model,
@@ -559,6 +577,7 @@ class ModelRouter:
                 cost_usd=round(routed.cost_usd, 6),
                 cuts=routed.cuts or None,
                 response=answer[0] if answer else None,
+                thought=kept[0] if kept else None,
             )
             routed.span_id = span.id
             routed.story_id = story_id

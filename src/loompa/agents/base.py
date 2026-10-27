@@ -543,13 +543,20 @@ class LoompaAgent:
                     live = getattr(self.ctx, "tool_live", None)
                     facts = _call_facts(args)
                     with tracer.span("tool", call.name, agent=self.name, args=args) as tool_span:
+                        aci = getattr(toolbox, "aci", None)
                         if live is not None:
                             live("start", story_id=story_id, agent=self.name, tool=call.name, **facts)
+                            if aci is not None:  # the terminal's output, live (27/10)
+                                aci.on_output = lambda text, name=call.name, say=live: say(
+                                    "output", story_id=story_id, agent=self.name, tool=name, text=text
+                                )
                         try:
                             result = guard.before(call.name, args) or await toolbox.call(
                                 call.name, args
                             )
                         finally:
+                            if aci is not None:
+                                aci.on_output = None
                             if live is not None:
                                 live("end", story_id=story_id, agent=self.name, tool=call.name)
                         calls += 1
