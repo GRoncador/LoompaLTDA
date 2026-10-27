@@ -61,6 +61,36 @@ def harvest(
         )
 
 
+@prompts_app.command("versions")
+def versions_cmd(
+    factory: list[str] = typer.Option(
+        None, "--factory", "-f", help="Fábricas (slug); padrão: todas as registradas."
+    ),
+) -> None:
+    """Cada redação de cada prompt: chamadas, custo e quanto das histórias foi mal (21.3)."""
+    from rich.table import Table
+
+    from loompa.bench import cases
+    from loompa.config import ConfigStore
+    from loompa.factory import Factory
+
+    hub = ConfigStore()
+    found: list = []
+    for slug in factory or [f.slug for f in hub.load().factories]:
+        root = hub.resolve(slug)
+        if root is None or not (root / ".loompa" / "config.yaml").is_file():
+            continue
+        found += cases.harvest_factory(root, slug, Factory.open(root).config.factory.language)
+    table = Table("prompt", "versão", "de", "até", "chamadas", "US$", "US$/chamada", "histórias", "foram mal")
+    for r in cases.versions(found):
+        table.add_row(
+            r["prompt"], r["version"][:8], r["first"][:10], r["last"][:10], str(r["calls"]),
+            f"{r['cost_usd']:.2f}", f"{r['per_call']:.4f}", str(r["stories"]),
+            "—" if r["hard_share"] is None else f"{r['hard_share']:.0%}",
+        )
+    console.print(table)
+
+
 @prompts_app.command("list")
 def list_cases() -> None:
     """Casos por prompt (e forma de chamada) já separados."""

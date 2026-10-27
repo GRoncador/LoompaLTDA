@@ -60,6 +60,21 @@ class Case:
     complexity: str | None = None
     role: str = ""
     outcome: dict[str, Any] = field(default_factory=dict)
+    version: str = ""  # the system prompt's hash: which wording of the prompt made this call
+
+    @property
+    def hard(self) -> bool:
+        """A call whose story went badly: back from review, climbed to tier 1, more than one
+        review round, or never merged. The bench measures a prompt where it fails, not only
+        where it works (Fase 21.2)."""
+        o = self.outcome or {}
+        return bool(
+            o.get("qa_verdict") == "FAIL"
+            or (o.get("attempts_tier1") or 0) > 0
+            or (o.get("spec_review_rounds") or 0) > 1
+            or (o.get("plan_review_rounds") or 0) > 1
+            or o.get("stage") == "CANCELLED"
+        )
 
     @property
     def system(self) -> str:
@@ -179,16 +194,40 @@ def harvest_factory(root: Path, slug: str, language: str = "pt-BR") -> Iterator[
                 complexity=attrs.get("complexity"),
                 role=str(attrs.get("role") or ""),
                 outcome=outcomes.get(story, {}),
+                version=prompt_version(str(docs[0].get("content", ""))),
             )
 
 
+def prompt_version(system: str) -> str:
+    """The wording of the prompt itself: the system text before the first section the factory
+    appends for the call (the story, the repository outline, the constitution), hashed. The whole
+    text differs on every call; this is the same until someone rewrites the prompt."""
+    import hashlib
+
+    head = system.split("\n## ", 1)[0].split("\n# ", 1)[0][:8000]
+    return hashlib.sha1(head.encode("utf-8")).hexdigest()[:12]
+
+
 def sample(cases: list[Case], per_prompt: int = PER_PROMPT) -> list[Case]:
-    """At most `per_prompt` cases per (prompt, mode), spread over stories, newest first: twenty
-    calls of one story's tool loop would measure that story, not the prompt. Retries that sent
-    the same input are one case."""
+    """At most `per_prompt` cases per (prompt, mode), spread over stories, the hard ones first
+    (their story went badly, or the call cost more than nine in ten of its prompt's: Fase 21.2),
+    then the newest: twenty calls of one story's tool loop would measure that story, not the
+    prompt. Retries that sent the same input are one case."""
     groups: dict[tuple[str, str], dict[str, list[Case]]] = defaultdict(lambda: defaultdict(list))
     seen: set[tuple[str, str]] = set()
-    for case in sorted(cases, key=lambda c: c.at, reverse=True):
+    costs: dict[str, list[float]] = defaultdict(list)
+    for case in cases:
+        costs[case.prompt].append(case.cost_usd)
+    dear = {
+        prompt: sorted(values)[int(0.9 * (len(values) - 1))] if values else 0.0
+        for prompt, values in costs.items()
+    }
+
+    def hard(c: Case) -> bool:
+        return c.hard or (c.cost_usd > 0 and c.cost_usd >= dear.get(c.prompt, 0.0) and len(costs[c.prompt]) >= 10)
+
+    newest = sorted(cases, key=lambda c: c.at, reverse=True)
+    for case in sorted(newest, key=lambda c: not hard(c)):  # stable: the hard first, each newest first
         user = json.dumps(case.messages[1:], sort_keys=True, ensure_ascii=False)[:4000]
         if (case.prompt, user) in seen:
             continue
@@ -208,6 +247,37 @@ def sample(cases: list[Case], per_prompt: int = PER_PROMPT) -> list[Case]:
                     break
         out.extend(picked)
     return out
+
+
+def versions(cases: list[Case]) -> list[dict[str, Any]]:
+    """Each prompt's wordings, one row per system-prompt version, oldest first within a prompt:
+    calls, cost, cost per call, and how its stories went (share that went badly). Seen beside the
+    earlier version, a change of wording shows whether it helped (Fase 21.3), without an A/B."""
+    rows: dict[tuple[str, str], dict[str, Any]] = {}
+    stories: dict[tuple[str, str], dict[str, bool]] = defaultdict(dict)
+    for c in cases:
+        key = (c.prompt, c.version)
+        r = rows.setdefault(
+            key, {"prompt": c.prompt, "version": c.version, "first": c.at, "last": c.at, "calls": 0, "cost_usd": 0.0}
+        )
+        r["calls"] += 1
+        r["cost_usd"] += c.cost_usd
+        r["first"], r["last"] = min(r["first"], c.at), max(r["last"], c.at)
+        if c.story:
+            stories[key][c.story] = c.hard
+    out = []
+    for key, r in rows.items():
+        st = stories[key]
+        out.append(
+            r
+            | {
+                "cost_usd": round(r["cost_usd"], 4),
+                "per_call": round(r["cost_usd"] / r["calls"], 5) if r["calls"] else 0.0,
+                "stories": len(st),
+                "hard_share": round(sum(st.values()) / len(st), 2) if st else None,
+            }
+        )
+    return sorted(out, key=lambda r: (r["prompt"], r["first"]))
 
 
 def save(cases: list[Case], slug: str, home: Path | None = None) -> dict[str, int]:

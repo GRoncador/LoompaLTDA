@@ -274,3 +274,24 @@ async def test_variant_b_can_read_its_own_version_of_the_cases(tmp_path: Path):
     )
     texts = {r.variant: r.text for r in report.runs}
     assert "sem" in texts["A"] and "com" in texts["B"]
+
+
+def test_hard_cases_come_first_and_each_prompt_wording_is_measured_apart():
+    """Fase 21.2 and 21.3: the bench measures a prompt where it fails, and a change of wording is
+    seen beside the one before it."""
+    def case(story: str, at: str, version: str, outcome: dict, cost: float = 0.01) -> cases.Case:
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": f"{story}{at}"}]
+        return cases.Case(
+            id=f"f:{story}:{at}", factory="f", story=story, prompt="p", similarity=1.0,
+            mode="one_shot", language="pt-BR", messages=msgs, at=at, version=version,
+            outcome=outcome, cost_usd=cost,
+        )  # fmt: skip
+
+    good = {"stage": "DONE", "merged": True}
+    bad = {"stage": "DONE", "merged": True, "qa_verdict": "FAIL"}
+    pool = [case("S-1", "2026-10-09", "v1", good), case("S-2", "2026-10-01", "v1", bad),
+            case("S-3", "2026-10-20", "v2", good), case("S-4", "2026-10-21", "v2", good)]
+    assert cases.sample(pool, per_prompt=1)[0].story == "S-2"  # the hard one, though oldest
+    rows = cases.versions(pool)
+    assert [r["version"] for r in rows] == ["v1", "v2"]
+    assert rows[0]["hard_share"] == 0.5 and rows[1]["hard_share"] == 0.0 and rows[1]["calls"] == 2
