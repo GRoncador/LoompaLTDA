@@ -638,6 +638,27 @@ def _tracked(root: Path) -> list[str]:
         return []
 
 
+# what a plan says about a value that is only test data, not something the product gets
+_TEST_DATA = re.compile(
+    r"dados? de teste|test data|inválid|invalid|malicios|fora do catálogo|out of the catalog|"
+    r"não (?:é|entra|vira) (?:opção|valor)|not an? (?:option|value)",
+    re.I,
+)
+
+
+def _test_data(value: str, text: str) -> bool:
+    """A quoted value that is test input, not a value the product gets (SP-031: the plan said
+    "carcaca999 é dado de teste (id inválido), não opção do index.html", and the check still sent
+    it into two closed lists of index.html, and the task it made stalled). Markup or a sentence
+    is never a list's id either."""
+    if any(ch in value for ch in "<> ") or len(value) > 60:
+        return True
+    return any(
+        value in sentence and _TEST_DATA.search(sentence)
+        for sentence in re.split(r"(?<=[.;:!?])\s+|\n", text)
+    )
+
+
 def closed_sets_left_out(root: Path, tasks: list[str], files: list[str]) -> list[str]:
     """A plan that adds a value (an element id, a storage key) to a product file while some test
     pins that file's whole list of them (`deepEqual` of every id, a Set of every key) and is not in
@@ -671,7 +692,7 @@ def closed_sets_left_out(root: Path, tasks: list[str], files: list[str]) -> list
     if not product:
         return []
     texts = {rel: read(rel) for rel in product}
-    candidates = set(_QUOTED.findall(text))
+    candidates = {c for c in _QUOTED.findall(text) if not _test_data(c, text)}
     if not candidates:
         return []
     # a value is new when no tracked file has it yet

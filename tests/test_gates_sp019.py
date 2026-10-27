@@ -249,3 +249,8 @@ def test_a_test_pinning_a_files_whole_list_is_planned_when_the_plan_adds_to_it(t
     assert closed_sets_left_out(tmp_path, [task], ["index.html", "tests/estrutura.test.js"]) == []
     # nothing new: no warning
     assert closed_sets_left_out(tmp_path, ['index.html: mudar o texto de id="aviso"'], []) == []
+    # SP-031: a value the plan calls test data is not a value the product gets
+    data = ("index.html: a escolha valida o id contra o catálogo. Testes com 'carcaca999': "
+            "carcaca999 é dado de teste (id inválido), não opção do index.html")
+    assert closed_sets_left_out(tmp_path, [data], ["index.html"]) == []
+    assert closed_sets_left_out(tmp_path, ["index.html: rejeitar '<script>alert(1)</script>'"], ["index.html"]) == []
