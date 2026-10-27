@@ -781,6 +781,18 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             }
         )
     ctx.emit("spec.approved", story_id=state.story_id, rounds=state.spec_review_rounds)
+    # a story too big to deliver well goes back once to be sliced (review of 27/10, P1)
+    if len(state.acceptance) > SLICE_AT and not state.extra.get(SLICE_KEY):
+        state.extra[SLICE_KEY] = "asked"
+        state.spec_review_rounds = 0  # the sliced spec gets its own review
+        state.hand_off(SLICE_ASK.format(n=len(state.acceptance), at=SLICE_AT), phase="spec_review")
+        ctx.emit("story.slicing", story_id=state.story_id, criteria=len(state.acceptance))
+        return goto(state, "spec")
+    if state.extra.get(SLICE_KEY) == "asked":
+        state.extra[SLICE_KEY] = "done"
+        slices = [d for d in state.extra.get(DEFERRED_KEY) or [] if d.get("status") == "proposed"]
+        if slices:
+            _unfold_slices(ctx, state, slices)
     if proposed := [
         d for d in state.extra.get(DEFERRED_KEY) or [] if d.get("status") == "proposed"
     ]:
@@ -794,6 +806,58 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             message=deferred_message(ctx, state, proposed),
         )
     return advance(state)
+
+
+TEAM_KEY = "team_decisions"  # Worker questions the Architect answered instead of the founder
+TEAM_LIMIT = 2
+
+# Stories past this many acceptance criteria are sliced once, before planning (review of 27/10,
+# P1): over SP-024..SP-031 the ones with 20-47 criteria cost 4-6x the ones with up to 12, and
+# made most of the 153 rework loops (SF-030B: 33 criteria, 9 failed reviews, US$ 14.44).
+SLICE_AT = 12
+SLICE_KEY = "slicing"  # "asked": the spec went back to be sliced; "done": its slices are cards
+SLICE_ASK = (
+    "This story has {n} acceptance criteria. Stories this big plan into many tasks that write the "
+    "same files and test files, and every check after that multiplies: they cost several times "
+    "as much and fail review again and again. Keep in this story the first slice that can be "
+    "delivered and used on its own, with at most {at} criteria, and put each other slice in "
+    "`deferred` (a title and why: what it adds), in the order they build on each other. Keep "
+    "every criterion of the request in some slice: none is dropped. If the whole request "
+    "really is one indivisible delivery, keep it whole and say why in `assumptions`."
+)
+
+
+def _unfold_slices(ctx: EngineContext, state: StoryState, slices: list[dict]) -> None:
+    """The slices of a sliced story become backlog cards, each depending on the one before (the
+    first on this story), and the founder is told, not asked: slicing is the factory's way of
+    building well, not a decision about the product."""
+    po = ProductOwnerAgent(ctx)
+    before, made = state.story_id, []
+    for part in slices:
+        sid = po.unfold_deferred(state, part)
+        if before != state.story_id:
+            po.set_dependencies(sid, [before])
+        part["status"], part["card"] = "unfolded", sid
+        made.append((sid, str(part.get("title") or "")))
+        before = sid
+    ctx.emit("story.sliced", story_id=state.story_id, cards=[m[0] for m in made])
+    ctx.inbox(
+        FounderMessage(
+            factory=ctx.slug,
+            story_id=state.story_id,
+            kind=MessageKind.INFO,
+            sender="Product Owner Loompa",
+            title="Dividi uma história grande em partes",
+            context=with_subject(
+                state.title,
+                f"Esta história tinha mais de {SLICE_AT} critérios. Histórias desse tamanho custam "
+                "várias vezes mais e voltam muito da revisão, então ela ficou com a primeira parte "
+                "que já se entrega sozinha, e o resto virou histórias no backlog, uma depois da "
+                "outra:\n" + "\n".join(f"• {sid}: {title}" for sid, title in made),
+            ),
+            impact="Nenhum pedido ficou de fora: cada parte entra numa próxima reunião de sprint.",
+        )
+    )
 
 
 async def node_compliance_review(ctx: EngineContext, state: StoryState) -> StoryState:
@@ -1677,6 +1741,20 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
         ]
         if asked:
             state.extra[FENCE_ASKED_KEY] = asked
+        # a question about how to build is the team's: the Architect answers it and the Worker
+        # goes on, at most twice a story so it never loops (review of 27/10, P7)
+        if not refused and int(state.extra.get(TEAM_KEY) or 0) < TEAM_LIMIT:
+            decision = await ArchitectAgent(ctx).team_decision(
+                state, res.blocked_reason, res.blocked_options
+            )
+            if decision:
+                state.extra[TEAM_KEY] = int(state.extra.get(TEAM_KEY) or 0) + 1
+                state.failure_history.append(
+                    "Your question was the team's, not the founder's; the Architect decided: "
+                    + decision
+                )
+                ctx.emit("story.team_decided", story_id=state.story_id, decision=decision[:300])
+                return goto(state, "dev")
         # what is not saved yet, measured: S-106's question called a change to the copy the
         # suite ran in "three lines of comments", and the founder chose to undo it
         unsaved = unsaved_changes(ctx.worktrees.diff_working(wt, max_chars=200_000))
