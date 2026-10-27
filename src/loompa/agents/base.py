@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
@@ -487,6 +488,8 @@ class LoompaAgent:
                     sent = sum(history_size(m) for m in messages)
                     routed = await self.ctx.router.complete(self.role, messages, **call)
                 resp = routed.response
+                if (aci := getattr(toolbox, "aci", None)) is not None:
+                    aci.work_ms += int(resp.duration_ms or 0)  # the task's own working time
                 if resp.input_tokens > 1000 and sent:
                     chars_per_token = sent / resp.input_tokens  # measured, model by model
                 last_text = resp.text or last_text
@@ -550,6 +553,7 @@ class LoompaAgent:
                                 aci.on_output = lambda text, name=call.name, say=live: say(
                                     "output", story_id=story_id, agent=self.name, tool=name, text=text
                                 )
+                        ran = time.monotonic()
                         try:
                             result = guard.before(call.name, args) or await toolbox.call(
                                 call.name, args
@@ -557,6 +561,7 @@ class LoompaAgent:
                         finally:
                             if aci is not None:
                                 aci.on_output = None
+                                aci.work_ms += int((time.monotonic() - ran) * 1000)
                             if live is not None:
                                 live("end", story_id=story_id, agent=self.name, tool=call.name)
                         calls += 1

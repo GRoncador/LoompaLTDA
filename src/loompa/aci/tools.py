@@ -12,7 +12,6 @@ import json
 import re
 import shlex
 import subprocess
-import time
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -29,10 +28,41 @@ OUTSIDE_NOTE = (
     "If your own work is done, stop re-running and report them in `blocked`, naming the files, "
     "instead of chasing them."
 )
+def _hung_tail(output: str, lines: int = 25) -> str:
+    """What a run that was ended wrote last, and the tests it had started and not finished
+    (node's TAP `# Subtest:` with no `ok`), so the Worker knows where it stopped."""
+    import re as _re
+
+    started = _re.findall(r"^\s*# Subtest: (.+)$", output, _re.M)
+    finished = set(_re.findall(r"^\s*(?:not )?ok \d+ - (.+?)(?:\s+#.*)?$", output, _re.M))
+    open_ = [t for t in started if t not in finished][-5:]
+    tail = "\n".join(output.strip().splitlines()[-lines:]) or "(nothing)"
+    return tail + (f"\nStarted and never finished: {'; '.join(open_)}" if open_ else "")
+
+
 LONG_TASK_MIN = 20
+# once per task, on a run that fails, counted on the time the model and the tools worked (SP-031:
+# it came with every result, passing ones too, on wall time that held a slow provider and hung
+# suites)
 LONG_TASK_NOTE = (
-    "[time] This task has run {minutes} minutes. If what still fails is not this task's work, "
-    "or you keep re-reading the same files, stop and report what blocks you in `blocked`."
+    "[time] This task has worked {minutes} minutes (model and tools). If what still fails is not "
+    "this task's work, or you keep re-reading the same files, stop and report what blocks you "
+    "in `blocked`, naming the failing files."
+)
+# The suite's limits (SP-031: a 64 s suite sat silent until 900 s, five times in one story)
+SUITE_MAX_S = 900
+SUITE_MIN_S = 120
+SUITE_FACTOR = 5  # times the last green run
+IDLE_S = 180  # nothing written for this long: the run hangs
+ISOLATE_S = 90  # one test file alone, after a hang
+_green_ms: dict[tuple[str, str], int] = {}  # (repository, command) -> the last green full run
+HUNG_NOTE = (
+    "[tests] FAIL: the run was ended: {why}. What it wrote last:\n{tail}"
+)
+ISOLATED_NOTE = (
+    "[isolated] Each test file was then run alone: {hung} {verb} (no end within {s} s); the "
+    "others finish. Look at what {pron} leaves open (a server, a browser, a timer) or waits for, "
+    "and fix that instead of running the whole suite again."
 )
 EXPECTED_RED_NOTE = (
     "[expected red] Only the bug's reproducer fails ({names}): it is red on purpose until the "
@@ -41,9 +71,10 @@ EXPECTED_RED_NOTE = (
 )
 
 LATER_TASK_NOTE = (
-    "[later task] Every failure is in tests a later task of this story writes or fixes ({owners}). "
-    "Do not chase them and do not ask about them: this task is done when its own work is in and "
-    "nothing else fails."
+    "[later task] Every failure is in tests a later task of this story writes or adapts "
+    "({owners}). A failure that comes from the new behaviour that task plans is its own: leave "
+    "it. One your change broke by mistake (a rule duplicated, an element lost, a message now "
+    "empty) is yours: fix it now, the later task will not."
 )
 
 SHRINK_MIN_LINES = 100  # a whole-file rewrite of a file this long may not drop below a fifth
@@ -335,6 +366,9 @@ class ACI:
         # hears the output of the tests, lint and commands as they run (the backstage's live
         # terminal, 27/10); set by the tool loop around each call
         self.on_output: Callable[[str], None] | None = None
+        self.work_ms = 0  # the model's and the tools' own time in the current task (the tool loop adds)
+        self._time_noted = False
+        self._isolated = False
 
     # ------------------------------------------------------------------ helpers
     def _resolve(self, path: str, *, for_write: bool = False) -> Path:
@@ -363,6 +397,9 @@ class ACI:
     def begin_task(self) -> None:
         """A new task is a new conversation: nothing read before it is in the model's context."""
         self._known.clear()
+        self.work_ms = 0
+        self._time_noted = False
+        self._isolated = False
 
     def _rel(self, p: Path) -> str:
         return str(p.relative_to(self.root))
@@ -691,17 +728,35 @@ class ACI:
         command = test_command_for(self.test_command, self.root)
         if not command:
             return "[tests] no test command configured (quality.test_command) and no tests found"
-        cmd = with_selector(command, selector or "", self.root)
+        from loompa.onboarding.greenfield import hardened
+
+        cmd = hardened(with_selector(command, selector or "", self.root), self.root)
         from loompa.run_contract import ensure_installed
 
         installed = await ensure_installed(self.root)
         before = new_files(self.root)
-        res = await run_command(cmd, self.root, timeout=900, on_output=self.on_output)
+        key = (str(self.root.parent), command)
+        limit = SUITE_MAX_S
+        if not selector and key in _green_ms:  # 5x the last green run, within 2 and 15 minutes
+            limit = max(SUITE_MIN_S, min(SUITE_MAX_S, SUITE_FACTOR * _green_ms[key] // 1000))
+        res = await run_command(
+            cmd, self.root, timeout=limit, on_output=self.on_output, idle_timeout=IDLE_S
+        )
         created = [p for p in run_residue(before, new_files(self.root)) if p not in self.touched]
         self.test_residue.update(created)
         note = ("\n\n" + RESIDUE_NOTE.format(files=", ".join(created[:5]))) if created else ""
         if res.timed_out:
-            return "[tests] FAIL: timed out (900s)" + note
+            why = (
+                f"nothing came out for {IDLE_S} s"
+                if res.idle
+                else f"it ran past {limit} s"
+                + (f" ({SUITE_FACTOR}x the last green run)" if limit < SUITE_MAX_S else "")
+            )
+            text = HUNG_NOTE.format(why=why, tail=_hung_tail(res.output))
+            if not selector and not self._isolated:
+                self._isolated = True
+                text += await self._isolate(command)
+            return text + note
         summary = summarize_tests(res.output, res.returncode)
         text = summary.compact()
         if installed:
@@ -719,10 +774,10 @@ class ACI:
             # tamagotchi SF-010 (15/10): a task ran the suite 7 times in 28 minutes over failures
             # in files it could not change, until the call limit
             note += "\n\n" + OUTSIDE_NOTE.format(files=", ".join(outside[:5]))
-        if self.task_started is not None:
-            minutes = int((time.monotonic() - self.task_started) // 60)
-            if minutes >= LONG_TASK_MIN:
-                note += "\n\n" + LONG_TASK_NOTE.format(minutes=minutes)
+        minutes = self.work_ms // 60_000
+        if summary.failures and minutes >= LONG_TASK_MIN and not self._time_noted:
+            self._time_noted = True
+            note += "\n\n" + LONG_TASK_NOTE.format(minutes=minutes)
         owners = self._later_owners(summary.failures)
         if owners:
             note += "\n\n" + LATER_TASK_NOTE.format(
@@ -741,9 +796,40 @@ class ACI:
                 from loompa import suite_cache
 
                 suite_cache.remember(self.root, command, text)
+                _green_ms[key] = res.duration_ms
             if res.duration_ms >= SLOW_SUITE_MS:
                 note += "\n\n" + SLOW_SUITE_NOTE.format(s=res.duration_ms // 1000)
         return text + note
+
+    async def _isolate(self, command: str) -> str:
+        """After a hang, each test file alone (no model call, only the machine's time): the
+        Worker hears which file does not end instead of running the whole suite again."""
+        from loompa.onboarding.greenfield import hardened, node_test_files, with_selector
+
+        files = node_test_files(command, self.root)
+        if not files:
+            return ""
+        hung = []
+        for f in files:
+            res = await run_command(
+                hardened(with_selector(command, f, self.root), self.root),
+                self.root,
+                timeout=ISOLATE_S,
+                idle_timeout=ISOLATE_S,
+            )
+            if res.timed_out:
+                hung.append(f)
+        if not hung:
+            return (
+                "\n\n[isolated] Each test file was then run alone and every one ends: the hang "
+                "comes from files running together (two tests sharing a port, a file, a browser "
+                "or a global). Look for what the tests you wrote share with the others."
+            )
+        many = len(hung) > 1
+        return "\n\n" + ISOLATED_NOTE.format(
+            hung=", ".join(hung[:5]), verb="hang" if many else "hangs", s=ISOLATE_S,
+            pron="they" if many else "it",
+        )
 
     async def tool_run_lint(self) -> str:
         parts = []

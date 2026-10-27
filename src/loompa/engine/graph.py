@@ -1484,8 +1484,10 @@ def _later_task_stop(ctx: EngineContext, state: StoryState, res: AgentResult) ->
         f"Task T{task.number} stopped over failing tests that later tasks of this plan write or "
         "fix: "
         + ", ".join(f"{f} (T{n})" for f, n in hit.items())
-        + f". They are not T{task.number}'s: finish it without them; it is done when its own "
-        "work is in and nothing else fails."
+        + f". A failure that comes from the new behaviour those tasks plan is theirs: leave it. "
+        f"One T{task.number}'s change broke by mistake (a rule duplicated, an element lost, a "
+        "message now empty) is T{task.number}'s: fix it now, the later task will not (SP-031: "
+        "SF-038's task 1 closed with such regressions left to the task that adapts the file)."
     )
     ctx.emit("story.later_task_stop", story_id=state.story_id, task=task.number, files=sorted(hit))
     return True

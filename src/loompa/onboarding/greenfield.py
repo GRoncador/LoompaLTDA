@@ -286,6 +286,71 @@ def with_selector(command: str, selector: str, root: Path) -> str:
         return f"{command} {selector}"
 
 
+# Node's own runner, made to end (SP-031: suites sat silent until the factory's 900 s limit):
+# a test that hangs fails alone with its name, and the runner exits when the tests are done
+# instead of waiting for a server or a browser a test left open
+NODE_TEST_FLAGS = ("--test-timeout=120000", "--test-force-exit")
+_node_flags_ok: dict[str, bool] = {}
+
+
+def _node_supports(flags: tuple[str, ...]) -> bool:
+    import subprocess
+
+    key = ",".join(flags)
+    if key not in _node_flags_ok:
+        try:
+            out = subprocess.run(
+                ["node", "--help"], capture_output=True, text=True, timeout=10
+            ).stdout
+            _node_flags_ok[key] = all(f.split("=")[0] in out for f in flags)
+        except (OSError, subprocess.SubprocessError):
+            _node_flags_ok[key] = False
+    return _node_flags_ok[key]
+
+
+def hardened(command: str, root: Path) -> str:
+    """The test command with node's per-test timeout and force exit when it is node's runner
+    (directly, or an npm `test` script that is one plain runner call) and the node here knows
+    the flags. Any other command is returned as it is: the factory's own limits still apply."""
+    if any(op in command for op in _SHELL_OPS):
+        return command
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return command
+    if argv[:2] in (["npm", "test"], ["npm", "t"]) or argv[:3] == ["npm", "run", "test"]:
+        script = _npm_test_script(root)
+        if not script or any(op in script for op in _SHELL_OPS):
+            return command
+        try:
+            argv = shlex.split(script)
+        except ValueError:
+            return command
+    if not (argv[:1] == ["node"] and "--test" in argv) or not _node_supports(NODE_TEST_FLAGS):
+        return command
+    missing = [f for f in NODE_TEST_FLAGS if not any(a.split("=")[0] == f.split("=")[0] for a in argv)]
+    i = argv.index("--test") + 1
+    return shlex.join([*argv[:i], *missing, *argv[i:]])
+
+
+def node_test_files(command: str, root: Path) -> list[str]:
+    """The test files node's runner would take from the folders `command` names (`*.test.js`
+    and the like), for running them one at a time after a hang. Empty for another runner."""
+    try:
+        argv = shlex.split(hardened(command, root))
+    except ValueError:
+        return []
+    if not (argv[:1] == ["node"] and "--test" in argv):
+        return []
+    files: list[str] = []
+    for a in argv:
+        d = Path(root) / a
+        if not a.startswith("-") and d.is_dir():
+            for pat in ("*.test.js", "*.test.mjs", "*.test.cjs", "*.spec.js", "test-*.js"):
+                files += sorted(str(f.relative_to(root)) for f in d.rglob(pat) if "node_modules" not in f.parts)
+    return list(dict.fromkeys(files))
+
+
 def _npm_test_script(root: Path) -> str:
     import json
 
