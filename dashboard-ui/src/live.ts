@@ -3,26 +3,37 @@
  * running. The same line on the kanban card and in the backstage's live block. */
 import type { StoryActivity } from "./types";
 
+// Plain words, no file names and no search terms: the founder reads what kind of work it is,
+// not a log (Founder, 27/10). What a file is, from its name: code, tests, the page, the look...
+function what(path?: string | null): string {
+  const p = (path ?? "").toLowerCase();
+  if (!p) return "o código";
+  if (/(^|\/)tests?\/|\.test\.|\.spec\.|_test\.|test_/.test(p)) return "os testes";
+  if (/\.(css|scss|sass|less)$/.test(p)) return "o visual";
+  if (/\.(html?|jsx|tsx|vue|svelte)$/.test(p)) return "a página";
+  if (/\.(md|mdx|txt|rst)$/.test(p)) return "o texto";
+  if (/\.(svg|png|jpe?g|gif|webp)$/.test(p)) return "a arte";
+  if (/\.(json|ya?ml|toml|ini|env)$|package\.json/.test(p)) return "a configuração";
+  return "o código";
+}
+
 // a tool executing now
-const RUNNING: Record<string, string> = {
-  read_file: "lendo", list_dir: "olhando a pasta", search: "buscando", find_symbol: "procurando",
-  write_file: "salvando", edit_file: "aplicando a edição em", apply_patch: "aplicando a edição em", delete_file: "apagando",
-  run_tests: "rodando os testes", run_lint: "conferindo o estilo", fix_lint: "arrumando o estilo",
-  run_command: "rodando um comando", screenshot: "fotografando a tela", web_search: "pesquisando na web",
+const RUNNING: Record<string, (path?: string | null) => string> = {
+  read_file: (f) => `lendo ${what(f)}`, list_dir: () => "olhando o projeto", search: () => "procurando no código",
+  find_symbol: () => "procurando no código", write_file: (f) => `salvando ${what(f)}`, edit_file: (f) => `salvando ${what(f)}`,
+  apply_patch: (f) => `salvando ${what(f)}`, delete_file: (f) => `apagando ${what(f)}`, run_tests: () => "rodando os testes",
+  run_lint: () => "conferindo o código", fix_lint: () => "arrumando o código", run_command: () => "rodando um comando",
+  screenshot: () => "olhando a tela", web_search: () => "pesquisando na web", fetch_url: () => "lendo uma página da web",
 };
 // a tool call the model is still writing: what it is about to do
-const ABOUT_TO: Record<string, string> = {
-  read_file: "vai ler", list_dir: "vai olhar a pasta", search: "vai buscar", find_symbol: "vai procurar",
-  delete_file: "vai apagar", run_tests: "vai rodar os testes", run_lint: "vai conferir o estilo",
-  fix_lint: "vai arrumar o estilo", run_command: "vai rodar um comando", done: "fechando a tarefa", blocked: "pedindo ajuda",
+const ABOUT_TO: Record<string, (path?: string | null) => string> = {
+  read_file: (f) => `vai ler ${what(f)}`, list_dir: () => "vai olhar o projeto", search: () => "vai procurar no código",
+  find_symbol: () => "vai procurar no código", delete_file: (f) => `vai apagar ${what(f)}`, run_tests: () => "vai rodar os testes",
+  run_lint: () => "vai conferir o código", fix_lint: () => "vai arrumar o código", run_command: () => "vai rodar um comando",
+  done: () => "fechando a tarefa", blocked: () => "pedindo ajuda",
 };
 // writing a file is writing: code, a doc, a test
 export const WRITES = new Set(["write_file", "edit_file", "apply_patch"]);
-
-const file = (path?: string | null, query?: string | null) => {
-  const name = path ? path.split("/").pop() : query ?? "";
-  return name ? ` ${name}` : "";
-};
 
 export function elapsed(iso: string | null | undefined, now: number): string {
   if (!iso) return "";
@@ -36,15 +47,15 @@ export function nowState(a: StoryActivity | null | undefined, now: number): NowS
   if (!a) return null;
   if (a.tool_running) {
     const t = a.tool_running;
-    return { kind: "tool", text: `${RUNNING[t.tool] ?? `usando ${t.tool}`}${file(t.path, t.query)} · ${elapsed(t.since, now)}` };
+    return { kind: "tool", text: `${RUNNING[t.tool]?.(t.path) ?? "trabalhando"} · ${elapsed(t.since, now)}` };
   }
   if (!a.live) return null;
   const n = `${(a.thinking ?? 0).toLocaleString("pt-BR")} tokens`;
   if (a.live_mode === "thinking") return { kind: "thinking", text: `pensando · ${n}` };
   if (a.live_mode === "answering") return { kind: "answering", text: `respondendo · ${n}` };
   if (a.live_mode === "tool" && a.live_tool) {
-    if (WRITES.has(a.live_tool)) return { kind: "writing", text: `escrevendo${file(a.live_path)} · ${n}` };
-    return { kind: "about", text: `${ABOUT_TO[a.live_tool] ?? `vai usar ${a.live_tool}`}${file(a.live_path)} · ${n}` };
+    if (WRITES.has(a.live_tool)) return { kind: "writing", text: `escrevendo ${what(a.live_path)} · ${n}` };
+    return { kind: "about", text: `${ABOUT_TO[a.live_tool]?.(a.live_path) ?? "decidindo o próximo passo"} · ${n}` };
   }
   return { kind: "waiting", text: `esperando o modelo · ${elapsed(a.call_since, now)}` };
 }
