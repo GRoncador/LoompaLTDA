@@ -564,3 +564,18 @@ async def test_a_malformed_argument_is_the_calls_error_not_the_steps(aci: ACI):
     """S-112 (SP-024): `lines: "360,390"` raised out of read_file and ended the dev step."""
     res = await aci.call("read_file", {"path": "src/calc.py", "lines": "360,390"})
     assert not res.ok and "invalid arguments for read_file" in res.output
+
+
+async def test_a_long_file_written_whole_for_a_small_change_gets_a_note(tmp_path: Path):
+    """Finding 160 (SP-030): sprite grids rewritten whole, ~60k output tokens a call."""
+    from loompa.aci import ACI
+
+    body = "\n".join(f"linha {i}" for i in range(300)) + "\n"
+    (tmp_path / "grade.js").write_text(body)
+    aci = ACI(tmp_path)
+    await aci.call("read_file", {"path": "grade.js"})
+    res = await aci.call("write_file", {"path": "grade.js", "content": body.replace("linha 7\n", "linha sete\n")})
+    assert res.ok and "[rewrite]" in res.output and "change 1 of them" in res.output
+    new = "\n".join(f"outra {i}" for i in range(300)) + "\n"
+    res = await aci.call("write_file", {"path": "grade.js", "content": new})
+    assert "[rewrite]" not in res.output  # a real rewrite is not nagged

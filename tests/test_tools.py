@@ -353,3 +353,19 @@ async def test_an_answer_runs_each_distinct_tool_call_once_and_at_most_the_cap( 
     (ev,) = ctx.store.story_events("S-1", ("tool.trimmed",))
     assert ev["payload"]["asked"] == 34 and ev["payload"]["ran"] == MAX_CALLS_PER_ANSWER
     await ctx.aclose()
+
+
+async def test_a_call_past_three_times_the_compaction_budget_cuts_the_history_hard(factory: Factory):
+    """Fase 21.1: SF-036 grew from 126k to 640k tokens a call while the compaction let it."""
+    from loompa.llm import LLMResponse
+
+    big = LLMResponse(content="", tool_calls=[ToolCall("c1", "list_dir", {"path": "app"})],
+                      model="m", provider="mock", input_tokens=500_000, output_tokens=10)
+    script, seen = scripted_loop([big, "pronto"])
+    ctx = make_ctx(factory, script)
+    agent = Prober(ctx)
+    messages = [Message("system", "s"), Message("user", "u")]
+    await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
+    capped = [e for e in ctx.store.events_since(0, limit=1000) if e["type"] == "llm.context_capped"]
+    assert capped and capped[0]["payload"]["tokens"] == 500_000
+    await ctx.aclose()

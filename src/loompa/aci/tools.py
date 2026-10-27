@@ -87,6 +87,26 @@ REGRESSION_NOTE = (
     "If the later task plans that change, leave them; if not, your change broke them: fix it now."
 )
 
+REWRITE_MIN_LINES = 150  # a whole-file rewrite this long that changes little gets a note
+REWRITE_NOTE = (
+    "\n[rewrite] You wrote all {lines} lines of {path} again to change {changed} of them. For a "
+    "change this small use edit_file or apply_patch: every line written is paid as output, and a "
+    "long file written whole is cut at the output limit (finding 160: sprite grids of ~60k tokens "
+    "rewritten whole, three calls cut)."
+)
+
+
+def _rewrite_note(path: str, old: list[str], new: list[str]) -> str:
+    """A note when a long existing file was written whole to change a small part of it."""
+    if len(old) < REWRITE_MIN_LINES or not new:
+        return ""
+    import difflib
+
+    same = sum(b.size for b in difflib.SequenceMatcher(None, old, new, autojunk=False).get_matching_blocks())
+    changed = max(len(old), len(new)) - same
+    return REWRITE_NOTE.format(lines=len(new), path=path, changed=changed) if changed * 4 < len(old) else ""
+
+
 SHRINK_MIN_LINES = 100  # a whole-file rewrite of a file this long may not drop below a fifth
 HEAD_LINES = 80  # what a large file read without a range shows after its outline
 OUTLINE_SYMBOLS = 120
@@ -665,10 +685,12 @@ class ACI:
     def tool_write_file(self, path: str, content: str) -> str:
         p = self._resolve(path, for_write=True)
         self._check_read(p, path)
+        old_lines: list[str] = []
         if p.is_file():
             # contas S-041: `write_file tests/test_cli.py ""` wiped 1448 lines, and the Worker,
             # with no way to get them back, asked the founder to restore the file
-            before = len(p.read_text(encoding="utf-8", errors="replace").splitlines())
+            old_lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+            before = len(old_lines)
             after = len(content.splitlines())
             if before and (
                 not content.strip() or (before >= SHRINK_MIN_LINES and after * 5 < before)
@@ -681,9 +703,8 @@ class ACI:
         existed = p.exists()
         p.write_text(content, encoding="utf-8")
         self._wrote(p)
-        return (
-            f"{'overwritten' if existed else 'created'}: {path} ({len(content.splitlines())} lines)"
-        )
+        done = f"{'overwritten' if existed else 'created'}: {path} ({len(content.splitlines())} lines)"
+        return done + _rewrite_note(path, old_lines, content.splitlines())
 
     def tool_delete_file(self, path: str) -> str:
         p = self._resolve(path, for_write=True)

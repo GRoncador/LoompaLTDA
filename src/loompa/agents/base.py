@@ -490,6 +490,26 @@ class LoompaAgent:
                 resp = routed.response
                 if (aci := getattr(toolbox, "aci", None)) is not None:
                     aci.work_ms += int(resp.duration_ms or 0)  # the task's own working time
+                # past three times the compaction budget the compaction is not holding (SF-036:
+                # 126k -> 640k tokens a call): cut hard now, whatever let it grow (Fase 21.1)
+                cap = 3 * self.ctx.config.schedule.context_compact_tokens
+                if cap and resp.input_tokens > cap:
+                    pruned = prune_tool_history(
+                        messages,
+                        keep_last=2,
+                        keep_files_chars=int(cap * chars_per_token) // 8,
+                        budget_chars=int(cap * chars_per_token) // 3,
+                    )
+                    if pruned:
+                        add_progress_note(messages, toolbox)
+                    self.ctx.emit(
+                        "llm.context_capped",
+                        story_id=story_id,
+                        agent=self.name,
+                        tokens=resp.input_tokens,
+                        cap=cap,
+                        pruned=pruned,
+                    )
                 if resp.input_tokens > 1000 and sent:
                     chars_per_token = sent / resp.input_tokens  # measured, model by model
                 last_text = resp.text or last_text
