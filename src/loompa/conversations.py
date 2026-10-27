@@ -1036,6 +1036,11 @@ def _update(
     report.changes.append(f"ajustei “{item.title}”")
 
 
+# the reason carries the founder's product decisions into the fresh copy: 400 characters cut
+# SF-038B's five decisions after the third (SP-032, finding 182)
+RESTART_REASON_CHARS = 2000
+
+
 def _restart(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
     item = draft.find(_ref(raw))
     if item is None or item.story_id not in draft.members:
@@ -1043,7 +1048,7 @@ def _restart(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
         return
     flag = _bool(raw.get("restart"))
     item.restart = flag is not False
-    item.restart_reason = (_text(raw, "reason", 400) or "").strip() if item.restart else ""
+    item.restart_reason = (_text(raw, "reason", RESTART_REASON_CHARS) or "").strip() if item.restart else ""
     report.changes.append(
         f"“{item.title}” recomeça do zero ao aplicar"
         if item.restart

@@ -517,3 +517,13 @@ async def test_the_founders_own_picks_survive_the_product_owners_proposal(factor
     assert [i.story_id for i in conv.draft.in_sprint()] == [a]
     assert "Sprint com 1 cards" in conv.turns[-1].text
     await ctx.aclose()
+
+
+def test_a_restart_reason_keeps_every_product_decision():
+    """SP-032 (finding 182): 400 characters cut SF-038B's five decisions after the third."""
+    from loompa.conversations import Draft, DraftItem, OpsReport, _restart
+
+    draft = Draft(items=[DraftItem(key="SF-1", story_id="SF-1", title="t", in_sprint=True)], members=["SF-1"])
+    reason = "; ".join(f"({i}) decisão de produto número {i} " + "x" * 120 for i in range(1, 6))
+    _restart(draft, {"ref": "SF-1", "reason": reason}, OpsReport())
+    assert draft.items[0].restart_reason.endswith("x" * 120) and "(5)" in draft.items[0].restart_reason
