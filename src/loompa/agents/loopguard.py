@@ -147,6 +147,9 @@ class LoopGuard:
         # re-reads of a lookup whose result was pruned, with nothing changed (per call key)
         self._rereads: Counter[str] = Counter()
         self._reads: dict[str, list[_Read]] = {}  # read_file results, by file
+        # reads the history compaction took away, granted again once each (see `_lost_read`)
+        self._regranted: set[tuple[str, int]] = set()  # (file, content hash)
+        self._free = False  # the call `before` let through is one of those: not a lookup
         # files whose whole text the prompt carries: path -> (content hash, where it is)
         self._preloaded: dict[str, tuple[int, str]] = {}
         self._pointed: Counter[str] = Counter()
@@ -251,8 +254,14 @@ class LoopGuard:
             return None
         if name == "read_file" and (hit := self._from_context(args)) is not None:
             return hit
+        # the factory took the text away (history compaction) and the file did not change:
+        # reading it again is not exploring. SF-038 (SP-031): the compaction removed four files'
+        # text, then the closed lookups refused to read them again, and the Worker asked the
+        # founder a technical question
+        self._free = name == "read_file" and self._lost_read(args)
         if (
             name in LOOKUP_TOOLS
+            and not self._free
             and self.write_budget
             and self.since_write >= 2 * self.write_budget
         ):
@@ -287,6 +296,24 @@ class LoopGuard:
         if self._rereads[key] >= REREAD_LIMIT:
             self._count_repeat(name, args)
         return None
+
+    def _lost_read(self, args: dict[str, Any]) -> bool:
+        """A read of a file read before, unchanged since, whose result the compaction pruned from
+        the history (it is no longer whole there): granted once per file content, so reading the
+        same pruned text again and again is still the loop of contas S-045."""
+        if self.aci is None:
+            return False
+        fp = self.aci.fingerprint(str(args.get("path") or ""))
+        if fp is None:
+            return False
+        rel, sha = fp
+        if (rel, sha) in self._regranted:
+            return False
+        reads = [r for r in self._reads.get(rel, []) if r.sha == sha]
+        if reads and not any(intact(r.message, r.output) for r in reads):
+            self._regranted.add((rel, sha))
+            return True
+        return False
 
     def _count_repeat(self, name: str, args: dict[str, Any]) -> None:
         self.repeats += 1
@@ -337,9 +364,12 @@ class LoopGuard:
             if name == "read_file":
                 self._record_read(args, result.output, message)
         notes: list[str] = []
+        free, self._free = self._free, False  # a read the compaction made necessary
         if name in LOOKUP_TOOLS and self._rereads.get(call_key(name, args), 0) >= REREAD_LIMIT:
             notes.append(REREAD_NOTE.format(n=self._rereads[call_key(name, args)] + 1))
-        if name in LOOKUP_TOOLS:
+        if name in LOOKUP_TOOLS and free:
+            pass  # not a lookup of the budget: the factory took the text away
+        elif name in LOOKUP_TOOLS:
             path = str(args.get("path") or "")
             if path and path not in self.read_paths:
                 self.read_paths.append(path)

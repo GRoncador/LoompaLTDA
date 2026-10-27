@@ -195,3 +195,25 @@ def test_three_ignored_explore_nudges_end_the_task_as_a_loop():
     assert guard.summary().startswith("6 lookups in a row without writing")
     guard.after("write_file", {"path": "a.py"}, ToolResult(True, "ok"), None)
     assert not guard.stuck  # writing resets the count
+
+
+async def test_a_read_the_compaction_took_away_is_granted_even_with_lookups_closed(tmp_path: Path):
+    """SF-038 (SP-031): the compaction removed four files' text, then the closed lookups refused
+    to read them again and the Worker asked the founder. Such a read is granted once and does not
+    count against the budget; a new file stays closed."""
+    aci = ACI(_repo(tmp_path))
+    guard = LoopGuard(aci, write_budget=2)
+    args = {"path": "app/calc.py"}
+    first = await aci.call("read_file", args)
+    msg = Message("tool", first.output, tool_call_id="1", name="read_file")
+    guard.after("read_file", args, first, msg)
+    for i in range(4):  # lookups past twice the budget: closed
+        (tmp_path / "app" / f"m{i}.py").write_text("x = 1\n")
+        guard.after("read_file", {"path": f"app/m{i}.py"}, ToolResult(True, "x"), None)
+    closed = guard.before("read_file", {"path": "app/m0.py"})
+    assert closed is not None and "Lookups are closed" in closed.output
+    msg.content = "[pruned] earlier read_file result ..."  # the factory compacted the history
+    before = guard.since_write
+    assert guard.before("read_file", args) is None  # granted
+    guard.after("read_file", args, await aci.call("read_file", args), None)
+    assert guard.since_write == before  # not a lookup of the budget
