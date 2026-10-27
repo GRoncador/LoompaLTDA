@@ -530,6 +530,10 @@ def repetition(text: str) -> str:
     return ""
 
 
+LIVE_TAIL = 1200  # characters of the stream the backstage shows live, like an agent CLI
+_PATH_ARG = re.compile(r'"path"\s*:\s*"([^"]+)"')
+
+
 class _StreamedAnswer:
     """An OpenAI-shaped answer assembled from its server-sent chunks: content, reasoning and
     tool-call deltas (merged by index), the finish reason, and the usage of the last chunk."""
@@ -550,6 +554,9 @@ class _StreamedAnswer:
         self._checked = 0
         # the calls whose deltas are over (a later index started), as (name, arguments)
         self._finished: list[tuple[str, str]] = []
+        # what the last token was: reasoning ("thinking"), the answer ("answering") or the
+        # arguments of a tool call ("tool"), for the panel's live line (Founder, 27/10)
+        self.mode = ""
 
     @property
     def tokens(self) -> int:
@@ -597,14 +604,15 @@ class _StreamedAnswer:
             if delta.get("content"):
                 self.content.append(delta["content"])
                 self.chars += len(delta["content"])
-                got = True
+                got, self.mode = True, "answering"
             thought = delta.get("reasoning") or delta.get("reasoning_content")
             if isinstance(thought, str) and thought:
                 self.reasoning.append(thought)
                 self.chars += len(thought)
-                got = True
+                got, self.mode = True, "thinking"
             for tc in delta.get("tool_calls") or []:
-                got = self._merge_call(tc) or got
+                if self._merge_call(tc):
+                    got, self.mode = True, "tool"
             if choice.get("finish_reason"):
                 self.finish = choice["finish_reason"]
         return got
@@ -632,6 +640,20 @@ class _StreamedAnswer:
         if isinstance(tc.get("extra_content"), dict):  # Gemini's thought signature
             cur["extra_content"] = tc["extra_content"]
         return bool(name or fn.get("arguments"))
+
+    def now(self) -> dict[str, Any]:
+        """What the model is writing right now, for the panel only: the kind of token, the tool
+        and the file it is preparing, and the last characters of that stream."""
+        out: dict[str, Any] = {"mode": self.mode}
+        if self.mode == "tool" and self.calls:
+            fn = self.calls[max(self.calls)]["function"]
+            out["tool"] = fn["name"]
+            if m := _PATH_ARG.search(fn["arguments"]):
+                out["path"] = m.group(1)[:200]
+            out["tail"] = fn["arguments"][-LIVE_TAIL:]
+        elif self.mode in ("thinking", "answering"):
+            out["tail"] = _tail(self.reasoning if self.mode == "thinking" else self.content, LIVE_TAIL)
+        return out
 
     def as_response(self) -> dict[str, Any]:
         """The same shape a non-streamed call returns, so one parser reads both."""
@@ -833,7 +855,7 @@ class OpenAICompatibleProvider(LLMProvider):
                     if answer.feed(line):
                         last_token = now
                         if on_progress is not None:
-                            on_progress(answer.tokens)
+                            on_progress(answer.tokens, answer.now)
                         if why := answer.looping():
                             raise self._loop(model, answer, payload, start, why)
                         if why := answer.storm():

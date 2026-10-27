@@ -4,10 +4,11 @@
  * server resolves from the trace file only when asked. */
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { PhoenixStatus, TraceDetail, TraceRun, TraceSpan } from "../types";
+import type { PhoenixStatus, StoryActivity, StoryCard, TraceDetail, TraceRun, TraceSpan } from "../types";
 import { loompaName } from "../names";
+import { elapsed, nowState } from "../live";
 
-export default function AgentTrace({ slug, id, live = false }: { slug: string; id: string; live?: boolean }) {
+export default function AgentTrace({ slug, id, live = false, activity = null, story = null }: { slug: string; id: string; live?: boolean; activity?: StoryActivity | null; story?: StoryCard | null }) {
   const [data, setData] = useState<TraceRun | null>(null);
   const [error, setError] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -43,11 +44,16 @@ export default function AgentTrace({ slug, id, live = false }: { slug: string; i
     return () => { alive = false; clearInterval(timer); };
   }, [slug, id, live]);
 
-  // the newest step is at the end: open at the end, and stay there while the reader is there
+  // the newest step is at the end: open at the end, and stay there while the reader is there;
+  // the live block below the last step grows too, every ~2 s while the model writes
   useEffect(() => {
     const el = scroller();
     if (data && el && stick.current) el.scrollTop = el.scrollHeight;
   }, [data]);
+  useEffect(() => {
+    const el = scroller();
+    if (el && atBottom()) el.scrollTop = el.scrollHeight;
+  }, [activity?.live_tail, activity?.tool_running, activity?.live]);
   const t = data?.totals;
   const [phoenix, setPhoenix] = useState<PhoenixStatus | null>(null);
   useEffect(() => { api.phoenix(slug).then(setPhoenix).catch(() => {}); }, [slug]);
@@ -58,13 +64,12 @@ export default function AgentTrace({ slug, id, live = false }: { slug: string; i
       {data && data.spans.length === 0 && <p className="text-slate-400">Nenhum passo registrado ainda.</p>}
       {data && t && data.spans.length > 0 && (<>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
-        {live && <span className="flex items-center gap-1 text-emerald-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />ao vivo</span>}
         <span>
           {t.calls} consultas ao modelo{t.cuts > 0 ? ` (${t.cuts} cortadas)` : ""} · {t.tools} usos de ferramenta ·
           US$ {t.cost_usd.toFixed(4)} · modelo {dur(t.model_ms)} · ferramentas {dur(t.tool_ms)}
           {data.truncated ? " · mostrando o trecho mais recente" : ""}
         </span>
-        <span className="ml-auto">do começo (topo) ao mais recente (fim)</span>
+        <span className="ml-auto">do começo (topo) ao agora (fim)</span>
         {phoenix?.up && <a className="text-brand hover:underline" href={phoenix.url} target="_blank" rel="noreferrer" title={`No Phoenix, abra Sessões e filtre por ${id}`}>ver no Phoenix ↗</a>}
       </div>
       <ol className="space-y-0.5">
@@ -75,6 +80,7 @@ export default function AgentTrace({ slug, id, live = false }: { slug: string; i
         ))}
       </ol>
       </>)}
+      {live && <LiveBlock activity={activity} story={story} />}
     </div>
   );
 }
@@ -190,4 +196,56 @@ function dur(ms: unknown): string {
   if (s < 60) return `${s.toFixed(1)}s`;
   const m = Math.floor(s / 60);
   return m < 60 ? `${m}m${String(Math.floor(s % 60)).padStart(2, "0")}s` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`;
+}
+
+const PHASE_NAME: Record<string, string> = {
+  intake: "Triagem", spec: "Especificação", spec_review: "Revisão de requisitos", compliance_review: "Revisão de dados pessoais",
+  design: "Design", design_review: "Revisão de design", plan: "Planejamento", plan_review: "Revisão do plano",
+  preflight: "Pré-voo", dev: "Desenvolvimento", test: "Testes", review: "Revisão final", write: "Redação",
+  docs_review: "Revisão do documento", research: "Pesquisa", report: "Relatório", research_review: "Revisão da pesquisa",
+};
+
+/** The present, below the last finished step, the way an agent CLI shows its run (Founder,
+ * 27/10): where the story is (phase › task), who is on it and on which model, what the model is
+ * doing right now, and the text it is writing as it arrives (thinking, answer or a tool's
+ * arguments). Nothing here is stored: it comes from the panel's live channel. */
+function LiveBlock({ activity, story }: { activity: StoryActivity | null; story: StoryCard | null }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const a = activity;
+  const where = [
+    story?.phase ? PHASE_NAME[story.phase] ?? story.phase : "",
+    a?.task ? `Tar. ${a.task}${story?.tasks_total ? `/${story.tasks_total}` : ""}${a.task_text ? `: ${a.task_text}` : ""}` : "",
+  ].filter(Boolean).join(" › ");
+  const st = nowState(a, now);
+  const who = a?.model_agent ? loompaName(a.model_agent) : a?.last_agent ? loompaName(a.last_agent) : "";
+  const model = a?.live && a.model ? String(a.model).split("/").pop() : "";
+  const tail = a?.live ? a.live_tail ?? "" : "";
+  const tone = a?.live_mode === "thinking" ? "italic text-slate-400" : a?.live_mode === "tool" ? "font-mono text-emerald-300" : "text-slate-200";
+  return (
+    <div className="mt-2 space-y-1 rounded-md border border-emerald-800/50 bg-emerald-950/20 p-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+        <span className="flex items-center gap-1 font-semibold text-emerald-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />agora</span>
+        {where && <span className="min-w-0 break-words text-slate-300">{where}</span>}
+      </div>
+      {st ? (
+        <div className="flex flex-wrap items-center gap-x-2 text-[11px]">
+          <span className="text-slate-500">{clockNow(now)}</span>
+          <span className={`rounded px-1 text-[9px] uppercase ${st.kind === "tool" ? KIND.tool : KIND.llm}`}>{st.kind === "tool" ? "ferramenta" : "modelo"}</span>
+          {who && <span className="text-slate-400">{who}{model ? ` · ${model}` : ""}</span>}
+          <span className="text-slate-100">{st.text}</span>
+          {a?.live && a.call_since && <span className="text-slate-500">· {elapsed(a.call_since, now)}</span>}
+        </div>
+      ) : (
+        <div className="text-[11px] text-slate-500">entre um passo e outro: o próximo aparece aqui assim que começar</div>
+      )}
+      {tail && (
+        <pre className={`scroll-thin max-h-60 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-snug ${tone}`}>{tail.trimStart()}<span className="animate-pulse text-emerald-400">▍</span></pre>
+      )}
+    </div>
+  );
+}
+
+function clockNow(ms: number): string {
+  return new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }

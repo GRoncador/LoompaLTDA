@@ -411,9 +411,19 @@ def _with_live(activity: dict[str, Any] | None, ctx: Any, story_id: str) -> dict
     """The card's activity with the model call in flight (`EngineContext.live_calls`, never
     stored): a reloaded panel shows the counter of the call still writing, not the last one."""
     call = getattr(ctx, "live_calls", {}).get(story_id)
+    tool = getattr(ctx, "live_tools", {}).get(story_id)
+    if tool and not call:
+        out = dict(activity or {"last_event": "tool.live", "last_agent": tool["agent"], "stalled": False})
+        out["tool_running"] = tool
+        return out
     if not call:
         return activity
     out = dict(activity or {"last_event": "llm.live", "last_agent": call["agent"], "stalled": False})
+    out.update(
+        live_mode=call.get("mode", ""),
+        live_tool=call.get("tool", ""),
+        live_path=call.get("path", ""),
+    )
     out.update(
         live=True,
         thinking=call["tokens"],

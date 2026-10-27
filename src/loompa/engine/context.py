@@ -54,6 +54,7 @@ class EngineContext:
     # The model call in flight per story, for the panel only (never stored): agent, model, tier,
     # effort, tokens so far and when it began. A reloaded panel reads it with the overview.
     live_calls: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
+    live_tools: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)  # the same, tools
 
     @property
     def mcp(self) -> McpHub:
@@ -284,8 +285,24 @@ class EngineContext:
                 "effort": payload.get("effort", ""),
                 "tokens": int(payload.get("tokens") or 0),
                 "since": since,
+                "mode": payload.get("mode", ""),
+                "tool": payload.get("tool", ""),
+                "path": payload.get("path", ""),
             }
         self.broadcast("llm.live", story_id=story_id, agent=agent, phase=phase, **payload)
+
+    def tool_live(
+        self, phase: str, *, story_id: str | None, agent: str, tool: str, **facts: Any
+    ) -> None:
+        """A tool running for a story (`start` / `end`), for the panel only: "rodando os testes
+        há 40 s" instead of silence between two model calls. Never stored."""
+        if not story_id:
+            return
+        if phase == "start":
+            self.live_tools[story_id] = {"agent": agent, "tool": tool, "since": now_iso(), **facts}
+        elif (self.live_tools.get(story_id) or {}).get("tool") == tool:
+            self.live_tools.pop(story_id, None)
+        self.broadcast("tool.live", story_id=story_id, agent=agent, phase=phase, tool=tool, **facts)
 
     def broadcast(
         self, type_: str, *, story_id: str | None = None, agent: str = "", **payload: Any

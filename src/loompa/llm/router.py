@@ -668,11 +668,13 @@ class ModelRouter:
         last = [started]
         shown = [started]
 
-        def report(tokens: int) -> None:
+        def report(tokens: int, state: Callable[[], dict[str, Any]] | None = None) -> None:
             now = loop.time()
             if now - shown[0] >= LIVE_EVERY_S:
                 shown[0] = now
-                self._live("tokens", story_id, agent, tokens=tokens, **(live or {}))
+                # what it is writing (thinking, the answer, a tool's arguments) and its tail
+                extra = state() if state is not None else {}
+                self._live("tokens", story_id, agent, tokens=tokens, **(live or {}), **extra)
             if now - last[0] >= PROGRESS_EVERY_S:
                 last[0] = now
                 self._event(

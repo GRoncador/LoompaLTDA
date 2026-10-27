@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Drawer, Row } from "./AgentDrawer";
 import LoompaFigure, { ROLE_NAME } from "./LoompaFigure";
@@ -7,12 +7,12 @@ import AgentTrace from "./AgentTrace";
 import { Icon } from "./Icon";
 import { openPreview, previewError } from "./TestMenu";
 import { released } from "./Kanban";
-import type { StoryCard } from "../types";
+import type { StoryActivity, StoryCard } from "../types";
 
 type Tab = "details" | "spec" | "plan" | "tasks" | "research" | "diff" | "log" | "agent";
 type Diff = { source: "branch" | "merged" | "none"; ref: string; stat: string; diff: string };
 
-export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDesign, onOpenStory, stories }: { slug: string; id: string; onClose: () => void; onOpenSprint: (id: string) => void; onOpenDesign: (id: string) => void; onOpenStory?: (id: string) => void; stories?: Map<string, StoryCard> }) {
+export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDesign, onOpenStory, stories, live }: { slug: string; id: string; onClose: () => void; onOpenSprint: (id: string) => void; onOpenDesign: (id: string) => void; onOpenStory?: (id: string) => void; stories?: Map<string, StoryCard>; live?: StoryActivity | null }) {
   const [data, setData] = useState<any>(null);
   // the card's details first, then the order Spec Kit writes them in: what, how, the steps (plan 11.2)
   const [tab, setTab] = useState<Tab>("details");
@@ -137,7 +137,8 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
         ) : tab === "log" ? (
           <History history={data.history ?? []} commits={data.commits ?? []} />
         ) : tab === "agent" ? (
-          <AgentTrace slug={slug} id={id} live={["SPEC", "PLAN", "DEV", "TEST", "REVIEW"].includes(s.stage)} />
+          <AgentTrace slug={slug} id={id} live={["SPEC", "PLAN", "DEV", "TEST", "REVIEW"].includes(s.stage)}
+            activity={live ?? stories?.get(id)?.activity ?? null} story={stories?.get(id) ?? null} />
         ) : (
           <Markdown text={data.docs?.[tab] ?? ""} />
         )}
@@ -207,15 +208,27 @@ function ago(iso: string): string {
 
 type Step = { id: number; at: string; node: string; stage: string; role: string; summary: string };
 
-/** What happened at each step, said by who did it (11.3), newest first; then the saved versions,
- * also newest first: the founder opens this tab to see what just happened (11.4). */
+/** What happened at each step, said by who did it (11.3), oldest first and the newest at the
+ * end, like the backstage (Founder, 27/10): the tab opens scrolled to the end, at what just
+ * happened. The saved versions come first, in the order they were saved. */
 function History({ history, commits }: { history: Step[]; commits: string[] }) {
-  const steps = [...history].reverse();
-  const saved = [...commits].reverse();
+  const steps = history;
+  const saved = commits;
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = end.current?.closest(".scroll-always") as HTMLElement | null;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [history.length]);
   const day = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
   const time = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   return (
     <div className="space-y-3 text-xs">
+      {saved.length > 0 && (
+        <div>
+          <div className="mb-1 text-slate-500">Versões salvas (na ordem em que foram salvas)</div>
+          <ul className="space-y-0.5 text-slate-300">{saved.map((c, i) => <li key={i}><Icon name="check" className="mr-1 inline h-3 w-3 align-[-1px]" />{c}</li>)}</ul>
+        </div>
+      )}
       {steps.length === 0 ? <p className="text-slate-400">Nada aconteceu ainda.</p> : (
         <ol className="space-y-1.5">
           {steps.map((h, i) => (
@@ -232,12 +245,7 @@ function History({ history, commits }: { history: Step[]; commits: string[] }) {
           ))}
         </ol>
       )}
-      {saved.length > 0 && (
-        <div>
-          <div className="mb-1 text-slate-500">Versões salvas (mais recente primeiro)</div>
-          <ul className="space-y-0.5 text-slate-300">{saved.map((c, i) => <li key={i}><Icon name="check" className="mr-1 inline h-3 w-3 align-[-1px]" />{c}</li>)}</ul>
-        </div>
-      )}
+      <div ref={end} />
     </div>
   );
 }

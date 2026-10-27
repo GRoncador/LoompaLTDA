@@ -3,6 +3,7 @@ import LoompaFigure from "./LoompaFigure";
 import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryResult, SprintSummary, StoryActivity, StoryCard } from "../types";
 import { Icon, type IconName } from "./Icon";
 import { loompaName } from "../names";
+import { nowState } from "../live";
 
 const TONE_BAR: Record<string, string> = {
   BACKLOG: "bg-slate-600", SPEC: "bg-violet-500", DEV: "bg-emerald-500", TEST: "bg-sky-500", AWAITING_FOUNDER: "bg-amber-500", DONE: "bg-slate-500",
@@ -437,13 +438,18 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
         <LifeBar s={s} running={running} />
         {/* what the Loompa says it is doing, right above its figure and aligned with it; it
             may take two lines and nothing below moves because of that */}
-        {activity && running && !parked && (
-          <div className="mt-1 break-words text-right text-[10px] text-slate-400" title={doing(activity).title}>
-            {doing(activity).text}
-            {/* the token counter never shares a line: it is the part that keeps moving */}
-            {doing(activity).thinking && <div className="text-slate-500">{doing(activity).thinking}</div>}
-          </div>
-        )}
+        {activity && running && !parked && (() => {
+          const d = doing(activity, s.tasks_total);
+          const st = nowState(activity, now ?? Date.now());
+          return (
+            <div className="mt-1 break-words text-right text-[10px] text-slate-400" title={d.title}>
+              {/* above: where it is (the task and its model calls); below: what is happening
+                  this second (thinking, answering, writing a file, a tool running) */}
+              {d.text}
+              {st && <div className={st.kind === "writing" ? "text-emerald-300/90" : st.kind === "tool" ? "text-amber-200/80" : "text-slate-500"}>{st.text}</div>}
+            </div>
+          );
+        })()}
         {/* the stage/phase tag in the bottom-left corner, the Loompa in the bottom-right one */}
         {(AT_WORK.has(s.stage) || agent || stalled) && (
           <div className="mt-1.5 flex items-end gap-1 text-[10px]">
@@ -469,27 +475,31 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
 function Avatar({ agent, tier, model, effort }: { agent: Agent; tier?: string; model?: string | null; effort?: string | null }) {
   const short = shortModel(model ?? "");
   const said = effort ? EFFORT_SHORT[effort] ?? effort : "";
+  const badge = tier ? TIER_BADGE[tier] : null;
   return (
-    // two lines of text with the figure standing beside them, as tall as both; the name in the
-    // colour of the tier it runs on, as on the models screen (Founder, 27/10)
+    // two lines of text with the figure standing beside them, as tall as both: the Loompa and
+    // the tier tag of the models screen, then the model in grey and its effort (Founder, 27/10)
     <span className="flex min-w-0 shrink-0 items-end gap-1.5 text-[10px] text-slate-300"
       title={`${loompaName(agent.name)} está com este card${tier ? ` · ${TIER_NAME[tier] ?? tier}` : ""}${model ? ` · ${model}` : ""}${said ? ` · esforço ${said}` : ""}${agent.detail ? ` · ${agent.detail}` : ""}`}>
-      <span className="flex min-w-0 flex-col items-end">
-        <span className={`whitespace-nowrap ${tier ? TIER_COLOR[tier] ?? "" : ""}`}>{loompaName(agent.name)}</span>
-        {short && (
-          <span className="break-all text-right text-slate-500">
-            {tier && <span className={TIER_COLOR[tier] ?? ""}>{TIER_WORD[tier] ?? tier}</span>}{tier ? " · " : ""}{short}{said ? ` (${said})` : ""}
-          </span>
-        )}
+      <span className="flex min-w-0 flex-col items-end gap-0.5">
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          {loompaName(agent.name)}
+          {badge && <span className={`rounded border px-1 text-[9px] font-semibold leading-tight ${badge.cls}`}>{badge.label}</span>}
+        </span>
+        {short && <span className="break-all text-right text-slate-500">{short}{said ? ` · ${said}` : ""}</span>}
       </span>
       <LoompaFigure role={agent.role} lg={!!short} />
     </span>
   );
 }
 
-const TIER_WORD: Record<string, string> = { tier1: "tier 1", tier2: "tier 2", tier3: "tier 3", vision: "visão" };
-// the colours of the models screen: amber tier 1, blue tier 2, green tier 3
-const TIER_COLOR: Record<string, string> = { tier1: "text-amber-300", tier2: "text-sky-300", tier3: "text-emerald-300" };
+// the tier tags of the models screen, the same words and colours (SettingsModal's TIERS_CONFIG)
+const TIER_BADGE: Record<string, { label: string; cls: string }> = {
+  tier1: { label: "Tier 1", cls: "text-amber-300 border-amber-800/60 bg-amber-950/40" },
+  tier2: { label: "Tier 2", cls: "text-cyan-300 border-cyan-800/60 bg-cyan-950/40" },
+  tier3: { label: "Tier 3", cls: "text-emerald-300 border-emerald-800/60 bg-emerald-950/40" },
+  vision: { label: "Leitura", cls: "text-emerald-300 border-emerald-800/60 bg-emerald-950/40" },
+};
 const EFFORT_SHORT: Record<string, string> = { none: "sem raciocínio", minimal: "mínimo", low: "baixo", medium: "médio", high: "alto", xhigh: "muito alto", max: "máximo" };
 const TIER_NAME: Record<string, string> = {
   tier1: "Tier 1 (os mais fortes)", tier2: "Tier 2 (custo-benefício)", tier3: "Tier 3 (gratuitos)",
@@ -507,12 +517,6 @@ function shortModel(model: string): string {
 // stages in which a story is being worked on: only those show a live line
 const AT_WORK = new Set(["SPEC", "PLAN", "DEV", "TEST", "REVIEW"]);
 
-// What each tool means for someone who never opened a terminal.
-const DOING: Record<string, string> = {
-  read_file: "lendo", list_dir: "olhando pastas", search: "buscando", find_symbol: "procurando",
-  write_file: "escrevendo", edit_file: "editando", apply_patch: "editando", delete_file: "apagando",
-  run_tests: "rodando os testes", run_lint: "conferindo o estilo", fix_lint: "arrumando o estilo",
-};
 const HAPPENING: Record<string, string> = {
   "llm.call": "pensando", "tool.call": "trabalhando", "agent.state": "trabalhando", "story.stage": "mudou de etapa",
   "inspector.tests": "testou", "inspector.verdict": "revisou", "worktree.commit": "salvou uma versão",
@@ -623,28 +627,21 @@ function Stage({ stage, phase, since: at, now, parked = false, ready = false }: 
 /** What the Loompa is doing right now, in its own words whenever it said them ("alinhando
  * critérios ao pedido de ajustes", "abrindo o produto no navegador"). The generic word for the
  * event type is only the last resort. No clocks here — the stage tag carries the time. */
-function doing(a: StoryActivity): { text: string; thinking: string; title: string } {
-  const target = a.last_target ? ` ${a.last_target.split("/").pop()}` : "";
-  // a streamed call still writing: how much it has written so far (ADR-0016). It goes on a
-  // line of its own, because it is the one number that changes every second.
-  // the call in flight climbs every ~2 s, to the token (Founder, 27/10)
-  const thinking = a.thinking != null && (a.live || a.thinking > 0) ? `${a.live ? "escrevendo" : "pensando"} · ${a.thinking.toLocaleString("pt-BR")} tokens` : "";
+function doing(a: StoryActivity, total = 0): { text: string; title: string } {
   const rounds = a.rounds ?? 0;
   const roundsTip = `(${rounds}) ${rounds === 1 ? "chamada" : "chamadas"} ao modelo`;
   if (a.task) {
-    // "Tar. 3 (12)": the task and the model calls made in it so far, then the tool in progress
-    const tool = a.last_tool ? `${DOING[a.last_tool] ?? a.last_tool}${target}` : "";
+    // "Tar. 3/9 (12)": the task, of how many, and the model calls made in it so far
     return {
-      text: `Tar. ${a.task} (${rounds})${tool ? ` · ${tool}` : ""}`,
-      thinking,
-      title: `${a.task_text ? `Tarefa ${a.task}: ${a.task_text}\n` : ""}${roundsTip} nesta tarefa`,
+      text: `Tar. ${a.task}${total ? `/${total}` : ""} (${rounds})`,
+      title: `${a.task_text ? `Tarefa ${a.task}${total ? ` de ${total}` : ""}: ${a.task_text}\n` : ""}${roundsTip} nesta tarefa`,
     };
   }
   // the Worker's own detail is "T3: texto da tarefa", already said by the branch above
   const said = a.detail && !/^T\d+:/.test(a.detail) ? a.detail : "";
-  const base = said || (thinking ? "" : HAPPENING[a.last_event] || "trabalhando");
-  const text = base && rounds > 0 ? `${base} (${rounds})` : base;
-  return { text, thinking, title: [text, thinking, rounds > 0 ? `${roundsTip} nesta etapa` : ""].filter(Boolean).join(" · ") };
+  const base = said || HAPPENING[a.last_event] || "trabalhando";
+  const text = rounds > 0 ? `${base} (${rounds})` : base;
+  return { text, title: [text, rounds > 0 ? `${roundsTip} nesta etapa` : ""].filter(Boolean).join(" · ") };
 }
 
 /** The story's whole life as steps (Founder, 27/10): one per phase of its route, and the
@@ -669,6 +666,16 @@ export function lifeSteps(s: Pick<StoryCard, "route" | "phase" | "stage" | "task
   return { steps, done: Math.min(done, steps.length) };
 }
 
+// each phase in the colour of its tag (PHASE_TAG): solid when delivered, lighter while being done
+const PHASE_BAR: Record<string, [string, string]> = {
+  intake: ["bg-slate-500", "bg-slate-300"], spec: ["bg-violet-500", "bg-violet-300"], spec_review: ["bg-purple-500", "bg-purple-300"],
+  compliance_review: ["bg-fuchsia-500", "bg-fuchsia-300"], design: ["bg-pink-500", "bg-pink-300"], design_review: ["bg-rose-500", "bg-rose-300"],
+  plan: ["bg-indigo-500", "bg-indigo-300"], plan_review: ["bg-blue-500", "bg-blue-300"], preflight: ["bg-amber-500", "bg-amber-300"],
+  dev: ["bg-emerald-500", "bg-emerald-300"], test: ["bg-sky-500", "bg-sky-300"], review: ["bg-teal-500", "bg-teal-300"],
+  write: ["bg-cyan-500", "bg-cyan-300"], docs_review: ["bg-teal-500", "bg-teal-300"], research: ["bg-amber-500", "bg-amber-300"],
+  report: ["bg-teal-500", "bg-teal-300"], research_review: ["bg-orange-500", "bg-orange-300"], resolve: ["bg-emerald-500", "bg-emerald-300"],
+};
+
 const STAGE_PHASE: Record<string, string> = { SPEC: "spec", PLAN: "plan", DEV: "dev", TEST: "test", REVIEW: "review" };
 
 function stepName(x: { phase: string; task?: number }, total: number): string {
@@ -689,11 +696,16 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
     : `Passo ${current} de ${total}${now ? `: ${stepName(now, s.tasks_total)}` : ""}${running ? " (em andamento)" : " (parado)"}\n${done} ${done === 1 ? "passo concluído" : "passos concluídos"}`;
   return (
     <div className="mt-1.5 flex items-center gap-1.5" title={tip}>
-      <div className="flex h-1.5 flex-1 gap-px overflow-hidden rounded-full bg-slate-900">
-        {steps.map((x, i) => (
-          <div key={`${x.phase}-${x.task ?? 0}`}
-            className={`h-full flex-1 ${i < done ? "bg-emerald-500" : i === done && running ? "life-live" : i === done ? "bg-slate-600" : "bg-slate-800"}`} />
-        ))}
+      {/* one bar: the steps are there, with no line between them; each delivered step in its
+          phase's colour, the one being done lighter and flowing while someone works on it */}
+      <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+        {steps.map((x, i) => {
+          const c = PHASE_BAR[x.phase] ?? PHASE_BAR.intake;
+          return (
+            <div key={`${x.phase}-${x.task ?? 0}`}
+              className={`h-full flex-1 ${i < done ? c[0] : i === done ? `${c[1]} ${running ? "life-live" : "opacity-60"}` : ""}`} />
+          );
+        })}
       </div>
       <span className="text-[10px] tabular-nums text-slate-400">{current}/{total}</span>
     </div>

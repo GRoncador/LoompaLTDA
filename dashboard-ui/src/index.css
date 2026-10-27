@@ -31,15 +31,15 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
   50% { box-shadow: 0 0 10px 2px rgba(245, 158, 11, 0.35); }
 }
 @media (prefers-reduced-motion: reduce) { .running-glow { animation: none; } }
-/* the step of a story's life being done right now (kanban card): an amber band that flows
-   toward the next point while someone works on it; still when the card pauses */
+/* the step of a story's life being done right now (kanban card): its phase's lighter colour
+   with a bright band flowing toward the next point while someone works on it; still when paused */
 .life-live {
-  background: linear-gradient(90deg, rgba(245, 158, 11, 0.25), rgba(251, 191, 36, 0.95), rgba(245, 158, 11, 0.25));
+  background-image: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.55) 50%, transparent 100%);
   background-size: 200% 100%;
   animation: life-live 1.6s linear infinite;
 }
 @keyframes life-live { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-@media (prefers-reduced-motion: reduce) { .life-live { animation: none; background: rgb(245 158 11 / 0.7); } }
+@media (prefers-reduced-motion: reduce) { .life-live { animation: none; background-image: none; } }
 /* The three blocks of the panel (Escritório, Caixa de Entrada, Kanban), side by side from lg up:
    one can take the screen while the others fold to their title bar. The grid's tracks (set by
    usePanels) slide to the new split, the folded block's content fades out, a strip fades in. */

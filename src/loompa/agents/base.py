@@ -540,10 +540,18 @@ class LoompaAgent:
                             call.name, last_text, dict(call.arguments), calls, raised=raised
                         )
                     args = call.arguments if isinstance(call.arguments, dict) else {}
+                    live = getattr(self.ctx, "tool_live", None)
+                    facts = _call_facts(args)
                     with tracer.span("tool", call.name, agent=self.name, args=args) as tool_span:
-                        result = guard.before(call.name, args) or await toolbox.call(
-                            call.name, args
-                        )
+                        if live is not None:
+                            live("start", story_id=story_id, agent=self.name, tool=call.name, **facts)
+                        try:
+                            result = guard.before(call.name, args) or await toolbox.call(
+                                call.name, args
+                            )
+                        finally:
+                            if live is not None:
+                                live("end", story_id=story_id, agent=self.name, tool=call.name)
                         calls += 1
                         msg = Message(
                             "tool",

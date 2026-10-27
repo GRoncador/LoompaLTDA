@@ -80,7 +80,7 @@ export default function App() {
 
   const onEvent = useCallback((e: LoompaEvent) => {
     // the call in flight speaks every 2 s: it moves the card, never the event ticker
-    if (e.type !== "llm.live") setEvents((prev) => [...prev.slice(-199), e]);
+    if (e.type !== "llm.live" && e.type !== "tool.live") setEvents((prev) => [...prev.slice(-199), e]);
     const sid = e.story_id;
     if (sid && e.type !== "scheduler.dispatch") {
       setLive((prev) => ({ ...prev, [sid]: advance(prev[sid] ?? snapshot(overviewRef.current, sid), e) }));
@@ -208,7 +208,7 @@ export default function App() {
       {settingsOpen && slug && <SettingsModal slug={slug} initialTab={settingsOpen} onClose={() => { setSettingsOpen(false); refresh(); }} />}
       {newFactoryOpen && <NewFactoryModal onClose={async (created) => { setNewFactoryOpen(false); await loadFactories(); if (created) setSlug(created); }} />}
       {agentName && slug && <AgentDrawer slug={slug} name={agentName} onClose={() => setAgentName(null)} onOpenStory={setStoryId} />}
-      {storyId && slug && <StoryDrawer slug={slug} id={storyId} stories={storiesById} onOpenStory={setStoryId} onClose={() => setStoryId(null)} onOpenSprint={(id) => { setStoryId(null); setSprintsAt(id); }} onOpenDesign={(id) => { setStoryId(null); setDesign({ story: id }); }} />}
+      {storyId && slug && <StoryDrawer slug={slug} id={storyId} stories={storiesById} live={live[storyId] ?? null} onOpenStory={setStoryId} onClose={() => setStoryId(null)} onOpenSprint={(id) => { setStoryId(null); setSprintsAt(id); }} onOpenDesign={(id) => { setStoryId(null); setDesign({ story: id }); }} />}
     </div>
   );
 }
@@ -238,15 +238,25 @@ function advance(base: StoryActivity | undefined, e: LoompaEvent): StoryActivity
   } else if (e.type === "llm.live") {
     // the call in flight (never stored): who, on which model, tier and effort, and its tokens
     if (p.phase === "end") {
-      Object.assign(next, { live: false, thinking: null, call_since: null });
+      Object.assign(next, { live: false, thinking: null, call_since: null, live_mode: null, live_tool: null, live_path: null, live_tail: null });
     } else {
       const fresh = p.phase === "start" || !next.live;
       Object.assign(next, {
         live: true, thinking: Number(p.tokens ?? 0), call_since: fresh ? next.last_at : next.call_since,
         model: String(p.model ?? "").replace(/^openrouter\//, ""), model_agent: e.agent ?? "",
         tier: p.tier ? String(p.tier) : next.tier, effort: String(p.effort ?? ""),
+        live_mode: p.mode ? String(p.mode) : fresh ? null : next.live_mode,
+        live_tool: p.tool ? String(p.tool) : null, live_path: p.path ? String(p.path) : null,
+        live_tail: p.tail != null ? String(p.tail) : fresh ? null : next.live_tail,
+        tool_running: null,
       });
     }
+    return next;
+  } else if (e.type === "tool.live") {
+    // a tool executing between two model calls (never stored): "rodando os testes · 40 s"
+    next.tool_running = p.phase === "start"
+      ? { tool: String(p.tool ?? ""), path: p.path ? String(p.path) : undefined, query: p.query ? String(p.query) : undefined, since: next.last_at }
+      : null;
     return next;
   } else if (e.type === "agent.state") {
     // the Loompa's own words for what it is doing; it goes quiet when the agent stops

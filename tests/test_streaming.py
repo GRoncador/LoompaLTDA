@@ -77,7 +77,7 @@ async def test_a_streamed_answer_is_assembled_from_its_chunks(provider):
     route = respx.post(URL).mock(return_value=httpx.Response(200, headers=SSE, content=ANSWER))
     seen: list[int] = []
     r = await provider.complete(
-        "z-ai/glm-5.3-flash", [Message("user", "u")], on_progress=seen.append
+        "z-ai/glm-5.3-flash", [Message("user", "u")], on_progress=lambda n, now=None: seen.append(n)
     )
     body = json.loads(route.calls[0].request.content)
     assert body["stream"] is True and body["stream_options"] == {"include_usage": True}
@@ -446,5 +446,33 @@ async def test_the_live_call_is_kept_for_the_panel_and_never_stored(factory):  #
     assert "S-1" not in ctx.live_calls
     assert [e["payload"]["phase"] for e in heard] == ["start", "tokens", "end"]
     assert all(e["id"] is None and e["type"] == "llm.live" for e in heard)  # no store row
+    assert len(ctx.store.events_between(ctx.slug, "2000-01-01", "2999-01-01")) == before
+    await ctx.aclose()
+
+
+def test_the_live_line_says_what_the_model_is_writing_now():
+    """Founder, 27/10: "pensando" while it reasons, "respondendo" for the answer, and the tool
+    and file while it writes a tool call; the backstage shows the tail of that stream."""
+    a = _StreamedAnswer()
+    a.feed("data: " + json.dumps(delta(reasoning="Let me check the album module first.")))
+    assert a.now()["mode"] == "thinking" and "album module" in a.now()["tail"]
+    a.feed("data: " + json.dumps(delta(tool_calls=[{"index": 0, "function": {"name": "edit_file", "arguments": '{"path": "src/escolha_ovo.js", "old'}}])))
+    now = a.now()
+    assert (now["mode"], now["tool"], now["path"]) == ("tool", "edit_file", "src/escolha_ovo.js")
+    a.feed("data: " + json.dumps(delta(content="Pronto.")))
+    assert a.now()["mode"] == "answering"
+
+
+async def test_a_running_tool_is_told_live_and_never_stored(factory):  # noqa: F811
+    from test_engine import make_ctx
+
+    ctx = make_ctx(factory, dry_run=True)
+    before = len(ctx.store.events_between(ctx.slug, "2000-01-01", "2999-01-01"))
+    heard: list[dict] = []
+    ctx.listeners.append(heard.append)
+    ctx.tool_live("start", story_id="S-1", agent="Worker Loompa", tool="run_tests")
+    assert ctx.live_tools["S-1"]["tool"] == "run_tests"
+    ctx.tool_live("end", story_id="S-1", agent="Worker Loompa", tool="run_tests")
+    assert "S-1" not in ctx.live_tools and [e["type"] for e in heard] == ["tool.live", "tool.live"]
     assert len(ctx.store.events_between(ctx.slug, "2000-01-01", "2999-01-01")) == before
     await ctx.aclose()

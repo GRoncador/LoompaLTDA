@@ -72,6 +72,11 @@ export interface StoryActivity {
   call_since?: string | null; // when that call began
   effort?: string | null; // the reasoning effort of the last or current call ("" = default)
   rounds?: number | null; // model calls in the task in progress, or in the step running now
+  live_mode?: string | null; // what the call in flight writes now: "thinking" | "answering" | "tool"
+  live_tool?: string | null; // the tool whose arguments it is writing
+  live_path?: string | null; // and the file that tool will touch
+  live_tail?: string | null; // the last characters of that stream (backstage only)
+  tool_running?: { tool: string; path?: string; query?: string; since: string } | null; // a tool executing now
   stage?: string | null; // the stage the clock below counts in
   stage_since?: string | null; // when the story entered that stage (a retry in it keeps the clock)
   task_since?: string | null; // when the task in progress began
