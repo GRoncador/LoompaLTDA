@@ -69,6 +69,22 @@ class Triage:
     network: bool = False  # the connection itself failed (no answer at all)
 
 
+# A provider that refuses for money: no credit (402, "conta sem saldo") or a key past its own
+# spending limit (OpenRouter's 403 "Key limit exceeded"). Waiting does not fix it, nor does a
+# stronger model on the same account (SP-031, 27/10: told as "limite de uso por alguns minutos"
+# and as "instável", tried three times on the same empty key).
+_BILLING = ("sem saldo", "402", "key limit exceeded", "insufficient credit", "insufficient_quota",
+            "payment required", "out of credits")
+_NEUTRAL = ("cooldown",)  # a rest the router took after one of those: says nothing new
+
+
+def _billing(text: str) -> bool:
+    """Every model of the tier was refused for money (a rest after such a refusal counts as one)."""
+    parts = [p for p in text.split("falharam:", 1)[-1].split(";") if p.strip()]
+    told = [p for p in parts if not any(n in p for n in _NEUTRAL)]
+    return bool(told) and all(any(b in p for b in _BILLING) for p in told)
+
+
 def triage(exc: BaseException) -> Triage:
     text = str(exc).lower()
     if isinstance(exc, StoryStalled):
@@ -86,6 +102,14 @@ def triage(exc: BaseException) -> Triage:
             return Triage(
                 False,
                 "a resposta da IA passou do tamanho máximo configurado, mesmo depois de eu ampliá-lo",
+            )
+        if _billing(text):
+            return Triage(
+                False,
+                "a conta do serviço de IA ficou sem crédito, ou a chave de acesso chegou ao limite "
+                "de gasto dela; isso não volta sozinho: é preciso recarregar a conta ou aumentar o "
+                "limite da chave",
+                setup=True,
             )
         if not exc.retryable:
             return Triage(False, "o serviço de IA devolveu uma resposta inesperada")

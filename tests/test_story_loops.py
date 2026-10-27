@@ -102,3 +102,27 @@ def test_the_founders_pause_is_a_pause_in_the_trace_not_an_error(tmp_path: Path)
     old = {"status": "error", "error": "EnginePaused: worker None"}
     assert trace_view._paused(old)["status"] == "paused"
     assert not trace_view._failed(trace_view._paused(old), {"outcome": "paused"})
+
+
+def test_a_tier_refused_for_money_is_told_as_such_and_not_retried():
+    """SP-031 (27/10): "conta sem saldo" was told as "limite de uso por alguns minutos", and a key
+    past its own limit as "instável"; both were tried three times on the same empty account."""
+    from loompa.agents.ops import triage
+    from loompa.llm import LLMError
+
+    no_credit = LLMError(
+        "todos os modelos do tier falharam: xiaomi/mimo-v2.6-pro: conta sem saldo; "
+        "openrouter/meta/muse-spark-1.3: conta sem saldo; cooldown de 1376s excede o limite de espera",
+        retryable=True,
+    )
+    key_limit = LLMError(
+        'todos os modelos do tier falharam: openrouter/a/b: {"error":{"message":"Key limit exceeded '
+        '(total limit).","code":403}}; openrouter/c/d: {"error":{"message":"Key limit exceeded"}}',
+        retryable=True,
+    )
+    for exc in (no_credit, key_limit):
+        t = triage(exc)
+        assert t.setup and not t.transient and "crédito" in t.cause
+    # a tier where one model only rested is still the old instability
+    mixed = LLMError("todos os modelos do tier falharam: a/b: conta sem saldo; c/d: erro 500", retryable=True)
+    assert not triage(mixed).setup
