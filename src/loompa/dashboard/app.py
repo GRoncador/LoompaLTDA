@@ -407,6 +407,10 @@ async def _expire_previews(hub: Hub) -> None:
                 Previews(rt.ctx).expire()
 
 
+from loompa.story_loops import story_loops  # noqa: E402 - beside the card helpers that use it
+from loompa.trace import busy_ms, trace_dir  # noqa: E402
+
+
 def _with_live(activity: dict[str, Any] | None, ctx: Any, story_id: str) -> dict[str, Any] | None:
     """The card's activity with the model call in flight (`EngineContext.live_calls`, never
     stored): a reloaded panel shows the counter of the call still writing, not the last one."""
@@ -609,6 +613,17 @@ def create_app(
             card["archived"] = (
                 column == Stage.DONE.value and kept is not None and s["id"] not in kept
             )
+            if s["stage"] not in ("BACKLOG", "CANCELLED") and not card.get("archived"):
+                # the loops it went through and the time a model or a tool really ran (27/10)
+                card["loops"] = story_loops(ctx.store, s["id"])
+                card["busy_ms"] = busy_ms(trace_dir(ctx.factory.root) / f"{s['id']}.jsonl")
+                # it once passed its cost limit: the card stays red after the founder gives more
+                card["cost_capped"] = bool(
+                    ctx.store._q(  # noqa: SLF001
+                        "SELECT 1 FROM events WHERE story_id = ? AND type = 'story.cost_cap' LIMIT 1",
+                        (s["id"],),
+                    )
+                )
             columns[column].append(card)
         backend_services = {"ops", "finance", "kaizen"}
         agents = {
@@ -723,6 +738,8 @@ def create_app(
             "docs": docs,
             "checkpoints": ctx.store.checkpoints(story_id),
             "history": story_history(ctx.store, story_id),  # one sentence per step (11.3)
+            "loops": story_loops(ctx.store, story_id, timeline=True),  # every way it went back
+            "busy_ms": busy_ms(trace_dir(ctx.factory.root) / f"{story_id}.jsonl"),
             "activity": ctx.store.story_activity(story_id),  # the live line of the card (11.2)
             "usage": ctx.store.usage_totals(slug, story_id=story_id),
             "commits": ctx.worktrees.log(ctx.worktrees.get(story_id))

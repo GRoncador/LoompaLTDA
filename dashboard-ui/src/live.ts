@@ -1,7 +1,7 @@
 /** What a story is doing at this moment, in the founder's words (Founder, 27/10): the model call
  * in flight says whether it is thinking, answering or writing a file, and a tool says it is
  * running. The same line on the kanban card and in the backstage's live block. */
-import type { StoryActivity } from "./types";
+import type { StoryActivity, StoryLoops } from "./types";
 
 // Plain words, no file names and no search terms: the founder reads what kind of work it is,
 // not a log (Founder, 27/10). What a file is, from its name: code, tests, the page, the look...
@@ -58,4 +58,35 @@ export function nowState(a: StoryActivity | null | undefined, now: number): NowS
     return { kind: "about", text: `${ABOUT_TO[a.live_tool]?.(a.live_path) ?? "decidindo o próximo passo"} · ${n}` };
   }
   return { kind: "waiting", text: `esperando o modelo · ${elapsed(a.call_since, now)}` };
+}
+
+/** The rework of a story in one line per kind, for a tooltip: what counts, then what does not. */
+export function loopsTip(l: StoryLoops | null | undefined, open = true): string {
+  if (!l || l.kinds.length === 0) return "Nenhuma volta até agora";
+  const rework = l.kinds.filter((k) => k.rework);
+  const other = l.kinds.filter((k) => !k.rework);
+  return [
+    rework.length ? `${l.rework} ${l.rework === 1 ? "retrabalho" : "retrabalhos"}${open ? " até agora" : ""}:` : "Nenhum retrabalho",
+    ...rework.map((k) => `• ${k.count}× ${k.label}`),
+    other.length ? "Outras voltas (não contam como retrabalho):" : "",
+    ...other.map((k) => `• ${k.count}× ${k.label}`),
+    "Os detalhes da história mostram cada uma, na ordem em que aconteceram.",
+  ].filter(Boolean).join("\n");
+}
+
+/** The time a model or a tool really ran, with the call or tool running now added while it runs. */
+export function busyNow(busyMs: number | null | undefined, a: StoryActivity | null | undefined, now: number, running: boolean): number {
+  let ms = busyMs ?? 0;
+  if (running && a) {
+    const since = a.tool_running?.since ?? (a.live ? a.call_since : null);
+    if (since) ms += Math.max(0, now - Date.parse(since));
+  }
+  return ms;
+}
+
+export function hm(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
 }

@@ -7,7 +7,8 @@ import AgentTrace from "./AgentTrace";
 import { Icon } from "./Icon";
 import { openPreview, previewError } from "./TestMenu";
 import { released } from "./Kanban";
-import type { StoryActivity, StoryCard } from "../types";
+import type { StoryActivity, StoryCard, StoryLoops } from "../types";
+import { busyNow, hm } from "../live";
 
 type Tab = "details" | "spec" | "plan" | "tasks" | "research" | "diff" | "log" | "agent";
 type Diff = { source: "branch" | "merged" | "none"; ref: string; stat: string; diff: string };
@@ -99,7 +100,8 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
                 {cap > 0 ? ` · para e pergunta acima de US$ ${cap.toFixed(2)}${overCap ? " (atingido)" : ""}` : ""}
               </span>
             } />
-            <Row k="Tentativas" v={`${s.attempts.tier2 + s.attempts.tier1 + 1}ª · tier 2: ${s.attempts.tier2} · tier 1: ${s.attempts.tier1} · agora no ${s.current_tier === "tier1" ? "tier 1 (modelos mais fortes)" : s.current_tier === "tier3" ? "tier 3 (gratuitos)" : "tier 2"}`} />
+            {data.busy_ms > 0 && <Row k="Tempo rodando" v={<span title="Modelo e ferramentas trabalhando nesta história, desde o começo, sem pausas, esperas, perguntas a você ou o computador dormindo">{hm(busyNow(data.busy_ms, act, Date.now(), !!act?.live || !!act?.tool_running))} de modelo e ferramentas</span>} />}
+            <Row k="Retrabalho" v={<Loops loops={data.loops} tier={s.current_tier} />} />
             {act?.model && <Row k="Modelo atual" v={<code className="text-xs">{act.model}</code>} />}
             {(s.depends_on ?? []).length > 0 && <Row k={blockers.length ? "Bloqueada por" : "Depende de"} v={<span className="flex flex-wrap items-center gap-1.5">{(s.depends_on ?? []).map((d: string) => {
               const held = blockers.includes(d);
@@ -207,6 +209,44 @@ function ago(iso: string): string {
 }
 
 type Step = { id: number; at: string; node: string; stage: string; role: string; summary: string };
+
+/** Every way the story went back (Founder, 27/10): the rework total, one chip per kind, and the
+ * loops one by one in the order they happened, so its evolution reads at a glance. */
+function Loops({ loops, tier }: { loops?: StoryLoops | null; tier: string }) {
+  if (!loops || loops.kinds.length === 0) return <span className="text-slate-400">nenhuma volta até agora</span>;
+  const time = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return (
+    <span className="block space-y-1.5">
+      <span className="flex flex-wrap items-center gap-1">
+        <span className={`chip ${loops.rework >= 6 ? "bg-red-900/60 text-red-200" : loops.rework >= 3 ? "bg-amber-900/60 text-amber-200" : "bg-slate-800 text-slate-200"}`}>
+          ↻ {loops.rework} {loops.rework === 1 ? "retrabalho" : "retrabalhos"}
+        </span>
+        {tier === "tier1" && <span className="text-xs text-red-300">agora nos modelos mais fortes (tier 1)</span>}
+      </span>
+      <span className="flex flex-wrap gap-1">
+        {loops.kinds.map((k) => (
+          <span key={k.key} className={`chip text-[11px] ${k.rework ? "bg-slate-800 text-slate-200" : "border border-line bg-transparent font-normal text-slate-400"}`}
+            title={k.rework ? "Conta como retrabalho" : "Não conta como retrabalho: não foi trabalho refeito"}>
+            {k.count}× {k.label}
+          </span>
+        ))}
+      </span>
+      {(loops.events ?? []).length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-xs text-slate-400">ver cada volta, na ordem ({loops.events!.length})</summary>
+          <ol className="mt-1 space-y-0.5 text-xs">
+            {loops.events!.map((e, i) => (
+              <li key={i} className="flex gap-2">
+                <span className="w-24 shrink-0 tabular-nums text-slate-500">{time(e.at)}</span>
+                <span className={loops.kinds.find((k) => k.key === e.kind)?.rework ? "text-slate-200" : "text-slate-400"}>{e.text}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </span>
+  );
+}
 
 /** What happened at each step, said by who did it (11.3), oldest first and the newest at the
  * end, like the backstage (Founder, 27/10): the tab opens scrolled to the end, at what just

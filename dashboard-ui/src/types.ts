@@ -13,6 +13,10 @@ export interface Agent {
 }
 
 export interface StoryCard {
+  /** every way it went back (rework and the loops that are not), and the time a model or a tool ran */
+  loops?: StoryLoops | null;
+  busy_ms?: number | null;
+  cost_capped?: boolean; // it passed its cost limit once (stays true after more budget)
   /** finance/story_cap.py: what stories like it cost, and where it pauses for the founder */
   cost_typical?: number; cost_limit?: number; cost_basis?: { stories: number; basis: string };
   id: string;
@@ -52,6 +56,12 @@ export interface StoryCard {
 }
 
 /** What a story at work is doing now (server snapshot, then advanced by live events). */
+export interface StoryLoops {
+  rework: number;
+  kinds: { key: string; label: string; count: number; rework: boolean }[];
+  events?: { at: string; kind: string; text: string }[];
+}
+
 export interface StoryActivity {
   last_event: string;
   last_agent: string;

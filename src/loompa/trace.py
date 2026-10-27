@@ -370,3 +370,41 @@ def read_trace(path: Path) -> Trace:
 
 def trace_dir(factory_root: Path) -> Path:
     return Path(factory_root) / ".loompa" / "traces"
+
+
+# The time a story really ran (Founder, 27/10): its model calls and its tools executing, read
+# incrementally from the trace file (a 5 MB file is read once, then only what was appended).
+_BUSY_KINDS = ("llm", "tool")
+_busy: dict[Path, tuple[int, int, float]] = {}  # path -> (offset read, ms so far, file size seen)
+
+
+def busy_ms(path: Path) -> int:
+    """Milliseconds of model calls and tool runs in a story's trace: no pause, wait, question or
+    sleep in it, only a model or a terminal at work. 0 without a file."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return 0
+    offset, total, seen = _busy.get(path, (0, 0, 0))
+    if size < seen:  # pruned and written again: start over
+        offset, total = 0, 0
+    if size == offset:
+        return total
+    with path.open("rb") as fh:
+        fh.seek(offset)
+        chunk = fh.read(size - offset)
+    end = chunk.rfind(b"\n") + 1  # a line still being written waits for the next read
+    for line in chunk[:end].splitlines():
+        if b'"t":"span"' not in line or not any(f'"kind":"{k}"'.encode() in line for k in _BUSY_KINDS):
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        # a model call counts its attempts' own time, not the wait between a provider that
+        # failed and the next one
+        tries = rec.get("attempts") or (rec.get("attrs") or {}).get("attempts") or []
+        timed = [int(t.get("ms") or 0) for t in tries if isinstance(t, dict) and t.get("ms")]
+        total += sum(timed) if timed else int(rec.get("ms") or 0)
+    _busy[path] = (offset + end, total, size)
+    return total

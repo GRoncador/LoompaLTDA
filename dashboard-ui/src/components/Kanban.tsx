@@ -3,7 +3,7 @@ import LoompaFigure from "./LoompaFigure";
 import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryResult, SprintSummary, StoryActivity, StoryCard } from "../types";
 import { Icon, type IconName } from "./Icon";
 import { loompaName } from "../names";
-import { nowState } from "../live";
+import { busyNow, hm, loopsTip, nowState } from "../live";
 
 const TONE_BAR: Record<string, string> = {
   BACKLOG: "bg-slate-600", SPEC: "bg-violet-500", DEV: "bg-emerald-500", TEST: "bg-sky-500", AWAITING_FOUNDER: "bg-amber-500", DONE: "bg-slate-500",
@@ -320,7 +320,16 @@ function costTip(s: StoryCard, over: boolean, limit: number): string {
   const spent = `US$ ${s.cost_usd.toFixed(2)} gastos`;
   if (!limit) return `${spent} nesta história`;
   const typical = s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 ? `; histórias parecidas custam em geral US$ ${s.cost_typical.toFixed(2)}` : "";
-  return over ? `${spent}: passou do previsto (US$ ${limit.toFixed(2)})${typical}` : `${spent}${typical}; para e pergunta acima de US$ ${limit.toFixed(2)}`;
+  const was = s.cost_capped && !over ? ". Já passou do limite uma vez (vermelho mesmo com mais orçamento)" : "";
+  return over ? `${spent}: passou do previsto (US$ ${limit.toFixed(2)})${typical}` : `${spent}${typical}; para e pergunta acima de US$ ${limit.toFixed(2)}${was}`;
+}
+
+/** The cost's colour (Founder, 27/10): grey within what similar stories cost, amber past it, red
+ * once past the limit, and it stays red after the founder gives more budget. */
+function costTone(s: StoryCard, over: boolean): string {
+  if (over || s.cost_capped) return "font-semibold text-red-400";
+  if (s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 && s.cost_usd > s.cost_typical) return "text-amber-400";
+  return "text-slate-500";
 }
 
 function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, deps }: { deps?: Map<string, StoryCard>; epicName?: string; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
@@ -330,15 +339,16 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
   // alerts: what needs a look, coloured and kept apart from the card's classification
   const alerts: { text: string; cls: string; title?: string }[] = [];
   if (s.blocked_reason) alerts.push({ text: BLOCKED_LABEL[s.blocked_reason] ?? "bloqueada", cls: "bg-amber-900/60 text-amber-200", title: "Esperando a sua resposta na Caixa de Entrada" });
-  // the escalation ladder as one number: each failed attempt (Inspector FAIL, or a task the
-  // Worker could not finish) is one try, and tier 1 is the stronger models it climbed to
-  const failed = (s.attempts?.tier2 ?? 0) + (s.attempts?.tier1 ?? 0);
-  if (failed > 0) {
-    const t1 = s.current_tier === "tier1";
+  // every way the story went back, as one number (Founder, 27/10): the spec sent back, screens
+  // redrawn, plans redone, tasks done again, reviews failed, changes you asked. The tooltip says
+  // which; the AI service failing and the questions to you are listed there, not counted
+  const rework = s.loops?.rework ?? 0;
+  if (rework > 0) {
+    const stronger = s.current_tier === "tier1" || (s.loops?.kinds ?? []).some((k) => k.key === "stronger");
     alerts.push({
-      text: `${failed + 1}ª tentativa${t1 ? " · tier 1" : ""}`,
-      cls: !open ? "bg-slate-800 text-slate-400" : t1 ? "bg-red-900/60 text-red-200" : "bg-amber-900/60 text-amber-200",
-      title: `${failed} ${failed === 1 ? "tentativa" : "tentativas"} sem sucesso${t1 ? ", agora com os modelos mais fortes (Tier 1)" : ""}. Depois de três, a história para e a decisão é sua.`,
+      text: `↻ ${rework} ${rework === 1 ? "retrabalho" : "retrabalhos"}${stronger && open ? " · tier 1" : ""}`,
+      cls: !open ? "bg-slate-800 text-slate-400" : rework >= 6 || stronger ? "bg-red-900/60 text-red-200" : rework >= 3 ? "bg-amber-900/60 text-amber-200" : "bg-slate-800 text-slate-300",
+      title: loopsTip(s.loops, open) + (stronger ? "\nAgora com os modelos mais fortes (Tier 1)." : ""),
     });
   }
   if (s.merge_queue) {
@@ -407,7 +417,7 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
             <button className="text-[11px] opacity-80 hover:opacity-100" title="Posição fixada por você: o Product Owner não move este card. Clique para devolver a ordem a ele." onClick={() => onUnpin(s.id)}><Icon name="pin" className="h-3 w-3" /></button>
           )}
           {s.cost_usd > 0 && (
-            <span className={`tabular-nums ${overCap ? "font-semibold text-amber-400" : "text-slate-500"}`}
+            <span className={`tabular-nums ${costTone(s, overCap)}`}
               title={costTip(s, overCap, limit)}>
               ${s.cost_usd.toFixed(2)}
             </span>
@@ -451,10 +461,10 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
           );
         })()}
         {/* the stage/phase tag in the bottom-left corner, the Loompa in the bottom-right one */}
-        {(AT_WORK.has(s.stage) || agent || stalled) && (
+        {(AT_WORK.has(s.stage) || agent || stalled || ((s.busy_ms ?? 0) > 0 && (s.stage === "DONE" || s.stage === "AWAITING_FOUNDER"))) && (
           <div className="mt-1.5 flex items-end gap-1 text-[10px]">
             {/* the clock is the present: it goes with the card's work, and stops showing with it */}
-            <Stage stage={s.stage} phase={s.phase} since={activity?.stage_since} now={running ? now : undefined} parked={parked} ready={!!s.waiting?.ready} />
+            <Stage stage={s.stage} phase={s.phase} busy={busyNow(s.busy_ms, activity, now ?? Date.now(), running)} running={running} parked={parked} ready={!!s.waiting?.ready} />
             <span className="flex-1" />
             {stalled ? (
               <span className="shrink-0 rounded bg-red-900/60 px-1 text-red-200" title="Nenhum sinal da fábrica há muito tempo: o Ops foi avisado"><Icon name="pause" className="h-3 w-3" /></span>
@@ -560,20 +570,6 @@ function latest(a?: StoryActivity | null, b?: StoryActivity): StoryActivity | nu
   return Date.parse(b.last_at) >= Date.parse(a.last_at) ? b : a;
 }
 
-function tokens(n: number): string {
-  return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
-}
-
-function ago(seconds: number): string {
-  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
-  return `${Math.floor(seconds / 3600)}h${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}`;
-}
-
-function since(iso: string | null | undefined, now: number): number | null {
-  return iso ? Math.max(0, (now - Date.parse(iso)) / 1000) : null;
-}
-
 /** The phase or stage tag on the card: shows a compact phase abbreviation of the route
  * (e.g. "spec", "dev", "QA", "plano", "design", "triagem"), with a hover tooltip showing the
  * full name and description, and next to it how long the card has been in it. */
@@ -603,12 +599,12 @@ const STAGE_TAG: Record<string, { text: string; cls: string; title: string }> = 
   DEV: { text: "dev", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Execução do entregável" },
   TEST: { text: "QA", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Testes e revisões de qualidade" },
   REVIEW: { text: "revisão", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão final e entrega" },
+  DONE: { text: "entregue", cls: "bg-slate-800 text-slate-400", title: "Entregue" },
 };
 
-function Stage({ stage, phase, since: at, now, parked = false, ready = false }: { stage: string; phase?: string | null; since?: string | null; now?: number; parked?: boolean; ready?: boolean }) {
+function Stage({ stage, phase, busy, running = false, parked = false, ready = false }: { stage: string; phase?: string | null; busy?: number; running?: boolean; parked?: boolean; ready?: boolean }) {
   const tag = (phase && PHASE_TAG[phase]) || STAGE_TAG[stage];
   if (!tag) return null;
-  const inStage = now !== undefined ? since(at, now) : null;
   // while the card waits, the tag says that and nothing else: the colour of the etapa would
   // read as "a Loompa is on it", and none is (11.5)
   const shown = !parked
@@ -619,7 +615,14 @@ function Stage({ stage, phase, since: at, now, parked = false, ready = false }: 
   return (
     <span className="flex shrink-0 items-center gap-1">
       <span className={`chip px-1.5 py-0 text-[9px] cursor-help ${shown.cls}`} title={shown.title}>{shown.text}</span>
-      {inStage !== null && <span className="tabular-nums text-slate-400" title={`Nesta etapa há ${ago(inStage)}`}>{ago(inStage)}</span>}
+      {/* the time a model or a tool really ran on this story, its whole life: no pause, wait,
+          question or sleep in it. It ticks only while someone works on it, darker otherwise */}
+      {busy != null && busy > 0 && (
+        <span className={`tabular-nums ${running ? "text-slate-300" : "text-slate-600"}`}
+          title={`Tempo rodando: ${hm(busy)} de modelo e ferramentas trabalhando nesta história, desde o começo, sem contar pausas, esperas, perguntas a você ou o computador dormindo${running ? "" : ". Parado agora."}`}>
+          {hm(busy)}
+        </span>
+      )}
     </span>
   );
 }
@@ -694,20 +697,21 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
   const tip = s.stage === "DONE"
     ? `Entregue: os ${total} passos concluídos`
     : `Passo ${current} de ${total}${now ? `: ${stepName(now, s.tasks_total)}` : ""}${running ? " (em andamento)" : " (parado)"}\n${done} ${done === 1 ? "passo concluído" : "passos concluídos"}`;
+  const state = (i: number) => (i < done ? "entregue" : i === done ? (s.stage === "DONE" ? "entregue" : running ? "em andamento" : "parado aqui") : "a fazer");
   return (
-    <div className="mt-1.5 flex items-center gap-1.5" title={tip}>
+    <div className="mt-1.5 flex items-center gap-1.5">
       {/* one bar: the steps are there, with no line between them; each delivered step in its
           phase's colour, the one being done lighter and flowing while someone works on it */}
       <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
         {steps.map((x, i) => {
           const c = PHASE_BAR[x.phase] ?? PHASE_BAR.intake;
           return (
-            <div key={`${x.phase}-${x.task ?? 0}`}
+            <div key={`${x.phase}-${x.task ?? 0}`} title={`Passo ${i + 1} de ${total}: ${stepName(x, s.tasks_total)} · ${state(i)}`}
               className={`h-full flex-1 ${i < done ? c[0] : i === done ? `${c[1]} ${running ? "life-live" : "opacity-60"}` : ""}`} />
           );
         })}
       </div>
-      <span className="text-[10px] tabular-nums text-slate-400">{current}/{total}</span>
+      <span className="text-[10px] tabular-nums text-slate-400" title={tip}>{current}/{total}</span>
     </div>
   );
 }
