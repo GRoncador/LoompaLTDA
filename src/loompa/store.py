@@ -1157,9 +1157,19 @@ class Store:
             "SELECT MAX(id) AS id FROM events WHERE story_id = ? AND type = 'story.stage'",
             (story_id,),
         )
+        # inside a task, from the start of its current pass (the first, a self-check, a fix): the
+        # trace numbers each pass's rounds from 1
+        passed = self._q(
+            "SELECT id, payload_json FROM events WHERE story_id = ? AND type = 'worker.pass' "
+            "AND id > ? ORDER BY id DESC LIMIT 1",
+            (story_id, since),
+        ) if since else []
+        if passed:
+            out["pass_label"] = json.loads(passed[0]["payload_json"] or "{}").get("label") or ""
+        start = passed[0]["id"] if passed else since or (node[0]["id"] if node else None) or 0
         rounds = self._q(
             "SELECT COUNT(*) AS n FROM events WHERE story_id = ? AND type = 'llm.call' AND id > ?",
-            (story_id, since or (node[0]["id"] if node else None) or 0),
+            (story_id, start),
         )
         out["rounds"] = int(rounds[0]["n"]) if rounds else 0
         stalled = self._q(

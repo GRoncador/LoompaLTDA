@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { PhoenixStatus, StoryActivity, StoryCard, TraceDetail, TraceRun, TraceSpan } from "../types";
 import { loompaName } from "../names";
-import { currentRound, elapsed, nowState } from "../live";
+import { PASS_NAME, currentRound, elapsed, nowState } from "../live";
 
 export default function AgentTrace({ slug, id, live = false, activity = null, story = null }: { slug: string; id: string; live?: boolean; activity?: StoryActivity | null; story?: StoryCard | null }) {
   const [data, setData] = useState<TraceRun | null>(null);
@@ -287,7 +287,7 @@ function LiveBlock({ slug, id, activity, story, scroller }: { slug: string; id: 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
         <span className="flex items-center gap-1 font-semibold text-emerald-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />agora</span>
         {where && <span className="min-w-0 break-words text-slate-300">{where}</span>}
-        {round > 0 && <span className="rounded bg-slate-800 px-1 text-slate-300" title="A rodada em que a tarefa (ou a etapa) está: cada rodada é uma resposta do modelo e as ferramentas que ela pediu">Rodada {round}</span>}
+        {round > 0 && <span className="rounded bg-slate-800 px-1 text-slate-300" title="A rodada em que a tarefa (ou a etapa) está: cada rodada é uma resposta do modelo e as ferramentas que ela pediu">Rodada {round}{a?.pass_label && PASS_NAME[a.pass_label] ? ` · ${PASS_NAME[a.pass_label]}` : ""}</span>}
       </div>
       {st ? (
         <div className="flex flex-wrap items-center gap-x-2 text-[11px]">

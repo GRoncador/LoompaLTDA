@@ -81,7 +81,8 @@ export interface StoryActivity {
   live?: boolean; // a model call is in flight right now (`llm.live`, never stored)
   call_since?: string | null; // when that call began
   effort?: string | null; // the reasoning effort of the last or current call ("" = default)
-  rounds?: number | null; // model calls in the task in progress, or in the step running now
+  rounds?: number | null; // model calls in the current pass of the task, or in the step running now
+  pass_label?: string | null; // that pass: "main", "self_check", "fix", "consolidate"...
   live_mode?: string | null; // what the call in flight writes now: "thinking" | "answering" | "tool"
   live_tool?: string | null; // the tool whose arguments it is writing
   live_path?: string | null; // and the file that tool will touch

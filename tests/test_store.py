@@ -299,3 +299,18 @@ def test_story_activity_counts_model_calls_and_says_the_effort():
         s.emit("f", "tool.call", story_id="S-001", agent="Worker Loompa", tool="edit_file")
     a = s.story_activity("S-001")
     assert (a["rounds"], a["calls"], a["effort"]) == (3, 6, "high")
+
+
+def test_rounds_count_from_the_start_of_the_tasks_current_pass():
+    """Founder, 27/10: the card read "Rodada 34" while the trace's self-check pass was at 14."""
+    s = Store(":memory:")
+    s.upsert_story({"id": "S-001", "factory": "f", "title": "x", "stage": "DEV"})
+    s.emit("f", "worker.task_started", story_id="S-001", task=1, text="t")
+    s.emit("f", "worker.pass", story_id="S-001", task=1, label="main")
+    for _ in range(20):
+        s.emit("f", "llm.call", story_id="S-001", agent="Worker Loompa", model="w")
+    s.emit("f", "worker.pass", story_id="S-001", task=1, label="self_check")
+    for _ in range(14):
+        s.emit("f", "llm.call", story_id="S-001", agent="Worker Loompa", model="w")
+    a = s.story_activity("S-001")
+    assert (a["rounds"], a["pass_label"]) == (14, "self_check")

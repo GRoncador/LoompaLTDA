@@ -3,7 +3,7 @@ import LoompaFigure from "./LoompaFigure";
 import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryResult, SprintSummary, StoryActivity, StoryCard } from "../types";
 import { Icon, type IconName } from "./Icon";
 import { loompaName } from "../names";
-import { busyNow, currentRound, hm, loopsTip, nowState } from "../live";
+import { PASS_NAME, busyNow, currentRound, hm, loopsTip, nowState } from "../live";
 
 const TONE_BAR: Record<string, string> = {
   BACKLOG: "bg-slate-600", SPEC: "bg-violet-500", DEV: "bg-emerald-500", TEST: "bg-sky-500", AWAITING_FOUNDER: "bg-amber-500", DONE: "bg-slate-500",
@@ -636,7 +636,7 @@ function doing(a: StoryActivity, total = 0): { text: string; title: string } {
   const roundTip = round > 0 ? `Rodada ${round}: ${a.live ? "o modelo está escrevendo esta rodada" : "as ferramentas desta rodada estão rodando ou a próxima vai começar"}` : "";
   if (a.task) {
     return {
-      text: `Tarefa ${a.task}${total ? `/${total}` : ""}${round > 0 ? ` · Rodada ${round}` : ""}`,
+      text: `Tarefa ${a.task}${total ? `/${total}` : ""}${round > 0 ? ` · Rodada ${round}` : ""}${a.pass_label && PASS_NAME[a.pass_label] ? ` (${PASS_NAME[a.pass_label]})` : ""}`,
       title: [a.task_text ? `Tarefa ${a.task}${total ? ` de ${total}` : ""}: ${a.task_text}` : "", roundTip].filter(Boolean).join("\n"),
     };
   }
@@ -700,13 +700,13 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
   const state = (i: number) => (i < done ? "entregue" : i === done ? (s.stage === "DONE" ? "entregue" : running ? "em andamento" : "parado aqui") : "a fazer");
   return (
     <div className="mt-1.5 flex items-center gap-1.5">
-      {/* one bar (Founder, 27/10): what was delivered is one rounded block with a white border, each
+      {/* one bar (Founder, 27/10): what was delivered is one rounded block, each
           step in its phase's colour; the step in progress is a rounded block of its own, the same
           colour with a band flowing over it while someone works (paused, it is not shown); the
           rest is black. Every step keeps its own hover. */}
-      <div className="flex h-[9px] flex-1 items-stretch gap-px rounded-full border border-slate-600/70 bg-black">
+      <div className="flex h-[18px] flex-1 items-stretch gap-px rounded-full border border-slate-600/70 bg-black">
         {done > 0 && (
-          <div className="flex overflow-hidden rounded-full border border-white/90" style={{ width: `${(100 * done) / total}%` }}>
+          <div className="flex overflow-hidden rounded-full" style={{ width: `${(100 * done) / total}%` }}>
             {steps.slice(0, done).map((x, i) => (
               <div key={`${x.phase}-${x.task ?? 0}`} title={`Passo ${i + 1} de ${total}: ${stepName(x, s.tasks_total)} · ${state(i)}`}
                 className={`h-full flex-1 ${(PHASE_BAR[x.phase] ?? PHASE_BAR.intake)[0]}`} />

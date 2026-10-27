@@ -97,3 +97,8 @@ export function currentRound(a: StoryActivity | null | undefined): number {
   if (!a) return 0;
   return (a.rounds ?? 0) + (a.live ? 1 : 0);
 }
+
+// the passes of a task, in plain words (the trace says "self_check", "fix")
+export const PASS_NAME: Record<string, string> = {
+  self_check: "revisão própria", fix: "correção", consolidate: "consolidação", reproducer_retry: "nova tentativa de reproduzir",
+};
