@@ -147,3 +147,20 @@ def test_the_budget_counts_written_files_and_old_writes_are_compacted():
     small = [Message("assistant", "", tool_calls=[ToolCall("w", "write_file", {"content": big})])]
     prune_tool_history(small, keep_last=0, budget_chars=100_000)
     assert small[0].tool_calls[0].arguments["content"] == big
+
+
+def test_old_edit_file_texts_are_compacted_too():
+    """tamagotchi SF-036 (SP-030): `edit_file` takes `old`/`new`, which the compaction did not
+    know; 40-90k-token sprite edits stayed whole and the history grew to 640k tokens."""
+    from loompa.agents.toolbox import PRUNED
+
+    big = "x" * 30_000
+    msgs = [Message("system", "s"), Message("user", "task")]
+    for n in range(4):
+        edit = {"path": "sprites.js", "old": big, "new": big}
+        msgs.append(Message("assistant", "", tool_calls=[ToolCall(f"e{n}", "edit_file", edit)]))
+        msgs.append(Message("tool", "edited", tool_call_id=f"e{n}", name="edit_file"))
+    prune_tool_history(msgs, keep_last=1, budget_chars=100_000)
+    args = [m.tool_calls[0].arguments for m in msgs if m.role == "assistant"]
+    assert all(a["old"].startswith(PRUNED) and a["new"].startswith(PRUNED) for a in args[:3])
+    assert args[3]["new"] == big and args[0]["path"] == "sprites.js"

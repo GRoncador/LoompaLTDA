@@ -689,7 +689,9 @@ def _size(m: Message) -> int:
     return len(m.content) + sum(len(json.dumps(c.arguments, ensure_ascii=False)) for c in calls)
 
 
-_WRITTEN_ARGS = ("content", "patch", "new_string", "old_string", "replacement", "text")
+# `edit_file` takes `old`/`new`: missing here, tamagotchi SF-036's 40-90k-token sprite edits stayed
+# whole in the history, which grew from 126k to 640k tokens past a 64k budget (SP-030)
+_WRITTEN_ARGS = ("content", "patch", "old", "new", "new_string", "old_string", "replacement", "text")
 
 
 def _prune_written(messages: list[Message], *, before: int, max_chars: int) -> None:
