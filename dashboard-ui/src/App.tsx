@@ -221,6 +221,19 @@ function snapshot(ov: Overview | null, sid: string): StoryActivity | undefined {
   return undefined;
 }
 
+/** The stream's new pieces added to what the call wrote so far, merging a piece of the same kind. */
+function appendNews(have: [string, string][], news: unknown): [string, string][] {
+  if (!Array.isArray(news) || news.length === 0) return have;
+  const out = have.map((x) => [x[0], x[1]] as [string, string]);
+  for (const n of news) {
+    if (!Array.isArray(n)) continue;
+    const [kind, text] = [String(n[0]), String(n[1] ?? "")];
+    if (out.length && out[out.length - 1][0] === kind) out[out.length - 1][1] += text;
+    else out.push([kind, text]);
+  }
+  return out;
+}
+
 /** One event moves a story's live line: a new task resets the count, a tool call adds one. */
 function advance(base: StoryActivity | undefined, e: LoompaEvent): StoryActivity {
   const p = e.payload ?? {};
@@ -238,7 +251,7 @@ function advance(base: StoryActivity | undefined, e: LoompaEvent): StoryActivity
   } else if (e.type === "llm.live") {
     // the call in flight (never stored): who, on which model, tier and effort, and its tokens
     if (p.phase === "end") {
-      Object.assign(next, { live: false, thinking: null, call_since: null, live_mode: null, live_tool: null, live_path: null, live_tail: null });
+      Object.assign(next, { live: false, thinking: null, call_since: null, live_mode: null, live_tool: null, live_path: null, live_tail: null, live_text: null });
     } else {
       const fresh = p.phase === "start" || !next.live;
       Object.assign(next, {
@@ -248,6 +261,8 @@ function advance(base: StoryActivity | undefined, e: LoompaEvent): StoryActivity
         live_mode: p.mode ? String(p.mode) : fresh ? null : next.live_mode,
         live_tool: p.tool ? String(p.tool) : null, live_path: p.path ? String(p.path) : null,
         live_tail: p.tail != null ? String(p.tail) : fresh ? null : next.live_tail,
+        // the whole stream of this call, piece by piece as it arrives (the backstage scrolls it)
+        live_text: appendNews(fresh ? [] : next.live_text ?? [], p.news),
         tool_running: null,
       });
     }

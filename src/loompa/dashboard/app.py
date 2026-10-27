@@ -747,6 +747,14 @@ def create_app(
             else [],
         }
 
+    @app.get("/api/factories/{slug}/stories/{story_id}/live")
+    def story_live(slug: str, story_id: str) -> dict[str, Any]:
+        """The model call in flight with everything it wrote so far (never stored): the backstage
+        opened in the middle of a call starts from its beginning, then follows the live events."""
+        ctx = hub.get(slug).ctx
+        call = ctx.live_calls.get(story_id)
+        return {"call": call, "tool": ctx.live_tools.get(story_id)}
+
     @app.get("/api/factories/{slug}/phoenix")
     def phoenix_status(slug: str) -> dict[str, Any]:
         """The trace viewer (ADR-0023, on by default since 27/10): where, up or not, startable."""

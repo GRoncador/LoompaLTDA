@@ -90,3 +90,10 @@ export function hm(ms: number): string {
   const m = Math.floor(s / 60);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
 }
+
+/** The round the story is in now (Founder, 27/10): the model calls already answered in the task
+ * (or the step), plus the one being written. While the tools of a round run, it is still that round. */
+export function currentRound(a: StoryActivity | null | undefined): number {
+  if (!a) return 0;
+  return (a.rounds ?? 0) + (a.live ? 1 : 0);
+}

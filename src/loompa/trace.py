@@ -84,7 +84,7 @@ class Span:
     name: str
     start: str
     attrs: dict[str, Any] = field(default_factory=dict)
-    status: str = "ok"  # ok | error | cancelled
+    status: str = "ok"  # ok | error | cancelled | paused
     error: str = ""
     _t0: float = field(default_factory=time.monotonic, repr=False)
 
@@ -181,6 +181,11 @@ class Tracer:
         except BaseException as exc:
             if isinstance(exc, asyncio.CancelledError):
                 sp.status = "cancelled"
+            elif type(exc).__name__ == "EnginePaused":
+                # the founder's pause: the next round stops before it starts, nothing went wrong
+                # (the backstage read it as an error, 27/10)
+                sp.status = "paused"
+                raise
             elif sp.status == "ok":
                 sp.status = "error"
             sp.error = sp.error or f"{type(exc).__name__}: {exc}"[:MAX_ATTR_CHARS]

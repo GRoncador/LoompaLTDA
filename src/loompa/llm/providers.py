@@ -557,6 +557,11 @@ class _StreamedAnswer:
         # what the last token was: reasoning ("thinking"), the answer ("answering") or the
         # arguments of a tool call ("tool"), for the panel's live line (Founder, 27/10)
         self.mode = ""
+        # everything it wrote, in order, as (kind, text) pieces: "thinking", "answering" or
+        # "tool:<name>". The panel gets what is new since its last look (`now`), so the backstage
+        # can show the whole stream from its start, not only its tail (Founder, 27/10)
+        self.log: list[list[str]] = []
+        self._sent = (0, 0)  # (piece, characters of it) the panel already has
 
     @property
     def tokens(self) -> int:
@@ -605,14 +610,19 @@ class _StreamedAnswer:
                 self.content.append(delta["content"])
                 self.chars += len(delta["content"])
                 got, self.mode = True, "answering"
+                self._write("answering", delta["content"])
             thought = delta.get("reasoning") or delta.get("reasoning_content")
             if isinstance(thought, str) and thought:
                 self.reasoning.append(thought)
                 self.chars += len(thought)
                 got, self.mode = True, "thinking"
+                self._write("thinking", thought)
             for tc in delta.get("tool_calls") or []:
                 if self._merge_call(tc):
                     got, self.mode = True, "tool"
+                    fn = (tc.get("function") or {})
+                    name = self.calls[max(self.calls)]["function"]["name"]
+                    self._write(f"tool:{name}", fn.get("arguments") or "", new=bool(fn.get("name")))
             if choice.get("finish_reason"):
                 self.finish = choice["finish_reason"]
         return got
@@ -641,6 +651,25 @@ class _StreamedAnswer:
             cur["extra_content"] = tc["extra_content"]
         return bool(name or fn.get("arguments"))
 
+    def _write(self, kind: str, text: str, *, new: bool = False) -> None:
+        if self.log and self.log[-1][0] == kind and not new:
+            self.log[-1][1] += text
+        else:
+            self.log.append([kind, text])
+
+    def news(self) -> list[list[str]]:
+        """The pieces written since the last call, as (kind, text): the panel appends them."""
+        piece, at = self._sent
+        out: list[list[str]] = []
+        for i in range(piece, len(self.log)):
+            kind, text = self.log[i]
+            start = at if i == piece else 0
+            if len(text) > start or (i > piece and not text):
+                out.append([kind, text[start:]])
+        if self.log:
+            self._sent = (len(self.log) - 1, len(self.log[-1][1]))
+        return out
+
     def now(self) -> dict[str, Any]:
         """What the model is writing right now, for the panel only: the kind of token, the tool
         and the file it is preparing, and the last characters of that stream."""
@@ -653,6 +682,7 @@ class _StreamedAnswer:
             out["tail"] = fn["arguments"][-LIVE_TAIL:]
         elif self.mode in ("thinking", "answering"):
             out["tail"] = _tail(self.reasoning if self.mode == "thinking" else self.content, LIVE_TAIL)
+        out["news"] = self.news()
         return out
 
     def as_response(self) -> dict[str, Any]:

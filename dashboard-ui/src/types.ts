@@ -86,6 +86,7 @@ export interface StoryActivity {
   live_tool?: string | null; // the tool whose arguments it is writing
   live_path?: string | null; // and the file that tool will touch
   live_tail?: string | null; // the last characters of that stream (backstage only)
+  live_text?: [string, string][] | null; // everything the call in flight wrote, as (kind, text) pieces
   tool_running?: { tool: string; path?: string; query?: string; since: string } | null; // a tool executing now
   stage?: string | null; // the stage the clock below counts in
   stage_since?: string | null; // when the story entered that stage (a retry in it keeps the clock)

@@ -84,3 +84,21 @@ def test_a_failed_step_opens_with_its_error_and_what_the_model_wrote(tmp_path: P
     d = trace_view.detail(tmp_path, "S-1", "1")
     assert d["failed"] and d["attempts"][0]["tail"] == "…metade do arquivo"
     assert d["attempts"][0]["reasoning_tail"] == "I will write the module"
+
+
+def test_the_founders_pause_is_a_pause_in_the_trace_not_an_error(tmp_path: Path):
+    """Founder, 27/10: every pause left a red line in the backstage (the next round stops)."""
+    import pytest
+
+    from loompa import trace_view
+    from loompa.llm.providers import EnginePaused
+    from loompa.trace import Tracer
+
+    tracer = Tracer(tmp_path / ".loompa" / "traces")
+    with pytest.raises(EnginePaused), tracer.span("round", "5", story_id="S-1") as sp:
+        raise EnginePaused("worker")
+    assert sp.status == "paused" and not sp.error
+    # an older trace recorded it as an error: read back as a pause
+    old = {"status": "error", "error": "EnginePaused: worker None"}
+    assert trace_view._paused(old)["status"] == "paused"
+    assert not trace_view._failed(trace_view._paused(old), {"outcome": "paused"})

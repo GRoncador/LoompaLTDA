@@ -3,7 +3,7 @@ import LoompaFigure from "./LoompaFigure";
 import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryResult, SprintSummary, StoryActivity, StoryCard } from "../types";
 import { Icon, type IconName } from "./Icon";
 import { loompaName } from "../names";
-import { busyNow, hm, loopsTip, nowState } from "../live";
+import { busyNow, currentRound, hm, loopsTip, nowState } from "../live";
 
 const TONE_BAR: Record<string, string> = {
   BACKLOG: "bg-slate-600", SPEC: "bg-violet-500", DEV: "bg-emerald-500", TEST: "bg-sky-500", AWAITING_FOUNDER: "bg-amber-500", DONE: "bg-slate-500",
@@ -631,20 +631,20 @@ function Stage({ stage, phase, busy, running = false, parked = false, ready = fa
  * critérios ao pedido de ajustes", "abrindo o produto no navegador"). The generic word for the
  * event type is only the last resort. No clocks here — the stage tag carries the time. */
 function doing(a: StoryActivity, total = 0): { text: string; title: string } {
-  const rounds = a.rounds ?? 0;
-  const roundsTip = `(${rounds}) ${rounds === 1 ? "chamada" : "chamadas"} ao modelo`;
+  // the round now, not the last one answered (Founder, 27/10)
+  const round = currentRound(a);
+  const roundTip = round > 0 ? `Rodada ${round}: ${a.live ? "o modelo está escrevendo esta rodada" : "as ferramentas desta rodada estão rodando ou a próxima vai começar"}` : "";
   if (a.task) {
-    // "Tar. 3/9 (12)": the task, of how many, and the model calls made in it so far
     return {
-      text: `Tar. ${a.task}${total ? `/${total}` : ""} (${rounds})`,
-      title: `${a.task_text ? `Tarefa ${a.task}${total ? ` de ${total}` : ""}: ${a.task_text}\n` : ""}${roundsTip} nesta tarefa`,
+      text: `Tarefa ${a.task}${total ? `/${total}` : ""}${round > 0 ? ` · Rodada ${round}` : ""}`,
+      title: [a.task_text ? `Tarefa ${a.task}${total ? ` de ${total}` : ""}: ${a.task_text}` : "", roundTip].filter(Boolean).join("\n"),
     };
   }
   // the Worker's own detail is "T3: texto da tarefa", already said by the branch above
   const said = a.detail && !/^T\d+:/.test(a.detail) ? a.detail : "";
   const base = said || HAPPENING[a.last_event] || "trabalhando";
-  const text = rounds > 0 ? `${base} (${rounds})` : base;
-  return { text, title: [text, rounds > 0 ? `${roundsTip} nesta etapa` : ""].filter(Boolean).join(" · ") };
+  const text = round > 0 ? `${base} · Rodada ${round}` : base;
+  return { text, title: [text, roundTip].filter(Boolean).join("\n") };
 }
 
 /** The story's whole life as steps (Founder, 27/10): one per phase of its route, and the
@@ -700,15 +700,26 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
   const state = (i: number) => (i < done ? "entregue" : i === done ? (s.stage === "DONE" ? "entregue" : running ? "em andamento" : "parado aqui") : "a fazer");
   return (
     <div className="mt-1.5 flex items-center gap-1.5">
-      {/* one bar: the steps are there, with no line between them; each delivered step in its
-          phase's colour, the one being done in the same colour with a band flowing over it while
-          someone works on it (paused, it shows as not delivered yet); the rest black */}
-      <div className="flex h-[9px] flex-1 overflow-hidden rounded-full border border-slate-600/70 bg-black">
-        {steps.map((x, i) => {
-          const c = PHASE_BAR[x.phase] ?? PHASE_BAR.intake;
+      {/* one bar (Founder, 27/10): what was delivered is one rounded block with a white border, each
+          step in its phase's colour; the step in progress is a rounded block of its own, the same
+          colour with a band flowing over it while someone works (paused, it is not shown); the
+          rest is black. Every step keeps its own hover. */}
+      <div className="flex h-[9px] flex-1 items-stretch gap-px rounded-full border border-slate-600/70 bg-black">
+        {done > 0 && (
+          <div className="flex overflow-hidden rounded-full border border-white/90" style={{ width: `${(100 * done) / total}%` }}>
+            {steps.slice(0, done).map((x, i) => (
+              <div key={`${x.phase}-${x.task ?? 0}`} title={`Passo ${i + 1} de ${total}: ${stepName(x, s.tasks_total)} · ${state(i)}`}
+                className={`h-full flex-1 ${(PHASE_BAR[x.phase] ?? PHASE_BAR.intake)[0]}`} />
+            ))}
+          </div>
+        )}
+        {steps.slice(done).map((x, j) => {
+          const i = done + j;
+          const live = j === 0 && running && s.stage !== "DONE";
           return (
             <div key={`${x.phase}-${x.task ?? 0}`} title={`Passo ${i + 1} de ${total}: ${stepName(x, s.tasks_total)} · ${state(i)}`}
-              className={`h-full flex-1 ${i < done ? c[0] : i === done && running ? `${c[0]} life-live` : ""}`} />
+              style={{ width: `${100 / total}%` }}
+              className={live ? `rounded-full ${(PHASE_BAR[x.phase] ?? PHASE_BAR.intake)[0]} life-live` : ""} />
           );
         })}
       </div>

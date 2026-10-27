@@ -476,3 +476,17 @@ async def test_a_running_tool_is_told_live_and_never_stored(factory):  # noqa: F
     assert "S-1" not in ctx.live_tools and [e["type"] for e in heard] == ["tool.live", "tool.live"]
     assert len(ctx.store.events_between(ctx.slug, "2000-01-01", "2999-01-01")) == before
     await ctx.aclose()
+
+
+def test_the_panel_gets_only_what_is_new_and_can_rebuild_the_whole_stream():
+    """Founder, 27/10: the backstage scrolls back to the start of the thinking, not only its tail."""
+    a = _StreamedAnswer()
+    a.feed("data: " + json.dumps(delta(reasoning="Primeiro ")))
+    a.feed("data: " + json.dumps(delta(reasoning="eu leio.")))
+    assert a.news() == [["thinking", "Primeiro eu leio."]]
+    a.feed("data: " + json.dumps(delta(reasoning=" Depois edito.")))
+    a.feed("data: " + json.dumps(delta(tool_calls=[{"index": 0, "function": {"name": "edit_file", "arguments": '{"path"'}}])))
+    a.feed("data: " + json.dumps(delta(tool_calls=[{"index": 0, "function": {"arguments": ': "a.js"}'}}])))
+    assert a.news() == [["thinking", " Depois edito."], ["tool:edit_file", '{"path": "a.js"}']]
+    assert a.news() == []
+    assert "".join(t for _, t in a.log) == 'Primeiro eu leio. Depois edito.{"path": "a.js"}'

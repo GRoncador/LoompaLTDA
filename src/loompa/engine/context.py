@@ -277,8 +277,17 @@ class EngineContext:
         else:
             now = now_iso()
             was = self.live_calls.get(story_id) or {}
-            since = was.get("since") if phase == "tokens" and was.get("agent") == agent else now
+            same = phase == "tokens" and was.get("agent") == agent
+            since = was.get("since") if same else now
+            # the whole stream of the call so far, for a backstage opened in the middle of it
+            text = [list(x) for x in was.get("text") or []] if same else []
+            for kind, piece in payload.get("news") or []:
+                if text and text[-1][0] == kind:
+                    text[-1][1] += piece
+                else:
+                    text.append([kind, piece])
             self.live_calls[story_id] = {
+                "text": text,
                 "agent": agent,
                 "model": payload.get("model", ""),
                 "tier": payload.get("tier", ""),

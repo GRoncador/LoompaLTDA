@@ -72,9 +72,19 @@ def _attempts(attrs: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _paused(span: dict[str, Any]) -> dict[str, Any]:
+    """A span the founder's pause closed, as a pause: traces written before 27/10 recorded it as
+    an error ("EnginePaused"), and the backstage showed a red line for a pause."""
+    if span.get("status") == "error" and str(span.get("error") or "").startswith("EnginePaused"):
+        return {**span, "status": "paused", "error": None}
+    return span
+
+
 def _failed(span: dict[str, Any], attrs: dict[str, Any]) -> bool:
     """A span that went wrong: an error status, an error text, a model try that failed or was
     cut, a task that did not finish."""
+    if span.get("status") == "paused" or attrs.get("outcome") == "paused":
+        return False  # the founder's pause is not a failure
     if span.get("status") not in (None, "ok") or span.get("error") or attrs.get("error"):
         return True
     if any(
@@ -82,7 +92,7 @@ def _failed(span: dict[str, Any], attrs: dict[str, Any]) -> bool:
         for t in attrs.get("attempts") or []
     ):
         return True
-    return attrs.get("outcome") not in (None, "finished", "done")
+    return attrs.get("outcome") not in (None, "finished", "done", "paused")
 
 
 def _tries(attrs: dict[str, Any]) -> list[dict[str, Any]]:
@@ -106,7 +116,7 @@ def _tries(attrs: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _span(node: TraceNode, depth: int) -> dict[str, Any]:
-    s, a = node.span, node.attrs
+    s, a = _paused(node.span), node.attrs
     out: dict[str, Any] = {
         "id": s.get("id"),
         "depth": depth,
@@ -198,6 +208,7 @@ def detail(root: Path, story_id: str, span_id: str) -> dict[str, Any] | None:
     span = trace.find(span_id)
     if span is None:
         return None
+    span = _paused(span)
     attrs = dict(span.get("attrs") or {})
     tries = _tries(attrs)
     attrs.pop("attempts", None)

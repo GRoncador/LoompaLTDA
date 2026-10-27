@@ -39,6 +39,7 @@ export const api = {
   modelsAvailable: (slug: string, refresh = false) =>
     req<AvailableDTO>(`/api/factories/${slug}/models/available${refresh ? "?refresh=true" : ""}`),
   modelsAA: (slug: string) => req<AASuggestion>(`/api/factories/${slug}/models/aa`),
+  storyLive: (slug: string, id: string) => req<{ call: { text?: [string, string][]; since?: string } | null; tool: unknown }>(`/api/factories/${slug}/stories/${id}/live`),
   phoenix: (slug: string) => req<PhoenixStatus>(`/api/factories/${slug}/phoenix`),
   startPhoenix: (slug: string) => req<PhoenixStatus>(`/api/factories/${slug}/phoenix/start`, { method: "POST" }),
   refreshModelsAA: (slug: string) => req<AASuggestion>(`/api/factories/${slug}/models/aa/refresh`, { method: "POST" }),

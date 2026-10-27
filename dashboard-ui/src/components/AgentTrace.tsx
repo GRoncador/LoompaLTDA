@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { PhoenixStatus, StoryActivity, StoryCard, TraceDetail, TraceRun, TraceSpan } from "../types";
 import { loompaName } from "../names";
-import { elapsed, nowState } from "../live";
+import { currentRound, elapsed, nowState } from "../live";
 
 export default function AgentTrace({ slug, id, live = false, activity = null, story = null }: { slug: string; id: string; live?: boolean; activity?: StoryActivity | null; story?: StoryCard | null }) {
   const [data, setData] = useState<TraceRun | null>(null);
@@ -71,15 +71,6 @@ export default function AgentTrace({ slug, id, live = false, activity = null, st
       {!error && !data && <p className="text-slate-400">carregando…</p>}
       {data && data.spans.length === 0 && <p className="text-slate-400">Nenhum passo registrado ainda.</p>}
       {data && t && data.spans.length > 0 && (<>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
-        <span>
-          {t.calls} consultas ao modelo{t.cuts > 0 ? ` (${t.cuts} cortadas)` : ""} · {t.tools} usos de ferramenta ·
-          US$ {t.cost_usd.toFixed(4)} · modelo {dur(t.model_ms)} · ferramentas {dur(t.tool_ms)}
-          {data.truncated ? " · mostrando o trecho mais recente" : ""}
-        </span>
-        <span className="ml-auto">do começo (topo) ao agora (fim)</span>
-        {phoenix?.up && <a className="text-brand hover:underline" href={phoenix.url} target="_blank" rel="noreferrer" title={`No Phoenix, abra Sessões e filtre por ${id}`}>ver no Phoenix ↗</a>}
-      </div>
       <ol className="space-y-0.5">
         {data.spans.map((s) => (
           <li key={s.id} style={{ paddingLeft: `${Math.min(s.depth, 6) * 12}px` }}>
@@ -88,13 +79,23 @@ export default function AgentTrace({ slug, id, live = false, activity = null, st
         ))}
       </ol>
       </>)}
-      {live && <LiveBlock activity={activity} story={story} />}
+      {live && <LiveBlock slug={slug} id={id} activity={activity} story={story} scroller={scroller} />}
+      {/* the totals stay in sight at the bottom: the top of a long trace is always scrolled away */}
+      {data && t && data.spans.length > 0 && (<div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line bg-panel/95 px-1 py-1 text-[11px] text-slate-500 backdrop-blur">
+        <span>
+          {t.calls} consultas ao modelo{t.cuts > 0 ? ` (${t.cuts} cortadas)` : ""} · {t.tools} usos de ferramenta ·
+          US$ {t.cost_usd.toFixed(4)} · modelo {dur(t.model_ms)} · ferramentas {dur(t.tool_ms)}
+          {data.truncated ? " · mostrando o trecho mais recente" : ""}
+        </span>
+        <span className="ml-auto">do começo (topo) ao agora (fim)</span>
+        {phoenix?.up && <a className="text-brand hover:underline" href={phoenix.url} target="_blank" rel="noreferrer" title={`No Phoenix, abra Sessões e filtre por ${id}`}>ver no Phoenix ↗</a>}
+      </div>)}
     </div>
   );
 }
 
 function Line({ slug, id, s, open, onToggle }: { slug: string; id: string; s: TraceSpan; open: boolean; onToggle: () => void }) {
-  const failed = s.status && s.status !== "ok";
+  const failed = s.status && s.status !== "ok" && s.status !== "paused";
   return (
     <>
       <button
@@ -106,7 +107,7 @@ function Line({ slug, id, s, open, onToggle }: { slug: string; id: string; s: Tr
         <span className="shrink-0 tabular-nums text-slate-600" title={new Date(s.start).toLocaleString("pt-BR")}>{clock(s.start)}</span>
         <span className={`shrink-0 rounded px-1 text-[9px] uppercase ${KIND[s.kind] ?? "bg-slate-800 text-slate-400"}`}>{KIND_LABEL[s.kind] ?? s.kind}</span>
         <span className="min-w-0 flex-1 break-words text-slate-300">{summary(s)}</span>
-        <span className={`shrink-0 tabular-nums ${failed ? "text-red-300" : "text-slate-500"}`}>{failed ? s.status : dur(s.ms)}</span>
+        <span className={`shrink-0 tabular-nums ${failed ? "text-red-300" : "text-slate-500"}`}>{s.status === "paused" ? "pausado" : failed ? s.status : dur(s.ms)}</span>
       </button>
       {open && <Detail slug={slug} id={id} spanId={s.id} />}
     </>
@@ -246,24 +247,47 @@ const PHASE_NAME: Record<string, string> = {
  * 27/10): where the story is (phase › task), who is on it and on which model, what the model is
  * doing right now, and the text it is writing as it arrives (thinking, answer or a tool's
  * arguments). Nothing here is stored: it comes from the panel's live channel. */
-function LiveBlock({ activity, story }: { activity: StoryActivity | null; story: StoryCard | null }) {
+function LiveBlock({ slug, id, activity, story, scroller }: { slug: string; id: string; activity: StoryActivity | null; story: StoryCard | null; scroller: () => HTMLElement | null }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const a = activity;
+  // opened in the middle of a call: what it wrote before this window was open, once
+  const [early, setEarly] = useState<{ since?: string; text: [string, string][] } | null>(null);
+  useEffect(() => {
+    if (!a?.live) { setEarly(null); return; }
+    api.storyLive(slug, id).then((r) => setEarly(r.call ? { since: r.call.since, text: r.call.text ?? [] } : null)).catch(() => {});
+  }, [slug, id, a?.call_since, a?.live]);
+  const pieces: [string, string][] = a?.live
+    ? (a.live_text?.length ? a.live_text : early?.text ?? [])
+    : [];
+  // the stream scrolls inside its own box, at most half of the backstage's height; it follows
+  // the end while the reader is there and stops following once they scroll up to read (27/10)
+  const box = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const [maxH, setMaxH] = useState(320);
+  useEffect(() => {
+    const el = scroller();
+    if (el) setMaxH(Math.max(160, Math.floor(el.clientHeight / 2)));
+  }, [scroller]);
+  const size = pieces.reduce((n, p) => n + p[1].length, 0);
+  useEffect(() => {
+    const el = box.current;
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  }, [size]);
   const where = [
     story?.phase ? PHASE_NAME[story.phase] ?? story.phase : "",
-    a?.task ? `Tar. ${a.task}${story?.tasks_total ? `/${story.tasks_total}` : ""}${a.task_text ? `: ${a.task_text}` : ""}` : "",
+    a?.task ? `Tarefa ${a.task}${story?.tasks_total ? `/${story.tasks_total}` : ""}${a.task_text ? `: ${a.task_text}` : ""}` : "",
   ].filter(Boolean).join(" › ");
   const st = nowState(a, now);
+  const round = currentRound(a);
   const who = a?.model_agent ? loompaName(a.model_agent) : a?.last_agent ? loompaName(a.last_agent) : "";
   const model = a?.live && a.model ? String(a.model).split("/").pop() : "";
-  const tail = a?.live ? a.live_tail ?? "" : "";
-  const tone = a?.live_mode === "thinking" ? "italic text-slate-400" : a?.live_mode === "tool" ? "font-mono text-emerald-300" : "text-slate-200";
   return (
     <div className="mt-2 space-y-1 rounded-md border border-emerald-800/50 bg-emerald-950/20 p-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
         <span className="flex items-center gap-1 font-semibold text-emerald-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />agora</span>
         {where && <span className="min-w-0 break-words text-slate-300">{where}</span>}
+        {round > 0 && <span className="rounded bg-slate-800 px-1 text-slate-300" title="A rodada em que a tarefa (ou a etapa) está: cada rodada é uma resposta do modelo e as ferramentas que ela pediu">Rodada {round}</span>}
       </div>
       {st ? (
         <div className="flex flex-wrap items-center gap-x-2 text-[11px]">
@@ -276,8 +300,18 @@ function LiveBlock({ activity, story }: { activity: StoryActivity | null; story:
       ) : (
         <div className="text-[11px] text-slate-500">entre um passo e outro: o próximo aparece aqui assim que começar</div>
       )}
-      {tail && (
-        <pre className={`whitespace-pre-wrap break-words text-[11px] leading-snug ${tone}`}>{tail.trimStart()}<span className="animate-pulse text-emerald-400">▍</span></pre>
+      {pieces.length > 0 && (
+        <div ref={box} className="scroll-thin overflow-y-auto pr-1" style={{ maxHeight: maxH }}
+          onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>
+          {pieces.map(([kind, text], i) => (
+            <div key={i} className="mb-1">
+              {kind.startsWith("tool:") && <div className="text-[10px] uppercase tracking-wide text-emerald-500/80">→ {kind.slice(5)}</div>}
+              <pre className={`whitespace-pre-wrap break-words text-[11px] leading-snug ${kind === "thinking" ? "italic text-slate-400" : kind.startsWith("tool:") ? "font-mono text-emerald-300" : "text-slate-200"}`}>
+                {text}{i === pieces.length - 1 && <span className="animate-pulse text-emerald-400">▍</span>}
+              </pre>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
