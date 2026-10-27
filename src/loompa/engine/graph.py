@@ -3232,6 +3232,10 @@ def _place_deferred(
             unfolded.append(d)
         elif choice == "inside":
             d["status"] = "inside"
+            # "Fazer tudo dentro desta história" answers the whole message: a rewrite that words a
+            # part again is not asked again. One part placed inside is that part only
+            if not answer.decisions.get(f"deferred-{i}"):
+                d["all"] = True
             inside.append(d["title"])
         else:
             d["status"] = "dropped"

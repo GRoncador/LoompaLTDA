@@ -459,3 +459,16 @@ async def test_gaps_and_parts_for_later_are_asked_in_one_stop(factory: Factory):
     msg = spec_gaps_message(ctx, st, ["o rosto triste"], [(0, st.extra[DEFERRED_KEY][0])])
     assert [d.id for d in msg.decisions] == ["deferred-0"] and not msg.executive_audit()
     await ctx.aclose()
+
+
+def test_a_part_inside_by_the_cards_title_does_not_pull_every_later_cut_in():
+    """SP-032 (finding 181): a part the card's own title asked for counted as the founder's "all of
+    it here", so every later out-of-scope line came back as "faça também" over his newer answer."""
+    st = StoryState(story_id="SF-038", title="Escolher espécie e carcaça ao começar um pet novo")
+    st.extra[DEFERRED_KEY] = [{"title": "Escolher espécie e carcaça no primeiro ovo", "status": "inside"}]
+    got = record_deferred(st, [{"title": "Novas espécies e carcaças da S-072 no catálogo"}], [])
+    assert got[-1]["status"] == "proposed"
+    assert not any("Faça também" in n for n in st.founder_notes)
+    st.extra[DEFERRED_KEY][0]["all"] = True  # the founder's "Fazer tudo dentro desta história"
+    got = record_deferred(st, [{"title": "Ranking semanal"}], [])
+    assert got[-1]["status"] == "inside"
