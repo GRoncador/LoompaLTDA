@@ -33,7 +33,7 @@ Base: as 14 histórias dos sprints SP-024 a SP-031 da tamagotchi (eventos, uso e
 - O programador gastou US$ 37,78 dos US$ 59,90; US$ 10 em passadas que não terminaram
   (US$ 4,60 no limite, US$ 4,42 paradas com pergunta, US$ 0,97 em laço).
 - A checagem de "pronto" devolveu tarefas 85 vezes; **70 delas por rastreabilidade**.
-- O Revisor reprovou 20 vezes (9 só na SF-030B; 4 por ferramenta quebrada, não por defeito).
+- O Revisor reprovou 20 vezes (9 só na SF-030B; 4 delas com a suíte vermelha).
 - As histórias caras são as grandes: as de mais de 20 critérios custaram 4-6x as de até 12.
 
 ## 2. Os buracos de minhoca, do maior para o menor
@@ -45,7 +45,7 @@ Base: as 14 histórias dos sprints SP-024 a SP-031 da tamagotchi (eventos, uso e
 | B3 | **Tarefa no limite recomeça do zero.** Uma passada que bate nas 40 chamadas enquanto ainda escreve (sem laço) recomeça com conversa nova e relê tudo | 30 tarefas não concluídas, US$ 4,60 nessas passadas, 34 retomadas a partir das sobras | proposta P2 |
 | B4 | **Pausa recomeçava a tarefa** | todas as pausas do SP-031 | **corrigida** `8ce413d` |
 | B5 | **Testes que fixam listas inteiras do produto + portão "lista fechada".** Cada história precisa editar 4-6 testes antigos que comparam a lista completa de elementos da página, do cache, dos botões; o portão obriga o plano a incluir essas edições, às vezes por engano | 52 alarmes; 14 tarefas criadas por ele travaram; SF-038: "carcaca999" (dado de teste) mandado para a lista do produto | proposta P3 |
-| B6 | **Revisão que reprova em série.** Com dezenas de critérios reprovados, cada passada de correção resolve poucos; reprovação por ferramenta quebrada também conta como FAIL | SF-030B: 9 FAIL, critérios reprovados 33→32→26→25→24→22; 4 FAIL com ferramenta quebrada | proposta P4 |
+| B6 | **Revisão que reprova em série.** Com dezenas de critérios reprovados, cada passada de correção resolve poucos | SF-030B: 9 FAIL, critérios reprovados 33→32→26→25→24→22 | proposta P4 |
 | B7 | **Suíte que trava até 900 s sem dizer onde** | SF-038: 5 de 13 execuções, ~70 min | **corrigida** `3bad2da` |
 | B8 | **Avisos que empurram o modelo a parar** ("[time]" em todo resultado, "não é seu, pare") e **regressões escondidas atrás de uma tarefa posterior** | SF-038 T1 fechou com `.botao-fisico` duplicada; T2 parou 45 min depois por essas falhas | **corrigida** `3bad2da` (critério ao modelo); comparação com a suíte base: proposta P5 |
 | B9 | **Paradas por custo previsto em série** | 17 paradas; SF-030B parou 7 vezes | proposta P6 |
@@ -67,8 +67,7 @@ Base: as 14 histórias dos sprints SP-024 a SP-031 da tamagotchi (eventos, uso e
   Na fábrica: o portão não dispara para valores que o plano declara como dado de teste, e uma tarefa
   travada por obedecer o portão pesa mais para rebaixá-lo.
 - **P4 — revisão em série.** Na 2ª reprovação com 5 ou mais critérios reprovados, em vez de outra
-  passada de correção, o Arquiteto replaneja os critérios reprovados como tarefas. Reprovação por
-  ferramenta quebrada não vira passada de correção do código: vai ao Ops.
+  passada de correção, o Arquiteto replaneja os critérios reprovados como tarefas.
 - **P5 — regressão é de quem a causou.** Antes da 1ª tarefa, guardar o resultado da suíte; uma
   falha num teste que passava antes é regressão da história e se conserta na tarefa que a causou,
   esteja o arquivo com a tarefa que for.
@@ -80,3 +79,16 @@ Base: as 14 histórias dos sprints SP-024 a SP-031 da tamagotchi (eventos, uso e
   vai ao Ops ou ao Arquiteto, nunca ao fundador.
 
 Ordem sugerida, pelo custo que cada uma evita: P1, P2, P4, P5, P3, P6, P7.
+
+## 4. Situação no fim de 27/10 (uma pausa só, pedido do Gustavo)
+
+| Item | Situação |
+|---|---|
+| B7 a fundo: o executor esperava a saída fechar, e um processo deixado por um teste a segurava (900 s, e uma vez 44 min) | corrigida `3ada6a1`: termina com o comando e avisa o que ficou rodando |
+| P2 | feita `8d2df8d` |
+| P3 (portão) | feita `e36168e`; o card de dívida técnica do produto para os testes de lista fechada fica para o fundador decidir |
+| P4 | feita `6836e89` (a parte de "ferramenta quebrada" saiu: eram suítes vermelhas, leitura minha errada) |
+| P5 | feita como informação ao modelo `3ada6a1`: quais falhas passavam antes da história |
+| P6 | feita `9a9b25d` (e a base do teto ao voltar do backlog, `6836e89`) |
+| P1 | **não feita**: dividir história exige prompt novo (bancada), criação das filhas encadeadas e o destino da história em andamento; vira ADR própria como próximo passo |
+| P7 | coberta nos casos que chegaram ao fundador (B2, B8, B10, B11, conflito com opções); um filtro geral de "pergunta técnica" fica junto com a P1 |
