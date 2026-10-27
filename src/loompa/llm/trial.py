@@ -10,7 +10,11 @@ that is not COMPLEX, ahead of the slot's own models, which stay behind it as the
 * Proposed in the inbox, one trial at a time; nothing changes before the founder approves.
 * It ends when its budget is spent or its estimate is mostly measured; the founder is told the
   result, and the ranking carries it from then on.
-* "Agora não" is remembered for that model: it is not proposed again.
+* "Agora não" means not now (Founder, 27/10): that model rests DECLINE_REST_DAYS, and no other
+  trial is proposed for PROPOSAL_REST_DAYS after any answer, so the inbox does not get a new one
+  at every engine start (SP-031: three in one afternoon, each right after the last "Agora não").
+* A model the factory measured as clearly worse in a role (the house record's flag) is not
+  proposed: GLM-5.3-Flash was offered for Rotina while it finished 49% of the Worker's tasks.
 """
 
 from __future__ import annotations
@@ -22,7 +26,10 @@ from typing import Any
 from loompa.llm import task_cost
 
 KEY = "trial:"  # kv: `trial:<message id>` holds the slot that message proposes
-DECLINED = KEY + "declined"  # kv: the models the founder said "not now" to
+DECLINED = KEY + "declined"  # kv: model -> when the founder said "not now" (ISO); a list before 27/10
+ANSWERED_AT = KEY + "answered_at"  # kv: when the founder last answered a proposal (ISO)
+DECLINE_REST_DAYS = 30
+PROPOSAL_REST_DAYS = 7
 BUDGET_USD = 1.0
 EVERY = 10
 WIDE = 0.2  # a range wider than this (relative) is still worth measuring
@@ -67,6 +74,8 @@ def candidate(
             oid = pick.get("openrouter_id")
             if not oid or oid in in_use or oid in declined or not pick.get("task_low"):
                 continue
+            if any(isinstance(h, dict) and h.get("flagged") for h in (pick.get("house") or {}).values()):
+                continue  # measured here as clearly worse in a role: no trial to learn more
             if pick.get("task_weight", 0) >= DONE_WEIGHT:
                 continue
             usd, low = pick["task_usd"], pick["task_low"]
@@ -77,6 +86,24 @@ def candidate(
             if best is None or hope > best["hope"]:
                 best = {**pick, "cluster": cluster, "hope": hope}
     return best
+
+
+def _days_since(iso: str) -> float:
+    try:
+        return (datetime.now(UTC) - datetime.fromisoformat(iso)).total_seconds() / 86_400
+    except (TypeError, ValueError):
+        return 1e9
+
+
+def _declined(ctx: Any) -> dict[str, str]:
+    """Model -> when it was declined. A list from before 27/10 counts as declined today."""
+    try:
+        raw = json.loads(ctx.store.get(DECLINED) or "{}")
+    except ValueError:
+        return {}
+    if isinstance(raw, list):
+        return {m: datetime.now(UTC).isoformat() for m in raw}
+    return {str(k): str(v) for k, v in raw.items()}
 
 
 def propose(ctx: Any, result: dict[str, Any] | None = None) -> Any:
@@ -90,9 +117,12 @@ def propose(ctx: Any, result: dict[str, Any] | None = None) -> Any:
     for old in ctx.store.list_messages(ctx.slug, status="pending"):
         if ctx.store.get(KEY + old.id) is not None:
             return None
+    answered = ctx.store.get(ANSWERED_AT)
+    if answered and _days_since(answered) < PROPOSAL_REST_DAYS:
+        return None  # one proposal a week at most, whatever the answer was
     if result is None:
         result = aa_rank.suggest(ctx.config, hub=True)
-    declined = set(json.loads(ctx.store.get(DECLINED) or "[]"))
+    declined = {m for m, at in _declined(ctx).items() if _days_since(at) < DECLINE_REST_DAYS}
     shares = aa_rank.work_mix(ctx.store, ctx.slug, ctx.config) or aa_rank.DEFAULT_MIX
     pick = candidate(result, ctx.config, declined, shares)
     if pick is None:
@@ -145,9 +175,11 @@ def on_answer(ctx: Any, msg: Any, answer: Any) -> bool:
     if raw is None:
         return False
     slot = json.loads(raw)
+    now = datetime.now(UTC).isoformat()
+    ctx.store.set(ANSWERED_AT, now)
     if answer.option_key != "trial":
-        declined = set(json.loads(ctx.store.get(DECLINED) or "[]")) | {slot["model"]}
-        ctx.store.set(DECLINED, json.dumps(sorted(declined)))
+        declined = _declined(ctx) | {slot["model"]: now}
+        ctx.store.set(DECLINED, json.dumps(declined, sort_keys=True))
         ctx.emit("models.trial_declined", model=slot["model"])
         return True
     slot["started_at"] = datetime.now(UTC).isoformat()

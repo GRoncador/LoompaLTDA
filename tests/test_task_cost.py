@@ -141,6 +141,8 @@ def test_the_trial_slot_waits_for_the_founder_and_ends_with_a_report(factory, mo
     ctx = make_ctx(factory)
     assert trial.candidate(_result(task_low=0.049), ctx.config, set()) is None  # narrow range
     assert trial.candidate(_result(task_weight=0.6), ctx.config, set()) is None  # measured
+    flagged = {"worker": {"tasks": 67, "done_rate": 0.49, "flagged": True}}
+    assert trial.candidate(_result(house=flagged), ctx.config, set()) is None  # worse here
     msg = trial.propose(ctx, _result())
     assert msg is not None and msg.kind.value == "decision" and ctx.config.models.trial is None
     assert trial.propose(ctx, _result()) is None  # one waits already
@@ -153,13 +155,22 @@ def test_the_trial_slot_waits_for_the_founder_and_ends_with_a_report(factory, mo
     assert ctx.config.models.trial is None
 
 
-def test_not_now_is_remembered_for_that_model(factory):  # noqa: F811
+def test_not_now_rests_the_proposals_a_week_and_that_model_a_month(factory):  # noqa: F811
+    """Founder, 27/10: three proposals in one afternoon, each right after the last "Agora não",
+    and "Agora não" meant never."""
+    from datetime import UTC, datetime, timedelta
+
     ctx = make_ctx(factory)
     msg = trial.propose(ctx, _result())
     trial.on_answer(ctx, msg, FounderAnswer(option_key="later"))
-    assert json.loads(ctx.store.get(trial.DECLINED)) == ["acme/new"]
+    assert list(json.loads(ctx.store.get(trial.DECLINED))) == ["acme/new"]
     ctx.store.withdraw_message(msg.id)
-    assert trial.propose(ctx, _result()) is None
+    assert trial.propose(ctx, _result()) is None  # no new proposal the same week
+    ago = lambda d: (datetime.now(UTC) - timedelta(days=d)).isoformat()  # noqa: E731
+    ctx.store.set(trial.ANSWERED_AT, ago(8))
+    assert trial.propose(ctx, _result()) is None  # a week later, but that model rests a month
+    ctx.store.set(trial.DECLINED, json.dumps({"acme/new": ago(31)}))
+    assert trial.propose(ctx, _result()) is not None  # not now was not never
 
 
 def test_the_router_gives_the_trial_one_story_in_n_and_never_a_complex_one(factory):  # noqa: F811
