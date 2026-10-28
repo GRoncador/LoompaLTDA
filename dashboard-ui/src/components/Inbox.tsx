@@ -46,16 +46,27 @@ export default function Inbox(props: {
     const el = a && document.getElementById(`note-${a.id}`);
     if (a && el && listRef.current) listRef.current.scrollTop += el.getBoundingClientRect().top - a.top;
   }, [openId]);
+  // read is kept on the note in the factory, so every browser agrees; this set only covers the
+  // moment before the next refresh brings `read_at` back
   const markRead = (id: string) => setRead((r) => {
     if (r.has(id)) return r;
-    const next = new Set(r).add(id);
-    try { localStorage.setItem(READ_KEY, JSON.stringify([...next].slice(-500))); } catch { /* private window */ }
-    return next;
+    const m = messages.find((x) => x.id === id);
+    if (m && !m.read_at) api.markRead(m.factory, [id]).catch(() => undefined);
+    return new Set(r).add(id);
   });
+  // what this browser remembered before read moved to the factory goes there once
+  useEffect(() => {
+    const legacy = loadRead();
+    const ids = messages.filter((m) => !m.read_at && legacy.has(m.id));
+    if (!ids.length) return;
+    const bySlug = new Map<string, string[]>();
+    for (const m of ids) bySlug.set(m.factory, [...(bySlug.get(m.factory) ?? []), m.id]);
+    for (const [slug, list] of bySlug) api.markRead(slug, list).catch(() => undefined);
+  }, [messages]);
   // newest first, every note closed: the tag and the title, bold until opened
   const sorted = [...messages].sort((a, b) => b.created_at.localeCompare(a.created_at));
-  // a note the founder answered is read, whatever this browser remembers
-  const isUnread = (m: Message) => m.status !== "answered" && !read.has(m.id);
+  // a note the founder answered is read too
+  const isUnread = (m: Message) => m.status !== "answered" && !m.read_at && !read.has(m.id);
   const unread = messages.filter(isUnread).length;
   // the "unread only" filter, always at hand: with nothing new the list is simply empty. The notes
   // unread when it was turned on stay listed while open, so a card does not vanish under the cursor;
@@ -160,7 +171,7 @@ export default function Inbox(props: {
   );
 }
 
-/** Which notes the founder has opened, kept in this browser only. */
+/** Which notes this browser opened before read was kept in the factory: carried over, never written. */
 const READ_KEY = "loompa.inbox.read";
 function loadRead(): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem(READ_KEY) ?? "[]")); } catch { return new Set(); }

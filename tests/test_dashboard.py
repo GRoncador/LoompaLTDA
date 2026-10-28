@@ -161,6 +161,14 @@ def test_meeting_run_inbox_flow(client: TestClient):
         f"/api/factories/demo-hq/inbox/{msg['id']}/reply", json={"option_key": "approve"}
     )
     assert again.status_code == 409
+    # read is kept on the note, so another browser sees it read too; the first time stays
+    client.post("/api/factories/demo-hq/inbox/read", json={"ids": [msg["id"], "unknown"]})
+    inbox = client.get("/api/factories/demo-hq/overview").json()["inbox"]
+    first = next(m for m in inbox if m["id"] == msg["id"])
+    assert first["read_at"]
+    client.post("/api/factories/demo-hq/inbox/read", json={"ids": [msg["id"]]})
+    inbox = client.get("/api/factories/demo-hq/overview").json()["inbox"]
+    assert next(m for m in inbox if m["id"] == msg["id"])["read_at"] == first["read_at"]
     client.post(f"/api/factories/demo-hq/inbox/{msg['id']}/archive")
     ov = client.get("/api/factories/demo-hq/overview").json()
     assert msg["id"] not in {m["id"] for m in ov["inbox"]}

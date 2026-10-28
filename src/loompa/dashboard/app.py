@@ -965,6 +965,12 @@ def create_app(
             raise HTTPException(404, name)
         return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
 
+    @app.post("/api/factories/{slug}/inbox/read")
+    def inbox_read(slug: str, body: dict[str, Any]) -> dict[str, Any]:
+        ids = [str(i) for i in body.get("ids") or []][:500]
+        hub.get(slug).ctx.store.mark_messages_read(ids)
+        return {"read": ids}
+
     @app.post("/api/factories/{slug}/inbox/{message_id}/archive")
     def archive(slug: str, message_id: str) -> dict[str, Any]:
         hub.get(slug).ctx.store.archive_message(message_id)

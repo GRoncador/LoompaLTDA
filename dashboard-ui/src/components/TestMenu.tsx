@@ -107,13 +107,10 @@ function Line({ label, hint, url, running, disabled, busy, onOpen, onStop }: { l
   );
 }
 
-/** Where the test server answers, with a button that opens it: the automatic tab can be blocked. */
+/** Where the test server answers, a link, since the automatic tab can be blocked */
 export function PreviewLink({ url }: { url: string }) {
   return (
-    <div className="mt-1 flex items-center gap-2">
-      <a className="min-w-0 flex-1 truncate font-mono text-[10px] text-brand hover:underline" href={url} target="_blank" rel="noreferrer">{url}</a>
-      <a className="btn-ghost px-2 py-0.5 text-[10px]" href={url} target="_blank" rel="noreferrer">Abrir</a>
-    </div>
+    <a className="mt-1 block truncate font-mono text-[10px] text-brand hover:underline" href={url} target="_blank" rel="noreferrer">{url}</a>
   );
 }
 

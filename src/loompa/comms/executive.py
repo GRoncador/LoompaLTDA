@@ -189,6 +189,8 @@ class FounderMessage(BaseModel):
     images: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     answer: FounderAnswer | None = None
+    # when the founder first opened the note, kept here so every browser agrees on what was read
+    read_at: datetime | None = None
 
     @model_validator(mode="after")
     def _short_title(self) -> FounderMessage:

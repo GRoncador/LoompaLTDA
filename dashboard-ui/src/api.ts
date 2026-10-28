@@ -56,6 +56,8 @@ export const api = {
   inbox: (slug: string, status = "pending") => req<Message[]>(`/api/factories/${slug}/inbox?status=${status}`),
   reply: (slug: string, id: string, body: { option_key?: string | null; text?: string | null; decisions?: Record<string, string>; answers?: Record<string, string> }) =>
     req<{ stage: string | null }>(`/api/factories/${slug}/inbox/${id}/reply`, { method: "POST", body: JSON.stringify(body) }),
+  markRead: (slug: string, ids: string[]) =>
+    req(`/api/factories/${slug}/inbox/read`, { method: "POST", body: JSON.stringify({ ids }) }),
   archive: (slug: string, id: string) => req(`/api/factories/${slug}/inbox/${id}/archive`, { method: "POST" }),
   meeting: (slug: string, goals: string) =>
     req<{ stories: { id: string; title: string }[]; clarifications: string[] }>(`/api/factories/${slug}/meeting`, { method: "POST", body: JSON.stringify({ goals }) }),

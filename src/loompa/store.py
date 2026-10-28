@@ -823,6 +823,14 @@ class Store:
             msg.status = MessageStatus.WITHDRAWN
             self.put_message(msg)
 
+    def mark_messages_read(self, message_ids: list[str]) -> None:
+        """Mark notes read once; a note already read keeps its first time."""
+        for message_id in message_ids:
+            msg = self.get_message(message_id)
+            if msg and msg.read_at is None:
+                msg.read_at = datetime.now(UTC)
+                self.put_message(msg)
+
     def archive_message(self, message_id: str) -> None:
         msg = self.get_message(message_id)
         if msg:

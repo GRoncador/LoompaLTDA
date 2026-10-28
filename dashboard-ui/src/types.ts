@@ -111,6 +111,7 @@ export interface SprintSummary {
 
 export interface Message {
   id: string;
+  read_at?: string | null;
   factory: string;
   story_id: string | null;
   kind: "decision" | "blocked" | "delivery" | "info" | "finance" | "kaizen";
