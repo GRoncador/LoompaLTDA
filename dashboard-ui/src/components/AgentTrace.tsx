@@ -280,7 +280,7 @@ function LiveBlock({ slug, id, activity, story, scroller }: { slug: string; id: 
   }, [size]);
   const where = [
     story?.phase ? PHASE_NAME[story.phase] ?? story.phase : "",
-    a?.task ? `Tarefa ${a.task}${story?.tasks_total ? `/${story.tasks_total}` : ""}${a.task_text ? `: ${a.task_text}` : ""}` : "",
+    a?.task ? `Tarefa ${a.task}${story?.tasks_total ? `/${story.tasks_total}` : ""}${(a.pass_no ?? 1) > 1 ? ` (passada ${a.pass_no})` : ""}${a.task_text ? `: ${a.task_text}` : ""}` : "",
   ].filter(Boolean).join(" › ");
   const st = nowState(a, now);
   const round = currentRound(a);

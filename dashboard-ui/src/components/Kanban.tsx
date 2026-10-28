@@ -388,7 +388,10 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
   // what the backend says is missing (the gate runs only once the card reaches planning)
   const dependsOn = open ? s.depends_on ?? [] : [];
   const unreleased = dependsOn.filter((d) => !released(deps?.get(d)));
-  const held = gate ? [...new Set([...gate.gone, ...gate.pending, ...gate.chain, ...unreleased])] : [...new Set(unreleased)];
+  // waiting for the specs of the rest of its chain is not a dependency: it says so in words,
+  // with no padlock (SP-032: SF-038B showed "SF-040" locked, and depended on nothing)
+  const held = gate ? [...new Set([...gate.gone, ...gate.pending, ...unreleased])] : [...new Set(unreleased)];
+  const specsOf = gate ? gate.chain.filter((c) => !held.includes(c)) : [];
   const linked = !open || held.length ? [] : dependsOn;
   // a card that waits is not being worked on: the stage tag goes quiet and no Loompa holds it,
   // the same condition `working()` uses for the amber ring (11.5). `waiting.ready` is the card
@@ -432,6 +435,15 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
         {alerts.length > 0 && (
           <div className="mt-1 flex flex-wrap gap-1">
             {alerts.map((a) => <span key={a.text} className={`chip ${a.cls}`} title={a.title}>{a.text}</span>)}
+          </div>
+        )}
+        {specsOf.length > 0 && held.length === 0 && (
+          <div className="mt-1">
+            <span className="chip border border-slate-500/70 bg-transparent font-normal text-slate-300"
+              title={`Antes de planejar, espera a especificação das histórias ligadas a ela ficar aprovada, para o plano já saber o que elas vão precisar. Não é dependência: nada dela falta ser entregue.`}
+              onMouseEnter={() => onHl?.({ ids: specsOf })} onMouseLeave={() => onHl?.({})}>
+              aguardando as specs: {specsOf.join(", ")}
+            </span>
           </div>
         )}
         {(held.length > 0 || linked.length > 0) && (
@@ -639,7 +651,7 @@ function doing(a: StoryActivity, total = 0): { text: string; title: string } {
   const roundTip = round > 0 ? `Rodada ${round}: ${a.live ? "o modelo está escrevendo esta rodada" : "as ferramentas desta rodada estão rodando ou a próxima vai começar"}` : "";
   if (a.task) {
     return {
-      text: `Tarefa ${a.task}${total ? `/${total}` : ""}${round > 0 ? ` · Rodada ${round}` : ""}${a.pass_label && PASS_NAME[a.pass_label] ? ` (${PASS_NAME[a.pass_label]})` : ""}`,
+      text: `Tarefa ${a.task}${total ? `/${total}` : ""}${(a.pass_no ?? 1) > 1 ? ` · passada ${a.pass_no}` : ""}${round > 0 ? ` · Rodada ${round}` : ""}${a.pass_label && PASS_NAME[a.pass_label] ? ` (${PASS_NAME[a.pass_label]})` : ""}`,
       title: [a.task_text ? `Tarefa ${a.task}${total ? ` de ${total}` : ""}: ${a.task_text}` : "", roundTip].filter(Boolean).join("\n"),
     };
   }

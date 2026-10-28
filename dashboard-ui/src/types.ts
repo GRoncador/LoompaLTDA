@@ -83,6 +83,7 @@ export interface StoryActivity {
   effort?: string | null; // the reasoning effort of the last or current call ("" = default)
   rounds?: number | null; // model calls in the current pass of the task, or in the step running now
   pass_label?: string | null; // that pass: "main", "self_check", "fix", "consolidate"...
+  pass_no?: number; // which try of the task: 1, then each unfinished end or continuation
   live_mode?: string | null; // what the call in flight writes now: "thinking" | "answering" | "tool"
   live_tool?: string | null; // the tool whose arguments it is writing
   live_path?: string | null; // and the file that tool will touch

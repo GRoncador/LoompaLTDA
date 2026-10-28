@@ -315,6 +315,21 @@ def test_rounds_count_from_the_start_of_the_tasks_current_pass():
     a = s.story_activity("S-001")
     assert (a["rounds"], a["pass_label"]) == (14, "self_check")
 
+    # SP-032: out of calls, the pass went on in the same conversation, its rounds numbered from 1
+    # again in the trace; an Architect's call in between is not a round of the Worker
+    s.emit("f", "worker.continued", story_id="S-001", task=1, label="self_check", writes=4)
+    s.emit("f", "llm.call", story_id="S-001", agent="Architect Loompa", model="a")
+    for _ in range(5):
+        s.emit("f", "llm.call", story_id="S-001", agent="Worker Loompa", model="w")
+    a = s.story_activity("S-001")
+    assert (a["rounds"], a["pass_no"]) == (5, 2)
+    # an unfinished end starts the next try; a pause does not count as one
+    s.emit("f", "worker.task_finished", story_id="S-001", task=1, outcome="unfinished")
+    s.emit("f", "worker.task_started", story_id="S-001", task=1, text="t")
+    s.emit("f", "worker.task_finished", story_id="S-001", task=1, outcome="paused")
+    s.emit("f", "worker.task_started", story_id="S-001", task=1, text="t")
+    assert s.story_activity("S-001")["pass_no"] == 3
+
 
 def test_the_senior_worker_is_the_worker_in_an_older_database(tmp_path):
     """Founder, 27/10: one Loompa per role, the tier is the only difference; the office showed a

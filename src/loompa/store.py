@@ -1174,11 +1174,39 @@ class Store:
         if passed:
             out["pass_label"] = json.loads(passed[0]["payload_json"] or "{}").get("label") or ""
         start = passed[0]["id"] if passed else since or (node[0]["id"] if node else None) or 0
+        # a pass that ran out of calls goes on in the same conversation, and the trace numbers its
+        # rounds from 1 again: the card said "Rodada 62" over a trace at round 15 (SP-032)
+        went_on = self._q(
+            "SELECT MAX(id) AS id FROM events WHERE story_id = ? AND type = 'worker.continued' "
+            "AND id > ?",
+            (story_id, start),
+        ) if since else []
+        if went_on and went_on[0]["id"]:
+            start = went_on[0]["id"]
+        # only the Worker's own answers: the self-check or an Architect's decision are not rounds
         rounds = self._q(
-            "SELECT COUNT(*) AS n FROM events WHERE story_id = ? AND type = 'llm.call' AND id > ?",
+            "SELECT COUNT(*) AS n FROM events WHERE story_id = ? AND type = 'llm.call' AND id > ?"
+            + (" AND agent LIKE 'Worker Loompa%'" if since else ""),
             (story_id, start),
         )
         out["rounds"] = int(rounds[0]["n"]) if rounds else 0
+        if since and out.get("task") is not None:
+            # which try of the task this is: every new start and every continuation since the
+            # last task that finished ("Tarefa 5/8 · passada 3"), so "Rodada 1" again reads right
+            done = self._q(
+                "SELECT MAX(id) AS id FROM events WHERE story_id = ? AND type = 'worker.task_finished' "
+                "AND json_extract(payload_json, '$.outcome') = 'finished'",
+                (story_id,),
+            )
+            # a pause is not a try: only ends that left the task unfinished, and continuations
+            tries = self._q(
+                "SELECT COUNT(*) AS n FROM events WHERE story_id = ? AND id > ? AND ("
+                "(type = 'worker.task_finished' AND json_extract(payload_json, '$.task') = ? "
+                "AND json_extract(payload_json, '$.outcome') != 'paused') "
+                "OR type = 'worker.continued')",
+                (story_id, (done[0]["id"] if done else None) or 0, out["task"]),
+            )
+            out["pass_no"] = 1 + (int(tries[0]["n"]) if tries else 0)
         stalled = self._q(
             "SELECT payload_json FROM events WHERE story_id = ? AND type = 'story.stalled' "
             "AND id > ? ORDER BY id DESC LIMIT 1",
