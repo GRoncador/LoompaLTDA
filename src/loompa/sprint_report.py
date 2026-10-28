@@ -224,6 +224,8 @@ def _story(
     else:
         tasks = None
     cost = sum(float(u["cost_usd"] or 0) for u in usage)
+    # what was spent judging the story (ADR-0074 §6): inside its cost, on a line of its own
+    review = sum(float(u["cost_usd"] or 0) for u in usage if u.get("source") == "review")
     # The story's own time: tamagotchi S-017's report said "S-105 took longest, 11h48", the whole
     # sprint, while S-105 waited ~4h for S-103 (a dependency) and ~4h for a Mac asleep on battery,
     # and worked about 1h15 (13/10).
@@ -281,6 +283,7 @@ def _story(
         "input_tokens": sum(int(u["input_tokens"] or 0) for u in usage),
         "output_tokens": sum(int(u["output_tokens"] or 0) for u in usage),
         "cost_usd": round(cost, 6),
+        "review_usd": round(review, 6),
         "retries": len(retries),
         "escalations": len(by_type.get("story.escalated", [])),
         "replans": len(by_type.get("story.replanned", [])),
@@ -536,6 +539,7 @@ def _totals(
         "input_tokens": sum(s["input_tokens"] for s in stories),
         "output_tokens": sum(s["output_tokens"] for s in stories),
         "cost_usd": round(story_cost, 6),
+        "review_usd": round(sum(s.get("review_usd", 0.0) for s in stories), 6),
         # meetings, triage, Kaizen and every other call of the factory in the same window
         "factory_cost_usd": round(sum(float(u["cost_usd"] or 0) for u in usage), 6),
         "cost_per_delivered_usd": round(story_cost / delivered, 6) if delivered else None,
@@ -795,6 +799,11 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
             _delta(t["duration_s"], pt.get("duration_s"), duration),
         ),
         ("Custo das histórias", usd(t["cost_usd"]), _delta(t["cost_usd"], pt.get("cost_usd"), usd)),
+        *(
+            [("  dos quais pareceres da fábrica", usd(t["review_usd"]), "")]
+            if t.get("review_usd")
+            else []
+        ),
         (
             "Custo por história entregue",
             usd(t["cost_per_delivered_usd"]) if t["delivered"] else "—",
@@ -885,7 +894,9 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
         lines.append(
             f"| {s['id']} · {_cell(s['title'])} | {RESULT_LABEL[s['result']]} | "
             f"{duration(s.get('active_s', s['wall_s']))} | {duration(s['model_s'])} | {s['calls']} | "
-            f"{usd(s['cost_usd'])} | {tries}"
+            f"{usd(s['cost_usd'])}"
+            + (f" (parecer {usd(s['review_usd'])})" if s.get("review_usd") else "")
+            + f" | {tries}"
             + (f" (+{s['escalations']} subida)" if s["escalations"] else "")
             + f" | {sum(s['blocks'].values())} | {task_text} |"
         )

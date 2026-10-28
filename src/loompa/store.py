@@ -283,11 +283,13 @@ ORIGIN_LABELS = {
     "pictures": "Imagens",
     "tools": "Ferramentas",
     "hosting": "Hospedagem",
+    # spent judging a story: a diagnosis, a cost opinion, a Wonka reading (ADR-0074 §6)
+    "review": "Pareceres da fábrica",
 }
 
 
 def classify_origin(row: dict[str, Any]) -> str:
-    """Classify a usage row into one of the 6 canonical origin categories (ADR-0054 §6)."""
+    """Classify a usage row into one of the canonical origin categories (ADR-0054 §6)."""
     source = str(row.get("source") or "").strip()
     if source in ORIGIN_LABELS:
         return source
@@ -980,6 +982,16 @@ class Store:
             tuple(params),
         )
         return rows[0]
+
+    def review_costs(self, factory: str, story_id: str | None = None) -> dict[str, float]:
+        """What was spent judging each story (source `review`, ADR-0074 §6), by story id."""
+        rows = self._q(
+            "SELECT story_id, SUM(cost_usd) AS c FROM usage WHERE factory = ? AND source = 'review' "
+            "AND story_id IS NOT NULL" + (" AND story_id = ?" if story_id else "")
+            + " GROUP BY story_id",
+            (factory, story_id) if story_id else (factory,),
+        )
+        return {r["story_id"]: round(float(r["c"] or 0), 6) for r in rows}
 
     def conversation_cost(self, conversation_id: str) -> dict[str, Any]:
         """What one meeting or brainstorm has spent so far, every role it called."""

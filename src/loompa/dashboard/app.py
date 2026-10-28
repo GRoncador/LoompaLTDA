@@ -636,10 +636,11 @@ def create_app(
         rows = {s["id"]: s for s in stories}
         queue = merge_queue(rows)
         done = [s for s in stories if s["stage"] == "DONE"]
+        reviews = ctx.store.review_costs(slug)
         for s in stories:
             card = _story_card(s)
             b = ctx.config.budget
-            _cost_forecast(card, s, done, b.story_cap_usd, b.story_percentile)
+            _cost_forecast(card, s, done, b.story_cap_usd, b.story_percentile, reviews)
             card["sprint_id"] = sprint_of.get(s["id"])
             card["merge_queue"] = _queue_place(queue, s["id"])
             if (s.get("state") or {}).get("extra", {}).get(WAIT_KEY):  # computed now (ADR-0021)
@@ -771,6 +772,7 @@ def create_app(
             [r for r in all_rows.values() if r["stage"] == "DONE"],
             ctx.config.budget.story_cap_usd,
             ctx.config.budget.story_percentile,
+            ctx.store.review_costs(slug),
         )
         card["merge_queue"] = _queue_place(merge_queue(all_rows), story_id)
         if (row.get("state") or {}).get("extra", {}).get(WAIT_KEY):  # computed now (ADR-0021)
@@ -2156,21 +2158,36 @@ def board_column(row: dict[str, Any]) -> str:
 
 
 def _cost_forecast(
-    card: dict[str, Any], row: dict[str, Any], done: list[dict[str, Any]], cap: float, q: float
+    card: dict[str, Any],
+    row: dict[str, Any],
+    done: list[dict[str, Any]],
+    cap: float,
+    q: float,
+    reviews: dict[str, float] | None = None,
 ) -> None:
     """What the story should cost and where it would pause (finance/story_cap.py), from the
     factory's deliveries: the card's cost turns amber past `cost_limit`, counted from where the
-    founder last let it go on."""
+    founder last let it go on. The card's cost is the whole spend; what was spent judging the
+    story (`cost_review_usd`, ADR-0074 §6) is shown inside it and moves the limit by as much."""
     from loompa.finance.story_cap import CAP_BASE_KEY, CAP_GRANTS_KEY, predict
 
     st = row.get("state") or {}
+    reviews = reviews or {}
     f = predict(
-        done, str(st.get("kind") or ""), str(st.get("complexity") or ""), cap, row["id"], q
+        done,
+        str(st.get("kind") or ""),
+        str(st.get("complexity") or ""),
+        cap,
+        row["id"],
+        q,
+        reviews,
     )
     base = float((st.get("extra") or {}).get(CAP_BASE_KEY) or 0.0)
+    review = reviews.get(row["id"], 0.0)
+    card["cost_review_usd"] = round(review, 4)
     card["cost_typical"] = f.typical
     grants = int((st.get("extra") or {}).get(CAP_GRANTS_KEY) or 0)
-    card["cost_limit"] = round(base + f.limit * (1 + grants), 4) if f.limit > 0 else 0.0
+    card["cost_limit"] = round(base + review + f.limit * (1 + grants), 4) if f.limit > 0 else 0.0
     card["cost_basis"] = {"stories": f.stories, "basis": f.basis}
 
 

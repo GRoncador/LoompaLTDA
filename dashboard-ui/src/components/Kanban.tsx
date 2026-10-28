@@ -320,7 +320,9 @@ const COMPLEXITY: Record<string, { text: string; cls: string; title: string }> =
 
 /** The cost's hover: what was spent, what stories like this usually cost, where it would pause. */
 function costTip(s: StoryCard, over: boolean, limit: number): string {
-  const spent = `US$ ${s.cost_usd.toFixed(2)} gastos`;
+  // what was spent judging the story is part of its cost, outside its limit (ADR-0074 §6)
+  const review = s.cost_review_usd ? ` (inclui US$ ${s.cost_review_usd.toFixed(2)} de pareceres da fábrica, fora do limite)` : "";
+  const spent = `US$ ${s.cost_usd.toFixed(2)} gastos${review}`;
   if (!limit) return `${spent} nesta história`;
   const typical = s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 ? `; histórias parecidas custam em geral US$ ${s.cost_typical.toFixed(2)}` : "";
   const was = s.cost_capped && !over ? ". Já passou do limite uma vez (vermelho mesmo com mais orçamento)" : "";

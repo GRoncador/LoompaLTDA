@@ -98,6 +98,7 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
             <Row k="Custo" v={
               <span className={overCap ? "text-amber-400" : ""}>
                 US$ {Number(data.usage?.cost_usd ?? 0).toFixed(4)} · {data.usage?.calls ?? 0} consultas
+                {s.cost_review_usd ? ` · inclui US$ ${s.cost_review_usd.toFixed(4)} de pareceres da fábrica (fora do limite)` : ""}
                 {s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 ? ` · parecidas custam em geral US$ ${s.cost_typical.toFixed(2)}` : ""}
                 {cap > 0 ? ` · para e pergunta acima de US$ ${cap.toFixed(2)}${overCap ? " (atingido)" : ""}` : ""}
               </span>

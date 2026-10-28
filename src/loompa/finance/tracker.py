@@ -15,6 +15,11 @@ from loompa.store import Store
 _COST_SOURCE: ContextVar[str] = ContextVar("loompa_cost_source", default="")
 
 
+# The source of a call made to judge a story rather than to build it: an Architect's diagnosis,
+# a cost opinion, a Wonka reading (ADR-0074 §6). The story's cost, never its cap.
+REVIEW_SOURCE = "review"
+
+
 def get_cost_source() -> str:
     return _COST_SOURCE.get()
 

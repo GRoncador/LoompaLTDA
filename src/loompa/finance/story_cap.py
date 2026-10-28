@@ -64,6 +64,13 @@ def story_spent(ctx: EngineContext, story_id: str) -> float:
     return float(row.get("cost_usd") or 0.0)
 
 
+def cap_spent(ctx: EngineContext, story_id: str) -> float:
+    """What the cap counts: the story's spend without what was spent judging it (ADR-0074 §6). An
+    opinion on whether the money is well spent must not push the story past the limit it judges."""
+    review = ctx.store.review_costs(ctx.slug, story_id).get(story_id, 0.0)
+    return max(0.0, story_spent(ctx, story_id) - review)
+
+
 def _shape(row: dict[str, Any]) -> tuple[str, str]:
     """(kind, complexity) of a stored story: `list_stories` gives its state already parsed."""
     st = row.get("state")
@@ -81,7 +88,15 @@ def forecast(ctx: EngineContext, state: StoryState) -> Forecast:
     complexity = getattr(state.complexity, "value", state.complexity) or ""
     done = ctx.store.list_stories(ctx.slug, stage="DONE")
     b = ctx.config.budget
-    return predict(done, kind, complexity, b.story_cap_usd, state.story_id, b.story_percentile)
+    return predict(
+        done,
+        kind,
+        complexity,
+        b.story_cap_usd,
+        state.story_id,
+        b.story_percentile,
+        ctx.store.review_costs(ctx.slug),
+    )
 
 
 def predict(
@@ -91,9 +106,17 @@ def predict(
     cap: float,
     skip: str = "",
     q: float = 0.9,
+    reviews: dict[str, float] | None = None,
 ) -> Forecast:
-    """`forecast` from already-read delivered rows (the board reads them once for every card)."""
-    rows = [r for r in done if float(r.get("cost_usd") or 0) > 0 and r["id"] != skip]
+    """`forecast` from already-read delivered rows (the board reads them once for every card).
+    `reviews`: what was spent judging each story, left out like the cap leaves it out."""
+    reviews = reviews or {}
+    rows = [
+        {**r, "cost_usd": float(r.get("cost_usd") or 0) - reviews.get(r["id"], 0.0)}
+        for r in done
+        if r["id"] != skip
+    ]
+    rows = [r for r in rows if r["cost_usd"] > 0]
     rows.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
     groups = (
         ("kind", lambda r: _shape(r) == (kind, complexity)),
@@ -119,6 +142,7 @@ def over_cap(ctx: EngineContext, state: StoryState) -> float | None:
     f = forecast(ctx, state)
     if f.limit <= 0:
         return None
-    spent = story_spent(ctx, state.story_id)
     base = float(state.extra.get(CAP_BASE_KEY) or 0.0)
-    return spent if spent - base >= cap_limit(f.limit, state) else None
+    if cap_spent(ctx, state.story_id) - base < cap_limit(f.limit, state):
+        return None
+    return story_spent(ctx, state.story_id)

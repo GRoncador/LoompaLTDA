@@ -24,6 +24,7 @@ const ORIGIN_COLORS: Record<string, string> = {
   pictures: "#8b5cf6",      // violet
   tools: "#f59e0b",         // amber
   hosting: "#06b6d4",       // cyan
+  review: "#f97316",        // orange: what was spent judging a story (ADR-0074 §6)
 };
 
 const TIER_COLORS: Record<string, string> = {

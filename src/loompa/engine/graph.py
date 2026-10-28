@@ -113,7 +113,13 @@ from loompa.engine.state import (
     StoryKind,
     StoryState,
 )
-from loompa.finance.story_cap import CAP_BASE_KEY, CAP_GRANTS_KEY, cap_limit, over_cap
+from loompa.finance.story_cap import (
+    CAP_BASE_KEY,
+    CAP_GRANTS_KEY,
+    cap_limit,
+    cap_spent,
+    over_cap,
+)
 from loompa.finance.story_cap import forecast as cap_forecast
 from loompa.hygiene import is_test_path, unsaved_changes
 from loompa.llm import LLMError
@@ -1329,7 +1335,7 @@ async def cost_cap_block(ctx: EngineContext, state: StoryState, spent: float) ->
     and going on grants another cap from what it has spent now."""
     f = cap_forecast(ctx, state)
     cap = cap_limit(f.limit, state)
-    state.extra[CAP_BASE_KEY] = spent
+    state.extra[CAP_BASE_KEY] = cap_spent(ctx, state.story_id)
     # going on is the founder's grant: the next stretch reaches further (story_cap.cap_limit)
     state.extra[CAP_GRANTS_KEY] = int(state.extra.get(CAP_GRANTS_KEY) or 0) + 1
     ctx.emit(
@@ -3151,7 +3157,7 @@ def back_to_backlog(
     # what it spent so far is the base of its cap when a sprint takes it again: the new run is
     # measured from there, not stopped at once for what an earlier sprint spent (SP-031: SF-036
     # and SF-038 came back carrying SP-030's spend). The card still shows the whole cost.
-    from loompa.finance.story_cap import story_spent as _spent
+    from loompa.finance.story_cap import cap_spent as _spent
 
     state.extra[CAP_BASE_KEY] = _spent(ctx, state.story_id)
     state.extra.pop(CAP_GRANTS_KEY, None)

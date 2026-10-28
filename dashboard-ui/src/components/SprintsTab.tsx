@@ -172,7 +172,7 @@ function Tiles({ t, prev, prevId }: { t: SprintTotals; prev: SprintTotals | null
   const tiles: { label: string; value: string; now: number | null; before: number | null | undefined; fmt: (v: number) => string; better: "up" | "down" }[] = [
     { label: "Entregues", value: `${t.delivered} de ${t.stories}`, now: t.delivered, before: prev?.delivered, fmt: (v) => String(v), better: "up" },
     { label: "Duração", value: dur(t.duration_s), now: t.duration_s, before: prev?.duration_s, fmt: dur, better: "down" },
-    { label: "Custo das histórias", value: usd(t.cost_usd), now: t.cost_usd, before: prev?.cost_usd, fmt: usd, better: "down" },
+    { label: t.review_usd ? `Custo das histórias (pareceres ${usd(t.review_usd)})` : "Custo das histórias", value: usd(t.cost_usd), now: t.cost_usd, before: prev?.cost_usd, fmt: usd, better: "down" },
     { label: "Custo por entrega", value: t.delivered ? usd(t.cost_per_delivered_usd) : "—", now: t.cost_per_delivered_usd, before: prev?.cost_per_delivered_usd, fmt: usd, better: "down" },
     { label: "Retrabalho", value: String(t.rework), now: t.rework, before: prev?.rework, fmt: (v) => String(v), better: "down" },
     { label: "Esperando você (somado)", value: dur(t.founder_wait_s), now: t.founder_wait_s, before: prev?.founder_wait_s, fmt: dur, better: "down" },
@@ -434,7 +434,7 @@ function StoriesTable({ stories, traced, onOpenStory }: { stories: SprintStoryRe
                 <td className="whitespace-nowrap pr-3">{dur(s.model_s)}</td>
                 <td className="pr-3">{s.calls}</td>
                 <td className="whitespace-nowrap pr-3">{((s.input_tokens + s.output_tokens) / 1000).toFixed(0)} mil</td>
-                <td className="whitespace-nowrap pr-3">{usd(s.cost_usd)}</td>
+                <td className="whitespace-nowrap pr-3" title={s.review_usd ? `inclui ${usd(s.review_usd)} de pareceres da fábrica` : undefined}>{usd(s.cost_usd)}{s.review_usd ? <span className="text-orange-300"> ({usd(s.review_usd)} parecer)</span> : null}</td>
                 <td className="whitespace-nowrap pr-3">{s.retries + s.restarts}{s.escalations ? ` (+${s.escalations} subida)` : ""}</td>
                 <td className="pr-3">{blocks}</td>
                 <td className="pr-3">{s.founder_answers}</td>

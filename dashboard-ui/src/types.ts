@@ -18,7 +18,7 @@ export interface StoryCard {
   busy_ms?: number | null;
   cost_capped?: boolean; // it passed its cost limit once (stays true after more budget)
   /** finance/story_cap.py: what stories like it cost, and where it pauses for the founder */
-  cost_typical?: number; cost_limit?: number; cost_basis?: { stories: number; basis: string };
+  cost_typical?: number; cost_limit?: number; cost_review_usd?: number; cost_basis?: { stories: number; basis: string };
   id: string;
   title: string;
   epic: string;
@@ -544,7 +544,7 @@ export interface ProbeResult { name: string; ok: boolean; detail: string; model:
 export interface SprintTotals {
   stories: number; planned: number; joined: number; delivered: number; cancelled: number; withdrawn: number; waiting: number; working: number;
   duration_s: number; wall_s: number; model_s: number; founder_wait_s: number;
-  calls: number; input_tokens: number; output_tokens: number; cost_usd: number; factory_cost_usd: number; cost_per_delivered_usd: number | null;
+  calls: number; input_tokens: number; output_tokens: number; cost_usd: number; factory_cost_usd: number; cost_per_delivered_usd: number | null; review_usd?: number;
   retries: number; escalations: number; replans: number; restarts: number; recoveries: number; stalls: number; blocks: number;
   founder_answers: number; deliveries: number; changes_asked: number; review_rounds: number; rework: number;
   tasks_done: number | null; cuts: number | null; // null: the sprint ran before the trace ("não medido")
@@ -554,7 +554,7 @@ export interface SprintStoryReport {
   id: string; title: string; origin: string; kind: string; complexity: string; planned: boolean; joined_how: string | null;
   stage: string; result: "delivered" | "cancelled" | "withdrawn" | "waiting" | "working";
   started_at: string | null; finished_at: string | null; wall_s: number; model_s: number; stage_s: Record<string, number>; founder_wait_s: number;
-  calls: number; input_tokens: number; output_tokens: number; cost_usd: number;
+  calls: number; input_tokens: number; output_tokens: number; cost_usd: number; review_usd?: number;
   retries: number; escalations: number; replans: number; restarts: number; recoveries: number; stalls: number;
   blocks: Record<string, number>; founder_answers: number; deliveries: number; changes_asked: number; review_rounds: number; verdicts: string[]; spec_rejections: number;
   tasks: { done: number; runs: number; unfinished: number; seconds: number | null; by_origin: Record<string, number> | null } | null;
