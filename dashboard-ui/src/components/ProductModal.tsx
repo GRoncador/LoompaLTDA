@@ -10,10 +10,17 @@ export default function ProductModal({ slug, onClose, onBrainstorm }: { slug: st
   const [view, setView] = useState<ProductView | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api.product(slug).then(setView).catch((e) => setNote(String(e))); }, [slug]);
+  // a panel started before an update serves the new screen with the old answers: say so, never crash
+  const STALE = "O painel foi atualizado: reinicie-o para abrir esta tela.";
+  const load = async () => {
+    const v = await api.product(slug);
+    if (!v.settings || !v.objectives) throw new Error(STALE);
+    return v;
+  };
+  useEffect(() => { load().then(setView).catch((e) => setNote(e instanceof Error ? e.message : String(e))); }, [slug]);
   const run = async (fn: () => Promise<string | void>) => {
     setBusy(true); setNote(null);
-    try { const n = await fn(); if (n) setNote(n); setView(await api.product(slug)); } catch (e) { setNote(String(e)); } finally { setBusy(false); }
+    try { const n = await fn(); if (n) setNote(n); setView(await load()); } catch (e) { setNote(String(e)); } finally { setBusy(false); }
   };
   if (!view) return <Modal title={<><Icon name="compass" className="mr-1.5 inline h-4 w-4 align-[-2px]" />Produto</>} onClose={onClose}><p className="text-sm text-slate-400">{note ?? "carregando…"}</p></Modal>;
   const current = view.phases.find((p) => p.status === "current");
