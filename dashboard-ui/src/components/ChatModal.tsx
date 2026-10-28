@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { ChatReply, Consultant, Conversation, ConversationKind, DraftItem, Kickoff, MeetingMode, Opinion, ProductEpic, SprintContext } from "../types";
+import type { ChatReply, Consultant, Conversation, ConversationKind, DraftItem, EpicIdea, Kickoff, MeetingMode, Opinion, ProductEpic, SprintContext } from "../types";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 import { loompaName, ROLE_NAME } from "../names";
@@ -565,7 +565,9 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
   const focused = draft?.focus_epic ? epics.find((e) => e.id === draft.focus_epic) ?? null : null;
   // ADR-0071: a direction with several pieces and no epic looks like a bet of its own; the
   // founder decides before the first OK whether it enters the portfolio
-  const looksLikeEpic = !draft?.focus_epic && !draft?.kickoff && !draft?.epic_choice && ideas.length >= LOOKS_LIKE_EPIC;
+  const epicIdeas = draft?.epics ?? [];
+  // not when the rumo already names its epics (ADR-0072): then they are what it creates
+  const looksLikeEpic = !draft?.focus_epic && !draft?.kickoff && !draft?.epic_choice && epicIdeas.length === 0 && ideas.length >= LOOKS_LIKE_EPIC;
   const [asking, setAsking] = useState(false);
   return (
     <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
@@ -607,6 +609,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
               <div className="mt-0.5 whitespace-pre-wrap text-slate-100">{draft?.direction || <span className="text-slate-500">Ainda sem rumo. Conte a ideia na conversa.</span>}</div>
             </div>
             {draft?.kickoff && <KickoffBox k={draft.kickoff} editable={editable} onEdit={onEdit} />}
+            {epicIdeas.length > 0 && <EpicIdeas epics={epicIdeas} editable={editable} onEdit={onEdit} />}
             <ul className="space-y-1.5">
               {ideas.length === 0 && <li className="text-slate-500">Nenhuma ideia no rascunho ainda.</li>}
               {ideas.map((i) => <Item key={i.key} item={i} sprint={false} editable={editable} onEdit={onEdit} />)}
@@ -642,7 +645,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
             </div>
           ) : (
             <button className={`w-full ${draft?.ready ? "btn-primary" : "btn-ghost"}`} disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}
-              title="1º OK: o rumo fica aprovado e o Product Owner propõe os cards" onClick={() => (looksLikeEpic ? setAsking(true) : onApprove())}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Aprovar o rumo</button>
+              title={ideas.length === 0 && epicIdeas.length > 0 ? "1º OK: os épicos do rumo são criados e os cards listados entram neles" : "1º OK: o rumo fica aprovado e o Product Owner propõe os cards"} onClick={() => (looksLikeEpic ? setAsking(true) : onApprove())}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{ideas.length === 0 && epicIdeas.length > 0 ? `Criar ${epicIdeas.length === 1 ? "o épico" : `os ${epicIdeas.length} épicos`}` : "Aprovar o rumo"}</button>
           )}
           {onDiscover && (
             <button className="btn-ghost w-full text-xs" disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}
@@ -664,8 +667,8 @@ function EpicChoiceBox({ conv, epics, busy, onChoose, onCancel }: {
 }) {
   const direction = conv?.draft.direction ?? "";
   const [mode, setMode] = useState<"new" | "existing">("new");
-  // the first clause of what the founder said opens the name; they rewrite it
-  const [name, setName] = useState((conv?.title ?? "").split(/[;.,:]/)[0].trim().slice(0, 60));
+  // the rumo's first clause opens the name (not the founder's first message); they rewrite it
+  const [name, setName] = useState((direction || conv?.title || "").split(/[;.,:]/)[0].trim().slice(0, 60));
   const [goal, setGoal] = useState((direction.split(/(?<=[.!?])\s/)[0] ?? "").slice(0, 300));
   const [metric, setMetric] = useState("");
   const [epicId, setEpicId] = useState(epics[0]?.id ?? "");
@@ -697,6 +700,28 @@ function EpicChoiceBox({ conv, epics, busy, onChoose, onCancel }: {
         <button className="btn-ghost text-xs" disabled={busy} title="Os cards entram sem épico novo; um card que caiba num épico aberto ainda vai para ele" onClick={() => onChoose({ choice: "none" })}>Aprovar como cards avulsos</button>
         <button className="text-[11px] text-slate-500 hover:text-slate-300" onClick={onCancel}>voltar</button>
       </div>
+    </div>
+  );
+}
+
+/** ADR-0072: the epics the rumo creates at the first OK, apart from the ideas to build. */
+function EpicIdeas({ epics, editable, onEdit }: { epics: EpicIdea[]; editable: boolean; onEdit: (ops: Record<string, unknown>[]) => void }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="text-[10px] uppercase tracking-wide text-violet-300">Épicos a criar no 1º OK</div>
+      {epics.map((e) => (
+        <div key={e.key} className="rounded-md border border-violet-800/60 bg-violet-950/30 p-2">
+          <div className="flex items-start gap-2">
+            <span className="text-slate-500">{e.key}</span>
+            <span className="flex-1 font-medium text-slate-100">{e.name}</span>
+            {e.epic_id ? <span className="chip bg-emerald-900/50 text-emerald-200">criado {e.epic_id}</span>
+              : editable && <button className="text-slate-500 hover:text-red-300" title="Tirar este épico do rumo" onClick={() => onEdit([{ op: "epic", ref: e.key, drop: true }])}><Icon name="x" className="h-3.5 w-3.5" /></button>}
+          </div>
+          {e.goal && <div className="text-slate-300">Objetivo: {e.goal}</div>}
+          <div className={e.metric ? "text-slate-400" : "text-amber-300"}>Métrica: {e.metric || "falta — peça ao Gerente de Produto"}</div>
+          {e.cards.length > 0 && <div className="mt-0.5 text-slate-400">Cards que entram: {e.cards.join(", ")}</div>}
+        </div>
+      ))}
     </div>
   );
 }

@@ -541,6 +541,29 @@ class Conversations:
         conv.draft.focus_epic = epic_id.upper()
         return self.board.save(conv)
 
+    def _create_epics(self, conv: Conversation) -> list[str]:
+        """The rumo's epics become portfolio epics and gather their backlog cards (ADR-0072).
+        Each id is saved as soon as it exists: a retry never creates an epic twice."""
+        from loompa.agents.product_owner import ProductOwnerAgent
+        from loompa.lifecycle import Lifecycle
+
+        lc, po, lines = Lifecycle(self.ctx), ProductOwnerAgent(self.ctx), []
+        for e in conv.draft.epics:
+            if not e.epic_id:
+                e.epic_id = lc.create_epic(
+                    e.name, e.goal, e.metric, why=f"nasceu do brainstorm {conv.id}"
+                )
+                self.board.save(conv)
+            linked = []
+            for sid in e.cards:
+                try:  # only the Product Owner writes a card's epic (ADR-0008)
+                    po.set_card_epic(sid, e.epic_id, "epic", f"reunido no brainstorm {conv.id}")
+                    linked.append(sid)
+                except ValueError:
+                    continue  # the card left the backlog since: the epic stands without it
+            lines.append(f"• {e.epic_id} {e.name}" + (f": {', '.join(linked)}" if linked else ""))
+        return lines
+
     def choose_epic(
         self,
         conversation_id: str,
@@ -608,6 +631,12 @@ class Conversations:
         conv = self._brainstorm(conversation_id)
         if not conv.draft.items and not conv.draft.direction:
             raise ConversationError("ainda não há um rumo para aprovar: conte a ideia primeiro")
+        lacking = [e.name for e in conv.draft.epics if not e.epic_id and not e.metric.strip()]
+        if lacking:  # an epic is a bet with a measured result (ADR-0072)
+            raise ConversationError(
+                "falta a métrica do épico " + ", ".join(f"“{n}”" for n in lacking)
+                + ": peça ao Gerente de Produto ou tire-o do rumo"
+            )
         kickoff = conv.draft.kickoff
         if kickoff is not None:  # plan 10.10: checked in code before the first OK
             from loompa.kickoff import apply_stack, missing
@@ -623,7 +652,22 @@ class Conversations:
         )
         self.board.save(conv)
         self.ctx.emit("brainstorm.approved", conversation_id=conv.id, ideas=len(conv.draft.items))
+        made = self._create_epics(conv)  # the founder's OK covers the epics of the rumo (ADR-0072)
+        if made and not conv.draft.items:
+            # only epics: nothing for the Product Owner to split, so the brainstorm ends here
+            from loompa.conversations import CommitResult
+
+            text = "Criei os épicos do rumo; estão em Entregas › Épicos.\n" + "\n".join(made)
+            conv.draft.split = []
+            conv.turns.append(Turn(who="agent", name="Product Manager Loompa", text=text))
+            conv.result = CommitResult().as_dict()
+            conv.status = ConversationStatus.COMMITTED
+            self.board.save(conv)
+            self.ctx.emit("conversation.committed", conversation_id=conv.id, kind="brainstorm")
+            return TurnResult(text, changes=made)
         turn = await ProductOwnerAgent(self.ctx).propose_split(conv)
+        if made and conv.turns:
+            conv.turns[-1].changes[:0] = [f"épico criado: {m.removeprefix('• ')}" for m in made]
         if kickoff is not None:
             from loompa.kickoff import SKELETON_TITLE, add_skeleton
 

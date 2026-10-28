@@ -151,6 +151,19 @@ class Opinion(BaseModel):
     at: str = Field(default_factory=now_iso)
 
 
+class EpicIdea(BaseModel):
+    """An epic a brainstorm creates at the first OK (ADR-0072): not an idea to build, so the
+    Product Owner never splits it into cards. `cards` are backlog cards it gathers; `epic_id` is
+    set once the epic exists, so a retry or a second OK never creates it twice."""
+
+    key: str  # EP1, EP2… (never reused)
+    name: str
+    goal: str = ""
+    metric: str = ""
+    cards: list[str] = Field(default_factory=list)
+    epic_id: str = ""
+
+
 class Approval(BaseModel):
     """The founder's first OK on a brainstorm's direction (ADR-0020)."""
 
@@ -235,6 +248,9 @@ class Draft(BaseModel):
     # (ADR-0071): "new" (an epic was created from it and is the focus), "existing" (an open epic
     # became the focus) or "none" (no new epic: a card the PO reads as a new bet stays outside)
     epic_choice: str = ""
+    # epics the brainstorm creates at the first OK, apart from the ideas (ADR-0072)
+    epics: list[EpicIdea] = Field(default_factory=list)
+    next_epic: int = 1
     # backlog cards the founder wants gone (obsolete, unwanted): story id -> reason. The Product
     # Owner cancels them on commit (tamagotchi SP-002: "S-010 is obsolete" had no op at all)
     retire: dict[str, str] = Field(default_factory=dict)
@@ -457,6 +473,9 @@ def apply_ops(
         if brainstorm and op in ("dismiss", "restore"):
             _dismiss(draft, raw, op == "dismiss", report)
             continue
+        if brainstorm and op == "epic":
+            _epic_idea(draft, raw, cards, report)
+            continue
         if op == "choose_stack":
             _choose_stack(draft, raw, report)
             continue
@@ -607,6 +626,56 @@ def _adopt(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
         },
     ]
     report.changes.append(f"{tech}: a fábrica estuda a viabilidade antes de adotar")
+
+
+def _epic_idea(
+    draft: Draft, raw: dict[str, Any], cards: Mapping[str, OpenCard], report: OpsReport
+) -> None:
+    """An epic the brainstorm will create (ADR-0072): added, updated by `ref` (EP1) or name, or
+    taken back with `"drop": true`. Only open backlog cards can be gathered; once created it is
+    the portfolio's, edited in Entregas, not here."""
+    ref = _ref(raw).upper()
+    name = (_text(raw, "name", 80) or _text(raw, "title", 80) or "").strip()
+    found = next(
+        (
+            e
+            for e in draft.epics
+            if (ref and e.key == ref) or (name and e.name.strip().lower() == name.lower())
+        ),
+        None,
+    )
+    if found is not None and found.epic_id:
+        report.ignored.append(f"o épico {found.epic_id} já foi criado: mude-o em Entregas")
+        return
+    if raw.get("drop") is True:
+        if found is not None:
+            draft.epics.remove(found)
+            report.changes.append(f"épico “{found.name}” saiu do rumo")
+        return
+    if found is None and not name:
+        report.ignored.append("diga o nome do épico")
+        return
+    given = [str(c).strip().upper() for c in raw.get("cards") or [] if str(c).strip()]
+    linked = [c for c in dict.fromkeys(given) if c in cards]
+    if len(linked) < len(given):
+        report.ignored.append(
+            "cards fora do backlog aberto não entram no épico: "
+            + ", ".join(c for c in given if c not in cards)
+        )
+    if found is None:
+        found = EpicIdea(key=f"EP{draft.next_epic}", name=name)
+        draft.next_epic += 1
+        draft.epics.append(found)
+        report.changes.append(f"novo épico “{name}”")
+    else:
+        if name:
+            found.name = name
+        report.changes.append(f"épico “{found.name}” atualizado")
+    for key in ("goal", "metric"):
+        if raw.get(key) is not None:
+            setattr(found, key, (_text(raw, key, 300) or "").strip())
+    if "cards" in raw:
+        found.cards = linked
 
 
 def _choose_stack(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
@@ -1220,6 +1289,14 @@ def render_opinion(o: Opinion, *, limit: int = 900) -> str:
 def render_brainstorm(draft: Draft) -> str:
     """A brainstorm's draft: the direction, the ideas and the opinions given so far."""
     lines = [f"Direction: {draft.direction or '(not set yet)'}"]
+    if draft.epics:
+        lines.append("Epics to create at the first OK (not ideas: never split into cards):")
+        for e in draft.epics:
+            made = f" · CREATED as {e.epic_id}" if e.epic_id else ""
+            lines.append(
+                f"- {e.key}{made} · {e.name} · goal: {e.goal or '-'} · metric: {e.metric or '-'}"
+                f" · cards: {', '.join(e.cards) or '-'}"
+            )
     if draft.focus_epic:
         lines.append(
             f"Focused epic: {draft.focus_epic} (its goal and metric are in the product brief). "

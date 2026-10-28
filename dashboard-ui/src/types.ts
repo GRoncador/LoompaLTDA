@@ -310,6 +310,7 @@ export interface Conversation {
     split?: DraftItem[] | null;
     focus_epic?: string; // ADR-0068: a brainstorm about one epic
     epic_choice?: "" | "new" | "existing" | "none"; // ADR-0071: the founder's answer before the first OK
+    epics?: EpicIdea[]; // ADR-0072: epics the brainstorm creates at the first OK
     /** backlog cards that leave (cancelled) when the meeting is saved: id -> reason */
     retire?: Record<string, string>;
     /** ADR-0038: the Product Owner's grooming of the waiting backlog */
@@ -685,6 +686,8 @@ export interface ProductEpic {
 }
 export interface ProductObjective { id: string; phase: string; title: string; key_results: string; status: string }
 export interface ProductSettings { epic_wip: number; portfolio_review_sprints: number; stall_sprints: number; epic_budget_alert: number; epic_share: number; facts_reminder_sprints: number; phase_budget_alert: number }
+/** ADR-0072: an epic a brainstorm creates at the first OK, with the backlog cards it gathers. */
+export interface EpicIdea { key: string; name: string; goal: string; metric: string; cards: string[]; epic_id: string }
 /** Entregas (28/10): an epic's or a phase's cards at the end of each sprint since it began. */
 export interface DeliveryPoint {
   id: string; status: string; started_at: string; closed_at: string | null;

@@ -186,7 +186,9 @@ it filed.
   prepares code for a later card delivers nothing by itself. Neither does a card that only
   verifies or records that delivered work is complete (confirm, check, register the closing):
   the factory's tests and the Inspector already check every delivery; hold such an idea with
-  that reason.
+  that reason. Nor is organising the work a card: an idea that only names an epic, groups cards
+  or asks for a plan, map or document of epics and priorities is held with that reason. Why:
+  epics are created by the founder in the portfolio, not built by the factory.
 - When a card waiting in the backlog already covers part of the direction, do not duplicate it:
   put that part `into` that card (its id), with a `description` that says only what this brainstorm
   adds to it. Only waiting cards can receive an addition; work in progress cannot.

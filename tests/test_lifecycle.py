@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from loompa.agents import Conversations, ProductOwnerAgent
-from loompa.comms import FounderAnswer
+from loompa.comms import FounderAnswer, audit_executive_text
 from loompa.company import filled
 from loompa.conversations import ConversationError, ConversationKind
 from loompa.engine import Scheduler
@@ -347,6 +347,87 @@ def test_no_new_epic_keeps_a_new_bet_card_outside_and_a_focus_reaches_the_models
     assert split[0].epic_fit == "new"  # no answer: the per-card question stands
     text = render_brainstorm(Draft(direction="x", focus_epic="E-002"))
     assert "Focused epic: E-002" in text and "only what this brainstorm adds" in text
+
+
+async def test_a_brainstorm_creates_the_epics_of_its_rumo_and_gathers_their_cards(
+    factory: Factory, hub
+):
+    """ADR-0072 (tamagotchi C-095): asked to organise the backlog in epics, a brainstorm used to
+    file one card "write the document of epics". Epics are now `epic` ops, created at the first
+    OK with their cards linked; with no idea left, nothing goes to the Product Owner."""
+    from loompa.conversations import apply_ops, render_brainstorm
+
+    ctx = make_ctx(factory, dry_run=True)
+    po = ProductOwnerAgent(ctx)
+    x, y = (po.add_item(t).story_id for t in ("Corrigir o salvamento", "Domínio próprio"))
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    conv.draft.direction = "Organizar o backlog em épicos"
+    ops = [
+        {"op": "epic", "name": "Estabilidade", "goal": "sem perder dados", "metric": "", "cards": [x]},
+        {"op": "epic", "name": "Publicar", "goal": "no ar", "metric": "visitas/semana",
+         "cards": [y, "S-404"]},
+    ]  # fmt: skip
+    report = apply_ops(conv.draft, ops, chats.board.cards(), brainstorm=True)
+    assert any("S-404" in i for i in report.ignored)  # only open backlog cards are gathered
+    assert [e.cards for e in conv.draft.epics] == [[x], [y]]
+    assert "EP2 · Publicar" in render_brainstorm(conv.draft)
+    chats.board.save(conv)
+    with pytest.raises(ConversationError):  # an epic without a metric is not a bet yet
+        await chats.approve(conv.id)
+    conv = chats.board.require(conv.id)
+    apply_ops(conv.draft, [{"op": "epic", "ref": "EP1", "metric": "erros/semana"}], {}, brainstorm=True)
+    chats.board.save(conv)
+    turn = await chats.approve(conv.id)
+    lc = Lifecycle(ctx)
+    a, b = (lc.epic_by_name(n)["id"] for n in ("Estabilidade", "Publicar"))
+    assert ctx.store.get_story(x)["epic_id"] == a and ctx.store.get_story(y)["epic_id"] == b
+    conv = chats.board.require(conv.id, open_only=False)
+    assert conv.status.value == "committed" and conv.draft.split == []  # no idea: no card
+    assert a in turn.reply and not audit_executive_text(turn.reply)
+    assert len(lc.epics()) == 2  # created once
+    report = apply_ops(conv.draft, [{"op": "epic", "ref": "EP1", "drop": True}], {}, brainstorm=True)
+    assert report.ignored and len(conv.draft.epics) == 2  # created: it is the portfolio's now
+
+
+async def test_epics_of_the_rumo_exist_before_the_product_owner_splits_its_ideas(
+    factory: Factory,
+):
+    from loompa.conversations import apply_ops
+
+    ctx = make_ctx(factory, dry_run=True)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    await chats.say(conv.id, "Lembretes de vencimento")
+    conv = chats.board.require(conv.id)
+    apply_ops(conv.draft, [{"op": "epic", "name": "Lembretes", "metric": "% em dia"}], {}, brainstorm=True)
+    chats.board.save(conv)
+    await chats.approve(conv.id)
+    conv = chats.board.require(conv.id)
+    (epic,) = Lifecycle(ctx).epics()
+    assert conv.draft.epics[0].epic_id == epic["id"] and conv.draft.split  # the ideas still split
+    assert f"épico criado: {epic['id']} Lembretes" in conv.turns[-1].changes
+
+
+def test_the_founder_creates_an_epic_from_entregas(factory: Factory, hub):
+    from loompa.dashboard.app import create_app
+
+    with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
+        url = f"/api/factories/{factory.slug}/product/epics"
+        assert cl.post(url, json={"name": "Publicar"}).status_code == 400  # a metric is required
+        view = cl.post(url, json={"name": "Publicar", "metric": "visitas/semana"}).json()
+        (e,) = view["epics"]
+        assert (view["created"], e["name"], e["metric"]) == (e["id"], "Publicar", "visitas/semana")
+        # a brainstorm whose rumo is only epics ends at the first OK, through the panel too
+        ctx = make_ctx(factory, dry_run=True)
+        sid = ProductOwnerAgent(ctx).add_item("Domínio próprio").story_id
+        conv = Conversations(ctx).open(ConversationKind.BRAINSTORM)
+        base = f"/api/factories/{factory.slug}/conversations/{conv.id}"
+        op = {"op": "epic", "name": "No ar", "metric": "visitas", "cards": [sid]}
+        cl.post(f"{base}/draft", json={"ops": [op, {"op": "direction", "text": "épicos"}]})
+        r = cl.post(f"{base}/approve")
+        assert r.status_code == 200 and r.json()["conversation"]["status"] == "committed"
+        assert ctx.store.get_story(sid)["epic_id"] != ""
 
 
 def test_grooming_links_an_undecided_card_on_save(factory: Factory):

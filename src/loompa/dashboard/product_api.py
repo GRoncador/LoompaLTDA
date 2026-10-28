@@ -49,6 +49,14 @@ class EpicBody(BaseModel):
     objective_id: str | None = None
 
 
+class NewEpicBody(BaseModel):
+    name: str
+    goal: str = ""
+    metric: str = ""
+    hypothesis: str = ""
+    done_when: str = ""
+
+
 class OrderBody(BaseModel):
     ids: list[str]
 
@@ -332,6 +340,22 @@ def register(app: FastAPI, hub: Any) -> None:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
         return product_view(ctx)
+
+    @app.post("/api/factories/{slug}/product/epics")
+    def epic_new(slug: str, body: NewEpicBody) -> dict[str, Any]:
+        """The founder creates an epic from Entregas (ADR-0072): it joins the end of the queue."""
+        if not body.name.strip() or not body.metric.strip():
+            raise HTTPException(400, "dê um nome e uma métrica ao épico")
+        ctx = hub.get(slug).ctx
+        epic_id = Lifecycle(ctx).create_epic(
+            body.name,
+            body.goal,
+            body.metric,
+            why="criado pelo fundador",
+            hypothesis=body.hypothesis,
+            done_when=body.done_when,
+        )
+        return {**product_view(ctx), "created": epic_id}
 
     @app.put("/api/factories/{slug}/product/epics")
     def epic_order(slug: str, body: OrderBody) -> dict[str, Any]:

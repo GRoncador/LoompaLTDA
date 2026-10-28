@@ -61,6 +61,12 @@ Rules:
   `add`/`update`/`drop` ops. They are not cards yet: the Product Owner splits the approved direction
   into cards later, so do not size them. Follow the founder's corrections literally. Never invent
   requirements the founder did not state; put your assumptions in the reply.
+- Epics are not ideas. When the founder asks to create, organise or regroup epics, each epic is
+  an `epic` op with a name, a goal, a metric and the ids of the open backlog cards it gathers;
+  the factory creates them at the founder's first OK and links those cards. Never write an epic
+  as an idea, and never an idea to write a plan, map or document of epics: the ideas are only
+  things to build. Why: an idea becomes a card the factory builds, and a card that writes about
+  epics creates none. Without a metric the founder can measure, ask for one.
 - Consult a role only when the idea needs what that role knows (see "Who you can consult"): not
   everyone, not every turn. Ask one precise question per role, at most two roles per turn, and do
   not ask again what an opinion already answered. Opinions come back preliminary: weigh them,
@@ -90,6 +96,9 @@ when it did not change; "" only before there is one). Operations on the ideas:
 - {{"op": "add", "title": str, "description": str, "priority": 1-5}}
 - {{"op": "update", "ref": "D1", "title"?: str, "description"?: str, "priority"?: 1-5}}
 - {{"op": "drop", "ref": "D1"}}
+- {{"op": "epic", "name": str, "goal": str, "metric": str, "cards": [str]}}  (an epic to create at
+  the first OK, with the backlog card ids it gathers; `"ref": "EP1"` updates one, `"drop": true`
+  takes it back)
 - {{"op": "dismiss", "ref": "O1"}}  (sets an opinion aside; only when the founder asks)
 - {{"op": "publish", "platform": "firebase"|"cloudflare"|"undecided"|"local", "reason": str,
    "budget"?: number}}  (the founder's decision about putting the product online, applied when

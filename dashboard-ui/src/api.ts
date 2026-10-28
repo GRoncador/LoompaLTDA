@@ -155,6 +155,8 @@ export const api = {
   pivot: (slug: string, note: string) => req<ProductView>(`/api/factories/${slug}/product/pivot`, { method: "POST", body: JSON.stringify({ note }) }),
   endProduct: (slug: string, note: string) => req<ProductView>(`/api/factories/${slug}/product/end`, { method: "POST", body: JSON.stringify({ note }) }),
   startPhase: (slug: string, key: string) => req<ProductView>(`/api/factories/${slug}/product/phases/${key}/start`, { method: "POST" }),
+  newEpic: (slug: string, body: { name: string; goal: string; metric: string; hypothesis: string; done_when: string }) =>
+    req<ProductView & { created: string }>(`/api/factories/${slug}/product/epics`, { method: "POST", body: JSON.stringify(body) }),
   proposeEpics: (slug: string) => req<{ proposed: number; message_id: string | null }>(`/api/factories/${slug}/product/epics/propose`, { method: "POST" }),
   setEpic: (slug: string, id: string, status: string) => req<ProductView>(`/api/factories/${slug}/product/epics/${id}`, { method: "PUT", body: JSON.stringify({ status }) }),
   /** ADR-0067: the founder's edits of an epic (bet, done-when, reach, budget, objective). */

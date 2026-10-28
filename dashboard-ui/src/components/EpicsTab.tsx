@@ -33,6 +33,7 @@ export default function EpicsTab({ slug, view, busy, run, initial, onOpenStory, 
   const closed = view.epics.filter((e) => !OPEN.includes(e.status));
   const [selected, setSelected] = useState<string | null>(initial ?? open.find((e) => e.status === "running")?.id ?? view.epics[0]?.id ?? null);
   const [tab, setTab] = useState<Tab>("overview");
+  const [creating, setCreating] = useState(false);
   const running = view.epics.filter((e) => e.status === "running").length;
   const move = (id: string, d: number) => {
     const ids = open.map((x) => x.id);
@@ -41,11 +42,12 @@ export default function EpicsTab({ slug, view, busy, run, initial, onOpenStory, 
     [ids[at], ids[j]] = [ids[j], ids[at]];
     run(async () => { await api.orderEpics(slug, ids); });
   };
-  const pick = (id: string) => { setSelected(id); setTab("overview"); };
+  const pick = (id: string) => { setSelected(id); setTab("overview"); setCreating(false); };
   return (
     <div className="grid gap-4 md:grid-cols-[18rem_minmax(0,1fr)]">
       <aside className="space-y-3">
         <div className="flex flex-wrap gap-1">
+          <button className="btn-primary text-xs" disabled={busy} title="Criar um épico seu: entra no fim da fila" onClick={() => setCreating(true)}>+ Novo épico</button>
           <button className="btn-ghost text-xs" disabled={busy} title="O PM olha o produto e a fase e propõe épicos; você decide na Caixa de Entrada" onClick={() => run(async () => {
             const r = await api.proposeEpics(slug);
             return r.proposed ? `O PM propôs ${r.proposed} épico(s): decida na Caixa de Entrada.` : "O PM não viu épico novo para esta fase.";
@@ -84,7 +86,13 @@ export default function EpicsTab({ slug, view, busy, run, initial, onOpenStory, 
         <PortfolioRules slug={slug} view={view} busy={busy} run={run} />
       </aside>
       <section className="min-w-0">
-        {selected ? (
+        {creating ? (
+          <NewEpicForm busy={busy} onCancel={() => setCreating(false)} onSave={(body) => run(async () => {
+            const r = await api.newEpic(slug, body);
+            setCreating(false); setSelected(r.created); setTab("overview");
+            return `Épico ${r.created} criado no fim da fila.`;
+          })} />
+        ) : selected ? (
           <EpicDetailView key={selected} slug={slug} id={selected} view={view} busy={busy} run={run} tab={tab} setTab={setTab}
             onOpenStory={onOpenStory} onOpenSprint={onOpenSprint} onBrainstorm={onBrainstorm} />
         ) : <p className="text-sm text-slate-400">Escolha um épico.</p>}
@@ -199,6 +207,33 @@ function EpicDetailView({ slug, id, view, busy, run, tab, setTab, onOpenStory, o
       )}
       {tab === "stories" && <EpicStories d={d} onOpenStory={onOpenStory} onOpenSprint={onOpenSprint} />}
       {tab === "edit" && <EpicForm key={e.id + e.updated_at} slug={slug} e={e} view={view} busy={busy} run={run} />}
+    </div>
+  );
+}
+
+function NewEpicForm({ busy, onSave, onCancel }: { busy: boolean; onSave: (body: { name: string; goal: string; metric: string; hypothesis: string; done_when: string }) => void; onCancel: () => void }) {
+  const [f, setF] = useState({ name: "", goal: "", metric: "", hypothesis: "", done_when: "" });
+  const field = "mt-1 w-full rounded-md border border-line bg-ink px-2 py-1 text-sm";
+  const text = (k: keyof typeof f, label: string, ph = "") => (
+    <label className="block text-xs text-slate-400">{label}
+      <input className={field} value={f[k]} placeholder={ph} onChange={(ev) => setF({ ...f, [k]: ev.target.value })} />
+    </label>
+  );
+  return (
+    <div className="space-y-3">
+      <h4 className="text-lg font-semibold text-slate-100">Novo épico</h4>
+      <p className="text-xs text-slate-400">Um épico é uma aposta com resultado medível: ele entra no fim da fila e começa quando abrir vaga. Os cards entram nele pelo brainstorm (botão 💡 do épico) ou pela história.</p>
+      <div className="grid gap-3 md:grid-cols-2">
+        {text("name", "Nome", "ex.: Publicar o jogo na internet")}
+        {text("goal", "Objetivo", "o que muda para quem usa")}
+        {text("metric", "Métrica (obrigatória)", "ex.: pessoas jogando pelo endereço público por semana")}
+        {text("done_when", "Pronto quando", "o que precisa ser verdade, medido")}
+      </div>
+      {text("hypothesis", "Aposta", "Acreditamos que …; saberemos pela métrica …")}
+      <div className="flex justify-end gap-2">
+        <button className="btn-ghost" onClick={onCancel}>Cancelar</button>
+        <button className="btn-primary" disabled={busy || !f.name.trim() || !f.metric.trim()} onClick={() => onSave(f)}>Criar épico</button>
+      </div>
     </div>
   );
 }

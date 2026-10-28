@@ -1411,7 +1411,9 @@ def create_app(
         if conversation_id in rt.detached:
             rt.detached.discard(conversation_id)
             chats.conversation_ready(conversation_id, failed=failed or turn.failed)
-        return _payload(chats.board.require(conversation_id), turn=asdict(turn))
+        # a rumo of epics only ends at the first OK (ADR-0072): read it closed too
+        conv = chats.board.require(conversation_id, open_only=False)
+        return _payload(conv, turn=asdict(turn))
 
     @app.post("/api/factories/{slug}/conversations/{conversation_id}/reopen")
     async def reopen_direction(slug: str, conversation_id: str) -> dict[str, Any]:
