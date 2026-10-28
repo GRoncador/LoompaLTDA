@@ -929,7 +929,15 @@ class Store:
         msg.answer = answer
         msg.status = MessageStatus.ANSWERED
         self.put_message(msg)
+        self._mirror(msg)
         return msg
+
+    def _mirror(self, msg: FounderMessage) -> None:
+        """A note about Loompa itself changes in every factory's inbox (ADR-0075 §6)."""
+        if msg.shared and str(self.path) != ":memory:":
+            from loompa.hub_notes import mirror
+
+            mirror(self.path, msg)
 
     def withdraw_message(self, message_id: str) -> None:
         """The factory no longer needs the answer: the note stays in the inbox as history, with
@@ -938,6 +946,7 @@ class Store:
         if msg and msg.status == MessageStatus.PENDING:
             msg.status = MessageStatus.WITHDRAWN
             self.put_message(msg)
+            self._mirror(msg)
 
     def mark_messages_read(self, message_ids: list[str]) -> None:
         """Mark notes read once; a note already read keeps its first time."""
@@ -946,12 +955,14 @@ class Store:
             if msg and msg.read_at is None:
                 msg.read_at = datetime.now(UTC)
                 self.put_message(msg)
+                self._mirror(msg)
 
     def archive_message(self, message_id: str) -> None:
         msg = self.get_message(message_id)
         if msg:
             msg.status = MessageStatus.ARCHIVED
             self.put_message(msg)
+            self._mirror(msg)
 
     # -------------------------------------------------------------------- usage
     def record_usage(self, **row: Any) -> int:

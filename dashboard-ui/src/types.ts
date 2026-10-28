@@ -133,6 +133,7 @@ export interface Instruction {
 export interface Message {
   id: string;
   read_at?: string | null;
+  shared?: boolean; // a note about Loompa itself, in every factory's inbox (ADR-0075)
   factory: string;
   story_id: string | null;
   kind: "decision" | "blocked" | "delivery" | "info" | "finance" | "kaizen";

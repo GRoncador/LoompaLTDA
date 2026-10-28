@@ -14,6 +14,7 @@ from loompa.config.schema import (
     HubRegistry,
     LoompaConfig,
     ModelCandidate,
+    WonkaBudget,
 )
 from loompa.config.secrets import find_secrets
 
@@ -232,6 +233,21 @@ class ConfigStore:
         registry.wonka_models = list(models)
         self.save(registry)
         return registry.wonka_models
+
+    def wonka_budget(self) -> WonkaBudget:
+        return self.load().wonka_budget
+
+    def set_wonka_budget(self, usd: float | None = None, period: str | None = None) -> WonkaBudget:
+        """Wonka's budget, one for the hub (ADR-0075 §3)."""
+        registry = self.load()
+        data = registry.wonka_budget.model_dump()
+        if usd is not None:
+            data["usd"] = usd
+        if period is not None:
+            data["period"] = period
+        registry.wonka_budget = WonkaBudget.model_validate(data)
+        self.save(registry)
+        return registry.wonka_budget
 
     def set_active(self, slug: str) -> FactoryRef:
         registry = self.load()

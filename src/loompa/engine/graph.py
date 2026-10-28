@@ -140,7 +140,6 @@ from loompa.triage import (
     WONKA_CALL_USD,
     WONKA_PER_STORY,
     WONKA_READ,
-    WONKA_SPRINT_USD,
     Cause,
     Live,
     Verdict,
@@ -308,11 +307,12 @@ CHANGE_OPTION = "change"
 
 
 def wonka_room(ctx: EngineContext, state: StoryState) -> bool:
-    """Whether Wonka may read this story now: once a story a sprint, within the sprint's room."""
-    seen, spent = wonka_ledger(ctx)
+    """Whether Wonka may read this story now: once a story a sprint, within the hub's budget
+    for the period (ADR-0075 §3)."""
+    seen, spent, budget = wonka_ledger(ctx)
     sprint = sprint_of_story(ctx, state.story_id) or ""
     return seen.get((state.story_id, sprint), 0) < WONKA_PER_STORY and (
-        spent[sprint] + WONKA_CALL_USD <= WONKA_SPRINT_USD
+        sum(spent.values()) + WONKA_CALL_USD <= budget.usd
     )
 
 
@@ -351,9 +351,11 @@ async def wonka_reads(
         )
     cost = ctx.store.review_costs(ctx.slug, sid).get(sid, 0.0) - before
     sprint = (note.sprint_id if note is not None else None) or sprint_of_story(ctx, sid)
+    book = hub_book()
+    known = {r["signature"] for r in book.causes(("open", "resolved", "dismissed", "vanished"))}
     if reading is not None and reading.get("finding"):
         f = reading["finding"]
-        reading["signature"] = hub_book().remember(
+        reading["signature"] = book.remember(
             ctx.slug,
             Finding(
                 signal="wonka",
@@ -369,12 +371,17 @@ async def wonka_reads(
             sprint_id=sprint,
             hypothesis=reading["opinion"],
             fix=f["fix"],
+            same_as=f.get("same_as", ""),
         )
+        if reading["signature"] not in known:
+            share_fault(ctx, [{**f, "signature": reading["signature"]}], where=f"a história {sid}")
+    spent = round(cost, 6) if cost > 0 else WONKA_CALL_USD
+    book.charge_wonka(ctx.slug, spent, "asked" if asked else "stop", story_id=sid, sprint_id=sprint)
     ctx.emit(
         WONKA_READ,
         story_id=sid,
         sprint_id=sprint,
-        cost_usd=round(cost, 6) if cost > 0 else WONKA_CALL_USD,
+        cost_usd=spent,
         verdict=(reading or {}).get("verdict"),
         recommend=(reading or {}).get("recommend"),
         finding=(reading or {}).get("signature"),
@@ -382,6 +389,36 @@ async def wonka_reads(
     )
     state.extra[WONKA_KEY] = reading
     return reading
+
+
+def share_fault(ctx: EngineContext, faults: list[dict[str, Any]], *, where: str) -> None:
+    """A new fault Wonka found in Loompa's own code, told in every factory's inbox
+    (ADR-0075 §6): it holds for all of them, and read in one it is read in all."""
+    from loompa.hub_notes import broadcast
+
+    lines = "\n".join(
+        f"• {f['title']}" + (f"\n  Correção sugerida: {f['fix']}" if f.get("fix") else "")
+        for f in faults
+    )
+    try:
+        broadcast(
+            ctx,
+            FounderMessage(
+                kind=MessageKind.INFO,
+                sender="Wonka",
+                title="Defeito encontrado na própria fábrica",
+                context=(
+                    f"Ao revisar {where} na fábrica {ctx.factory.config.factory.name}, o Wonka "
+                    f"encontrou no código do Loompa:\n{lines}\n\n"
+                    "• Vale para todas as fábricas: esta nota aparece em todas as caixas.\n"
+                    "• Para corrigir: abra uma sessão de desenvolvimento do Loompa e peça para "
+                    "corrigir o próximo defeito da fábrica."
+                ),
+                allow_free_text=False,
+            ),
+        )
+    except Exception:  # noqa: BLE001 - the fault is on file; the note is the extra
+        log.exception("could not share Wonka's finding")
 
 
 def reading_text(reading: dict[str, Any]) -> str:

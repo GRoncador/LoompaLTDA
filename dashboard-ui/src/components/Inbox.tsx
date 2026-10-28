@@ -477,7 +477,7 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
             </div>
           )}
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1">{loompaName(m.sender)}{m.story_id && <> · <StoryTag sid={m.story_id} onOpenStory={onOpenStory} /></>}</span>
+            <span className="inline-flex items-center gap-1">{loompaName(m.sender)}{m.story_id && <> · <StoryTag sid={m.story_id} onOpenStory={onOpenStory} /></>}{m.shared && <span className="ml-1 rounded bg-slate-700/60 px-1 text-slate-300" title="Nota sobre a própria fábrica: aparece em todas as caixas, e lida ou respondida em uma, fica assim em todas.">todas as fábricas</span>}</span>
             <button className="hover:text-slate-300" onClick={() => onArchive(m)}>arquivar</button>
           </div>
         </>

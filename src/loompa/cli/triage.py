@@ -123,3 +123,33 @@ def wonka_model(
         )
     else:
         console.print("Wonka usa o tier 1 de engenharia de cada fábrica.")
+
+
+@wonka_app.command("budget")
+def wonka_budget(
+    usd: float | None = typer.Argument(None, help="Quanto o Wonka pode gastar por período (US$)."),
+    period: str | None = typer.Option(None, "--period", help="weekly (semana) ou monthly (mês)."),
+) -> None:
+    """Mostra ou define o saldo do Wonka: um só, para todas as fábricas do hub (ADR-0075)."""
+    from loompa.config.store import ConfigStore
+    from loompa.factory_health import hub_book
+    from loompa.finance.tracker import period_label, period_start_iso
+
+    store = ConfigStore()
+    if period is not None and period not in ("weekly", "monthly"):
+        console.print("[red]Use --period weekly ou monthly.[/red]")
+        raise typer.Exit(1)
+    if usd is not None and usd < 0:
+        console.print("[red]O saldo não pode ser negativo.[/red]")
+        raise typer.Exit(1)
+    if usd is not None or period is not None:
+        store.set_wonka_budget(usd=usd, period=period)
+    budget = store.wonka_budget()
+    spent = hub_book().wonka_spent(period_start_iso(budget.period))
+    waiting = hub_book().queued()
+    console.print(
+        f"Saldo do Wonka: {_usd(budget.usd)} por {period_label(budget.period)}, para todas as "
+        f"fábricas. Gasto neste período: {_usd(spent)}."
+    )
+    if waiting:
+        console.print(f"{len(waiting)} sintoma(s) recorrente(s) esperando o saldo.")

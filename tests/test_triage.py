@@ -11,7 +11,6 @@ from loompa.store import now_iso
 from loompa.trace import trace_dir
 from loompa.triage import (
     WONKA_CALL_USD,
-    WONKA_SPRINT_USD,
     Cause,
     Note,
     Origin,
@@ -121,17 +120,25 @@ def test_the_provider_refusing_is_the_founder_s_money_never_wonka():
     assert v.route == Route.FOUNDER and v.demote_retry
 
 
-def test_wonka_reads_a_story_once_a_sprint_and_stops_at_the_sprint_s_room():
+def test_wonka_reads_a_story_once_a_sprint_and_stops_at_the_hub_s_budget():
+    """ADR-0075 §3: one budget per period for the whole hub, not per sprint."""
+    from loompa.config.schema import WonkaBudget
+
     seen: dict = {}
     spent: defaultdict = defaultdict(float)
+    budget = WonkaBudget(usd=1.0)
     cut = dict(asker_cuts=["screen"])
-    assert route(_note(**cut), seen, spent).route == Route.WONKA
-    assert route(_note(**cut), seen, spent).route == Route.ARCHITECT
-    per_sprint = int(WONKA_SPRINT_USD / WONKA_CALL_USD)
-    for i in range(per_sprint - 1):
-        assert route(_note(story_id=f"S-{i}", **cut), seen, spent).route == Route.WONKA
-    over = route(_note(story_id="S-last", **cut), seen, spent)
+    assert route(_note(**cut), seen, spent, budget).route == Route.WONKA
+    assert route(_note(**cut), seen, spent, budget).route == Route.ARCHITECT
+    for i in range(int(budget.usd / WONKA_CALL_USD) - 1):
+        assert route(_note(story_id=f"S-{i}", **cut), seen, spent, budget).route == Route.WONKA
+    over = route(_note(story_id="S-last", **cut), seen, spent, budget)
     assert over.route == Route.ARCHITECT and over.capped
+    # a new week: room again
+    later = route(
+        _note(story_id="S-next", at="2026-11-30T10:00:00+00:00", **cut), seen, spent, budget
+    )
+    assert later.route == Route.WONKA
 
 
 def test_the_third_stop_at_the_same_point_is_the_brake_wonka_first_then_the_backlog():

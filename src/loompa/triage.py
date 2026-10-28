@@ -113,7 +113,18 @@ ROUND_REASONS = ("design", "design_base", "design_logo", "design_questions")
 LOOPS_STRONG = 2  # tasks ended by the loop guard since the founder's last answer
 WONKA_PER_STORY = 1  # readings of one story in one sprint: the second stop waits for the first
 WONKA_CALL_USD = 0.20  # one tier-1 reading of the code and the trace (estimate)
-WONKA_SPRINT_USD = 2.00  # the most Wonka spends in one sprint before notes go on without it
+# What Wonka may spend is one budget for the whole hub, per week or month (ADR-0075 §3):
+# `HubRegistry.wonka_budget`, US$ 2 a week unless the founder set another.
+
+
+def period_key(at: str, period: str = "weekly") -> str:
+    """The budget period a moment falls in: the Monday of its week, or its month."""
+    from datetime import date, timedelta
+
+    day = date.fromisoformat(at[:10])
+    if period == "monthly":
+        return day.isoformat()[:7]
+    return (day - timedelta(days=day.weekday())).isoformat()
 
 
 @dataclass
@@ -321,10 +332,18 @@ def signals(n: Note) -> list[Signal]:
 
 
 def route(
-    n: Note, wonka_seen: dict[tuple[str, str], int], wonka_spent: dict[str, float]
+    n: Note,
+    wonka_seen: dict[tuple[str, str], int],
+    wonka_spent: dict[str, float],
+    budget: Any = None,
 ) -> Verdict:
     """The decision for one note. `wonka_seen` and `wonka_spent` carry how often Wonka already
-    read each story in a sprint and what it spent per sprint, in the order the notes came."""
+    read each story in a sprint and what the hub spent on him per budget period
+    (`period_key`), in the order the notes came; `budget` is the hub's (`WonkaBudget`)."""
+    if budget is None:
+        from loompa.config.schema import WonkaBudget
+
+        budget = WonkaBudget()
     origin = origin_of(n.options)
     sigs = signals(n)
     strong = [s for s in sigs if s.strong]
@@ -340,11 +359,11 @@ def route(
         key = (n.story_id, sprint)
         if wonka_seen.get(key, 0) >= WONKA_PER_STORY:
             pass  # Wonka already read this story in this sprint: its finding is on file
-        elif wonka_spent[sprint] + WONKA_CALL_USD > WONKA_SPRINT_USD:
+        elif wonka_spent[period_key(n.at, budget.period)] + WONKA_CALL_USD > budget.usd:
             capped = True
         else:
             wonka_seen[key] = wonka_seen.get(key, 0) + 1
-            wonka_spent[sprint] += WONKA_CALL_USD
+            wonka_spent[period_key(n.at, budget.period)] += WONKA_CALL_USD
             why = "; ".join(s.fact for s in strong) or "third stop from the same point"
             return Verdict(n, origin, sigs, Route.WONKA, why, demote)
     if n.parked:  # the brake without Wonka: the engine's own rule (ADR-0037 §2)
@@ -715,22 +734,30 @@ def since_ok(at: str, since: str, until: str) -> bool:
 WONKA_READ = "wonka.read"  # the event a Wonka reading leaves: story, sprint, cost
 
 
-def wonka_ledger(ctx: Any) -> tuple[dict[tuple[str, str], int], dict[str, float]]:
-    """How often Wonka read each story in each sprint, and what it spent per sprint: what `route`
-    weighs before calling it again."""
+def wonka_ledger(ctx: Any) -> tuple[dict[tuple[str, str], int], dict[str, float], Any]:
+    """How often Wonka read each story of this factory in each sprint, what the whole hub spent
+    on him in this budget period, and the hub's budget: what `route` weighs before calling him
+    again (ADR-0075 §3)."""
+    from loompa.config.store import ConfigStore
+    from loompa.factory_health import hub_book
+    from loompa.finance.tracker import period_start_iso
+    from loompa.store import now_iso
+
     seen: dict[tuple[str, str], int] = {}
-    spent: dict[str, float] = defaultdict(float)
     rows = ctx.store._q(  # noqa: SLF001
         "SELECT story_id, payload_json FROM events WHERE factory = ? AND type = ?",
         (ctx.slug, WONKA_READ),
     )
     for r in rows:
         p = json.loads(r["payload_json"] or "{}")
-        sprint = str(p.get("sprint_id") or "")
-        key = (str(r["story_id"] or ""), sprint)
+        key = (str(r["story_id"] or ""), str(p.get("sprint_id") or ""))
         seen[key] = seen.get(key, 0) + 1
-        spent[sprint] += float(p.get("cost_usd") or WONKA_CALL_USD)
-    return seen, spent
+    budget = ConfigStore().wonka_budget()
+    spent: dict[str, float] = defaultdict(float)
+    spent[period_key(now_iso(), budget.period)] = hub_book().wonka_spent(
+        period_start_iso(budget.period)
+    )
+    return seen, spent, budget
 
 
 def replay(root: Path, slug: str, since: str = "", until: str = "9999") -> list[Verdict]:

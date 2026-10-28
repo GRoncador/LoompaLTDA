@@ -1011,6 +1011,14 @@ class FactoryRef(BaseModel):
     registered_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class WonkaBudget(BaseModel):
+    """What Wonka may spend in one period, for every factory of the hub together (ADR-0075 §3):
+    set once, never per factory."""
+
+    usd: float = Field(default=2.0, ge=0)
+    period: BudgetPeriod = "weekly"
+
+
 class HubRegistry(BaseModel):
     active: str | None = None
     # The one folder every factory of this founder lives in, chosen once (first `loompa init`,
@@ -1021,6 +1029,7 @@ class HubRegistry(BaseModel):
     # Wonka's own models, the same for every factory (ADR-0074 §7): tried first, then the
     # factory's engineering tier 1. Empty: the factory's tier 1 alone.
     wonka_models: list[ModelCandidate] = Field(default_factory=list)
+    wonka_budget: WonkaBudget = Field(default_factory=WonkaBudget)
 
     def get(self, slug: str) -> FactoryRef | None:
         return next((f for f in self.factories if f.slug == slug), None)

@@ -194,6 +194,9 @@ class FounderMessage(BaseModel):
     instruction: dict | None = None
     # when the founder first opened the note, kept here so every browser agrees on what was read
     read_at: datetime | None = None
+    # a note about Loompa itself, in every factory's inbox under this id (ADR-0075 §6): read,
+    # answered, archived or withdrawn in one, in all
+    shared: bool = False
 
     @model_validator(mode="after")
     def _short_title(self) -> FounderMessage:

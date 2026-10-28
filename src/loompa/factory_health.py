@@ -124,6 +124,10 @@ class Window:
     def of(self, *types: str) -> list[dict[str, Any]]:
         return [e for e in self.events if e["type"] in types]
 
+    def worked(self) -> set[str]:
+        """The stories something happened to in the window: what a symptom's rate divides by."""
+        return {str(e["story_id"]) for e in self.events if e.get("story_id")}
+
     @classmethod
     def load(
         cls,
@@ -1177,6 +1181,28 @@ CREATE TABLE IF NOT EXISTS scans (
     at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_sightings_sig ON sightings(signature);
+CREATE TABLE IF NOT EXISTS wonka_spend (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    factory TEXT NOT NULL,
+    story_id TEXT,
+    sprint_id TEXT,
+    kind TEXT NOT NULL,
+    usd REAL NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wonka_queue (
+    factory TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    queued_at TEXT NOT NULL,
+    repeats INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (factory, signature)
+);
+CREATE TABLE IF NOT EXISTS hub_notes (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    period TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 # columns added after the first hub databases were written (plan 12.3): name -> DDL
@@ -1184,8 +1210,42 @@ MIGRATIONS = {
     ("findings", "hypothesis_at"): "TEXT NOT NULL DEFAULT ''",
     ("findings", "hypothesis_window"): "TEXT NOT NULL DEFAULT ''",
     ("sightings", "scan_id"): "INTEGER",
+    # ADR-0075: the share of the window's stories a symptom touched, and how many there were
+    ("sightings", "rate"): "REAL",
+    ("scans", "stories"): "INTEGER NOT NULL DEFAULT 0",
+    # the cause (a Wonka finding) that explains a symptom, Wonka's verdict on it and the rate
+    # it had then, and what the rate did after a fix
+    ("findings", "cause"): "TEXT NOT NULL DEFAULT ''",
+    ("findings", "judged"): "TEXT NOT NULL DEFAULT ''",
+    ("findings", "judged_rate"): "REAL",
+    ("findings", "judged_at"): "TEXT NOT NULL DEFAULT ''",
+    ("findings", "effect"): "TEXT NOT NULL DEFAULT ''",
 }
 VANISH_AFTER = 2  # scans of the same factory in a row without the finding (plan 8.6.9)
+FIX_KEPT = 0.8  # seen after its fix at this share of its rate before or more: the fix did not work
+
+
+def rate_of(f: Finding, worked: set[str]) -> float:
+    """The share of the window's stories a symptom touched (ADR-0075 §1): a finding about a
+    model or a tool, with no story, counts 1 when seen."""
+    stories = set(f.stories) | {str(e["story"]) for e in f.evidence if e.get("story")}
+    if not stories or not worked:
+        return 1.0
+    return min(1.0, len(stories) / len(worked))
+
+
+def _rate_before(conn: sqlite3.Connection, signature: str, fixed_at: str) -> float:
+    """A symptom's mean rate over its last three sightings before its fix (an old sighting with
+    no rate counts 1, as presence did)."""
+    rates = [
+        1.0 if r["rate"] is None else float(r["rate"])
+        for r in conn.execute(
+            "SELECT rate FROM sightings WHERE signature = ? AND seen_at <= ? ORDER BY id DESC "
+            "LIMIT 3",
+            (signature, fixed_at),
+        )
+    ]
+    return sum(rates) / len(rates) if rates else 1.0
 
 
 class HealthBook:
@@ -1215,29 +1275,33 @@ class HealthBook:
         return conn
 
     def record(self, slug: str, w: Window, findings: Iterable[Finding]) -> dict[str, list[str]]:
-        """Save one scan. Returns which signatures are new, came back (after a fix, or after they
-        vanished), were confirmed fixed (a resolved signal this window no longer shows), changed
-        their evidence (the hypothesis written for the old numbers is stale), or vanished: absent
-        from this factory's last two scans with no fix recorded (plan 8.6.9)."""
+        """Save one scan. Returns which signatures are new, came back (after a fix that did not
+        bring the rate down, or after they vanished), were confirmed fixed (a resolved signal
+        this window no longer shows), went down after a fix but are still seen (`reduced`),
+        changed their evidence (the hypothesis written for the old numbers is stale), or
+        vanished: absent from this factory's last two scans with no fix recorded (plan 8.6.9)."""
         findings = list(findings)
         now = now_iso()
         seen = {f.signature for f in findings}
+        worked = w.worked()
         out: dict[str, list[str]] = {
             "new": [],
             "back": [],
             "confirmed": [],
             "changed": [],
             "vanished": [],
+            "reduced": [],
         }
         with self._lock, self._conn() as conn:
             scan_id = conn.execute(
-                "INSERT INTO scans (factory, sprint_id, window_start, window_end, found, at) "
-                "VALUES (?,?,?,?,?,?)",
-                (slug, w.sprint_id, w.since, w.until, len(findings), now),
+                "INSERT INTO scans (factory, sprint_id, window_start, window_end, found, at, "
+                "stories) VALUES (?,?,?,?,?,?,?)",
+                (slug, w.sprint_id, w.since, w.until, len(findings), now, len(worked)),
             ).lastrowid
             for f in findings:
+                rate = rate_of(f, worked)
                 row = conn.execute(
-                    "SELECT status, resolved_at, detail FROM findings WHERE signature = ?",
+                    "SELECT status, resolved_at, detail, cause FROM findings WHERE signature = ?",
                     (f.signature,),
                 ).fetchone()
                 if row is None:
@@ -1257,32 +1321,49 @@ class HealthBook:
                             now,
                         ),
                     )
+                    status = "open"
                 else:
-                    if row["status"] == "resolved" and w.until > row["resolved_at"]:
-                        out["back"].append(f.signature)  # it came back after the fix
-                    elif row["status"] == "vanished":
+                    status = row["status"]
+                    if status == "resolved" and w.until > row["resolved_at"]:
+                        # seen after its fix: the rate says whether the fix worked (ADR-0075 §2)
+                        before = _rate_before(conn, f.signature, row["resolved_at"])
+                        if rate >= FIX_KEPT * before:
+                            out["back"].append(f.signature)
+                            status = "open"
+                            if row["cause"]:  # the cause's fix did not work either
+                                conn.execute(
+                                    "UPDATE findings SET status = 'open', effect = ? WHERE "
+                                    "signature = ? AND status = 'resolved'",
+                                    (f"{before:.2f}>{rate:.2f}", row["cause"]),
+                                )
+                        else:
+                            out["reduced"].append(f.signature)
+                        conn.execute(
+                            "UPDATE findings SET effect = ? WHERE signature = ?",
+                            (f"{before:.2f}>{rate:.2f}", f.signature),
+                        )
+                    elif status == "vanished":
                         out["back"].append(f.signature)  # it came back like any other
+                        status = "open"
                     elif row["detail"] != f.detail:
                         out["changed"].append(f.signature)
                     conn.execute(
                         "UPDATE findings SET severity = ?, title = ?, detail = ?, provisional = ?, "
-                        "last_seen = ?, status = CASE WHEN status = 'resolved' AND ? > resolved_at "
-                        "THEN 'open' WHEN status = 'vanished' THEN 'open' ELSE status END, "
-                        "resolved_at = CASE WHEN status = 'vanished' THEN '' ELSE resolved_at END "
-                        "WHERE signature = ?",
+                        "last_seen = ?, status = ?, resolved_at = CASE WHEN status = 'vanished' "
+                        "THEN '' ELSE resolved_at END WHERE signature = ?",
                         (
                             f.severity,
                             f.title,
                             f.detail,
                             int(f.provisional),
                             now,
-                            w.until,
+                            status,
                             f.signature,
                         ),
                     )
                 conn.execute(
                     "INSERT INTO sightings (signature, factory, sprint_id, window_start, window_end, "
-                    "finding_json, seen_at, scan_id) VALUES (?,?,?,?,?,?,?,?)",
+                    "finding_json, seen_at, scan_id, rate) VALUES (?,?,?,?,?,?,?,?,?)",
                     (
                         f.signature,
                         slug,
@@ -1292,6 +1373,7 @@ class HealthBook:
                         json.dumps(f.as_dict(), ensure_ascii=False),
                         now,
                         scan_id,
+                        rate,
                     ),
                 )
             for row in conn.execute(
@@ -1336,14 +1418,27 @@ class HealthBook:
         return gone
 
     def remember(
-        self, slug: str, finding: Finding, *, sprint_id: str | None, hypothesis: str, fix: str
+        self,
+        slug: str,
+        finding: Finding,
+        *,
+        sprint_id: str | None,
+        hypothesis: str,
+        fix: str,
+        same_as: str = "",
     ) -> str:
-        """A finding Wonka wrote while reviewing a stop (ADR-0074 §4): kept like a scan's, with
-        its hypothesis and fix, but outside any scan, so the scans never call it vanished. A
-        finding that came back after its fix opens again. Returns its signature."""
+        """A cause Wonka wrote (ADR-0074 §4, ADR-0075 §1): kept like a scan's finding, with its
+        hypothesis and fix, but outside any scan, so the scans never call it vanished. `same_as`
+        names a cause already on file that Wonka says this is: that one is seen again instead
+        of a second one filed. A cause that came back after its fix opens again. Returns its
+        signature."""
         now = now_iso()
         sig = finding.signature
         with self._lock, self._conn() as conn:
+            if same_as and conn.execute(
+                "SELECT 1 FROM findings WHERE signature = ? AND signal = 'wonka'", (same_as,)
+            ).fetchone():
+                sig = same_as
             row = conn.execute("SELECT status FROM findings WHERE signature = ?", (sig,)).fetchone()
             if row is None:
                 conn.execute(
@@ -1406,13 +1501,169 @@ class HealthBook:
                 )
 
     def resolve(self, signature: str, commit: str) -> bool:
+        """Fixed in `commit`. A cause takes its open symptoms with it: their rate after the fix
+        says whether it worked (ADR-0075 §2)."""
         with self._lock, self._conn() as conn:
             cur = conn.execute(
-                "UPDATE findings SET status = 'resolved', resolved_commit = ?, resolved_at = ? "
-                "WHERE signature = ?",
+                "UPDATE findings SET status = 'resolved', resolved_commit = ?, resolved_at = ?, "
+                "effect = '' WHERE signature = ?",
+                (commit.strip()[:40], now_iso(), signature),
+            )
+            conn.execute(
+                "UPDATE findings SET status = 'resolved', resolved_commit = ?, resolved_at = ?, "
+                "effect = '' WHERE cause = ? AND status = 'open'",
                 (commit.strip()[:40], now_iso(), signature),
             )
             return cur.rowcount > 0
+
+    def dismiss(self, signature: str, why: str) -> bool:
+        """Not a defect after all: a development session read the code and the hypothesis did
+        not hold. Kept, so Wonka's precision can be measured (ADR-0075 §7)."""
+        with self._lock, self._conn() as conn:
+            cur = conn.execute(
+                "UPDATE findings SET status = 'dismissed', resolved_at = ?, effect = ? "
+                "WHERE signature = ?",
+                (now_iso(), why.strip()[:300], signature),
+            )
+            conn.execute(
+                "UPDATE findings SET cause = '' WHERE cause = ? AND status = 'open'", (signature,)
+            )
+            return cur.rowcount > 0
+
+    # ------------------------------------------------- symptoms and causes (ADR-0075 §1, §4)
+    def link(self, symptom: str, cause: str) -> None:
+        with self._lock, self._conn() as conn:
+            conn.execute(
+                "UPDATE findings SET cause = ? WHERE signature = ? AND signal != 'wonka'",
+                (cause, symptom),
+            )
+
+    def judge(self, symptom: str, verdict: str, rate: float) -> None:
+        """Wonka's verdict on a symptom and its rate then: one judged "normal" is investigated
+        again only when its rate grew by half."""
+        with self._lock, self._conn() as conn:
+            conn.execute(
+                "UPDATE findings SET judged = ?, judged_rate = ?, judged_at = ? WHERE signature = ?",
+                (verdict, rate, now_iso(), symptom),
+            )
+
+    def streak(self, signature: str, factory: str, *, after: str = "") -> tuple[int, float]:
+        """How many of this factory's latest scans in a row saw the symptom (only scans after
+        `after` count), and its rate in the newest one."""
+        with self._lock, self._conn() as conn:
+            scans = conn.execute(
+                "SELECT id FROM scans WHERE factory = ? AND at > ? ORDER BY id DESC",
+                (factory, after),
+            ).fetchall()
+            hits = {
+                r["scan_id"]: (1.0 if r["rate"] is None else float(r["rate"]))
+                for r in conn.execute(
+                    "SELECT scan_id, rate FROM sightings WHERE signature = ? AND factory = ?",
+                    (signature, factory),
+                )
+            }
+        n = 0
+        for sc in scans:
+            if sc["id"] not in hits:
+                break
+            n += 1
+        return n, (hits.get(scans[0]["id"], 0.0) if scans else 0.0)
+
+    def causes(self, statuses: tuple[str, ...] = ("open",)) -> list[dict[str, Any]]:
+        """Wonka's causes, for him to name `same_as` instead of filing one twice."""
+        with self._lock, self._conn() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT signature, area, title, fix, status FROM findings WHERE "
+                    f"signal = 'wonka' AND status IN ({','.join('?' for _ in statuses)}) "
+                    "ORDER BY last_seen DESC",
+                    statuses,
+                )
+            ]
+
+    # -------------------------------------------------------- Wonka's ledger (ADR-0075 §3)
+    def charge_wonka(
+        self,
+        factory: str,
+        usd: float,
+        kind: str,
+        *,
+        story_id: str | None = None,
+        sprint_id: str | None = None,
+    ) -> None:
+        """What one reading cost, for every factory's shared budget: `stop`, `asked` (the
+        founder's button), `recurrence` (a sprint's investigation) or `extra` (past the budget,
+        the founder allowed it)."""
+        with self._lock, self._conn() as conn:
+            conn.execute(
+                "INSERT INTO wonka_spend (factory, story_id, sprint_id, kind, usd, at) "
+                "VALUES (?,?,?,?,?,?)",
+                (factory, story_id, sprint_id, kind, round(float(usd), 6), now_iso()),
+            )
+
+    def wonka_spent(self, since: str) -> float:
+        with self._lock, self._conn() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(usd), 0) AS usd FROM wonka_spend WHERE at >= ?", (since,)
+            ).fetchone()
+        return float(row["usd"])
+
+    def enqueue(self, factory: str, signatures: Iterable[str]) -> list[str]:
+        """Recurrent symptoms waiting for the budget. Returns the ones that were already
+        waiting: they repeated while queued, which is when the founder is asked."""
+        repeated = []
+        with self._lock, self._conn() as conn:
+            for sig in signatures:
+                cur = conn.execute(
+                    "UPDATE wonka_queue SET repeats = repeats + 1 WHERE factory = ? AND "
+                    "signature = ?",
+                    (factory, sig),
+                )
+                if cur.rowcount:
+                    repeated.append(sig)
+                else:
+                    conn.execute(
+                        "INSERT INTO wonka_queue (factory, signature, queued_at) VALUES (?,?,?)",
+                        (factory, sig, now_iso()),
+                    )
+        return repeated
+
+    def queued(self, factory: str | None = None) -> list[dict[str, Any]]:
+        with self._lock, self._conn() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT q.factory, q.signature, q.queued_at, q.repeats, f.title, f.severity "
+                    "FROM wonka_queue q JOIN findings f ON f.signature = q.signature"
+                    + (" WHERE q.factory = ?" if factory else "")
+                    + " ORDER BY q.queued_at",
+                    (factory,) if factory else (),
+                )
+            ]
+
+    def dequeue(self, factory: str, signatures: Iterable[str]) -> None:
+        with self._lock, self._conn() as conn:
+            conn.executemany(
+                "DELETE FROM wonka_queue WHERE factory = ? AND signature = ?",
+                [(factory, s) for s in signatures],
+            )
+
+    def hub_note(self, kind: str, period: str) -> str | None:
+        """The shared note of this kind already sent in this period, if any (ADR-0075 §5)."""
+        with self._lock, self._conn() as conn:
+            row = conn.execute(
+                "SELECT id FROM hub_notes WHERE kind = ? AND period = ? ORDER BY created_at DESC",
+                (kind, period),
+            ).fetchone()
+        return row["id"] if row else None
+
+    def keep_hub_note(self, message_id: str, kind: str, period: str) -> None:
+        with self._lock, self._conn() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO hub_notes (id, kind, period, created_at) VALUES (?,?,?,?)",
+                (message_id, kind, period, now_iso()),
+            )
 
     def reopen(self, signature: str) -> bool:
         with self._lock, self._conn() as conn:
@@ -1576,6 +1827,7 @@ class ScanResult:
     sprint_id: str | None = None
     changed: list[str] = field(default_factory=list)
     vanished: list[str] = field(default_factory=list)
+    reduced: list[str] = field(default_factory=list)
 
 
 def hub_book() -> HealthBook:

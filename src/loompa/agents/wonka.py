@@ -46,11 +46,13 @@ Steps:
    "drop" (cancel). Say why, and how to go on from there.
 5. For a "factory" verdict, write the finding a developer will fix: what is wrong, where in
    Loompa's source (`area`, a module path), how serious, and the fix you would make. It is a
-   hypothesis the developer checks: say only what the evidence and the code support.
+   hypothesis the developer checks: say only what the evidence and the code support. When one
+   of the known factory faults listed in the evidence is this one, put its signature in
+   `same_as`, so the same fault is not filed twice; leave it empty for a new one.
 When unsure, say "unclear" and recommend "skip": stopping a story costs less than a wrong fix.
 Respond with JSON only: {{"verdict": str, "what_happened": str, "opinion": str,
-"recommend": str, "change": str, "why": str, "next_steps": str, "finding": {{"title": str,
-"detail": str, "area": str, "severity": str, "fix": str}} or null}}. Write `change` and the
+"recommend": str, "change": str, "why": str, "next_steps": str, "finding": {{"same_as": str,
+"title": str, "detail": str, "area": str, "severity": str, "fix": str}} or null}}. Write `change` and the
 finding's `area` in English; write `what_happened`, `opinion`, `why`, `next_steps` and the
 finding's `title`, `detail` and `fix` in {language}, plain words for a non-technical founder, one
 to three sentences each, without stack traces.
@@ -100,6 +102,7 @@ class WonkaAgent(LoompaAgent):
                 "area": clip(str(finding.get("area") or "engine").strip(), 120),
                 "severity": severity if severity in SEVERITIES else "medium",
                 "fix": clip(str(finding.get("fix") or "").strip(), 600),
+                "same_as": str(finding.get("same_as") or "").strip(),
             }
         else:
             finding = None
@@ -178,4 +181,20 @@ def evidence(ctx: Any, state: StoryState, note: Any, technical: str, why: str) -
         )
     tried = "\n".join(f"- {clip(f, 1200)}" for f in state.failure_history[-4:])
     out.append("## The last attempts\n" + (tried or "- none"))
+    out.append(known_faults())
     return "\n\n".join(out)
+
+
+def known_faults() -> str:
+    """The causes already on file, for `same_as` (ADR-0075 §4): open, and fixed ones that may
+    be back."""
+    from loompa.factory_health import hub_book
+
+    try:
+        rows = hub_book().causes(("open", "resolved"))[:30]
+    except Exception:  # noqa: BLE001 - Wonka reads without the list rather than not at all
+        rows = []
+    lines = [
+        f"- {r['signature']} ({r['status']}) · {r['area']}: {clip(r['title'], 160)}" for r in rows
+    ]
+    return "## Known factory faults\n" + ("\n".join(lines) or "- none")
