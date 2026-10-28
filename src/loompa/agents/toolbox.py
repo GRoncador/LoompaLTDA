@@ -146,6 +146,8 @@ PROFILES: dict[str, ToolProfile] = {
         )
         for role in ("compliance", "product_manager")
     },
+    # the factory's reviewer reads Loompa's own source and writes nothing (ADR-0074 §7)
+    "wonka": ToolProfile("wonka", READ_TOOLS, ()),
 }
 EXPLORE_TOOLS = READ_TOOLS | {
     MEMORY_TOOL,

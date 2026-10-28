@@ -494,6 +494,15 @@ class ModelRouter:
                     "cluster %s has no models; %s uses the legacy %s list", cluster, role, tier
                 )
 
+        if role == "wonka":
+            # the hub's own models first, the same for every factory (ADR-0074 §7)
+            from loompa.config.store import ConfigStore
+
+            try:
+                hub = ConfigStore().wonka_models()
+            except Exception:  # noqa: BLE001 - a hub file that does not read: the factory's
+                hub = []
+            cands = [*hub, *[c for c in cands if c not in hub]]
         return tier, list(cands)
 
     async def complete(

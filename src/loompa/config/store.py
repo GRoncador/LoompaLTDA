@@ -8,7 +8,13 @@ from pathlib import Path
 
 import yaml
 
-from loompa.config.schema import CONFIG_REVISION, FactoryRef, HubRegistry, LoompaConfig
+from loompa.config.schema import (
+    CONFIG_REVISION,
+    FactoryRef,
+    HubRegistry,
+    LoompaConfig,
+    ModelCandidate,
+)
 from loompa.config.secrets import find_secrets
 
 LOOMPA_DIR = ".loompa"
@@ -216,6 +222,16 @@ class ConfigStore:
         registry.projects_dir = path.resolve()
         self.save(registry)
         return registry.projects_dir
+
+    def wonka_models(self) -> list[ModelCandidate]:
+        return list(self.load().wonka_models)
+
+    def set_wonka_models(self, models: list[ModelCandidate]) -> list[ModelCandidate]:
+        """Wonka's models for every factory (ADR-0074 §7); an empty list clears them."""
+        registry = self.load()
+        registry.wonka_models = list(models)
+        self.save(registry)
+        return registry.wonka_models
 
     def set_active(self, slug: str) -> FactoryRef:
         registry = self.load()

@@ -257,6 +257,13 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
     if role == "architect" and "## Worker's question" in messages[-1].content:
         # the simulation leaves every question to the founder, as before the team decided (P7)
         return json.dumps({"founder": True, "decision": "", "why": "simulação"})
+    if role == "wonka":
+        # the factory's review (ADR-0074 §4): the simulation finds nothing and lets it go on
+        return json.dumps(
+            {"verdict": "unclear", "what_happened": "simulação", "opinion": "simulação",
+             "recommend": "continue", "change": "", "why": "simulação", "next_steps": "",
+             "finding": None}
+        )
     if role == "architect" and "## The last failure" in messages[-1].content:
         # a diagnosis (ADR-0074 §3): the simulation climbs, or leaves the stop to the founder
         allowed = messages[-1].content.split("## allowed\n", 1)[-1].split("\n", 1)[0]

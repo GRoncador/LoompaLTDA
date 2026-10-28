@@ -1321,7 +1321,8 @@ class HealthBook:
             r["signature"]
             for r in conn.execute(
                 "SELECT f.signature FROM findings f WHERE f.status = 'open' "
-                "AND EXISTS (SELECT 1 FROM sightings s WHERE s.signature = f.signature "
+                # Wonka's findings come from a reading, not a scan: no scan can miss them
+                "AND f.signal != 'wonka' AND EXISTS (SELECT 1 FROM sightings s WHERE s.signature = f.signature "
                 "AND s.factory = ?) AND COALESCE((SELECT MAX(s.scan_id) FROM sightings s "
                 "WHERE s.signature = f.signature), 0) < ?",
                 (slug, recent[-1]),
@@ -1333,6 +1334,58 @@ class HealthBook:
                 (now, sig),
             )
         return gone
+
+    def remember(
+        self, slug: str, finding: Finding, *, sprint_id: str | None, hypothesis: str, fix: str
+    ) -> str:
+        """A finding Wonka wrote while reviewing a stop (ADR-0074 §4): kept like a scan's, with
+        its hypothesis and fix, but outside any scan, so the scans never call it vanished. A
+        finding that came back after its fix opens again. Returns its signature."""
+        now = now_iso()
+        sig = finding.signature
+        with self._lock, self._conn() as conn:
+            row = conn.execute("SELECT status FROM findings WHERE signature = ?", (sig,)).fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO findings (signature, signal, area, severity, title, detail, "
+                    "provisional, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (
+                        sig,
+                        finding.signal,
+                        finding.area,
+                        finding.severity,
+                        finding.title,
+                        finding.detail,
+                        1,
+                        now,
+                        now,
+                    ),
+                )
+            else:
+                conn.execute(
+                    "UPDATE findings SET detail = ?, severity = ?, last_seen = ?, status = 'open' "
+                    "WHERE signature = ?",
+                    (finding.detail, finding.severity, now, sig),
+                )
+            conn.execute(
+                "UPDATE findings SET hypothesis = ?, fix = ?, hypothesis_at = ?, "
+                "hypothesis_window = ? WHERE signature = ?",
+                (hypothesis[:600], fix[:600], now, sprint_id or now[:10], sig),
+            )
+            conn.execute(
+                "INSERT INTO sightings (signature, factory, sprint_id, window_start, window_end, "
+                "finding_json, seen_at, scan_id) VALUES (?,?,?,?,?,?,?,NULL)",
+                (
+                    sig,
+                    slug,
+                    sprint_id,
+                    now,
+                    now,
+                    json.dumps(finding.as_dict(), ensure_ascii=False),
+                    now,
+                ),
+            )
+        return sig
 
     def annotate(self, notes: dict[str, dict[str, str]], *, window: str = "") -> None:
         """The Ops model's hypothesis of cause and fix, per signature (always a hypothesis), with

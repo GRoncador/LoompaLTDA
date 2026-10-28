@@ -245,7 +245,8 @@ ALL_CLUSTERS: tuple[str, ...] = (*CLUSTERS, GENERAL_CLUSTER)
 
 CLUSTER_ROLES: dict[str, tuple[str, ...]] = {
     "strategy": ("master", "architect", "product", "product_owner", "analyst", "product_manager"),
-    "engineering": ("worker", "inspector", "ux"),
+    # Wonka reads Loompa's own code (ADR-0074 §7): engineering, on the hub's model when one is set
+    "engineering": ("worker", "inspector", "ux", "wonka"),
     # the Designer's text calls only word the prompt for an image model: not engineering (28/10)
     "routine": ("deployer", "storyteller", "compliance", "metrics", "designer"),
 }
@@ -354,6 +355,13 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         role="architect",
         label="Dar parecer sobre uma história que passou do custo previsto",
         hint="diz se o gasto extra se justifica e o que fazer; um tier acima do padrão (ADR-0074)",
+        default_tier="tier1",
+    ),
+    RoleTask(
+        key="wonka.review",
+        role="wonka",
+        label="Revisar a fábrica numa parada (Wonka)",
+        hint="lê o código do próprio Loompa para dizer se a falha é da fábrica; tier 1, poucas chamadas (ADR-0074)",
         default_tier="tier1",
     ),
     RoleTask(
@@ -1010,6 +1018,9 @@ class HubRegistry(BaseModel):
     # a folder name inside it, never a path typed or pasted by hand.
     projects_dir: Path | None = None
     factories: list[FactoryRef] = Field(default_factory=list)
+    # Wonka's own models, the same for every factory (ADR-0074 §7): tried first, then the
+    # factory's engineering tier 1. Empty: the factory's tier 1 alone.
+    wonka_models: list[ModelCandidate] = Field(default_factory=list)
 
     def get(self, slug: str) -> FactoryRef | None:
         return next((f for f in self.factories if f.slug == slug), None)

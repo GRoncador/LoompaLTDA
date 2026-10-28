@@ -82,3 +82,44 @@ def triage_replay(
         "[dim]! = sinal forte · ↓ = 'tentar de novo' deixaria de ser a recomendada · depois = "
         "paradas e gasto da história após esta nota[/dim]"
     )
+
+
+wonka_app = typer.Typer(help="Wonka, o revisor da própria fábrica (ADR-0074).")
+app.add_typer(wonka_app, name="wonka")
+
+
+@wonka_app.command("model")
+def wonka_model(
+    models: list[str] = typer.Argument(
+        None,
+        help="provedor/modelo, em ordem de preferência (ex.: openrouter/anthropic/claude-sonnet-5.5).",
+    ),
+    clear: bool = typer.Option(
+        False, "--clear", help="Volta ao tier 1 de engenharia de cada fábrica."
+    ),
+) -> None:
+    """Mostra ou escolhe os modelos do Wonka, os mesmos para todas as fábricas."""
+    from loompa.config.schema import ModelCandidate
+    from loompa.config.store import ConfigStore
+
+    store = ConfigStore()
+    if clear:
+        store.set_wonka_models([])
+    elif models:
+        picked = []
+        for m in models:
+            provider, _, model = m.partition("/")
+            if not model:
+                console.print(f"[red]{m}: use provedor/modelo.[/red]")
+                raise typer.Exit(1)
+            picked.append(ModelCandidate(provider=provider, model=model))
+        store.set_wonka_models(picked)
+    current = store.wonka_models()
+    if current:
+        console.print(
+            "Wonka usa: "
+            + ", ".join(f"{c.provider}/{c.model}" for c in current)
+            + "; depois, o tier 1 de engenharia da fábrica."
+        )
+    else:
+        console.print("Wonka usa o tier 1 de engenharia de cada fábrica.")

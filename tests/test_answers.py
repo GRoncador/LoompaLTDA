@@ -141,7 +141,8 @@ async def test_the_same_point_three_times_goes_back_to_the_backlog_without_askin
 ):
     """ADR-0037 §2: S-094's Worker stopped at the same task eight times, each question worded
     anew, so no repeat was ever seen. The point is measured in code: the open task, the fence and
-    the work done. The second question there says it repeated; the third is not asked."""
+    the work done. The second question there says it repeated; the third goes to Wonka (ADR-0074
+    §4), and once Wonka has read the story, the next one is not asked."""
     from loompa.engine.graph import REPEAT_NOTE
 
     asked: list[int] = []
@@ -178,10 +179,17 @@ async def test_the_same_point_three_times_goes_back_to_the_backlog_without_askin
     ]
     await sched.aanswer(msg2.id, FounderAnswer(option_key="opt1"))
     await sched.run()
+    # the third goes to Wonka first, the brake of ADR-0074 §4: the founder reads its review
     third = load_state(ctx, sid)
-    assert third.stage == Stage.BACKLOG and len(asked) == 3
+    msg3 = ctx.store.get_message(third.blocked_message_id)
+    assert "Revisão da fábrica (Wonka):" in msg3.context and len(asked) == 3
+    await sched.aanswer(msg3.id, FounderAnswer(option_key="opt1"))
+    await sched.run()
+    # read once this sprint already: the old rule stands, back to the backlog without asking
+    fourth = load_state(ctx, sid)
+    assert fourth.stage == Stage.BACKLOG and len(asked) == 4
     blocked = [m for m in ctx.store.list_messages(factory.slug) if m.kind.value == "blocked"]
-    assert len(blocked) == 2  # the third question was never sent
+    assert len(blocked) == 3  # the fourth question was never sent
     (note,) = [m for m in ctx.store.list_messages(factory.slug, "pending") if m.story_id == sid]
     assert note.kind.value == "info" and "voltou ao backlog" in note.title
     assert note.executive_audit() == []

@@ -136,7 +136,19 @@ from loompa.sprints import SprintBoard, SprintError
 from loompa.stack_check import STACK_KEY, foreign_files, mismatch_note
 from loompa.store import now_iso
 from loompa.triage import RETRY_KEYS as TRIAGE_RETRY_KEYS
-from loompa.triage import Cause, Live, Verdict, cause_of, live_note, wonka_ledger
+from loompa.triage import (
+    WONKA_CALL_USD,
+    WONKA_PER_STORY,
+    WONKA_READ,
+    WONKA_SPRINT_USD,
+    Cause,
+    Live,
+    Verdict,
+    cause_of,
+    live_note,
+    wonka_ledger,
+)
+from loompa.triage import Route as TriageRoute
 from loompa.triage import route as triage_route
 from loompa.triage import signals as triage_signals
 from loompa.worktrees import GitError, MergeConflict, Worktree
@@ -179,8 +191,13 @@ async def block(
     # the same point in code terms (open task, fence, work committed), whatever the words: the
     # third question in a row there is not asked (ADR-0037 §2, tamagotchi S-094 asked eight)
     stalls = _stalled(ctx, state) if reason == BlockedReason.QUESTION else 0
+    braked = bool(state.extra.pop(BRAKE_KEY, None))
     if stalls >= STALL_LIMIT:
-        return _park_stalled(ctx, state, stalls, ref)
+        # the brake (ADR-0074 §4): Wonka reads why the story does not move; with no room for a
+        # reading left, the old rule parks it in the backlog
+        if not wonka_room(ctx, state):
+            return _park_stalled(ctx, state, stalls, ref)
+        braked = True
     repeats = _count_repeat(state, reason, cause or technical)
     if repeats > 1 and message is None and (reason in _RETRYABLE_BLOCKS or cause):
         message = _repeated_block_message(ctx, state, master, executive or technical, repeats)
@@ -216,7 +233,8 @@ async def block(
             msg.options = choices
         if stalls > 1:
             msg.context = f"{REPEAT_NOTE} {msg.context}"
-    triage_stop(ctx, state, reason, technical, msg, parked=bool(state.extra.pop(BRAKE_KEY, None)))
+    verdict = triage_stop(ctx, state, reason, technical, msg, parked=braked)
+    await _reviewed(ctx, state, msg, verdict, technical, braked=braked)
     msg = ctx.inbox(msg)
     state.blocked_reason = reason
     state.blocked_message_id = msg.id
@@ -282,6 +300,181 @@ def triage_stop(
         demoted=verdict.demote_retry or money or None,
     )
     return verdict
+
+
+WONKA_KEY = "wonka_reading"  # Wonka's last reading of this story (ADR-0074 §4)
+CHANGE_KEY = "suggested_change"  # the change a note's opinion named, for its "change" option
+CHANGE_OPTION = "change"
+
+
+def wonka_room(ctx: EngineContext, state: StoryState) -> bool:
+    """Whether Wonka may read this story now: once a story a sprint, within the sprint's room."""
+    seen, spent = wonka_ledger(ctx)
+    sprint = sprint_of_story(ctx, state.story_id) or ""
+    return seen.get((state.story_id, sprint), 0) < WONKA_PER_STORY and (
+        spent[sprint] + WONKA_CALL_USD <= WONKA_SPRINT_USD
+    )
+
+
+def sprint_of_story(ctx: EngineContext, story_id: str) -> str | None:
+    running = SprintBoard(ctx.store, ctx.slug).running()
+    return running.id if running is not None and story_id in running.story_ids else None
+
+
+async def wonka_reads(
+    ctx: EngineContext,
+    state: StoryState,
+    *,
+    why: str,
+    technical: str,
+    note: Any = None,
+    asked: bool = False,
+) -> dict[str, Any] | None:
+    """One Wonka reading of a story (ADR-0074 §4): its spend the story's outside its cap, the
+    reading kept on the story and counted in the sprint's ledger, a factory fault recorded in
+    factory health. `asked`: the founder asked for it from a note."""
+    from loompa.agents.wonka import WonkaAgent, evidence
+    from loompa.factory_health import Finding, hub_book
+
+    if note is None:
+        try:
+            note = live_note(
+                ctx, state.story_id, Live(reason=state.blocked_reason or "question", technical=technical, options=[])
+            )
+        except Exception:  # noqa: BLE001 - Wonka reads the records without layer 0's facts
+            note = None
+    sid = state.story_id
+    before = ctx.store.review_costs(ctx.slug, sid).get(sid, 0.0)
+    with cost_source_scope(REVIEW_SOURCE):
+        reading = await WonkaAgent(ctx).review(
+            state, why, evidence(ctx, state, note, technical, why)
+        )
+    cost = ctx.store.review_costs(ctx.slug, sid).get(sid, 0.0) - before
+    sprint = (note.sprint_id if note is not None else None) or sprint_of_story(ctx, sid)
+    if reading is not None and reading.get("finding"):
+        f = reading["finding"]
+        reading["signature"] = hub_book().remember(
+            ctx.slug,
+            Finding(
+                signal="wonka",
+                key=f"{f['area']}:{f['title']}",
+                title=f["title"],
+                detail=f["detail"],
+                area=f["area"],
+                severity=f["severity"],
+                stories=[sid],
+                evidence=[{"story": sid, "command": f"loompa trace {sid}"}],
+                provisional=True,
+            ),
+            sprint_id=sprint,
+            hypothesis=reading["opinion"],
+            fix=f["fix"],
+        )
+    ctx.emit(
+        WONKA_READ,
+        story_id=sid,
+        sprint_id=sprint,
+        cost_usd=round(cost, 6) if cost > 0 else WONKA_CALL_USD,
+        verdict=(reading or {}).get("verdict"),
+        recommend=(reading or {}).get("recommend"),
+        finding=(reading or {}).get("signature"),
+        asked=asked or None,
+    )
+    state.extra[WONKA_KEY] = reading
+    return reading
+
+
+def reading_text(reading: dict[str, Any]) -> str:
+    """Wonka's reading as the founder reads it, above the note."""
+    verdict = {
+        "factory": "é um defeito da própria fábrica, não desta história",
+        "story": "o problema é da história, não da fábrica",
+        "normal": "a fábrica está funcionando como deveria",
+        "unclear": "as evidências não bastam para dizer se é da fábrica",
+    }.get(reading["verdict"], "")
+    out = "Revisão da fábrica (Wonka):"
+    if reading.get("what_happened"):
+        out += f"\n• O que aconteceu: {reading['what_happened']}"
+    out += f"\n• Parecer: {verdict}." + (f" {reading['opinion']}" if reading.get("opinion") else "")
+    if reading.get("signature"):
+        out += "\n• O defeito ficou registrado nos achados da fábrica para ser corrigido."
+    out += f"\n• Recomendação: {RECOMMEND_PT.get(reading['recommend'], '')}." + (
+        f" {reading['why']}" if reading.get("why") else ""
+    )
+    if reading.get("next_steps"):
+        out += f"\n• Como seguir: {reading['next_steps']}"
+    return out
+
+
+def recommend_option(msg: FounderMessage, state: StoryState, opinion: dict[str, Any]) -> None:
+    """The note's options follow an opinion's recommendation: a change becomes an option of its
+    own, and the ways out are always there (ADR-0074 §4, §5)."""
+    recommend = opinion.get("recommend")
+    keys = [o.key for o in msg.options]
+    if recommend == "change" and opinion.get("change"):
+        state.extra[CHANGE_KEY] = opinion["change"]
+        if CHANGE_OPTION not in keys:
+            msg.options.insert(
+                0,
+                Option(
+                    key=CHANGE_OPTION,
+                    label="Seguir com a correção sugerida",
+                    description="O plano é ajustado com a mudança do parecer antes de seguir.",
+                ),
+            )
+        pick = CHANGE_OPTION
+    elif recommend == "continue":
+        pick = next((k for k in keys if k in TRIAGE_RETRY_KEYS), keys[0] if keys else "")
+    else:
+        pick = recommend or ""
+        if pick in ("skip", "drop") and pick not in keys:
+            msg.options.append(
+                Option(key="skip", label="Deixar para depois (volta ao backlog)")
+                if pick == "skip"
+                else Option(key="drop", label="Cancelar esta entrega")
+            )
+    for o in msg.options:
+        o.recommended = o.key == pick
+
+
+async def _reviewed(
+    ctx: EngineContext,
+    state: StoryState,
+    msg: FounderMessage,
+    verdict: Verdict | None,
+    technical: str,
+    *,
+    braked: bool,
+) -> None:
+    """Layer 2 (ADR-0074 §4): a stop layer 0 sent to Wonka carries its reading. Past the
+    sprint's room, or already read, the note says so; a brake with Wonka's earlier reading on
+    file recommends the backlog."""
+    if verdict is None:
+        return
+    if verdict.route == TriageRoute.WONKA:
+        reading = await wonka_reads(ctx, state, why=verdict.why, technical=technical, note=verdict.note)
+        if reading is None:
+            msg.context = (
+                "Pedi uma revisão da própria fábrica antes de falar com você, mas ela não "
+                f"respondeu agora.\n\n{msg.context}"
+            )
+            return
+        msg.context = f"{reading_text(reading)}\n\n{msg.context}"
+        recommend_option(msg, state, reading)
+        return
+    if verdict.capped:
+        msg.context = (
+            "A revisão da fábrica não rodou nesta parada: o limite deste sprint para revisões "
+            f"foi atingido.\n\n{msg.context}"
+        )
+    earlier = state.extra.get(WONKA_KEY)
+    if (verdict.strong or braked) and earlier:
+        msg.context = (
+            "O Wonka já revisou esta história neste sprint, e ela parou de novo.\n"
+            f"{reading_text(earlier)}\n\n{msg.context}"
+        )
+        if braked:
+            recommend_option(msg, state, {"recommend": "skip"})
 
 
 async def gate_plan(ctx: EngineContext, state: StoryState) -> StoryState | None:
@@ -1428,9 +1621,12 @@ async def cost_cap_block(ctx: EngineContext, state: StoryState, spent: float) ->
     technical = f"story spent US$ {spent:.4f}; limit US$ {cap:.2f} ({f.basis}, {f.stories} stories)"
     facts, lines = _cost_facts(ctx, state, spent, technical)
     # the opinion first, then the founder decides (ADR-0074 §5); what it costs is the story's,
-    # outside its cap
-    with cost_source_scope(REVIEW_SOURCE):
-        opinion = await ArchitectAgent(ctx).cost_opinion(state, facts)
+    # outside its cap. A strong signal of layer 0 makes it Wonka's, given when the note is made
+    to_wonka = _layer0_route(ctx, state, BlockedReason.COST_CAP, technical) == TriageRoute.WONKA
+    opinion = None
+    if not to_wonka:
+        with cost_source_scope(REVIEW_SOURCE):
+            opinion = await ArchitectAgent(ctx).cost_opinion(state, facts)
     state.extra[COST_OPINION_KEY] = opinion
     if opinion is not None:
         ctx.emit(
@@ -1441,41 +1637,44 @@ async def cost_cap_block(ctx: EngineContext, state: StoryState, spent: float) ->
             going_well=opinion["going_well"],
             justified=opinion["justified"],
         )
-    recommend = (opinion or {}).get("recommend")
-    options = [Option(key="continue", label=f"Continuar (libera mais {usd(cap)})")]
-    if recommend == "change" and (opinion or {}).get("change"):
-        options.append(
-            Option(
-                key="change",
-                label=f"Continuar com a mudança sugerida (libera mais {usd(cap)})",
-                description="O plano é ajustado com a mudança do parecer antes de seguir.",
-            )
-        )
-    options += [
-        Option(key="skip", label="Deixar para depois (volta ao backlog)"),
-        Option(key="drop", label="Cancelar esta entrega"),
-    ]
-    for o in options:
-        o.recommended = o.key == recommend
+    note = FounderMessage(
+        factory=ctx.slug,
+        story_id=state.story_id,
+        kind=MessageKind.BLOCKED,
+        sender="Finance Loompa",
+        title=f"Custo passou do previsto: {usd(spent)}",
+        context=with_subject(
+            state.title,
+            why + "\n\n" + "\n".join(lines) + ("" if to_wonka else _opinion_text(opinion)),
+        ),
+        impact="A entrega está pausada; as demais seguem normalmente.",
+        options=[
+            Option(key="continue", label=f"Continuar (libera mais {usd(cap)})"),
+            Option(key="skip", label="Deixar para depois (volta ao backlog)"),
+            Option(key="drop", label="Cancelar esta entrega"),
+        ],
+    )
+    if opinion is not None:
+        recommend_option(note, state, opinion)
     return await block(
         ctx,
         state,
         BlockedReason.COST_CAP,
         technical,
         resume="dev",
-        message=FounderMessage(
-            factory=ctx.slug,
-            story_id=state.story_id,
-            kind=MessageKind.BLOCKED,
-            sender="Finance Loompa",
-            title=f"Custo passou do previsto: {usd(spent)}",
-            context=with_subject(
-                state.title, why + "\n\n" + "\n".join(lines) + _opinion_text(opinion)
-            ),
-            impact="A entrega está pausada; as demais seguem normalmente.",
-            options=options,
-        ),
+        message=note,
     )
+
+
+def _layer0_route(
+    ctx: EngineContext, state: StoryState, reason: BlockedReason, technical: str
+) -> TriageRoute | None:
+    """Where layer 0 would send this stop, without recording anything."""
+    try:
+        note = live_note(ctx, state.story_id, Live(reason=reason.value, technical=technical, options=[]))
+        return triage_route(note, *wonka_ledger(ctx)).route
+    except Exception:  # noqa: BLE001 - unknown: the Architect gives the opinion
+        return None
 
 
 COST_OPINION_KEY = "cost_opinion"  # the opinion sent with the last cost note (ADR-0074 §5)
@@ -3821,6 +4020,21 @@ def apply_founder_answer(
         if reason == BlockedReason.DEPENDENCY:
             _drop_gone_dependencies(ctx, state)
         back_to_backlog(ctx, state, priority=SKIPPED_PRIORITY)
+    elif key == CHANGE_OPTION and (change := state.extra.pop(CHANGE_KEY, None)):
+        # the change an opinion named (the Architect's on cost, Wonka's) reaches the plan, and
+        # the work gets fresh tries: it is not the same attempt again (ADR-0074 §4, §5)
+        if answer.text and answer.text.strip():
+            state.note(answer.text.strip())
+        state.extra[AMEND_KEY] = change
+        state.failure_history.append("The founder took the suggested change: " + change)
+        state.attempts_tier2 = 0
+        state.attempts_tier1 = 0
+        state.current_tier = "tier2"
+        tries = state.extra.get("task_attempts") or {}
+        for k, v in list(tries.items()):
+            if int(v) > 2:
+                tries[k] = 1
+        goto(state, resume or "dev")
     elif reason == BlockedReason.INTEGRATION:
         # "wait": the founder accepts one of the deliveries, and the story goes back to the gate,
         # which parks it until then; with one of them merged, it starts from the other's branch
@@ -4000,11 +4214,7 @@ def apply_founder_answer(
         # the decision itself is the answer; only what the founder wrote is guidance
         if answer.text and answer.text.strip():
             state.note(answer.text.strip())
-        opinion = state.extra.get(COST_OPINION_KEY) or {}
-        if key == "change" and opinion.get("change"):
-            # the change the opinion named reaches the plan before the work goes on (ADR-0074 §5)
-            state.extra[AMEND_KEY] = opinion["change"]
-            state.failure_history.append("The cost opinion asked for this change: " + opinion["change"])
+
         if reason == BlockedReason.STACK:
             state.extra[STACK_KEY] = "accepted"
         goto(state, resume or "dev")

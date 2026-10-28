@@ -1,0 +1,123 @@
+"""Wonka reviews the factory when a stop carries its signals (ADR-0074 §4, §7)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from loompa.agents.dryrun import dry_run_script
+from loompa.agents.wonka import loompa_source
+from loompa.comms import FounderAnswer
+from loompa.config.schema import ModelCandidate
+from loompa.config.store import ConfigStore
+from loompa.engine import load_state
+from loompa.engine.graph import (
+    AMEND_KEY,
+    STALL_KEY,
+    BlockedReason,
+    _progress,
+    apply_founder_answer,
+    block,
+)
+from loompa.factory_health import hub_book
+from loompa.llm import Message
+from test_engine import factory, make_ctx, seed_story  # noqa: F401
+
+CRASH = "KeyError: 'problems'\nTraceback (most recent call last):\n  File \"graph.py\", line 9"
+
+READING = {
+    "verdict": "factory",
+    "what_happened": "A etapa quebrou dentro do próprio código da fábrica.",
+    "opinion": "O motor tenta alterar um valor que não pode mudar.",
+    "recommend": "change",
+    "change": "Skip the review step until the factory is fixed.",
+    "why": "Tentar de novo bate no mesmo defeito.",
+    "next_steps": "Seguir sem essa etapa; corrigir a fábrica numa sessão.",
+    "finding": {
+        "title": "Etapa quebra ao gravar problemas",
+        "detail": "O motor altera um registro imutável.",
+        "area": "engine/graph.py",
+        "severity": "high",
+        "fix": "Copiar o registro antes de alterar.",
+    },
+}
+
+
+def _wonka(reading: dict[str, Any], seen: list[str] | None = None):
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if "<!-- role:wonka -->" in messages[0].content:
+            if seen is not None:
+                seen.append(messages[-1].content)
+            return json.dumps(reading)
+        return dry_run_script(model, messages, tools)
+
+    return script
+
+
+async def test_a_crash_in_loompa_reaches_the_founder_with_wonka_s_reading(factory):  # noqa: F811
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(READING, seen))
+    sid = seed_story(ctx, "Sprites")
+    state = await block(
+        ctx, load_state(ctx, sid), BlockedReason.PERSISTENT_FAILURE, CRASH, resume="dev"
+    )
+    msg = ctx.store.get_message(state.blocked_message_id)
+    assert msg.context.startswith("Revisão da fábrica (Wonka):")
+    assert "registrado nos achados da fábrica" in msg.context
+    assert [o.key for o in msg.options if o.recommended] == ["change"]
+    assert "## Measured by the factory" in seen[0] and "## The stop now" in seen[0]
+    # the factory's fault is in factory health, for a development session to fix
+    found = [r for r in hub_book().findings(status="open") if r["signal"] == "wonka"]
+    assert found and found[0]["title"] == "Etapa quebra ao gravar problemas"
+    assert found[0]["fix"] == "Copiar o registro antes de alterar."
+    reads = ctx.store.story_events(sid, ("wonka.read",))
+    assert reads and reads[0]["payload"]["verdict"] == "factory"
+    # the founder takes the change: it reaches the plan, with fresh tries
+    state = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="change"))
+    assert state.extra[AMEND_KEY] == READING["change"] and state.phase == "dev"
+    await ctx.aclose()
+
+
+async def test_wonka_reads_a_story_once_a_sprint_and_the_next_note_says_so(factory):  # noqa: F811
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(READING, seen))
+    sid = seed_story(ctx, "Sprites")
+    state = await block(
+        ctx, load_state(ctx, sid), BlockedReason.PERSISTENT_FAILURE, CRASH, resume="dev"
+    )
+    state = await block(ctx, state, BlockedReason.PERSISTENT_FAILURE, CRASH, resume="dev")
+    msg = ctx.store.get_message(state.blocked_message_id)
+    assert len(seen) == 1
+    assert msg.context.startswith("O Wonka já revisou esta história neste sprint")
+    await ctx.aclose()
+
+
+async def test_the_third_stop_at_the_same_point_goes_to_wonka_not_the_backlog(factory):  # noqa: F811
+    reading = {**READING, "verdict": "story", "recommend": "skip", "finding": None}
+    ctx = make_ctx(factory, _wonka(reading))
+    sid = seed_story(ctx, "Sprites")
+    state = load_state(ctx, sid)
+    state.extra[STALL_KEY] = {"at": _progress(ctx, state), "count": 2}
+    state = await block(ctx, state, BlockedReason.QUESTION, "same question again", options=["A"])
+    assert state.blocked_message_id  # asked, with the reading, not parked
+    msg = ctx.store.get_message(state.blocked_message_id)
+    assert "Revisão da fábrica (Wonka):" in msg.context
+    assert [o.key for o in msg.options if o.recommended] == ["skip"]
+    await ctx.aclose()
+
+
+def test_wonka_reads_loompa_s_own_source_on_the_hub_s_model_first(hub):
+    assert (loompa_source() / "engine" / "graph.py").is_file()
+    store = ConfigStore()
+    store.set_wonka_models([ModelCandidate(provider="openrouter", model="some/strong-model")])
+    assert [m.model for m in store.wonka_models()] == ["some/strong-model"]
+
+
+def test_the_router_puts_the_hub_s_wonka_models_before_the_factory_s_tier_1(factory):  # noqa: F811
+    from loompa.llm.router import ModelRouter
+
+    ConfigStore().set_wonka_models([ModelCandidate(provider="openrouter", model="hub/wonka")])
+    tier, cands = ModelRouter(factory.config).candidates("wonka", task="wonka.review")
+    assert tier == "tier1" and cands[0].model == "hub/wonka" and len(cands) > 1
+    _, worker = ModelRouter(factory.config).candidates("worker")
+    assert all(c.model != "hub/wonka" for c in worker)
