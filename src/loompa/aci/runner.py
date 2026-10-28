@@ -104,6 +104,9 @@ async def _streamed(
     work = asyncio.ensure_future(
         asyncio.gather(pump(proc.stdout, "out"), pump(proc.stderr, "err"))
     )
+    # a pump cancelled with a leftover process holding the output ends in CancelledError, which
+    # filled the panel's log with "exception was never retrieved" (SP-032): read it here
+    work.add_done_callback(lambda f: f.cancelled() or f.exception())
     try:
         while not work.done():
             done, _ = await asyncio.wait({work}, timeout=1)
