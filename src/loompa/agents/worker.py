@@ -14,6 +14,7 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from loompa import gates
 from loompa.aci import ACI, run_command, summarize_tests
@@ -357,6 +358,32 @@ def unplanned_failures(output: str, tasks_md: str) -> list[str]:
     """The test files a failing run names that the plan never mentions."""
     named = dict.fromkeys(m.group(1) for m in _TEST_FILE.finditer(output))
     return [f for f in named if f not in tasks_md][:8]
+
+
+# The call budget of a task pass, from the factory's own finished passes: the p90 of the tool
+# calls finished passes of that complexity took, between the bounds; the configured limit until
+# there are enough. The fixed 40 came from no data: finished passes take 19 at the median and 38
+# at p90, and the big ones were cut (SP-032, 450 passes since 15/10).
+BUDGET_MIN, BUDGET_MAX, BUDGET_SAMPLE = 25, 80, 12
+LIMIT_CONTINUES = 2  # continuations of a pass that ran out of calls while writing
+CONTINUE_WRITES = 3  # writes the last budget must have made for a second continuation
+
+
+def call_budget(ctx: Any, complexity: str, configured: int) -> int:
+    rows = ctx.store._q(
+        "SELECT payload_json FROM events WHERE factory = ? AND type = 'worker.task' "
+        "ORDER BY id DESC LIMIT 400",
+        (ctx.slug,),
+    )
+    used = sorted(
+        int(p.get("tool_calls") or 0)
+        for p in (json.loads(r["payload_json"] or "{}") for r in rows)
+        if p.get("ended_by") == "done" and str(p.get("complexity") or "") == complexity
+    )
+    if len(used) < BUDGET_SAMPLE:
+        return configured
+    p90 = used[min(len(used) - 1, int(0.9 * len(used)))]
+    return max(BUDGET_MIN, min(BUDGET_MAX, p90 + 5))
 
 
 def shared_later(tasks_md: str, number: int) -> set[str]:
@@ -1466,12 +1493,14 @@ class WorkerAgent(LoompaAgent):
         toolbox = Toolbox(
             aci, PROFILES["worker"], diagnosis=diagnosis or state.kind == StoryKind.BUGFIX
         )
+        budget = call_budget(self.ctx, task_complexity, sched.worker_max_iterations)
+
         async def run_loop() -> LoopResult:
             return await self.tool_loop(
                 messages,
                 toolbox,
                 story=state,
-                max_iterations=sched.worker_max_iterations,
+                max_iterations=budget,
                 tier_override=tier or self.tier_override,
                 terminal=("done", "blocked"),
                 nudge="Continue with the tools, or call `done` if the task is complete and its checks are green.",
@@ -1486,9 +1515,18 @@ class WorkerAgent(LoompaAgent):
         try:
             loop = await run_loop()
             # out of calls while still writing, with no loop: the same conversation goes on with
-            # a fresh budget, once, instead of a new one that reads everything again (review of
-            # 27/10, P2: 30 unfinished tasks, each started over)
-            if loop.ended_by == "limit" and guard.writes > 0 and not guard.stuck:
+            # a fresh budget instead of a new one that reads everything again (review of 27/10,
+            # P2: 30 unfinished tasks, each started over). Again while each budget still writes
+            # (SP-032: SF-038B's tasks 4 and 5 wrote 15-17 times a pass and were cut); a pass
+            # that only checks is stopped by the guard's stall count long before
+            went_on, writes_before = 0, 0
+            while (
+                loop.ended_by == "limit"
+                and went_on < LIMIT_CONTINUES
+                and guard.writes - writes_before >= (1 if not went_on else CONTINUE_WRITES)
+                and not guard.stuck
+            ):
+                went_on, writes_before = went_on + 1, guard.writes
                 self.ctx.emit(
                     "worker.continued", story_id=state.story_id, agent=self.name, task=number,
                     label=label, writes=guard.writes,
@@ -1541,6 +1579,7 @@ class WorkerAgent(LoompaAgent):
                 )
             ),
             prompt_ab=prompt_arm or None,  # the prompt experiment's arm (ADR-0035)
+            complexity=task_complexity,  # what the call budget of the next such task reads
             cost_usd=round(story_spent(self.ctx, state.story_id) - spent_before, 6),
             raised=loop.raised or None,
             calls=self.ctx.take_calls(state.story_id, role="worker"),

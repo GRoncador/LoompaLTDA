@@ -239,3 +239,22 @@ def test_checking_without_changing_is_noted_then_stops_the_pass():
     assert guard.stalled and guard.stuck
     guard.after("edit_file", {"path": "a"}, ToolResult(True, "ok"), None)
     assert not guard.stalled
+
+
+def test_the_call_budget_of_a_task_comes_from_the_factorys_finished_passes():
+    """SP-032: 40 calls for every task came from no data; finished passes take 19 at the median
+    and 38 at p90, and the big ones were cut."""
+    from types import SimpleNamespace
+
+    from loompa.agents.worker import BUDGET_MAX, BUDGET_MIN, call_budget
+    from loompa.store import Store
+
+    store = Store(":memory:")
+    ctx = SimpleNamespace(store=store, slug="f")
+    assert call_budget(ctx, "STANDARD", 40) == 40  # too few passes: the configured limit
+    for n in range(1, 21):
+        store.emit("f", "worker.task", ended_by="done", tool_calls=n * 3, complexity="STANDARD")
+        store.emit("f", "worker.task", ended_by="limit", tool_calls=300, complexity="STANDARD")
+        store.emit("f", "worker.task", ended_by="done", tool_calls=5, complexity="SIMPLE")
+    assert call_budget(ctx, "STANDARD", 40) == min(BUDGET_MAX, 57 + 5)  # p90 of the finished
+    assert call_budget(ctx, "SIMPLE", 40) == BUDGET_MIN
