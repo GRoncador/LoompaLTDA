@@ -223,8 +223,9 @@ ALL_CLUSTERS: tuple[str, ...] = (*CLUSTERS, GENERAL_CLUSTER)
 
 CLUSTER_ROLES: dict[str, tuple[str, ...]] = {
     "strategy": ("master", "architect", "product", "product_owner", "analyst", "product_manager"),
-    "engineering": ("worker", "inspector", "ux", "designer"),
-    "routine": ("deployer", "storyteller", "compliance", "metrics"),
+    "engineering": ("worker", "inspector", "ux"),
+    # the Designer's text calls only word the prompt for an image model: not engineering (28/10)
+    "routine": ("deployer", "storyteller", "compliance", "metrics", "designer"),
 }
 
 ROLE_CLUSTERS: dict[str, str] = {
