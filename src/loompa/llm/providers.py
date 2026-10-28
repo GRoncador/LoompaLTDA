@@ -312,6 +312,8 @@ def is_google_endpoint(base_url: str) -> bool:
 # the provider that served the first one, so the provider's prompt cache keeps hitting; without
 # it the key is a hash of the first two messages, which a rewritten opening would change.
 _session: ContextVar[str] = ContextVar("loompa_llm_session", default="")
+# The router's wait for a token on this call, when it knows the model (0: the provider's own)
+token_wait: ContextVar[float] = ContextVar("loompa_token_wait", default=0.0)
 
 
 @contextmanager
@@ -862,7 +864,7 @@ class OpenAICompatibleProvider(LLMProvider):
         read timeout: the connection is gone) or keep-alive comments without a token for
         `token_idle_s` (the server says it is working, but nothing comes) fail it as retryable.
         A server answering with plain JSON is read whole, as before."""
-        idle, token_idle = self.idle_s, self.token_idle_s
+        idle, token_idle = self.idle_s, token_wait.get() or self.token_idle_s
         answer = _StreamedAnswer()
         try:
             async with self._client.stream(

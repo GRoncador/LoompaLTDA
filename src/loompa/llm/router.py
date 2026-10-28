@@ -7,6 +7,7 @@ escalation ladder (Tier 2 -> Tier 1) is expressed via `tier_override`.
 from __future__ import annotations
 
 import asyncio
+import collections
 import json
 import logging
 import time
@@ -35,6 +36,7 @@ from loompa.llm.providers import (
     is_openrouter_endpoint,
     model_not_found,
     resolve_key,
+    token_wait,
     tool_storm,
     upstream_slug,
 )
@@ -65,6 +67,13 @@ CUT_TAIL_CHARS = 600
 # about a one-line command in the second smoke run, and nothing of it was kept).
 LONG_REASONING_TOKENS = 16384
 BILLING_PAUSE_MAX_S = 6 * 3600.0
+# A streamed call fails when no token comes for this long. One wait for every model kept a call
+# to a model that answers in 2-14 s silent for 15 minutes (SP-032, SF-039). Once a model has
+# answered TOKEN_WAIT_AFTER calls, its wait is TOKEN_WAIT_TIMES its slowest recent answer,
+# between the bounds; until then, the configured `stream_token_idle_s`.
+TOKEN_WAIT_AFTER = 8
+TOKEN_WAIT_TIMES = 3.0
+TOKEN_WAIT_MIN_S = 90.0
 
 
 RUNAWAY_REST_S = 3600.0  # a candidate that ran away for a role goes last for that role this long
@@ -213,6 +222,7 @@ class ModelRouter:
         # Per provider, not per model: Xiaomi's empty account refused both MiMo models.
         self._unpaid: dict[str, float] = {}
         self._refusals: dict[str, int] = {}  # 402s in a row per provider: each pause doubles
+        self._answer_ms: dict[str, collections.deque[int]] = {}  # recent good answers per model
         # (provider name, upstream slug) -> loop time until which OpenRouter is told to skip that
         # upstream (`provider.ignore`): it wrote a tool-call storm. The model stays; another
         # upstream serves it (ADR-0036 §2).
@@ -276,6 +286,14 @@ class ModelRouter:
         if self._rested.get((key, role), 0) <= loop.time():
             self._event("llm.rested", story_id, who, model=key, role=role, reason=why)
         self._rested[(key, role)] = loop.time() + RUNAWAY_REST_S
+
+    def token_wait(self, key: str) -> float:
+        """How long a streamed call to `key` waits for a token (see TOKEN_WAIT_AFTER)."""
+        seen = self._answer_ms.get(key)
+        ceiling = self.config.models.stream_token_idle_s
+        if not seen or len(seen) < TOKEN_WAIT_AFTER:
+            return ceiling
+        return min(ceiling, max(TOKEN_WAIT_MIN_S, TOKEN_WAIT_TIMES * max(seen) / 1000))
 
     def provider(self, name: str) -> LLMProvider:
         if name not in self._providers:
@@ -861,6 +879,8 @@ class ModelRouter:
                 ):
                     extra["ignore_upstreams"] = skip
                     attempt["ignored_upstreams"] = skip
+                # each call sets its own wait: nothing to reset
+                token_wait.set(self.token_wait(key) if streamed else 0.0)
                 try:
                     # A streamed call has no wall-clock limit: it fails on silence and its output
                     # room ends a runaway (ADR-0016 §4); the others keep `call_timeout_s`.
@@ -1019,6 +1039,10 @@ class ModelRouter:
                 storm = tool_storm(
                     [(c.name, json.dumps(c.arguments, sort_keys=True)) for c in resp.tool_calls]
                 )
+                if not storm and not cut:
+                    self._answer_ms.setdefault(key, collections.deque(maxlen=30)).append(
+                        resp.duration_ms or int((loop.time() - started) * 1000)
+                    )
                 attempt.update(
                     outcome="storm" if storm else "cut" if cut else "ok",
                     finish_reason=resp.finish_reason,

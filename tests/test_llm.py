@@ -1,3 +1,4 @@
+import collections
 import json
 from typing import Any
 
@@ -1239,3 +1240,17 @@ def test_revision_nine_drops_the_six_hour_billing_pause_but_keeps_a_choice():
     assert "billing_pause_s" not in old["models"]
     chosen = _upgrade({"revision": 8, "models": {"billing_pause_s": 7200.0}})
     assert chosen["models"]["billing_pause_s"] == 7200.0
+
+
+def test_a_model_known_to_answer_fast_waits_less_for_its_first_token():
+    """SP-032: a call to a model that answers in 2-14 s waited the full 15 minutes in silence."""
+    from loompa.llm.router import TOKEN_WAIT_AFTER, TOKEN_WAIT_MIN_S
+
+    cfg = two_provider_matrix()
+    router = ModelRouter(cfg, tracker=CostTracker(Store(":memory:"), cfg, "f"), providers={})
+    ceiling = cfg.models.stream_token_idle_s
+    assert router.token_wait("a/b") == ceiling  # nothing known yet
+    router._answer_ms["a/b"] = collections.deque([2_000, 14_000] * (TOKEN_WAIT_AFTER // 2))
+    assert router.token_wait("a/b") == TOKEN_WAIT_MIN_S
+    router._answer_ms["slow/thinker"] = collections.deque([200_000] * TOKEN_WAIT_AFTER)
+    assert router.token_wait("slow/thinker") == min(ceiling, 600.0)
