@@ -984,11 +984,18 @@ class WorkerAgent(LoompaAgent):
         question to the founder followed. It counts as finished only when it changed something,
         the suite is green and the self-check finds nothing missing; otherwise it stays
         unfinished, as before."""
-        if not self.ctx.worktrees.diff_working(wt, max_chars=2000).strip():
+        changed = bool(self.ctx.worktrees.diff_working(wt, max_chars=2000).strip())
+        if not changed and not tasks_md:
             return result
         # minutes of tests between two passes showed "entre um passo e outro" (SP-032)
         self.set_state("WORKING", detail=f"T{number}: conferindo os testes da história antes da próxima passada")
         tests = await aci.tool_run_tests()
+        if not changed:
+            # nothing new to verify, but a task that stops with no edit may be held by old tests
+            # no task plans (SP-032: SF-038B's task 5 looped twice with nothing left to write)
+            if files := unplanned_failures(tests, tasks_md):
+                result.data = {**(result.data or {}), "unplanned": files}
+            return result
         if not re.match(r"^\[[^\]]+\] PASS", tests.strip()) and "[expected red]" not in tests:
             if files := unplanned_failures(tests, tasks_md):
                 # old tests the story's change broke that no task of the plan touches: the task
