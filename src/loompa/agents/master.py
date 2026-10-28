@@ -447,6 +447,13 @@ class MasterAgent(LoompaAgent):
             health = await factory_health.scan(self.ctx, sprint=sprint)
         except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
             log.exception("could not scan the factory over %s", sprint.id)
+        if health is not None:
+            try:  # symptoms seen three sprints in a row: Wonka reads them (ADR-0075 §4)
+                from loompa.factory_review import after_scan
+
+                await after_scan(self.ctx, sprint.id)
+            except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint open
+                log.exception("Wonka could not investigate the symptoms of %s", sprint.id)
         try:
             _, summary = await self.write_sprint_report(sprint, health=health)
         except Exception:  # noqa: BLE001 - a report that fails never keeps a sprint open

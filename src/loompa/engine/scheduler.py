@@ -695,8 +695,11 @@ class Scheduler:
             task = asyncio.create_task(growth_redo(self.ctx))
             SIDE_TASKS.add(task)  # held here: a Scheduler made for one reply does not outlive it
             task.add_done_callback(SIDE_TASKS.discard)
+        from loompa.factory_review import on_answer as wonka_on_answer
+
         work = (
-            Publisher(self.ctx).on_answer(msg, answer)
+            wonka_on_answer(self.ctx, msg, answer)  # "rodar mesmo assim" (ADR-0075 §5)
+            or Publisher(self.ctx).on_answer(msg, answer)
             or Adopter(self.ctx).on_answer(msg, answer)
             or Previews(self.ctx).on_answer(msg, answer)  # the Testar note (ADR-0047 §4)
         )

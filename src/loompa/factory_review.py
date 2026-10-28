@@ -1,0 +1,412 @@
+"""Wonka investigates the symptoms that keep coming back (ADR-0075 §4, §5).
+
+The scan at a sprint's close measures symptoms; most come and go. A symptom of this factory seen
+in its last three scans in a row, still open and with no cause on file, is recurrent: Wonka reads
+it, with Loompa's own source, and says what in the factory causes it. One session reads up to
+five, the costliest first, within the hub's budget for Wonka (one for every factory, per week or
+month). Past it the symptoms wait in the hub's queue; one that shows up again while waiting asks
+the founder, in every factory's inbox and once a period, whether to run anyway or wait for the
+reset, when the queue runs by itself.
+
+A cause found goes to factory health linked to its symptoms, and to every inbox when it is new;
+an investigation that found only "normal" or "unclear" tells only the factory that asked.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any
+
+from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option
+from loompa.finance.tracker import REVIEW_SOURCE, cost_source_scope, period_start_iso
+from loompa.store import now_iso
+
+log = logging.getLogger(__name__)
+
+RECUR_SCANS = 3  # this factory's latest scans in a row that saw the symptom
+INVESTIGATE_MAX = 5  # symptoms one session reads, the costliest first; the rest wait their turn
+INVESTIGATE_USD = (
+    0.40  # one session, an estimate: the gate before the call (the ledger keeps the real)
+)
+NORMAL_GROWTH = 1.5  # a symptom judged "normal" is read again only past this times its rate then
+BUDGET_NOTE = "wonka.budget"
+RUN, WAIT = "wonka_run", "wonka_wait"
+SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def _book() -> Any:
+    from loompa.factory_health import hub_book
+
+    return hub_book()
+
+
+def _budget() -> Any:
+    from loompa.config.store import ConfigStore
+
+    return ConfigStore().wonka_budget()
+
+
+def room() -> tuple[Any, float]:
+    """The hub's budget for Wonka and what every factory spent of it in this period."""
+    budget = _budget()
+    return budget, _book().wonka_spent(period_start_iso(budget.period))
+
+
+def _cost(row: dict[str, Any]) -> tuple[Any, ...]:
+    impact = row.get("impact") or {}
+    return (
+        SEVERITY_RANK.get(row.get("severity"), 3),
+        -float(impact.get("usd") or 0),
+        -float(impact.get("minutes") or 0),
+        -float(impact.get("calls") or 0),
+    )
+
+
+def recurrent(slug: str) -> list[dict[str, Any]]:
+    """This factory's symptoms Wonka should read now, the costliest first (ADR-0075 §4)."""
+    book = _book()
+    out = []
+    for row in book.findings(status="open", factory=slug):
+        if row["signal"] == "wonka" or row.get("cause"):
+            continue  # a cause, or a symptom whose cause is already on file
+        judged = row.get("judged") or ""
+        streak, rate = book.streak(
+            row["signature"], slug, after=row.get("judged_at") or "" if judged else ""
+        )
+        if streak < RECUR_SCANS:
+            continue
+        if judged == "normal" and rate <= NORMAL_GROWTH * float(row.get("judged_rate") or 0):
+            continue  # the factory works as designed and it did not grow
+        out.append({**row, "rate": rate})
+    return sorted(out, key=_cost)
+
+
+def evidence(slug: str, rows: list[dict[str, Any]]) -> str:
+    """What Wonka reads besides Loompa's source: each symptom as the scans measured it."""
+    import json
+
+    from loompa.agents.wonka import known_faults
+    from loompa.comms.executive import clip
+
+    book = _book()
+    parts = [f"# Factory {slug}\n\n## Recurring symptoms"]
+    for r in rows:
+        trend = ", ".join(
+            f"{where} {'-' if rate is None else f'{rate:.0%}'}"
+            for where, rate in book.rates(r["signature"], slug)
+        )
+        lines = [
+            f"### {r['signature']}",
+            f"- what: {r['title']}. {clip(r['detail'], 600)}",
+            f"- area: {r['area']} · severity: {r['severity']}",
+            f"- impact in the last scan: {json.dumps(r.get('impact') or {})}",
+            f"- rate per scan (share of the sprint's stories), oldest first: {trend}",
+        ]
+        if r.get("stories"):
+            lines.append(f"- stories: {', '.join(r['stories'][:8])}")
+        for ev in (r.get("evidence") or [])[:5]:
+            lines.append(f"- evidence: {clip(json.dumps(ev, ensure_ascii=False), 300)}")
+        if r.get("hypothesis"):
+            lines.append(f"- an earlier guess, written without the code: {r['hypothesis']}")
+        if r.get("judged"):
+            lines.append(f"- you judged it {r['judged']} on {str(r.get('judged_at'))[:10]}")
+        parts.append("\n".join(lines))
+    parts.append(known_faults())
+    return "\n\n".join(parts)
+
+
+async def investigate(
+    ctx: Any, rows: list[dict[str, Any]], *, kind: str, sprint_id: str | None = None
+) -> dict[str, Any] | None:
+    """One Wonka session over up to `INVESTIGATE_MAX` symptoms of this factory: causes linked
+    to their symptoms, verdicts kept, the cost charged to the hub's budget, the founder told."""
+    from loompa.agents.wonka import WonkaAgent
+    from loompa.agents.wonka import investigate as read
+    from loompa.factory_health import Finding
+
+    book = _book()
+    batch = rows[:INVESTIGATE_MAX]
+    before = ctx.store.factory_review_cost(ctx.slug)
+    with cost_source_scope(REVIEW_SOURCE):
+        result = await read(WonkaAgent(ctx), evidence(ctx.slug, batch))
+    cost = ctx.store.factory_review_cost(ctx.slug) - before
+    book.charge_wonka(ctx.slug, cost if cost > 0 else INVESTIGATE_USD, kind, sprint_id=sprint_id)
+    sigs = [r["signature"] for r in batch]
+    book.dequeue(ctx.slug, sigs)
+    if result is None:
+        ctx.emit("wonka.investigated", sprint_id=sprint_id, symptoms=sigs, failed=True)
+        return None
+    known = {r["signature"] for r in book.causes(("open", "resolved", "dismissed", "vanished"))}
+    by_sig = {r["signature"]: r for r in batch}
+    new: dict[str, dict[str, Any]] = {}
+    others: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for item in result["items"]:
+        row = by_sig.get(item["symptom"])
+        if row is None:
+            continue  # a signature it was not given
+        book.judge(row["signature"], item["verdict"], float(row.get("rate") or 0))
+        cause = item.get("cause")
+        if item["verdict"] != "factory" or cause is None:
+            others.append((row, item))
+            continue
+        sig = book.remember(
+            ctx.slug,
+            Finding(
+                signal="wonka",
+                key=f"{cause['area']}:{cause['title']}",
+                title=cause["title"],
+                detail=cause["detail"] or item["why"],
+                area=cause["area"],
+                severity=cause["severity"],
+                stories=list(row.get("stories") or [])[:8],
+                evidence=[{"symptom": row["signature"]}],
+                provisional=True,
+            ),
+            sprint_id=sprint_id,
+            hypothesis=item["why"],
+            fix=cause["fix"],
+            same_as=cause["same_as"],
+        )
+        book.link(row["signature"], sig)
+        if sig not in known:
+            new.setdefault(sig, {**cause, "signature": sig})
+    ctx.emit(
+        "wonka.investigated",
+        sprint_id=sprint_id,
+        symptoms=sigs,
+        causes=sorted(new),
+        cost_usd=round(cost, 6),
+        kind=kind,
+    )
+    _tell(ctx, sprint_id, list(new.values()), others, result.get("summary") or "")
+    return result
+
+
+def _tell(
+    ctx: Any,
+    sprint_id: str | None,
+    faults: list[dict[str, Any]],
+    others: list[tuple[dict[str, Any], dict[str, Any]]],
+    summary: str,
+) -> None:
+    """New faults to every inbox; nothing but normal or unclear to this factory alone."""
+    from loompa.engine.graph import share_fault
+
+    where = (
+        f"os sintomas que se repetem até o {sprint_id}"
+        if sprint_id
+        else "os sintomas que se repetem"
+    )
+    if faults:
+        share_fault(ctx, faults, where=where)
+        return
+    if not others:
+        return  # every symptom pointed at a cause already on file
+    verdict = {"normal": "funciona como previsto", "unclear": "sem conclusão ainda"}
+    lines = "\n".join(
+        f"• {row['title']}: {verdict.get(item['verdict'], item['verdict'])}."
+        + (f" {item['why']}" if item.get("why") else "")
+        for row, item in others
+    )
+    ctx.inbox(
+        FounderMessage(
+            kind=MessageKind.INFO,
+            sender="Wonka",
+            title="Revisão dos sintomas da fábrica",
+            context=(
+                f"O Wonka investigou {where}:\n{lines}"
+                + (f"\n\n{summary}" if summary else "")
+                + "\n\n• Nenhum defeito novo no código do Loompa."
+            ),
+            sprint_id=sprint_id,
+            allow_free_text=False,
+        )
+    )
+
+
+def _renews(period: str) -> str:
+    """The day the budget renews, as the founder reads it."""
+    start = datetime.fromisoformat(period_start_iso(period))
+    if period == "monthly":
+        nxt = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    else:
+        nxt = start + timedelta(days=7)
+    return nxt.astimezone().strftime("%d/%m")
+
+
+def _usd(v: float) -> str:
+    return f"US$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def budget_note(ctx: Any) -> None:
+    """The budget ran out and a waiting symptom showed up again (ADR-0075 §5): one note a
+    period, in every inbox; a later repeat rewords it."""
+    from loompa.config.store import ConfigStore
+    from loompa.hub_notes import broadcast, reword
+    from loompa.triage import period_key
+
+    book = _book()
+    budget, spent = room()
+    period = period_key(now_iso(), budget.period)
+    names = {f.slug: f.name for f in ConfigStore().load().factories}
+    waiting = book.queued()
+    lines = "\n".join(
+        f"• {names.get(q['factory'], q['factory'])}: {q['title']}" for q in waiting[:10]
+    )
+    renews = _renews(budget.period)
+    text = (
+        f"O saldo do Wonka para todas as fábricas ({_usd(budget.usd)} por "
+        f"{'mês' if budget.period == 'monthly' else 'semana'}) acabou: {_usd(spent)} gastos. "
+        f"Estes sintomas se repetem há {RECUR_SCANS} sprints ou mais e esperam a investigação:\n"
+        f"{lines}\n\n"
+        f"• Esperar: o Wonka investiga todos quando o saldo renovar, em {renews}.\n"
+        f"• Rodar mesmo assim: cerca de {_usd(INVESTIGATE_USD)} por fábrica, além do saldo."
+    )
+    existing = book.hub_note(BUDGET_NOTE, period)
+    if existing is not None:
+        reword(ctx, existing, text)  # answered already: the founder decided for this period
+        return
+    msg = broadcast(
+        ctx,
+        FounderMessage(
+            kind=MessageKind.DECISION,
+            sender="Wonka",
+            title="Saldo do Wonka acabou",
+            context=text,
+            options=[
+                Option(
+                    key=WAIT,
+                    label=f"Esperar o saldo renovar em {renews}",
+                    description="Segue a regra do saldo; a investigação roda sozinha na renovação.",
+                    recommended=True,
+                ),
+                Option(
+                    key=RUN,
+                    label="Rodar mesmo assim",
+                    description="Investiga agora os sintomas que esperam, além do saldo.",
+                ),
+            ],
+            allow_free_text=False,
+        ),
+    )
+    book.keep_hub_note(msg.id, BUDGET_NOTE, period)
+
+
+async def after_scan(ctx: Any, sprint_id: str | None) -> None:
+    """At a sprint's close, after the scan: read the recurrent symptoms, or queue them."""
+    book = _book()
+    rows = recurrent(ctx.slug)
+    waiting = {q["signature"] for q in book.queued(ctx.slug)}
+    if not rows and not waiting:
+        return
+    budget, spent = room()
+    if spent + INVESTIGATE_USD > budget.usd:
+        repeated = book.enqueue(ctx.slug, [r["signature"] for r in rows])
+        if repeated:
+            budget_note(ctx)
+        return
+    picked = {r["signature"] for r in rows}
+    extra = [
+        r
+        for r in book.findings(status="open", factory=ctx.slug)
+        if r["signature"] in waiting - picked
+    ]
+    await investigate(ctx, rows + extra, kind="recurrence", sprint_id=sprint_id)
+    _withdraw_old_notes(ctx)
+
+
+async def run_waiting(
+    ctx: Any | None, *, kind: str, open_ctx: Callable[[str], Any] | None = None
+) -> int:
+    """The queue, every factory's symptoms in turn, each with its own factory's context: `ctx`
+    for its own, `open_ctx` (the panel's) or a context opened here for the others. Returns how
+    many sessions ran."""
+    book = _book()
+    by_factory: dict[str, list[str]] = {}
+    for q in book.queued():
+        by_factory.setdefault(q["factory"], []).append(q["signature"])
+    ran = 0
+    for slug, sigs in by_factory.items():
+        if kind != "extra":
+            budget, spent = room()
+            if spent + INVESTIGATE_USD > budget.usd:
+                break
+        rows = [r for r in book.findings(status="open", factory=slug) if r["signature"] in sigs]
+        if not rows:
+            book.dequeue(slug, sigs)  # fixed or gone meanwhile
+            continue
+        own = None
+        try:
+            if ctx is not None and slug == ctx.slug:
+                fctx = ctx
+            elif open_ctx is not None:
+                fctx = open_ctx(slug)
+            else:
+                own = fctx = _open(slug)
+            if fctx is None:
+                continue
+            for r in rows:
+                r.setdefault("rate", book.streak(r["signature"], slug)[1])
+            await investigate(fctx, sorted(rows, key=_cost), kind=kind)
+            ran += 1
+        except Exception:  # noqa: BLE001 - one factory's failure never keeps the others' turn
+            log.exception("Wonka could not investigate the queue of %s", slug)
+        finally:
+            if own is not None:
+                await own.aclose()
+    return ran
+
+
+def _open(slug: str) -> Any:
+    from loompa.config.store import ConfigStore
+    from loompa.engine import EngineContext
+    from loompa.factory import Factory
+
+    ref = ConfigStore().load().get(slug)
+    if ref is None or not (ref.path / ".loompa" / "config.yaml").is_file():
+        return None
+    return EngineContext.build(Factory.open(ref.path))
+
+
+def _withdraw_old_notes(ctx: Any) -> None:
+    """A budget note still waiting from a period that renewed has nothing left to decide."""
+    from loompa.triage import period_key
+
+    if ctx is None:
+        return
+    budget = _budget()
+    current = period_key(now_iso(), budget.period)
+    book = _book()
+    with book._lock, book._conn() as conn:  # noqa: SLF001
+        rows = conn.execute(
+            "SELECT id FROM hub_notes WHERE kind = ? AND period != ?", (BUDGET_NOTE, current)
+        ).fetchall()
+    for r in rows:
+        ctx.store.withdraw_message(r["id"])
+
+
+async def on_reset(*, ctx: Any | None = None, open_ctx: Callable[[str], Any] | None = None) -> int:
+    """When the budget renewed and symptoms queued before it still wait: the queue runs by
+    itself (the panel calls this every few minutes) and the old note is withdrawn."""
+    book = _book()
+    budget, spent = room()
+    start = period_start_iso(budget.period)
+    queued = book.queued()
+    if not any(q["queued_at"] < start for q in queued) or spent + INVESTIGATE_USD > budget.usd:
+        return 0
+    first = queued[0]["factory"]
+    ran = await run_waiting(ctx, kind="recurrence", open_ctx=open_ctx)
+    with contextlib.suppress(Exception):  # any copy will do: withdrawing one withdraws all
+        _withdraw_old_notes(ctx if ctx is not None else open_ctx(first) if open_ctx else None)
+    return ran
+
+
+def on_answer(ctx: Any, msg: FounderMessage, answer: FounderAnswer) -> Any:
+    """ "Rodar mesmo assim" on the budget note: the queue runs now, past the budget, beside the
+    reply. Returns the work, or None."""
+    if answer.option_key != RUN or not msg.shared:
+        return None
+    return run_waiting(ctx, kind="extra")

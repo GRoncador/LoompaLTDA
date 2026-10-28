@@ -450,6 +450,18 @@ async def _expire_previews(hub: Hub) -> None:
                 Previews(rt.ctx).expire()
 
 
+async def _wonka_reset(hub: Hub) -> None:
+    """Symptoms that waited for Wonka's budget run when it renews (ADR-0075 §5)."""
+    from loompa.factory_review import on_reset
+
+    while True:
+        await asyncio.sleep(600)
+        if hub.dry_run:
+            continue
+        with contextlib.suppress(Exception):
+            await on_reset(open_ctx=lambda slug: hub.get(slug).ctx)
+
+
 from loompa.story_loops import story_loops  # noqa: E402 - beside the card helpers that use it
 from loompa.trace import busy_ms, trace_dir  # noqa: E402
 
@@ -508,8 +520,10 @@ def create_app(
         if hub.run_engine and not hub.dry_run:
             _phoenix_autostart(hub)
         janitor = asyncio.create_task(_expire_previews(hub), name="previews")
+        wonka = asyncio.create_task(_wonka_reset(hub), name="wonka-reset")
         yield
         janitor.cancel()
+        wonka.cancel()
         await hub.shutdown()
 
     app = FastAPI(title="Loompa LTDA", version=__version__, lifespan=lifespan)

@@ -1,0 +1,168 @@
+"""Wonka investigates the symptoms that keep coming back (ADR-0075 §1-5)."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from loompa.agents.dryrun import dry_run_script
+from loompa.comms import FounderAnswer, MessageStatus
+from loompa.config.store import ConfigStore
+from loompa.factory_health import detect, hub_book
+from loompa.factory_review import RUN, WAIT, after_scan, on_reset, recurrent
+from loompa.llm import Message
+from test_engine import factory, make_ctx  # noqa: F401
+from test_factory_health import ev, window
+
+SIG = "llm.cuts:m1/worker"
+CUT = [ev(i, "llm.cut", "S-001", model="m1", role="worker") for i in range(3)]
+
+
+def _scan(ctx, tmp_path, sprint: str, events=CUT, *, after_now: bool = False):
+    w = window(tmp_path, events, sprint_id=sprint)
+    if after_now:  # a window that ends after a fix made today
+        w.since = w.until = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    return hub_book().record(ctx.slug, w, detect(w))
+
+
+def _wonka(verdict: str = "factory", seen: list[str] | None = None, **cause: Any):
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if "## Recurring symptoms" in messages[-1].content:
+            if seen is not None:
+                seen.append(messages[-1].content)
+            return json.dumps(
+                {
+                    "items": [
+                        {
+                            "symptom": SIG,
+                            "verdict": verdict,
+                            "why": "O limite de saída corta a resposta do Worker.",
+                            "cause": {
+                                "same_as": "",
+                                "title": "Limite de saída baixo para o Worker",
+                                "detail": "As respostas longas são cortadas.",
+                                "area": "llm/router.py",
+                                "severity": "medium",
+                                "fix": "Subir o limite de saída do Worker.",
+                                **cause,
+                            }
+                            if verdict == "factory"
+                            else None,
+                        }
+                    ],
+                    "summary": "",
+                }
+            )
+        return dry_run_script(model, messages, tools)
+
+    return script
+
+
+async def test_a_symptom_three_sprints_in_a_row_is_read_and_its_cause_reaches_every_inbox(
+    factory,  # noqa: F811
+    tmp_path,
+):
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(seen=seen))
+    _scan(ctx, tmp_path, "SP-1")
+    _scan(ctx, tmp_path, "SP-2")
+    assert recurrent(ctx.slug) == []  # twice is not yet recurrent
+    _scan(ctx, tmp_path, "SP-3")
+    assert [r["signature"] for r in recurrent(ctx.slug)] == [SIG]
+    await after_scan(ctx, "SP-3")
+    assert SIG in seen[0] and "## Known factory faults" in seen[0]
+    (cause,) = hub_book().causes()
+    assert hub_book().get(SIG)["cause"] == cause["signature"]
+    assert recurrent(ctx.slug) == []  # its cause is on file: not read again
+    (note,) = [m for m in ctx.store.list_messages(ctx.slug) if m.shared]
+    assert "Limite de saída baixo para o Worker" in note.context
+    spend = hub_book().wonka_spent("2000")
+    assert spend > 0
+    # fixed with a commit, it takes its symptom; seen again at the same rate, both open again
+    assert hub_book().resolve(cause["signature"], "abc1234")
+    assert hub_book().get(SIG)["status"] == "resolved"
+    later = _scan(ctx, tmp_path, "SP-4", after_now=True)
+    assert later["back"] == [SIG]
+    assert hub_book().get(cause["signature"])["status"] == "open"
+    await ctx.aclose()
+
+
+async def test_normal_stays_in_the_factory_and_is_not_read_again_unless_it_grows(
+    factory,  # noqa: F811
+    tmp_path,
+):
+    ctx = make_ctx(factory, _wonka("normal"))
+    for sp in ("SP-1", "SP-2", "SP-3"):
+        _scan(ctx, tmp_path, sp)
+    await after_scan(ctx, "SP-3")
+    notes = ctx.store.list_messages(ctx.slug)
+    assert not [m for m in notes if m.shared]
+    assert any("funciona como previsto" in m.context for m in notes)
+    for sp in ("SP-4", "SP-5", "SP-6"):
+        _scan(ctx, tmp_path, sp)
+    assert recurrent(ctx.slug) == []  # judged normal, at the same rate
+    await ctx.aclose()
+
+
+async def test_past_the_budget_it_waits_asks_once_and_runs_when_told_or_at_the_reset(
+    factory,  # noqa: F811
+    tmp_path,
+):
+    from loompa.engine import Scheduler
+
+    ConfigStore().set_wonka_budget(usd=0.3)
+    hub_book().charge_wonka("outra", 0.25, "stop")
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(seen=seen))
+    for sp in ("SP-1", "SP-2", "SP-3"):
+        _scan(ctx, tmp_path, sp)
+    await after_scan(ctx, "SP-3")
+    assert not seen and [q["signature"] for q in hub_book().queued()] == [SIG]
+    assert not ctx.store.list_messages(ctx.slug)  # queued: nobody asked yet
+    _scan(ctx, tmp_path, "SP-4")
+    await after_scan(ctx, "SP-4")  # it repeated while waiting: the founder is asked
+    (note,) = ctx.store.list_messages(ctx.slug)
+    assert note.shared and [o.key for o in note.options if o.recommended] == [WAIT]
+    _scan(ctx, tmp_path, "SP-5")
+    await after_scan(ctx, "SP-5")  # again: the same note, reworded
+    assert len(ctx.store.list_messages(ctx.slug)) == 1
+    # nothing renewed yet: the reset does nothing
+    assert await on_reset(ctx=ctx) == 0
+    # "rodar mesmo assim": past the budget, now
+    await Scheduler(ctx).aanswer(note.id, FounderAnswer(option_key=RUN))
+    import asyncio
+
+    from loompa.engine.scheduler import SIDE_TASKS
+
+    await asyncio.gather(*SIDE_TASKS)
+    assert seen and not hub_book().queued()
+    assert ctx.store.get_message(note.id).status == MessageStatus.ANSWERED
+    await ctx.aclose()
+
+
+async def test_the_queue_runs_by_itself_once_the_budget_renews(factory, tmp_path):  # noqa: F811
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(seen=seen))
+    for sp in ("SP-1", "SP-2", "SP-3"):
+        _scan(ctx, tmp_path, sp)
+    book = hub_book()
+    book.enqueue(ctx.slug, [SIG])
+    with book._lock, book._conn() as conn:  # queued last week
+        conn.execute("UPDATE wonka_queue SET queued_at = '2026-01-01T00:00:00+00:00'")
+    assert await on_reset(ctx=ctx) == 1
+    assert seen and not book.queued()
+    await ctx.aclose()
+
+
+async def test_a_fix_that_brought_the_rate_down_stays_resolved(factory, tmp_path):  # noqa: F811
+    """ADR-0075 §2: seen after the fix, but in a quarter of the stories instead of all of them."""
+    ctx = make_ctx(factory)
+    _scan(ctx, tmp_path, "SP-1")
+    assert hub_book().resolve(SIG, "abc1234")
+    others = [ev(10 + i, "worker.task", f"S-00{i}", repeats=0) for i in range(2, 5)]
+    after = _scan(ctx, tmp_path, "SP-2", [*CUT, *others], after_now=True)
+    assert after["reduced"] == [SIG] and not after["back"]
+    row = hub_book().get(SIG)
+    assert row["status"] == "resolved" and row["effect"] == "1.00>0.25"
+    await ctx.aclose()

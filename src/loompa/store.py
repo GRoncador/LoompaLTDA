@@ -1004,6 +1004,16 @@ class Store:
         )
         return {r["story_id"]: round(float(r["c"] or 0), 6) for r in rows}
 
+    def factory_review_cost(self, factory: str) -> float:
+        """What Wonka's investigations of the factory itself cost here, outside any story
+        (ADR-0075 §4): source `review` with no story."""
+        rows = self._q(
+            "SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage WHERE factory = ? "
+            "AND source = 'review' AND story_id IS NULL",
+            (factory,),
+        )
+        return round(float(rows[0]["c"] or 0), 6)
+
     def conversation_cost(self, conversation_id: str) -> dict[str, Any]:
         """What one meeting or brainstorm has spent so far, every role it called."""
         rows = self._q(

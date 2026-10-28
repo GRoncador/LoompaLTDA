@@ -257,6 +257,13 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
     if role == "architect" and "## Worker's question" in messages[-1].content:
         # the simulation leaves every question to the founder, as before the team decided (P7)
         return json.dumps({"founder": True, "decision": "", "why": "simulação"})
+    if role == "wonka" and "## Recurring symptoms" in messages[-1].content:
+        # a sprint's investigation (ADR-0075 §4): the simulation settles nothing
+        sigs = re.findall(r"^### (\S+)", messages[-1].content, re.M)
+        return json.dumps(
+            {"items": [{"symptom": s, "verdict": "unclear", "why": "simulação", "cause": None}
+                       for s in sigs], "summary": "simulação"}
+        )
     if role == "wonka":
         # the factory's review (ADR-0074 §4): the simulation finds nothing and lets it go on
         return json.dumps(
