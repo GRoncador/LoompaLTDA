@@ -254,3 +254,19 @@ async def test_sprite_definitions_beside_main_squeeze_the_drawing(tmp_path: Path
     )
     (look,) = await look_at([(file_url(page), tmp_path / "ficha")], accessibility=False)
     assert "mobile:squeezed" in look.layout and "desktop:squeezed" not in look.layout
+
+
+@needs_chrome
+async def test_the_factorys_browser_answers_native_dialogs_itself(tmp_path):
+    """SP-032: the design check clicked "Recomeçar", the game asked confirm(), and the page's
+    scripts stopped until the step was retried three times as "network instability"."""
+    from loompa.smoke import browser_page
+
+    page_file = tmp_path / "index.html"
+    page_file.write_text(
+        "<script>document.title = (confirm('again?') ? 'yes' : 'no') + (alert('x') ?? '')</script>"
+    )
+    async with browser_page(find_chrome()) as page:
+        await page.call("Page.navigate", url=page_file.as_uri())
+        await page.settle(0.3)
+        assert await page.evaluate("document.title") == "yes"

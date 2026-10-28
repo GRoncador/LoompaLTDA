@@ -369,10 +369,21 @@ async def browser_page(chrome: str):  # type: ignore[no-untyped-def]
             await page.call("Runtime.enable")
             await page.call("Log.enable")
             await page.call("Page.enable")
+            # a native dialog stops the page's scripts until someone answers it: the design check
+            # clicked "Recomeçar" on SF-038B, the game asked confirm(), every later call waited
+            # 15 s and the step was retried three times as "network instability" (SP-032). The
+            # factory's browser answers them itself: confirm is yes, alert is read, prompt default
+            await page.call("Page.addScriptToEvaluateOnNewDocument", source=DIALOGS_ANSWERED)
             yield page
     finally:
         await _stop(proc)
         shutil.rmtree(profile, ignore_errors=True)
+
+
+DIALOGS_ANSWERED = (
+    "window.confirm = () => true; window.alert = () => {}; "
+    "window.prompt = (_m, d) => (d === undefined ? '' : String(d));"
+)
 
 
 async def _render(
