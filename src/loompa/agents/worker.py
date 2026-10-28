@@ -122,6 +122,9 @@ How to work:
    runs it again on the same files. For mechanical lint findings (import order, spacing,
    formatting) call `fix_lint` instead of editing by hand.
 4. When the task is complete and its checks are green, call `done` with a one-sentence summary.
+   Failures left only in tests a later task of the plan writes or adapts (a `[later task]` note
+   names them) do not hold the task: call `done` and name them. Why: that task fixes them, and
+   waiting for them to pass only rereads the same files.
 5. When only a person can decide (an ambiguous requirement, a missing credential, a destructive
    change), call `blocked` with a plain, non-technical reason in {language} and 2-3 options. Never
    offer an option that asks the founder to run a command or edit a file: the team does that.
@@ -1011,7 +1014,14 @@ class WorkerAgent(LoompaAgent):
             if files := unplanned_failures(tests, tasks_md):
                 result.data = {**(result.data or {}), "unplanned": files}
             return result
-        if not re.match(r"^\[[^\]]+\] PASS", tests.strip()) and "[expected red]" not in tests:
+        # failures only in tests later tasks adapt do not hold a task that did its work (SP-032:
+        # SF-038B's task 5 had its change written and four passes went on over those)
+        later_only = "[later task] Every failure" in tests
+        if (
+            not re.match(r"^\[[^\]]+\] PASS", tests.strip())
+            and "[expected red]" not in tests
+            and not later_only
+        ):
             if files := unplanned_failures(tests, tasks_md):
                 # old tests the story's change broke that no task of the plan touches: the task
                 # cannot finish them, and no later task will (SP-032: SF-038B's task 5 ran four
