@@ -12,9 +12,11 @@ from loompa.trace import trace_dir
 from loompa.triage import (
     WONKA_CALL_USD,
     WONKA_SPRINT_USD,
+    Cause,
     Note,
     Origin,
     Route,
+    cause_of,
     history,
     origin_of,
     route,
@@ -132,8 +134,49 @@ def test_wonka_reads_a_story_once_a_sprint_and_stops_at_the_sprint_s_room():
     assert over.route == Route.ARCHITECT and over.capped
 
 
-def test_parked_stays_the_engine_s_rule():
-    assert _route(_note(parked=True, asker_cuts=["screen"])).route == Route.PARK
+def test_the_third_stop_at_the_same_point_is_the_brake_wonka_first_then_the_backlog():
+    """ADR-0074 §4: the park of ADR-0037 §2 goes to Wonka; read already, the old rule stands."""
+    seen: dict = {}
+    spent: defaultdict = defaultdict(float)
+    assert route(_note(parked=True), seen, spent).route == Route.WONKA
+    assert route(_note(parked=True), seen, spent).route == Route.PARK
+
+
+def test_a_persistent_failure_is_classified_by_the_code_s_own_record():
+    assert (
+        cause_of("LLMError: todos os modelos do tier falharam: x: conta sem saldo") == Cause.MONEY
+    )
+    assert cause_of("LLMError: todos os modelos do tier falharam: openrouter: falha de rede") == (
+        Cause.NETWORK
+    )
+    assert cause_of("Approved, but merging into the base failed: CONFLICT") == Cause.MERGE
+    crash = "FrozenInstanceError: cannot assign\nTraceback (most recent call last):\n  File x"
+    assert cause_of(crash) == Cause.CRASH
+    assert cause_of("Task T5 was stopped before `done`: it repeated lookups") == Cause.TASK
+    # a test run's numbers are not a bill (SF-030B: "402" in a test count read as money)
+    assert cause_of("[node:test] PASS (1402 passed)\n402 checks") == Cause.CHECKS
+
+
+def test_a_crash_in_loompa_goes_to_wonka_and_money_to_the_founder_without_retry():
+    crash = _note(
+        reason="persistent_failure",
+        options=CODE_RETRY,
+        technical="KeyError: 'x'\nTraceback (most recent call last):",
+    )
+    assert _route(crash).route == Route.WONKA
+    money = _note(
+        reason="persistent_failure",
+        options=CODE_RETRY,
+        technical="LLMError: todos os modelos do tier falharam: m: conta sem saldo",
+    )
+    v = _route(money)
+    assert v.route == Route.FOUNDER and v.demote_retry
+    net = _note(
+        reason="persistent_failure",
+        options=CODE_RETRY,
+        technical="LLMError: todos os modelos do tier falharam: openrouter: falha de rede",
+    )
+    assert _route(net).route == Route.FOUNDER and not _route(net).demote_retry
 
 
 def _span(kind, name, start, attrs, **kw):
@@ -207,4 +250,49 @@ async def test_history_reads_the_stop_s_trace_and_the_branch(factory):  # noqa: 
     assert [m["path"] for m in n.missing_files] == ["app/calc.py"]
     v = route(n, {}, defaultdict(float))
     assert v.route == Route.WONKA and {s.code for s in v.strong} == {"S1", "S2"}
+    await ctx.aclose()
+
+
+async def test_a_refusal_for_money_reaches_the_founder_saying_what_unblocks_it(factory):  # noqa: F811
+    from loompa.engine import load_state
+    from loompa.engine.graph import MONEY_RETRY_LABEL, BlockedReason, block
+
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Sprites")
+    state = load_state(ctx, sid)
+    state = await block(
+        ctx,
+        state,
+        BlockedReason.PERSISTENT_FAILURE,
+        "LLMError: todos os modelos do tier falharam: m: conta sem saldo",
+        resume="dev",
+    )
+    msg = ctx.store.get_message(state.blocked_message_id)
+    retry = next(o for o in msg.options if o.key == "retry")
+    assert retry.label == MONEY_RETRY_LABEL and not retry.recommended
+    routed = ctx.store.story_events(sid, ("triage.routed",))
+    assert routed and routed[-1]["payload"]["cause"] == "money"
+    await ctx.aclose()
+
+
+async def test_try_again_on_a_task_past_its_tries_gives_it_two_more_above(factory):  # noqa: F811
+    """SF-038B (28/10): "try again" ran one try and stopped again, four times in an hour."""
+    from loompa.comms import FounderAnswer
+    from loompa.engine import load_state
+    from loompa.engine.graph import BlockedReason, apply_founder_answer, block
+
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Sprites")
+    state = load_state(ctx, sid)
+    state.extra["task_attempts"] = {"5": 5, "2": 1}
+    state = await block(
+        ctx,
+        state,
+        BlockedReason.PERSISTENT_FAILURE,
+        "Task T5 was stopped before `done`",
+        resume="dev",
+    )
+    msg = ctx.store.get_message(state.blocked_message_id)
+    state = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="retry"))
+    assert state.extra["task_attempts"] == {"5": 3, "2": 1}
     await ctx.aclose()

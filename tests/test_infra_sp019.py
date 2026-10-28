@@ -40,10 +40,13 @@ def test_an_offline_machine_waits_without_counting_a_try(monkeypatch):
 def test_a_network_failure_online_counts_but_never_lifts_the_tier():
     agent, _ = _agent()
     state = StoryState(story_id="SB-002", title="t")
-    for _ in range(3):
-        agent.on_failure(state, "dev", httpx.ConnectError("reset"))
+    # the network gets more tries than other failures before the founder hears (ADR-0074 §2)
+    tries = agent.limit_for(network=True)
+    assert tries > agent.max_recoveries
+    for _ in range(tries):
+        assert agent.on_failure(state, "dev", httpx.ConnectError("reset")) is not None
     assert TIER_LIFT_KEY not in state.extra
-    assert agent.on_failure(state, "dev", httpx.ConnectError("reset")) is None  # 4th: founder
+    assert agent.on_failure(state, "dev", httpx.ConnectError("reset")) is None  # then: founder
     reason = agent.executive_reason(state)
     assert "modelo de IA mais forte" not in reason
 

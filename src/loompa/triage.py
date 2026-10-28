@@ -28,7 +28,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from loompa.store import Store
+from loompa.store import Store, now_iso
 from loompa.trace import read_trace, trace_dir
 
 # --------------------------------------------------------------------------- the decisions
@@ -61,11 +61,52 @@ SPEC_CUT = re.compile(r"section cut here: \d+ more")
 PRUNED_MARK = "[pruned]"  # old tool results dropped from a long history: normal, a fact only
 MISSING_FILE = "no such file"  # read_file's error; edit_file's "`old` not found" is another thing
 CUT_FINISH = ("length", "content_filter")
-# the provider refused (no credit, a key's limit, every model of the tier down): money or waiting,
-# never the factory's code (tamagotchi SF-038, 27/10: "Key limit exceeded" offered retry twice)
-PROVIDER = re.compile(
-    r"Key limit exceeded|insufficient (?:credit|balance)|\b40[23]\b|todos os modelos do tier falharam"
+
+
+class Cause(StrEnum):
+    """What a persistent failure was, read from its technical record: the code's own text, so
+    exact (ADR-0074 §2)."""
+
+    MONEY = "money"  # no credit, a key's spending limit: only the founder can pay
+    NETWORK = "network"  # the provider could not be reached: waiting is the fix
+    CRASH = "crash"  # an exception inside Loompa's own code
+    MERGE = "merge"  # the approved delivery could not be merged, after the Deployer's recoveries
+    TASK = "task"  # a task the Worker could not finish (the loop guard, the call limit)
+    CHECKS = "checks"  # the tests or the review kept failing
+
+
+# the provider refused for money (tamagotchi SF-038, 27/10: "Key limit exceeded" offered retry)
+MONEY = re.compile(
+    r"key limit exceeded|sem saldo|insufficient[ _](?:credit|balance|quota)|payment required|"
+    r"out of credits|\b402\b",
+    re.I,
 )
+NETWORK = re.compile(
+    r"falha de rede|ConnectError|ConnectTimeout|ReadTimeout|instabilidade de rede|"
+    r"RemoteProtocolError",
+)
+MERGE_FAILED = "Approved, but merging into the base failed"  # graph.MERGE_FAILED_TECHNICAL
+TASK_CUT = re.compile(r"Task T?\d+ was stopped before `done`")
+TRACEBACK = "Traceback (most recent call last)"
+
+
+def cause_of(technical: str) -> Cause:
+    text = technical or ""
+    head = text.split(TRACEBACK, 1)[0]  # the error's own words, not the stack's file names
+    # only a provider's refusal: a test run's "402 passed" is not a bill (SF-030B)
+    provider = head.startswith("LLMError") or "modelos do tier falharam" in head
+    if provider and MONEY.search(head):
+        return Cause.MONEY
+    if provider and NETWORK.search(head) or head.startswith(("ConnectError", "ConnectTimeout")):
+        return Cause.NETWORK
+    if text.startswith(MERGE_FAILED):
+        return Cause.MERGE
+    if TRACEBACK in text:
+        return Cause.CRASH
+    if TASK_CUT.search(text):
+        return Cause.TASK
+    return Cause.CHECKS
+
 
 # the design gate's rounds: a new round after "adjust" is what the founder asked for, not a loop
 ROUND_REASONS = ("design", "design_base", "design_logo", "design_questions")
@@ -249,12 +290,23 @@ def signals(n: Note) -> list[Signal]:
                     ),
                 )
             )
-    if PROVIDER.search(n.technical or ""):
+    cause = cause_of(n.technical) if n.reason == "persistent_failure" else None
+    if cause in (Cause.MONEY, Cause.NETWORK):
         out.append(
             Signal(
                 "S8",
                 strong=False,
-                fact="the AI provider refused the calls (credit, limit, network)",
+                fact="the AI provider refused the calls: "
+                + ("no credit or a key's limit" if cause == Cause.MONEY else "the network"),
+            )
+        )
+    if cause in (Cause.CRASH, Cause.MERGE):
+        out.append(
+            Signal(
+                "S9",
+                strong=True,
+                fact="the factory's own machinery failed: "
+                + ("an exception in Loompa's code" if cause == Cause.CRASH else "the merge"),
             )
         )
     if n.screens_named and not n.asker_cuts:
@@ -278,13 +330,12 @@ def route(
     strong = [s for s in sigs if s.strong]
     recommended = next((o.get("key") for o in n.options if o.get("recommended")), None)
     demote = any(s.code == "S5" for s in strong) and recommended in RETRY_KEYS
-    if n.parked:
-        return Verdict(n, origin, sigs, Route.PARK, "third stop from the same point", demote)
     if any(s.code == "S8" for s in sigs):
-        # money or waiting, the founder's: "try again" is not the answer while it lasts
-        return Verdict(n, origin, sigs, Route.FOUNDER, "the AI provider refused the calls", True)
+        # money or waiting, the founder's: "try again" is not the answer while there is no credit
+        money = cause_of(n.technical) == Cause.MONEY
+        return Verdict(n, origin, sigs, Route.FOUNDER, "the AI provider refused the calls", money)
     capped = False
-    if strong:
+    if strong or n.parked:
         sprint = n.sprint_id or ""
         key = (n.story_id, sprint)
         if wonka_seen.get(key, 0) >= WONKA_PER_STORY:
@@ -294,8 +345,10 @@ def route(
         else:
             wonka_seen[key] = wonka_seen.get(key, 0) + 1
             wonka_spent[sprint] += WONKA_CALL_USD
-            why = "strong signal: " + "; ".join(s.fact for s in strong)
+            why = "; ".join(s.fact for s in strong) or "third stop from the same point"
             return Verdict(n, origin, sigs, Route.WONKA, why, demote)
+    if n.parked:  # the brake without Wonka: the engine's own rule (ADR-0037 §2)
+        return Verdict(n, origin, sigs, Route.PARK, "third stop from the same point", demote)
     if origin == Origin.MODEL:
         return Verdict(
             n, origin, sigs, Route.ARCHITECT, "options written by a model", demote, capped
@@ -410,22 +463,47 @@ def _read_trace(n: Note, trace: Any, root: Path, refs_at: Any) -> None:
             )
 
 
-def history(root: Path, slug: str, since: str = "", until: str = "9999") -> list[Note]:
-    """Every stop of a factory between `since` and `until` as a note, oldest first."""
-    store = Store(root / ".loompa" / "state.db")
-    rows = store._q(  # noqa: SLF001 - a read of the whole history, once
+_TYPES = (
+    "story.blocked",
+    "story.stalled_asks",
+    "story.stage",
+    "worker.task_finished",
+    "worker.task",
+    "story.task_unfinished",
+    "worktree.commit",
+    "tool.call",
+    "llm.call",
+    "inspector.verdict",
+    "inbox.answered",
+    "story.created",
+)
+
+
+@dataclass
+class Live:
+    """The stop being made now, not recorded yet: what `block` knows of it."""
+
+    reason: str
+    technical: str
+    options: list[dict[str, Any]]
+    sprint_id: str | None = None
+    parked: bool = False
+
+
+def _events(store: Store, slug: str, story_id: str | None = None) -> list[dict[str, Any]]:
+    rows = store._q(  # noqa: SLF001 - one read of what triage needs
         "SELECT id, story_id, agent, type, payload_json, created_at FROM events WHERE factory = ? "
-        "AND story_id IS NOT NULL AND type IN ('story.blocked', 'story.stalled_asks', "
-        "'story.stage', 'worker.task_finished', 'worker.task', 'story.task_unfinished', "
-        "'worktree.commit', 'tool.call', 'llm.call', 'inspector.verdict', 'inbox.answered', "
-        "'story.created') ORDER BY id",
-        (slug,),
+        "AND story_id IS NOT NULL"
+        + (" AND story_id = ?" if story_id else "")
+        + f" AND type IN ({','.join('?' * len(_TYPES))}) ORDER BY id",
+        (slug, *([story_id] if story_id else []), *_TYPES),
     )
-    by_story: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
         r["payload"] = json.loads(r.pop("payload_json") or "{}")
-        by_story[r["story_id"]].append(r)
-    stages = {r["id"]: r["stage"] for r in store.list_stories(slug)}
+    return rows
+
+
+def _sprint_finder(store: Store, slug: str) -> Any:
     sprints = store._q(  # noqa: SLF001
         "SELECT id, started_at FROM sprints WHERE factory = ? AND started_at IS NOT NULL "
         "ORDER BY started_at",
@@ -436,136 +514,223 @@ def history(root: Path, slug: str, since: str = "", until: str = "9999") -> list
         """The sprint running then: older notes did not record it."""
         return next((s["id"] for s in reversed(sprints) if s["started_at"] <= ts), None)
 
-    notes: list[Note] = []
-    main_at: dict[str, str | None] = {}
+    return sprint_at
 
-    for sid, evs in by_story.items():
-        stops = [e for e in evs if e["type"] in ("story.blocked", "story.stalled_asks")]
-        if not stops:
-            continue
-        sections = _tech_sections(root, sid)
-        aligned = len(sections) == len(stops)
-        titles = _screen_titles(root, sid)
-        trace = None
-        answered = {
-            e["payload"].get("message_id"): (e["payload"].get("option"), e["created_at"])
-            for e in evs
-            if e["type"] == "inbox.answered"
-        }
-        commits = [e for e in evs if e["type"] == "worktree.commit"]
 
-        # the branch as it stood: the story's last commit then, or main when its branch began
-        began = next(
-            (
-                e["created_at"]
-                for e in evs
-                if e["type"] == "story.stage" and e["payload"].get("stage") in ("PLAN", "DEV")
-            ),
-            evs[0]["created_at"],
+def _story_notes(
+    root: Path,
+    store: Store,
+    sid: str,
+    evs: list[dict[str, Any]],
+    *,
+    outcome: str,
+    sprint_at: Any,
+    main_at: dict[str, str | None],
+    live: Live | None = None,
+) -> list[Note]:
+    """One story's stops as notes, oldest first; with `live`, the stop being made now last."""
+    stops = [e for e in evs if e["type"] in ("story.blocked", "story.stalled_asks")]
+    sections = _tech_sections(root, sid)
+    aligned = len(sections) == len(stops)
+    if live is not None:
+        stops.append(
+            {
+                "type": "story.stalled_asks" if live.parked else "story.blocked",
+                "created_at": now_iso(),
+                "payload": {"reason": live.reason, "message_id": None},
+            }
         )
+    if not stops:
+        return []
+    titles = _screen_titles(root, sid)
+    trace = None
+    answered = {
+        e["payload"].get("message_id"): (e["payload"].get("option"), e["created_at"])
+        for e in evs
+        if e["type"] == "inbox.answered"
+    }
+    commits = [e for e in evs if e["type"] == "worktree.commit"]
+    # the branch as it stood: the story's last commit then, or main when its branch began
+    began = next(
+        (
+            e["created_at"]
+            for e in evs
+            if e["type"] == "story.stage" and e["payload"].get("stage") in ("PLAN", "DEV")
+        ),
+        evs[0]["created_at"] if evs else now_iso(),
+    )
 
-        def refs_at(
-            ts: str, _commits: list[dict[str, Any]] = commits, _began: str = began
-        ) -> list[str]:
-            mine = [c["payload"].get("sha") for c in _commits if c["created_at"] <= ts]
-            if mine:
-                return [str(mine[-1])]
-            key = _began[:16]
-            if key not in main_at:
-                main_at[key] = _git(root, "rev-list", "-1", f"--before={_began}", "main")
-            return [main_at[key] or ""]
+    def refs_at(ts: str) -> list[str]:
+        mine = [c["payload"].get("sha") for c in commits if c["created_at"] <= ts]
+        if mine:
+            return [str(mine[-1])]
+        key = began[:16]
+        if key not in main_at:
+            main_at[key] = _git(root, "rev-list", "-1", f"--before={began}", "main")
+        return [main_at[key] or ""]
 
-        previous: Note | None = None
-        start = evs[0]["created_at"]
-        for i, stop in enumerate(stops):
-            at = stop["created_at"]
-            mid = stop["payload"].get("message_id")
-            msg = store.get_message(mid) if mid else None
-            phase = next(
-                (
-                    str(e["payload"].get("phase") or e["payload"].get("stage") or "")
-                    for e in reversed(evs)
-                    if e["type"] == "story.stage"
-                    and e["created_at"] <= at
-                    and e["payload"].get("stage") != "AWAITING_FOUNDER"
-                ),
-                "",
-            )
-            # the founder's last answer on this story, or the stop before when it went unanswered
-            frm = start
-            if previous is not None:
-                frm = answered.get(previous.message_id, (None, previous.at))[1]
-            window = [e for e in evs if frm <= e["created_at"] <= at]
-            verdicts = [e for e in evs if e["type"] == "inspector.verdict"]
-            before = [v for v in verdicts if v["created_at"] <= frm]
-            now = [v for v in verdicts if v["created_at"] <= at]
-            note = Note(
-                story_id=sid,
-                at=at,
-                reason=str(stop["payload"].get("reason") or "question"),
-                phase=phase,
-                message_id=mid,
-                title=msg.title if msg else "(história voltou ao backlog)",
-                options=[o.model_dump() for o in msg.options] if msg else [],
-                answer=(msg.answer.option_key if msg and msg.answer else None),
-                sprint_id=(msg.sprint_id if msg else None) or sprint_at(at),
-                outcome=stages.get(sid, "?"),
-                parked=stop["type"] == "story.stalled_asks",
-                since=frm,
-                technical=sections[i] if aligned else "",
-                previous=previous,
-                progress={
-                    "tasks": sum(
-                        1
-                        for e in window
-                        if e["type"] == "worker.task_finished"
-                        and e["payload"].get("outcome") == "finished"
-                    ),
-                    "commits": sum(1 for e in window if e["type"] == "worktree.commit"),
-                },
-                loops=max(
-                    sum(
-                        1
-                        for e in window
-                        if e["type"] == kind and e["payload"].get("ended_by") == "loop"
-                    )
-                    for kind in ("worker.task", "story.task_unfinished")
-                ),
-                repeats=sum(
-                    1 for e in window if e["type"] == "tool.call" and e["payload"].get("repeat")
-                ),
-                cut_answers=[
-                    f"{e['payload'].get('role')}:{e['payload'].get('finish_reason')}"
+    notes: list[Note] = []
+    previous: Note | None = None
+    start = evs[0]["created_at"] if evs else ""
+    for i, stop in enumerate(stops):
+        now_stop = live is not None and i == len(stops) - 1
+        at = stop["created_at"]
+        mid = stop["payload"].get("message_id")
+        msg = store.get_message(mid) if mid else None
+        phase = next(
+            (
+                str(e["payload"].get("phase") or e["payload"].get("stage") or "")
+                for e in reversed(evs)
+                if e["type"] == "story.stage"
+                and e["created_at"] <= at
+                and e["payload"].get("stage") != "AWAITING_FOUNDER"
+            ),
+            "",
+        )
+        # the founder's last answer on this story, or the stop before when it went unanswered
+        frm = start
+        if previous is not None:
+            frm = answered.get(previous.message_id, (None, previous.at))[1]
+        window = [e for e in evs if frm <= e["created_at"] <= at]
+        verdicts = [e for e in evs if e["type"] == "inspector.verdict"]
+        before = [v for v in verdicts if v["created_at"] <= frm]
+        now = [v for v in verdicts if v["created_at"] <= at]
+        note = Note(
+            story_id=sid,
+            at=at,
+            reason=str(stop["payload"].get("reason") or "question"),
+            phase=phase,
+            message_id=mid,
+            title=msg.title if msg else "(história voltou ao backlog)",
+            options=(
+                live.options
+                if now_stop and live
+                else ([o.model_dump() for o in msg.options] if msg else [])
+            ),
+            answer=(msg.answer.option_key if msg and msg.answer else None),
+            sprint_id=(
+                (live.sprint_id if now_stop and live else None)
+                or (msg.sprint_id if msg else None)
+                or sprint_at(at)
+            ),
+            outcome=outcome,
+            parked=stop["type"] == "story.stalled_asks",
+            since=frm,
+            technical=(live.technical if now_stop and live else sections[i] if aligned else ""),
+            previous=previous,
+            progress={
+                "tasks": sum(
+                    1
                     for e in window
-                    if e["type"] == "llm.call" and e["payload"].get("finish_reason") in CUT_FINISH
-                ],
-                failed_before=before[-1]["payload"].get("failed_criteria") if before else None,
-                failed_now=now[-1]["payload"].get("failed_criteria") if now else None,
-                stops_after=len(stops) - i - 1,
-                spent_after=sum(
-                    float(e["payload"].get("cost_usd") or 0)
-                    for e in evs
-                    if e["type"] == "llm.call" and e["created_at"] > at
+                    if e["type"] == "worker.task_finished"
+                    and e["payload"].get("outcome") == "finished"
                 ),
-            )
-            if trace is None:
-                trace = read_trace(trace_dir(root) / f"{sid}.jsonl")
-            if trace.spans:
-                _read_trace(note, trace, root, refs_at)
-            else:
-                note.traced = False
-            words = note.asker_words + "\n" + (msg.context if msg else "")
-            note.screens_named = [t for t in titles if t and t in words]
-            if msg is not None or note.parked:
-                notes.append(note)
-            previous = note
+                "commits": sum(1 for e in window if e["type"] == "worktree.commit"),
+            },
+            loops=max(
+                sum(
+                    1
+                    for e in window
+                    if e["type"] == kind and e["payload"].get("ended_by") == "loop"
+                )
+                for kind in ("worker.task", "story.task_unfinished")
+            ),
+            repeats=sum(
+                1 for e in window if e["type"] == "tool.call" and e["payload"].get("repeat")
+            ),
+            cut_answers=[
+                f"{e['payload'].get('role')}:{e['payload'].get('finish_reason')}"
+                for e in window
+                if e["type"] == "llm.call" and e["payload"].get("finish_reason") in CUT_FINISH
+            ],
+            failed_before=before[-1]["payload"].get("failed_criteria") if before else None,
+            failed_now=now[-1]["payload"].get("failed_criteria") if now else None,
+            stops_after=len(stops) - i - 1,
+            spent_after=sum(
+                float(e["payload"].get("cost_usd") or 0)
+                for e in evs
+                if e["type"] == "llm.call" and e["created_at"] > at
+            ),
+        )
+        if trace is None:
+            trace = read_trace(trace_dir(root) / f"{sid}.jsonl")
+        if trace.spans:
+            _read_trace(note, trace, root, refs_at)
+        else:
+            note.traced = False
+        words = note.asker_words + "\n" + (msg.context if msg else "")
+        note.screens_named = [t for t in titles if t and t in words]
+        if msg is not None or note.parked or now_stop:
+            notes.append(note)
+        previous = note
+    return notes
+
+
+def history(root: Path, slug: str, since: str = "", until: str = "9999") -> list[Note]:
+    """Every stop of a factory between `since` and `until` as a note, oldest first."""
+    store = Store(root / ".loompa" / "state.db")
+    by_story: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in _events(store, slug):
+        by_story[r["story_id"]].append(r)
+    stages = {r["id"]: r["stage"] for r in store.list_stories(slug)}
+    sprint_at = _sprint_finder(store, slug)
+    main_at: dict[str, str | None] = {}
+    notes: list[Note] = []
+    for sid, evs in by_story.items():
+        notes += _story_notes(
+            root,
+            store,
+            sid,
+            evs,
+            outcome=stages.get(sid, "?"),
+            sprint_at=sprint_at,
+            main_at=main_at,
+        )
     store.close()
     notes.sort(key=lambda n: n.at)
     return [n for n in notes if since_ok(n.at, since, until)]
 
 
+def live_note(ctx: Any, story_id: str, live: Live) -> Note:
+    """The stop being made now, with what the factory measured since the founder last answered
+    this story: what `block` routes by (ADR-0074 §1)."""
+    evs = _events(ctx.store, ctx.slug, story_id)
+    notes = _story_notes(
+        ctx.root,
+        ctx.store,
+        story_id,
+        evs,
+        outcome="",
+        sprint_at=_sprint_finder(ctx.store, ctx.slug),
+        main_at={},
+        live=live,
+    )
+    return notes[-1]
+
+
 def since_ok(at: str, since: str, until: str) -> bool:
     return (not since or at >= since) and at <= until
+
+
+WONKA_READ = "wonka.read"  # the event a Wonka reading leaves: story, sprint, cost
+
+
+def wonka_ledger(ctx: Any) -> tuple[dict[tuple[str, str], int], dict[str, float]]:
+    """How often Wonka read each story in each sprint, and what it spent per sprint: what `route`
+    weighs before calling it again."""
+    seen: dict[tuple[str, str], int] = {}
+    spent: dict[str, float] = defaultdict(float)
+    rows = ctx.store._q(  # noqa: SLF001
+        "SELECT story_id, payload_json FROM events WHERE factory = ? AND type = ?",
+        (ctx.slug, WONKA_READ),
+    )
+    for r in rows:
+        p = json.loads(r["payload_json"] or "{}")
+        sprint = str(p.get("sprint_id") or "")
+        key = (str(r["story_id"] or ""), sprint)
+        seen[key] = seen.get(key, 0) + 1
+        spent[sprint] += float(p.get("cost_usd") or WONKA_CALL_USD)
+    return seen, spent
 
 
 def replay(root: Path, slug: str, since: str = "", until: str = "9999") -> list[Verdict]:

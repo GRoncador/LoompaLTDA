@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
@@ -133,7 +134,12 @@ from loompa.speckit.artifacts import TaskItem
 from loompa.sprints import SprintBoard, SprintError
 from loompa.stack_check import STACK_KEY, foreign_files, mismatch_note
 from loompa.store import now_iso
+from loompa.triage import RETRY_KEYS as TRIAGE_RETRY_KEYS
+from loompa.triage import Cause, Live, Verdict, cause_of, live_note, wonka_ledger
+from loompa.triage import route as triage_route
 from loompa.worktrees import GitError, MergeConflict, Worktree
+
+log = logging.getLogger(__name__)
 
 Node = Callable[[EngineContext, StoryState], Awaitable[StoryState]]
 
@@ -180,7 +186,7 @@ async def block(
         message.technical_ref = message.technical_ref or ref
         if stalls > 1:
             message.context = f"{REPEAT_NOTE} {message.context}"
-        msg = ctx.inbox(message)
+        msg = message
     elif reason == BlockedReason.CONFLICT:
         msg = FounderMessage(
             factory=ctx.slug,
@@ -200,7 +206,6 @@ async def block(
             ],
             technical_ref=ref,
         )
-        ctx.inbox(msg)
     else:
         msg = await master.blocked_message(
             state, technical, options=options, technical_ref=ref, executive=executive
@@ -209,7 +214,8 @@ async def block(
             msg.options = choices
         if stalls > 1:
             msg.context = f"{REPEAT_NOTE} {msg.context}"
-        ctx.inbox(msg)
+    triage_stop(ctx, state, reason, technical, msg)
+    msg = ctx.inbox(msg)
     state.blocked_reason = reason
     state.blocked_message_id = msg.id
     if isinstance(resume, Stage):  # legacy callers
@@ -221,6 +227,59 @@ async def block(
     state.stage = Stage.AWAITING_FOUNDER
     ctx.emit("story.blocked", story_id=state.story_id, reason=reason.value, message_id=msg.id)
     return state
+
+
+MONEY_RETRY_LABEL = "Já recarreguei a conta ou aumentei o limite: seguir"
+
+
+def triage_stop(
+    ctx: EngineContext,
+    state: StoryState,
+    reason: BlockedReason,
+    technical: str,
+    msg: FounderMessage,
+    *,
+    parked: bool = False,
+) -> Verdict | None:
+    """Layer 0 of ADR-0074, in code: the stop read by who wrote its options and by what the
+    factory measured since the founder last answered. "Try again" stops being the recommendation
+    once it already failed, a refusal for money says what unblocks it, and the decision is kept
+    (`triage.routed`) to be measured against the replay. Never stops a block: a triage that fails
+    leaves the note as it was."""
+    try:
+        note = live_note(
+            ctx,
+            state.story_id,
+            Live(
+                reason=reason.value,
+                technical=technical,
+                options=[o.model_dump() for o in msg.options],
+                sprint_id=msg.sprint_id,
+                parked=parked,
+            ),
+        )
+        verdict = triage_route(note, *wonka_ledger(ctx))
+    except Exception as exc:  # noqa: BLE001 - the note goes out as it was
+        log.warning("triage failed for %s: %s", state.story_id, exc)
+        ctx.emit("triage.failed", story_id=state.story_id, error=str(exc)[:300])
+        return None
+    money = reason == BlockedReason.PERSISTENT_FAILURE and cause_of(technical) == Cause.MONEY
+    for o in msg.options:
+        if o.key in TRIAGE_RETRY_KEYS and (verdict.demote_retry or money):
+            o.recommended = False
+            if money:
+                o.label = MONEY_RETRY_LABEL
+    ctx.emit(
+        "triage.routed",
+        story_id=state.story_id,
+        reason=reason.value,
+        route=verdict.route.value,
+        origin=verdict.origin.value,
+        signals=[f"{s.code}{'!' if s.strong else ''}" for s in verdict.signals],
+        cause=cause_of(technical).value if reason == BlockedReason.PERSISTENT_FAILURE else None,
+        demoted=verdict.demote_retry or money or None,
+    )
+    return verdict
 
 
 async def gate_plan(ctx: EngineContext, state: StoryState) -> StoryState | None:
@@ -3579,6 +3638,12 @@ def apply_founder_answer(
         state.attempts_tier2 = 0
         state.attempts_tier1 = 0
         state.current_tier = "tier2"
+        # a task past its four tries ran one more and stopped again: SF-038B's "try again" came
+        # back four times in an hour (28/10). The founder's answer gives it two, on the tiers above
+        tries = state.extra.get("task_attempts") or {}
+        for k, v in list(tries.items()):
+            if int(v) > CLIMB_ATTEMPT:
+                tries[k] = CLIMB_ATTEMPT
         goto(state, resume or "dev")
         last = str((state.extra.get(LAST_BLOCK_KEY) or {}).get("fp") or "")
         if key == "retry" and resume == "review" and MERGE_FAILED_TECHNICAL.lower() in last:

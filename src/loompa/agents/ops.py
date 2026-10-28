@@ -78,6 +78,10 @@ _BILLING = ("sem saldo", "402", "key limit exceeded", "insufficient credit", "in
 _NEUTRAL = ("cooldown",)  # a rest the router took after one of those: says nothing new
 
 
+# a provider unreachable: tries past `ops_max_recoveries`, each waiting up to `wait_for`'s 10 min
+NETWORK_EXTRA_RECOVERIES = 5
+
+
 def _billing(text: str) -> bool:
     """Every model of the tier was refused for money (a rest after such a refusal counts as one)."""
     parts = [p for p in text.split("falharam:", 1)[-1].split(";") if p.strip()]
@@ -135,6 +139,13 @@ class OpsAgent(LoompaAgent):
     def max_recoveries(self) -> int:
         return self.ctx.config.schedule.ops_max_recoveries
 
+    def limit_for(self, network: bool) -> int:
+        """The tries before the founder hears: the network gets more, with longer waits, because
+        waiting is the fix and a note only asks him to wait (ADR-0074 §2; tamagotchi 15/10:
+        three "persistent failures" were a provider unreachable for minutes)."""
+        base = self.max_recoveries
+        return base + NETWORK_EXTRA_RECOVERIES if network else base
+
     def wait_for(self, recoveries: int) -> float:
         base = self.ctx.config.schedule.ops_retry_base_s
         return min(base * (2 ** max(recoveries - 1, 0)), 600.0)
@@ -180,7 +191,7 @@ class OpsAgent(LoompaAgent):
         recoveries = int(incident.get("recoveries", 0)) + 1
         incident.update(node=node, cause=t.cause, recoveries=recoveries, transient=t.transient)
         state.extra[INCIDENT_KEY] = incident
-        if t.setup or recoveries > self.max_recoveries:
+        if t.setup or recoveries > self.limit_for(t.network):
             state.extra.pop(TIER_LIFT_KEY, None)
             self.set_state("idle", state)
             return None
@@ -192,7 +203,8 @@ class OpsAgent(LoompaAgent):
         self.set_state(
             "waiting",
             state,
-            detail=f"{t.cause}; nova tentativa em {wait:.0f}s ({recoveries}/{self.max_recoveries})",
+            detail=f"{t.cause}; nova tentativa em {wait:.0f}s "
+            f"({recoveries}/{self.limit_for(t.network)})",
         )
         self.ctx.emit(
             "story.retry",
