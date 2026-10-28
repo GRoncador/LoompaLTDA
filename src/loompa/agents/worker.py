@@ -959,6 +959,8 @@ class WorkerAgent(LoompaAgent):
         unfinished, as before."""
         if not self.ctx.worktrees.diff_working(wt, max_chars=2000).strip():
             return result
+        # minutes of tests between two passes showed "entre um passo e outro" (SP-032)
+        self.set_state("WORKING", detail=f"T{number}: conferindo os testes da história antes da próxima passada")
         tests = await aci.tool_run_tests()
         if not re.match(r"^\[[^\]]+\] PASS", tests.strip()) and "[expected red]" not in tests:
             if files := unplanned_failures(tests, tasks_md):

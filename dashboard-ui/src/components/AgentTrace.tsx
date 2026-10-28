@@ -302,7 +302,9 @@ function LiveBlock({ slug, id, activity, story, scroller }: { slug: string; id: 
           {a?.live && a.call_since && <span className="text-slate-500">· {elapsed(a.call_since, now)}</span>}
         </div>
       ) : (
-        <div className="text-[11px] text-slate-500">entre um passo e outro: o próximo aparece aqui assim que começar</div>
+        <div className="text-[11px] text-slate-500">{a?.detail && /conferindo|verificando|rodando/.test(a.detail)
+          ? a.detail.replace(/^T\d+:\s*/, "")  // a check of the factory between two passes (SP-032)
+          : "entre um passo e outro: o próximo aparece aqui assim que começar"}</div>
       )}
       {pieces.length > 0 && (
         <div ref={box} className="scroll-thin overflow-y-auto pr-1" style={{ maxHeight: maxH }}
