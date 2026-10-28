@@ -55,6 +55,9 @@ class EngineContext:
     # effort, tokens so far and when it began. A reloaded panel reads it with the overview.
     live_calls: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
     live_tools: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)  # the same, tools
+    # A conversation's finished calls (`conv:<id>`, the last 30), so its window shows every step
+    # of a turn, not only the call still running
+    live_done: dict[str, list[dict[str, Any]]] = field(default_factory=dict, repr=False)
 
     @property
     def mcp(self) -> McpHub:
@@ -273,7 +276,11 @@ class EngineContext:
         as `llm.live`, never written to the store (one every 2 s while a call streams)."""
         if phase == "end":
             if (self.live_calls.get(story_id) or {}).get("agent") == agent:
-                self.live_calls.pop(story_id, None)
+                call = self.live_calls.pop(story_id, None)
+                if call and story_id.startswith("conv:"):
+                    done = self.live_done.setdefault(story_id, [])
+                    done.append({**call, "ended": now_iso()})
+                    del done[:-30]
         else:
             now = now_iso()
             was = self.live_calls.get(story_id) or {}

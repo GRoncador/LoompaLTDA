@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { ChatReply, Consultant, Conversation, ConversationKind, DraftItem, EpicIdea, Kickoff, MeetingMode, Opinion, ProductEpic, SprintContext } from "../types";
+import type { ChatReply, LiveCall, Consultant, Conversation, ConversationKind, DraftItem, EpicIdea, Kickoff, MeetingMode, Opinion, ProductEpic, SprintContext } from "../types";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 import { loompaName, ROLE_NAME } from "../names";
@@ -346,7 +346,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
             )}
             {conv?.turns.map((t, i) => <Bubble key={i} who={t.who} name={loompaName(t.name || copy.agent)} text={t.text} changes={t.changes} />)}
             {pending && <Bubble who="founder" name="" text={pending} changes={[]} />}
-            {busy && waitingFor && <p className="text-xs text-slate-500">{waitingFor}…</p>}
+            {busy && waitingFor && (conv ? <LiveThinking slug={slug} convId={conv.id} label={waitingFor} /> : <p className="text-xs text-slate-500">{waitingFor}…</p>)}
             {remote && !busy && <p className="text-xs text-slate-500">O Product Owner está montando a proposta…</p>}
             <div ref={endRef} />
           </div>
@@ -987,5 +987,63 @@ function Item({ item, sprint, member = false, editable, onEdit }: { item: DraftI
         )}
       </div>
     </li>
+  );
+}
+
+/** What the agent thinks and writes while the founder waits, as it arrives (founder, 28/10): the
+ * call in flight streams like the backstage's "agora" block; the calls this turn already finished
+ * fold into one line each. Polls the conversation's live channel, nothing is stored. */
+function LiveThinking({ slug, convId, label }: { slug: string; convId: string; label: string }) {
+  const started = useRef(new Date().toISOString());
+  const [call, setCall] = useState<LiveCall | null>(null);
+  const [done, setDone] = useState<LiveCall[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const poll = () => api.conversationLive(slug, convId).then((r) => {
+      if (!alive) return;
+      setCall(r.call);
+      setDone(r.done.filter((c) => (c.ended ?? "") >= started.current));
+    }).catch(() => {});
+    poll();
+    const t = setInterval(poll, 1500);
+    return () => { alive = false; clearInterval(t); };
+  }, [slug, convId]);
+  const box = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const pieces = call?.text ?? [];
+  const size = pieces.reduce((n, p) => n + p[1].length, 0);
+  useEffect(() => { const el = box.current; if (el && follow.current) el.scrollTop = el.scrollHeight; }, [size]);
+  const model = call?.model ? String(call.model).split("/").pop() : "";
+  return (
+    <div className="space-y-1 rounded-md border border-emerald-800/50 bg-emerald-950/20 p-2">
+      <div className="flex flex-wrap items-center gap-x-2 text-[11px]">
+        <span className="flex items-center gap-1 font-semibold text-emerald-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />agora</span>
+        <span className="text-slate-300">{call?.agent ? loompaName(call.agent) : label}</span>
+        {model && <span className="text-slate-500">· {model}</span>}
+      </div>
+      {done.map((c, i) => (
+        <details key={i} className="text-[11px] text-slate-400">
+          <summary className="cursor-pointer">passo {i + 1}{c.agent ? ` · ${loompaName(c.agent)}` : ""}</summary>
+          {(c.text ?? []).map(([kind, text], j) => <LivePiece key={j} kind={kind} text={text} />)}
+        </details>
+      ))}
+      {pieces.length > 0 ? (
+        <div ref={box} className="scroll-thin max-h-64 overflow-y-auto pr-1"
+          onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>
+          {pieces.map(([kind, text], i) => <LivePiece key={i} kind={kind} text={text} last={i === pieces.length - 1} />)}
+        </div>
+      ) : <div className="text-[11px] text-slate-500">{label}…</div>}
+    </div>
+  );
+}
+
+function LivePiece({ kind, text, last = false }: { kind: string; text: string; last?: boolean }) {
+  return (
+    <div className="mb-1">
+      {kind.startsWith("tool:") && <div className="text-[10px] uppercase tracking-wide text-emerald-500/80">→ {kind.slice(5)}</div>}
+      <pre className={`whitespace-pre-wrap break-words text-[11px] leading-snug ${kind === "thinking" ? "italic text-slate-400" : kind.startsWith("tool:") ? "font-mono text-emerald-300" : "text-slate-200"}`}>
+        {text}{last && <span className="animate-pulse text-emerald-400">▍</span>}
+      </pre>
+    </div>
   );
 }

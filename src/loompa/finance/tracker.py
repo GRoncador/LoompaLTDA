@@ -42,6 +42,11 @@ def conversation_scope(conversation_id: str):
         _CONVERSATION.reset(token)
 
 
+def current_conversation() -> str:
+    """The meeting or brainstorm the running call belongs to, or "" outside one."""
+    return _CONVERSATION.get()
+
+
 # Days, weeks and months start at the founder's midnight (the machine's time zone), written in UTC
 # like every `created_at`. At UTC midnight the week turned on Sunday at 21:00 in São Paulo, and
 # the Sunday-night meeting of tamagotchi SP-023 read "US$ 0,02 this week" with SP-022's US$ 1.60

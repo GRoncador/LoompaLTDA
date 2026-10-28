@@ -682,6 +682,12 @@ class ModelRouter:
         return max(self.config.models.max_output_ceiling, cand.max_output_tokens or 0)
 
     def _live(self, phase: str, story_id: str | None, agent: str, **payload: Any) -> None:
+        if not story_id:
+            # a meeting's or brainstorm's call streams to its window, as `conv:<id>` (28/10)
+            from loompa.finance.tracker import current_conversation
+
+            conv = current_conversation()
+            story_id = f"conv:{conv}" if conv else None
         if self.on_live is None or not story_id:
             return
         try:

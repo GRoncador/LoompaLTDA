@@ -740,3 +740,12 @@ export interface TrialStatus {
   every?: number; budget_usd?: number; started_at?: string; spent_usd?: number;
   candidate?: { name: string; openrouter_id: string; effort: string; score: number; task_usd: number; task_low: number; task_high: number; cluster: string; cluster_label: string; unit: string } | null;
 }
+
+/** A model call of a meeting or brainstorm as it streams (never stored), `conv:<id>` on the live channel. */
+export interface LiveCall {
+  text?: [string, string][];
+  agent?: string;
+  model?: string;
+  since?: string;
+  ended?: string;
+}

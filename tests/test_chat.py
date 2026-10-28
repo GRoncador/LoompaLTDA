@@ -346,3 +346,14 @@ def test_a_conversation_meters_its_own_calls(client: TestClient):
     client.post(f"{BASE}/conversations/{cid}/messages", json={"text": "Com etiquetas"})
     assert client.get(f"{BASE}/conversations/{cid}/cost").json()["calls"] > opened["calls"]
     assert client.get(f"{BASE}/conversations/C-999/cost").json() == {"cost_usd": 0, "calls": 0}
+
+
+def test_a_conversation_streams_its_calls_to_its_window(client: TestClient):
+    """The chat window shows the agent thinking as it happens, not "está pensando…": a call with
+    no story streams under `conv:<id>` and the finished ones stay for the turn (founder, 28/10)."""
+    r = client.post(f"{BASE}/conversations", json={"kind": "brainstorm", "text": "Um app de notas"})
+    cid = r.json()["conversation"]["id"]
+    live = client.get(f"{BASE}/conversations/{cid}/live").json()
+    assert live["call"] is None and live["done"]
+    assert all(c["agent"] and "ended" in c for c in live["done"])
+    assert client.get(f"{BASE}/conversations/C-999/live").json() == {"call": None, "done": []}

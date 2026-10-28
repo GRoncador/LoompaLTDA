@@ -1,5 +1,5 @@
 import type { AASuggestion, PhoenixStatus, TrialStatus, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
-import type { TraceDetail, TraceOutline } from "./types";
+import type { LiveCall, TraceDetail, TraceOutline } from "./types";
 import type { DesignOverview, DesignReference, EpicDetail, GrowthView, ImageSuggestion, PhaseDetail, PreviewView, ProductSettings, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
 import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
 
@@ -61,6 +61,7 @@ export const api = {
   archive: (slug: string, id: string) => req(`/api/factories/${slug}/inbox/${id}/archive`, { method: "POST" }),
   meeting: (slug: string, goals: string) =>
     req<{ stories: { id: string; title: string }[]; clarifications: string[] }>(`/api/factories/${slug}/meeting`, { method: "POST", body: JSON.stringify({ goals }) }),
+  conversationLive: (slug: string, id: string) => req<{ call: LiveCall | null; done: LiveCall[] }>(`/api/factories/${slug}/conversations/${id}/live`),
   conversationCost: (slug: string, id: string) => req<{ cost_usd: number; calls: number }>(`/api/factories/${slug}/conversations/${id}/cost`),
   conversation: (slug: string, id: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}`),
   openConversation: (slug: string, kind: ConversationKind, text: string, epicId = "") =>

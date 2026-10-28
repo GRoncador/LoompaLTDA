@@ -1259,6 +1259,14 @@ def create_app(
         conv = chats.board.require(conv.id, open_only=False)
         return _payload(conv, turn=turn and asdict(turn))
 
+    @app.get("/api/factories/{slug}/conversations/{conversation_id}/live")
+    def conversation_live(slug: str, conversation_id: str) -> dict[str, Any]:
+        """The conversation's model call in flight and the ones it finished (never stored): the
+        window's collapsible card shows the thinking and steps of the turn as they happen."""
+        ctx = hub.get(slug).ctx
+        key = f"conv:{conversation_id}"
+        return {"call": ctx.live_calls.get(key), "done": ctx.live_done.get(key, [])}
+
     @app.get("/api/factories/{slug}/conversations/{conversation_id}/cost")
     def conversation_cost(slug: str, conversation_id: str) -> dict[str, Any]:
         """What the meeting or brainstorm has spent so far: the modal's corner polls it."""
