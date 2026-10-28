@@ -258,3 +258,15 @@ def test_the_call_budget_of_a_task_comes_from_the_factorys_finished_passes():
         store.emit("f", "worker.task", ended_by="done", tool_calls=5, complexity="SIMPLE")
     assert call_budget(ctx, "STANDARD", 40) == min(BUDGET_MAX, 57 + 5)  # p90 of the finished
     assert call_budget(ctx, "SIMPLE", 40) == BUDGET_MIN
+
+
+def test_failures_reported_with_absolute_or_copied_paths_still_belong_to_a_later_task(tmp_path):
+    """SP-032: node reported /…/SF-038B/tests/x.test.js and a temporary copy's path; the plan says
+    tests/x.test.js, so no failure was ever "a later task's" and task 5 looped."""
+    from loompa.aci.tools import _test_file
+
+    root = tmp_path / "SF-038B"
+    root.mkdir()
+    assert _test_file(f"{root}/tests/a.test.js:27:1", root) == "tests/a.test.js"
+    assert _test_file("/private/var/T/copia/tests/b.test.js:153:3", root) == "tests/b.test.js"
+    assert _test_file("tests/c.test.js::case", root) == "tests/c.test.js"

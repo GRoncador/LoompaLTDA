@@ -28,6 +28,23 @@ OUTSIDE_NOTE = (
     "If your own work is done, stop re-running and report them in `blocked`, naming the files, "
     "instead of chasing them."
 )
+_IN_TESTS = re.compile(r"(?:^|/)((?:tests?|spec|__tests__)/.+)$")
+
+
+def _test_file(location: str, root: Path) -> str:
+    """A failure's file as the plan writes it: relative to the worktree. The runner reports
+    absolute paths, some of them in a temporary copy a test made of the repository; SP-032 had
+    every failure of SF-038B's task 5 missed as "a later task's" for that, and the task looped."""
+    where = location.split("::")[0].split(":")[0]
+    if not where.startswith("/"):
+        return where
+    try:
+        return str(Path(where).relative_to(root))
+    except ValueError:
+        m = _IN_TESTS.search(where)
+        return m.group(1) if m else where
+
+
 def _hung_tail(output: str, lines: int = 25) -> str:
     """What a run that was ended wrote last, and the tests it had started and not finished
     (node's TAP `# Subtest:` with no `ok`), so the Worker knows where it stopped."""
@@ -445,7 +462,7 @@ class ACI:
             return {}
         owners: dict[str, int] = {}
         for f in failures:
-            where = (f.nodeid or f.location or "").split("::")[0].split(":")[0]
+            where = _test_file(f.nodeid or f.location or "", self.root)
             if where not in self.later_tests:
                 return {}
             owners[where] = self.later_tests[where]
@@ -798,13 +815,15 @@ class ACI:
             note += "\n\n" + LEFTOVER_NOTE
         if installed:
             note += f"\n\n[install] the run contract's install failed: {installed}"
+        owners = self._later_owners(summary.failures)
         outside = sorted(
             {
                 where
                 for f in summary.failures
-                if (where := (f.nodeid or f.location).split("::")[0].split(":")[0])
+                if (where := _test_file(f.nodeid or f.location or "", self.root))
                 and self.allowed_paths
                 and not covered(where, self.allowed_paths)
+                and where not in self.later_tests  # a later task's: the note below says so
             }
         )
         if outside:
@@ -815,7 +834,6 @@ class ACI:
         if summary.failures and minutes >= LONG_TASK_MIN and not self._time_noted:
             self._time_noted = True
             note += "\n\n" + LONG_TASK_NOTE.format(minutes=minutes)
-        owners = self._later_owners(summary.failures)
         if owners:
             note += "\n\n" + LATER_TASK_NOTE.format(
                 owners=", ".join(f"{f} (T{n})" for f, n in owners.items())
