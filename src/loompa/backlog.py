@@ -520,7 +520,8 @@ class Backlog:
         if row["stage"] != Stage.BACKLOG:
             return False
         state = StoryState.from_row(row)
-        if state.commits and self._on_current_base(state):
+        work = bool(state.commits) or self._branch_has_work(state)
+        if work and self._on_current_base(state):
             # its branch already sits on today's base: nothing is stale, so it goes on where it
             # stopped instead of a copy redoing it. SF-030B (SP-028, 23/10) had 16 commits on the
             # current main and was restarted from zero as SF-030C (~US$ 8 of work again)
@@ -541,7 +542,7 @@ class Backlog:
             self.ctx.emit("story.stage", story_id=story_id, stage=state.stage.value, node="admit")
             self.ctx.emit("story.resumed", story_id=story_id, agent=self.agent)
             return True
-        if state.commits:
+        if work:
             # work of its own on a base of another day: it starts over as a copy, and the
             # original keeps what it ran and spent (the founder's rule, ADR-0064 §5)
             from loompa.sprints import SprintBoard
@@ -583,6 +584,18 @@ class Backlog:
         if not (state.spec_ready and "spec_review" in state.route):
             return False
         return story_dir(self.ctx.root, state.story_id).spec.is_file()
+
+    def _branch_has_work(self, state: StoryState) -> bool:
+        """Commits on the story's branch the record does not list: SF-038 (SP-032) came back with
+        a task's commit on its branch, `commits` empty, and started over on top of that code."""
+        worktrees = getattr(self.ctx, "worktrees", None)
+        wt = worktrees.get(state.story_id) if worktrees is not None else None
+        if wt is None:
+            return False
+        try:
+            return bool(worktrees.log(wt, 1))
+        except Exception:  # noqa: BLE001 - when it cannot tell, the record decides as before
+            return False
 
     def _on_current_base(self, state: StoryState) -> bool:
         """The story's branch already has today's base: no delivery landed on it since."""

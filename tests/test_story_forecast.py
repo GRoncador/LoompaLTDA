@@ -60,6 +60,14 @@ async def test_back_to_the_backlog_the_spend_so_far_becomes_the_cap_base(factory
     sid = seed_story(ctx, "Tela de boas-vindas")
     state = load_state(ctx, sid)
     state.extra[CAP_GRANTS_KEY] = 2
+    state.founder_notes = [
+        "Antes das telas: Onde a tela aparece? → Por cima do aparelho",
+        "Créditos e rota ajustados (tudo pela OpenRouter agora). Pode tentar de novo.",
+        "Permitir que a equipe releia esses quatro arquivos e termine os testes nesta tarefa",
+        "Faça também dentro desta história: escolher no primeiro ovo",
+    ]
     back_to_backlog(ctx, state)
     assert state.extra[CAP_BASE_KEY] == 3.25 and CAP_GRANTS_KEY not in state.extra
+    # SP-032: what got a run going leaves with the run; the product decisions stay
+    assert [n[:11] for n in state.founder_notes] == ["Antes das t", "Faça também"]
     await ctx.aclose()

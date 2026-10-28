@@ -118,5 +118,9 @@ async def test_unplanned_old_tests_go_to_the_architect_once(factory, monkeypatch
     res = AgentResult(ok=False, summary="", data={"unplanned": ["tests/casca_modularizacao.test.js"]})
     assert await _plan_unplanned(ctx, state, res)
     assert "tests/casca_modularizacao.test.js" in asked[0] and state.extra[UNPLANNED_KEY]
-    assert not await _plan_unplanned(ctx, state, res)  # once a story: never a loop
+    assert not await _plan_unplanned(ctx, state, res)  # the same files: never asked again
+    more = AgentResult(ok=False, summary="", data={"unplanned": ["tests/a.test.js"]})
+    assert await _plan_unplanned(ctx, state, more)  # files the first run did not reach
+    last = AgentResult(ok=False, summary="", data={"unplanned": ["tests/b.test.js"]})
+    assert not await _plan_unplanned(ctx, state, last)  # two asks a story at most
     await ctx.aclose()

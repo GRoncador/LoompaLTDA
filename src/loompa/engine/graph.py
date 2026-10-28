@@ -1585,17 +1585,23 @@ async def _reorder_tasks(ctx: EngineContext, state: StoryState, res: AgentResult
     return True
 
 
-UNPLANNED_KEY = "unplanned_tests"  # old test files the Architect was asked to plan, once
+UNPLANNED_KEY = "unplanned_tests"  # old test files the Architect was asked to plan
+UNPLANNED_ASKS = 2
 
 
 async def _plan_unplanned(ctx: EngineContext, state: StoryState, res: AgentResult) -> bool:
     """A task stopped with failures in old test files no task of the plan touches: the change
-    broke them and nothing will fix them. The Architect plans them once a story, as tasks or as
-    part of the open one (SP-032: SF-038B's task 5, four passes)."""
-    files = [f for f in (res.data or {}).get("unplanned") or [] if f]
-    if not files or state.extra.get(UNPLANNED_KEY):
+    broke them and nothing will fix them. The Architect plans them, as tasks or as
+    part of the open one (SP-032: SF-038B's task 5, four passes). Twice at most, each time for files
+    not asked about before."""
+    asked = list(state.extra.get(UNPLANNED_KEY) or [])
+    files = [f for f in (res.data or {}).get("unplanned") or [] if f and f not in asked]
+    # a run names only the first failures it reaches: a second ask for files the first did not
+    # see, never more (SP-032: the first ask saw one of SF-038B's three broken page tests)
+    if not files or int(state.extra.get(UNPLANNED_KEY + "_asks") or 0) >= UNPLANNED_ASKS:
         return False
-    state.extra[UNPLANNED_KEY] = files
+    state.extra[UNPLANNED_KEY] = [*asked, *files]
+    state.extra[UNPLANNED_KEY + "_asks"] = int(state.extra.get(UNPLANNED_KEY + "_asks") or 0) + 1
     guidance = (
         "The open task stopped with failing tests in existing test files that no task of the plan "
         "touches: " + ", ".join(files) + ". They passed before this story, so the story's new "
@@ -3117,6 +3123,13 @@ NODES: dict[Stage, Node] = {  # legacy view kept for callers that index by stage
 # ----------------------------------------------------------------------------- resume
 
 
+OPERATIONAL_NOTE = re.compile(
+    r"tent(?:ar|e) de novo|crédito|limite da conta|limite de uso|rota ajustad|"
+    r"\brele(?:r|ia)\b|nesta tarefa|pode seguir|siga em frente",
+    re.I,
+)
+
+
 def back_to_backlog(
     ctx: EngineContext,
     state: StoryState,
@@ -3141,6 +3154,10 @@ def back_to_backlog(
 
     state.extra[CAP_BASE_KEY] = _spent(ctx, state.story_id)
     state.extra.pop(CAP_GRANTS_KEY, None)
+    # what the founder said to get a run going (credits, a limit raised, "try again", leave to
+    # reread files) was for that run; what he decided about the product stays. SP-032: SF-038
+    # came back with nine notes, and an old one made its new spec stop twice (finding 181)
+    state.founder_notes = [n for n in state.founder_notes if not OPERATIONAL_NOTE.search(n)]
     po = ProductOwnerAgent(ctx)
     po.set_status(state.story_id, Stage.BACKLOG)
     if priority is not None:
