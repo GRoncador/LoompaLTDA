@@ -112,7 +112,7 @@ function PhaseDetailView({ slug, phaseKey, view, busy, run, tab, setTab, onOpenE
           {p.bounded && (timePct != null || spentPct != null) && (
             <section className="space-y-1.5 text-xs">
               <h5 className="text-sm font-semibold text-slate-200">Tempo × dinheiro</h5>
-              {timePct != null && <div className="grid grid-cols-[8rem_1fr_3rem] items-center gap-2 text-slate-400"><span>prazo decorrido</span><Meter value={timePct} alert={101} /><span className="text-right">{timePct}%</span></div>}
+              {timePct != null && <div className="grid grid-cols-[8rem_1fr_3rem] items-center gap-2 text-slate-400"><span>prazo decorrido</span><Meter value={timePct} /><span className="text-right">{timePct}%</span></div>}
               {spentPct != null && <div className="grid grid-cols-[8rem_1fr_3rem] items-center gap-2 text-slate-400"><span>orçamento usado</span><Meter value={spentPct} alert={alert} /><span className="text-right">{spentPct}%</span></div>}
               {timePct != null && spentPct != null && (
                 <p className="text-[11px] text-slate-500">{spentPct > timePct + 10 ? "O dinheiro está indo mais rápido que o tempo: ou o escopo cresceu, ou os cards estão custando mais." : spentPct + 10 < timePct ? "O tempo está indo mais rápido que o dinheiro: a fábrica está entregando devagar." : "Tempo e dinheiro andam juntos."}</p>
@@ -140,7 +140,7 @@ function PhaseDetailView({ slug, phaseKey, view, busy, run, tab, setTab, onOpenE
                   <tr key={e.id} className="border-t border-line">
                     <td className="py-1.5 pr-3"><button className="text-left hover:text-brand" onClick={() => onOpenEpic(e.id)}><span className="text-slate-500">{e.id}</span> {e.name}</button></td>
                     <td className="whitespace-nowrap pr-3">{e.lane}{e.stalled ? <span className="text-amber-300"> · parado</span> : ""}</td>
-                    <td className="whitespace-nowrap pr-3"><span className="inline-flex w-28 items-center gap-2"><span className="flex-1"><Meter value={pct(e.done, e.cards)} alert={101} /></span>{e.done}/{e.cards}</span></td>
+                    <td className="whitespace-nowrap pr-3"><span className="inline-flex w-28 items-center gap-2"><span className="flex-1"><Meter value={pct(e.done, e.cards)} /></span>{e.done}/{e.cards}</span></td>
                     <td className={`whitespace-nowrap pr-3 ${e.over_budget ? "text-red-300" : ""}`}>{money(e.spent_usd)}</td>
                     <td className="whitespace-nowrap pr-3">{e.budget_usd > 0 ? money(e.budget_usd) : "—"}</td>
                     <td className="whitespace-nowrap pr-3">{e.deadline ? dmy(e.deadline) : "—"}</td>
@@ -288,7 +288,7 @@ function Readings({ slug, phase, busy, run }: { slug: string; phase: ProductPhas
 }
 
 /** The objectives (OKR) the epics point to; the phase's exit metric is its main key result. */
-function Objectives({ slug, view, busy, run, phase, rows }: { slug: string; view: ProductView; busy: boolean; run: Run; phase: ProductPhase | null; rows?: PhaseDetail["objectives"] }) {
+export function Objectives({ slug, view, busy, run, phase, rows, heading = true }: { slug: string; view: ProductView; busy: boolean; run: Run; phase: ProductPhase | null; rows?: PhaseDetail["objectives"]; heading?: boolean }) {
   const [title, setTitle] = useState("");
   const [krs, setKrs] = useState("");
   const list = rows ?? view.objectives;
@@ -296,7 +296,7 @@ function Objectives({ slug, view, busy, run, phase, rows }: { slug: string; view
   const field = "rounded-md border border-line bg-ink px-2 py-1 text-xs";
   return (
     <section className="space-y-2 text-xs">
-      <h5 className="text-sm font-semibold text-slate-200">Objetivos <span className="text-xs font-normal text-slate-500">· o resultado que se persegue e como medir; os épicos apontam para eles</span></h5>
+      {heading && <h5 className="text-sm font-semibold text-slate-200">Objetivos <span className="text-xs font-normal text-slate-500">· o resultado que se persegue e como medir; os épicos apontam para eles</span></h5>}
       {phase?.metric && <p className="text-slate-400">Resultado-chave principal da fase: <span className="text-slate-200">{phase.metric}{phase.target != null ? ` → ${phase.target} ${phase.unit}` : ""}</span></p>}
       {list.length === 0 && <p className="text-slate-500">Nenhum objetivo{phase ? " nesta fase" : ""}.</p>}
       {list.map((o) => (

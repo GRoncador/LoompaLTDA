@@ -29,7 +29,8 @@ monitoring and management agile teams use at each level.
    its epics, a forecast, and for Discovery/MVP/Validation the box: deadline, budget, and time
    elapsed against money spent; the phase burn-up; its objectives (OKR, the exit metric as the
    main key result); the gate (review, go, pivot, end); its decision history. A personal
-   product says it has no phases and shows only the objectives.
+   product has no Fases tab at all (founder, 28/10): Entregas shows Sprints and Épicos, and its
+   objectives sit in a collapsible block under the epic list.
 4. Two read endpoints, `GET /product/epics/{id}` and `GET /product/phases/{key}`, compute the
    series in code from the sprints, the stories and their costs. A card belongs to the last
    sprint it went through and counts as done from that sprint's end (`updated_at` moves with any

@@ -202,7 +202,7 @@ export default function App() {
         />
       )}
       {design && slug && <DesignModal slug={slug} story={design.story} onReply={reply} onOpenStory={setStoryId} onClose={() => { setDesign(null); refresh(); }} />}
-      {deliveries && slug && <DeliveriesModal slug={slug} at={deliveries} onClose={() => { setDeliveries(null); refresh(); }} onOpenStory={setStoryId} onBrainstorm={(text, epicId) => { setDeliveries(null); setChat({ kind: "brainstorm", text, epicId }); }} />}
+      {deliveries && slug && <DeliveriesModal slug={slug} at={deliveries} phases={overview?.factory.kind === "commercial"} onClose={() => { setDeliveries(null); refresh(); }} onOpenStory={setStoryId} onBrainstorm={(text, epicId) => { setDeliveries(null); setChat({ kind: "brainstorm", text, epicId }); }} />}
       {settingsOpen && slug && <SettingsModal slug={slug} initialTab={settingsOpen} onClose={() => { setSettingsOpen(false); refresh(); }} />}
       {newFactoryOpen && <NewFactoryModal onClose={async (created) => { setNewFactoryOpen(false); await loadFactories(); if (created) setSlug(created); }} />}
       {agentName && slug && <AgentDrawer slug={slug} name={agentName} onClose={() => setAgentName(null)} onOpenStory={setStoryId} />}

@@ -25,11 +25,13 @@ export function Tile({ label, value, note, tone }: { label: string; value: strin
   );
 }
 
-/** A thin bar: green under the alert, amber from it, red at the end. */
-export function Meter({ value, alert = 80 }: { value: number; alert?: number }) {
+/** A thin bar. A budget (`alert` given) is green under the alert, amber from it, red at the
+ *  end; progress (no alert) is always green: 100% delivered is the good end. */
+export function Meter({ value, alert }: { value: number; alert?: number }) {
+  const cls = alert == null ? "bg-emerald-500" : value >= 100 ? "bg-red-500" : value >= alert ? "bg-amber-500" : "bg-emerald-500";
   return (
     <div className="h-1 rounded bg-slate-800">
-      <div className={`h-1 rounded ${value >= 100 ? "bg-red-500" : value >= alert ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+      <div className={`h-1 rounded ${cls}`} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
     </div>
   );
 }

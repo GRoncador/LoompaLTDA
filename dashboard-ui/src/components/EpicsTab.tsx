@@ -4,6 +4,7 @@ import type { EpicDetail, ProductEpic, ProductView } from "../types";
 import { Icon } from "./Icon";
 import { BurnLines, Meter, SprintTable, SubTabs, Tile, dmy, forecastText, money, pct } from "./DeliveryParts";
 import { STAGE, usd } from "./SprintsTab";
+import { Objectives } from "./PhasesTab";
 
 export type Run = (fn: () => Promise<string | void>) => Promise<void>;
 
@@ -74,6 +75,12 @@ export default function EpicsTab({ slug, view, busy, run, initial, onOpenStory, 
             <div className="mt-1.5 space-y-1.5">{closed.map((e) => <EpicItem key={e.id} e={e} at={-1} last={0} selected={selected === e.id} busy={busy} onPick={pick} onMove={move} />)}</div>
           </details>
         )}
+        {view.phases.length === 0 && (
+          <details className="rounded-md border border-line/60 p-2">
+            <summary className="cursor-pointer text-xs font-semibold text-slate-300">Objetivos <span className="font-normal text-slate-500">· {view.objectives.filter((o) => o.status === "active").length} ativo(s)</span></summary>
+            <div className="mt-2"><Objectives slug={slug} view={view} busy={busy} run={run} phase={null} heading={false} /></div>
+          </details>
+        )}
         <PortfolioRules slug={slug} view={view} busy={busy} run={run} />
       </aside>
       <section className="min-w-0">
@@ -108,8 +115,8 @@ function EpicItem({ e, at, last, selected, busy, onPick, onMove }: { e: ProductE
         {e.stalled && <span className="text-amber-300"> · parado</span>}
         {e.over_budget && <span className="text-red-300"> · passou do teto</span>}
       </div>
-      <div className="mt-1"><Meter value={pct(e.done, e.cards)} alert={101} /></div>
-      {budget != null && budget >= 80 && <div className="mt-0.5"><Meter value={budget} /></div>}
+      <div className="mt-1"><Meter value={pct(e.done, e.cards)} /></div>
+      {budget != null && budget >= 80 && <div className="mt-0.5"><Meter value={budget} alert={80} /></div>}
     </div>
   );
 }
