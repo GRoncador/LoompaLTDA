@@ -334,3 +334,15 @@ def test_a_turn_is_printed_once_in_the_terminal(capsys):
     say_aloud(None, conv)
     out = capsys.readouterr().out
     assert out.count("Onde o projeto está") == 1 and "Proposta de sprint" in out
+
+
+def test_a_conversation_meters_its_own_calls(client: TestClient):
+    """The meeting window's corner shows what the conversation spent: its calls carry its id,
+    the opening's included; another conversation's calls stay out (founder, 28/10)."""
+    r = client.post(f"{BASE}/conversations", json={"kind": "brainstorm", "text": "Um app de notas"})
+    cid = r.json()["conversation"]["id"]
+    opened = client.get(f"{BASE}/conversations/{cid}/cost").json()
+    assert opened["calls"] > 0 and opened["cost_usd"] >= 0
+    client.post(f"{BASE}/conversations/{cid}/messages", json={"text": "Com etiquetas"})
+    assert client.get(f"{BASE}/conversations/{cid}/cost").json()["calls"] > opened["calls"]
+    assert client.get(f"{BASE}/conversations/C-999/cost").json() == {"cost_usd": 0, "calls": 0}

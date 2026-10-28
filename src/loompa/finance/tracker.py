@@ -28,6 +28,20 @@ def cost_source_scope(source: str):
         _COST_SOURCE.reset(token)
 
 
+# The meeting or brainstorm a call was made for: the founder watches what the conversation costs
+# while it runs, whichever agent (PO, PM, a consulted role) spends it.
+_CONVERSATION: ContextVar[str] = ContextVar("loompa_cost_conversation", default="")
+
+
+@contextmanager
+def conversation_scope(conversation_id: str):
+    token = _CONVERSATION.set(conversation_id)
+    try:
+        yield
+    finally:
+        _CONVERSATION.reset(token)
+
+
 # Days, weeks and months start at the founder's midnight (the machine's time zone), written in UTC
 # like every `created_at`. At UTC midnight the week turned on Sunday at 21:00 in São Paulo, and
 # the Sunday-night meeting of tamagotchi SP-023 read "US$ 0,02 this week" with SP-022's US$ 1.60
@@ -207,6 +221,7 @@ class CostTracker:
             cost_source=rec.cost_source,
             span_id=rec.span_id,
             source=rec.source,
+            conversation_id=_CONVERSATION.get(),
         )
         if rec.story_id:
             story = self.store.get_story(rec.story_id)

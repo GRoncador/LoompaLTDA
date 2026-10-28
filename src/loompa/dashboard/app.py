@@ -48,6 +48,7 @@ from loompa.engine.lock import DryRunOnLiveFactory, EngineBusy, EngineLock
 from loompa.engine.merge_queue import merge_queue
 from loompa.factory import Factory
 from loompa.finance import period_start_iso, today_start_iso
+from loompa.finance.tracker import conversation_scope
 from loompa.previews import Previews
 from loompa.publishing import Publisher
 from loompa.sprints import SprintBoard, SprintError
@@ -80,6 +81,26 @@ DEFAULT_AGENTS = [
     ("Storyteller Loompa", "storyteller"),
     ("Metrics Loompa", "metrics"),
 ]
+
+
+_CONVERSATION_PATH = re.compile(r"^/api/factories/[^/]+/conversations/([^/]+)/")
+
+
+class _ConversationCost:
+    """Every model call a conversation's request makes (its own turn, the Product Owner's
+    proposal running on after the founder closed the window) is metered under that conversation:
+    pure ASGI, so the scope reaches the endpoint and the tasks it starts."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        m = _CONVERSATION_PATH.match(scope.get("path", "")) if scope["type"] == "http" else None
+        if not m:
+            await self.app(scope, receive, send)
+            return
+        with conversation_scope(m.group(1)):
+            await self.app(scope, receive, send)
 
 
 class ReplyBody(BaseModel):
@@ -492,6 +513,7 @@ def create_app(
         await hub.shutdown()
 
     app = FastAPI(title="Loompa LTDA", version=__version__, lifespan=lifespan)
+    app.add_middleware(_ConversationCost)
     app.state.hub = hub
 
     # ------------------------------------------------------------- factories
@@ -1219,7 +1241,7 @@ def create_app(
         turn = None
         failed = False
         async with rt.chat_lock(conv.id):
-            with _chat_errors():
+            with _chat_errors(), conversation_scope(conv.id):
                 try:
                     if conv.kind == ConversationKind.MEETING:
                         await chats.brief(conv.id)  # the PM's product status, the PO's summary
@@ -1236,6 +1258,11 @@ def create_app(
             chats.conversation_ready(conv.id, failed=failed or (turn.failed if turn else False))
         conv = chats.board.require(conv.id, open_only=False)
         return _payload(conv, turn=turn and asdict(turn))
+
+    @app.get("/api/factories/{slug}/conversations/{conversation_id}/cost")
+    def conversation_cost(slug: str, conversation_id: str) -> dict[str, Any]:
+        """What the meeting or brainstorm has spent so far: the modal's corner polls it."""
+        return hub.get(slug).ctx.store.conversation_cost(conversation_id)
 
     @app.get("/api/factories/{slug}/conversations/{conversation_id}")
     def get_conversation(slug: str, conversation_id: str) -> dict[str, Any]:

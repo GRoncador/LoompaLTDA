@@ -198,6 +198,16 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
     }, 3000);
     return () => clearInterval(t);
   }, [remote, slug, conv?.id]);
+  // what this meeting or brainstorm has spent so far, in the window's corner (founder, 28/10)
+  const [cost, setCost] = useState<number | null>(null);
+  const costed = kind === "meeting" || kind === "brainstorm";
+  useEffect(() => {
+    if (!costed || !conv) return;
+    const poll = () => api.conversationCost(slug, conv.id).then((r) => setCost(r.cost_usd)).catch(() => {});
+    poll();
+    const t = setInterval(poll, busy || remote ? 2000 : 6000);
+    return () => clearInterval(t);
+  }, [costed, slug, conv?.id, busy, remote]);
   const propose = async () => {
     if (!conv) return;
     proposing.current = true;
@@ -290,7 +300,16 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
   return (
     <Modal wide title={copy.title} onClose={close}
       actions={conv && conv.status === "open" ? <TrashButton what={isReview ? "Desistir deste pedido? Nada será gravado." : isMeeting ? "Descartar a reunião? Nada do rascunho é aplicado." : "Descartar esta conversa? Nada do rascunho será salvo."} onConfirm={discard} /> : undefined}>
-      <p className="text-xs text-slate-400">{copy.hint}</p>
+      <div className="flex items-start gap-3">
+        <p className="flex-1 text-xs text-slate-400">{copy.hint}</p>
+        {costed && cost !== null && (
+          <span className="flex-shrink-0 rounded-md border border-line bg-ink/60 px-2 py-0.5 text-[11px] tabular-nums text-slate-300"
+            title="O que os modelos já custaram nesta conversa, somando todos os papéis chamados">
+            {busy || remote ? <span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400 align-middle" /> : null}
+            Custo US$ {cost.toLocaleString("pt-BR", { minimumFractionDigits: cost < 1 ? 3 : 2, maximumFractionDigits: cost < 1 ? 3 : 2 })}
+          </span>
+        )}
+      </div>
       {conv?.limits.map((l, i) => <p key={i} className="mt-2 rounded-md border border-amber-700/60 bg-amber-900/30 px-2 py-1 text-xs text-amber-100">{l}</p>)}
       <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">

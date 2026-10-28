@@ -95,7 +95,8 @@ CREATE TABLE IF NOT EXISTS usage (
     finish_reason TEXT NOT NULL DEFAULT '',
     cost_source TEXT NOT NULL DEFAULT '',
     span_id TEXT NOT NULL DEFAULT '',
-    source TEXT NOT NULL DEFAULT ''
+    source TEXT NOT NULL DEFAULT '',
+    conversation_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_usage_created ON usage(created_at);
 CREATE TABLE IF NOT EXISTS agents (
@@ -368,6 +369,7 @@ class Store:
             ("cost_source", "TEXT NOT NULL DEFAULT ''"),
             ("span_id", "TEXT NOT NULL DEFAULT ''"),
             ("source", "TEXT NOT NULL DEFAULT ''"),
+            ("conversation_id", "TEXT NOT NULL DEFAULT ''"),
         ),
     }
 
@@ -978,6 +980,15 @@ class Store:
             tuple(params),
         )
         return rows[0]
+
+    def conversation_cost(self, conversation_id: str) -> dict[str, Any]:
+        """What one meeting or brainstorm has spent so far, every role it called."""
+        rows = self._q(
+            "SELECT COALESCE(SUM(cost_usd),0) AS cost_usd, COUNT(*) AS calls FROM usage "
+            "WHERE conversation_id = ?",
+            (conversation_id,),
+        )
+        return {"cost_usd": round(rows[0]["cost_usd"], 6), "calls": rows[0]["calls"]}
 
     def usage_by(
         self, column: str, factory: str | None = None, since_iso: str | None = None

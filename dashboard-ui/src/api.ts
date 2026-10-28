@@ -61,6 +61,7 @@ export const api = {
   archive: (slug: string, id: string) => req(`/api/factories/${slug}/inbox/${id}/archive`, { method: "POST" }),
   meeting: (slug: string, goals: string) =>
     req<{ stories: { id: string; title: string }[]; clarifications: string[] }>(`/api/factories/${slug}/meeting`, { method: "POST", body: JSON.stringify({ goals }) }),
+  conversationCost: (slug: string, id: string) => req<{ cost_usd: number; calls: number }>(`/api/factories/${slug}/conversations/${id}/cost`),
   conversation: (slug: string, id: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}`),
   openConversation: (slug: string, kind: ConversationKind, text: string, epicId = "") =>
     req<ChatReply>(`/api/factories/${slug}/conversations`, { method: "POST", body: JSON.stringify({ kind, text, epic_id: epicId }) }),
