@@ -109,6 +109,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
   const pmOffer = isMeeting ? conv?.draft.pm_offer ?? "" : "";
   const speaker = pmOpen ? "Product Manager Loompa" : copy.agent;
 
+  const [epicsAt, setEpicsAt] = useState(0); // bumped when an epic is born here (ADR-0071)
   useEffect(() => {
     if (kind === "brainstorm") {
       api.product(slug).then((v) => {
@@ -116,7 +117,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
         setOpenEpics(v.epics.filter((e) => ["later", "next", "running", "measuring"].includes(e.status)));
       }).catch(() => {});
     }
-  }, [slug, kind]);
+  }, [slug, kind, epicsAt]);
 
   useEffect(() => {
     if (resumeId) {
@@ -240,6 +241,12 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
     if (!ok) setText(q);
   };
   const approve = () => conv && run(() => api.approve(slug, conv.id), "O Product Owner está dividindo o rumo em cards");
+  // ADR-0071: the answer to "this direction looks like an epic", then the first OK
+  const chooseEpic = async (body: Parameters<typeof api.epicChoice>[2]) => {
+    if (!conv || !(await run(() => api.epicChoice(slug, conv.id, body)))) return;
+    if (body.choice === "new") setEpicsAt((n) => n + 1);
+    await approve();
+  };
   const reopen = () => conv && run(() => api.reopen(slug, conv.id));
   // plan 16.2: the Analyst's cited competitors, then the PM's Lean Canvas and hypotheses
   const discover = () => conv && run(() => api.discover(slug, conv.id) as never, "O Analista de Negócio pesquisa concorrentes e o Gerente de Produto escreve a descoberta");
@@ -294,7 +301,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                   <div className="rounded-md border border-brand/40 bg-brand/10 p-2.5 text-xs">
                     <div className="flex items-center gap-1.5 font-semibold text-brand"><Icon name="lightbulb" className="h-3.5 w-3.5" />Brainstorm focado em um Épico ativo</div>
                     <p className="mt-0.5 text-slate-300">
-                      Selecione um épico para iniciar o brainstorm com o Gerente de Produto propondo a direção e as ideias que faltam para concluí-lo:
+                      Selecione um épico para iniciar o brainstorm com o Gerente de Produto propondo o rumo e as ideias que faltam para concluí-lo:
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {activeEpics.map((ep) => (
@@ -303,7 +310,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                           disabled={busy}
                           className="chip border border-brand/50 bg-ink hover:border-brand hover:text-white text-left transition-colors"
                           onClick={() => {
-                            const p = `Quero fazer um brainstorm focado no épico ativo '${ep.name}' (${ep.id})${ep.goal ? ` · Meta: ${ep.goal}` : ""}${ep.metric ? ` · Métrica: ${ep.metric}` : ""}. Analise o que já temos no produto e no backlog, e proponha a direção e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`;
+                            const p = `Quero fazer um brainstorm focado no épico ativo '${ep.name}' (${ep.id})${ep.goal ? ` · Meta: ${ep.goal}` : ""}${ep.metric ? ` · Métrica: ${ep.metric}` : ""}. Analise o que já temos no produto e no backlog, e proponha o rumo e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`;
                             focus.current = ep.id;
                             sendText(p);
                           }}
@@ -371,7 +378,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
 
         {current === "brainstorm" ? (
           <BrainstormPanel conv={conv} consultants={consultants} busy={busy} open={open} question={text.trim()} epics={openEpics}
-            onConsult={consult} onEdit={(ops) => edit(ops)} onEditSplit={editSplit} onApprove={approve} onReopen={reopen} onDiscover={commercial ? discover : undefined}
+            onConsult={consult} onEdit={(ops) => edit(ops)} onEditSplit={editSplit} onApprove={approve} onChooseEpic={chooseEpic} onReopen={reopen} onDiscover={commercial ? discover : undefined}
             onCommit={() => commit(false)} onDiscard={discard} />
         ) : isReview ? (
           <ReviewPanel conv={conv} review={review} busy={busy} open={open} founderTurns={founderTurns}
@@ -545,8 +552,8 @@ function KickoffBox({ k, editable, onEdit }: { k: Kickoff; editable: boolean; on
 
 /** A brainstorm (ADR-0020): the direction and the ideas while it is a conversation, the opinions
  *  the roles gave, and, after the first OK, the Product Owner's split waiting for the second. */
-function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, onEdit, onEditSplit, onApprove, onReopen, onCommit, onDiscard, onDiscover, epics = [] }: {
-  onDiscover?: () => void; epics?: ProductEpic[];
+function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, onEdit, onEditSplit, onApprove, onChooseEpic, onReopen, onCommit, onDiscard, onDiscover, epics = [] }: {
+  onDiscover?: () => void; epics?: ProductEpic[]; onChooseEpic: (body: Parameters<typeof api.epicChoice>[2]) => void;
   conv: Conversation | null; consultants: Consultant[]; busy: boolean; open: boolean; question: string;
   onConsult: (c: Consultant) => void; onEdit: (ops: Record<string, unknown>[]) => void; onEditSplit: (ops: Record<string, unknown>[]) => void;
   onApprove: () => void; onReopen: () => void; onCommit: () => void; onDiscard: () => void;
@@ -557,6 +564,11 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
   const opinions = draft?.consults ?? [];
   const editable = open && !busy;
   const done = conv && conv.status !== "open";
+  const focused = draft?.focus_epic ? epics.find((e) => e.id === draft.focus_epic) ?? null : null;
+  // ADR-0071: a direction with several pieces and no epic looks like a bet of its own; the
+  // founder decides before the first OK whether it enters the portfolio
+  const looksLikeEpic = !draft?.focus_epic && !draft?.kickoff && !draft?.epic_choice && ideas.length >= LOOKS_LIKE_EPIC;
+  const [asking, setAsking] = useState(false);
   return (
     <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
@@ -582,8 +594,18 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
           </>
         ) : (
           <>
+            {focused && (
+              <div className="rounded-md border border-violet-800/60 bg-violet-950/30 p-2">
+                <div className="text-[10px] uppercase tracking-wide text-violet-300">Épico {focused.id} · {focused.name}</div>
+                {focused.goal && <div className="mt-0.5 text-slate-200">Objetivo: {focused.goal}</div>}
+                {focused.metric && <div className="text-slate-400">Métrica: {focused.metric}</div>}
+              </div>
+            )}
+            {asking && looksLikeEpic && open && (
+              <EpicChoiceBox conv={conv} epics={epics} busy={busy} onCancel={() => setAsking(false)} onChoose={(b) => { setAsking(false); onChooseEpic(b); }} />
+            )}
             <div className={`rounded-md border p-2 ${draft?.ready ? "border-emerald-700/70 bg-emerald-950/30" : "border-line/60 bg-raised"}`}>
-              <div className="text-[10px] uppercase tracking-wide text-slate-500">Rumo{draft?.ready ? " · o Diretor acha que está claro" : ""}</div>
+              <div className="text-[10px] uppercase tracking-wide text-slate-500">{focused ? "Rumo · o que este brainstorm acrescenta ao épico" : "Rumo"}{draft?.ready ? " · o Diretor acha que está claro" : ""}</div>
               <div className="mt-0.5 whitespace-pre-wrap text-slate-100">{draft?.direction || <span className="text-slate-500">Ainda sem rumo. Conte a ideia na conversa.</span>}</div>
             </div>
             {draft?.kickoff && <KickoffBox k={draft.kickoff} editable={editable} onEdit={onEdit} />}
@@ -622,7 +644,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
             </div>
           ) : (
             <button className={`w-full ${draft?.ready ? "btn-primary" : "btn-ghost"}`} disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}
-              title="1º OK: o rumo fica aprovado e o Product Owner propõe os cards" onClick={onApprove}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Aprovar o rumo</button>
+              title="1º OK: o rumo fica aprovado e o Product Owner propõe os cards" onClick={() => (looksLikeEpic ? setAsking(true) : onApprove())}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Aprovar o rumo</button>
           )}
           {onDiscover && (
             <button className="btn-ghost w-full text-xs" disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}
@@ -632,6 +654,53 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
         </div>
       )}
     </section>
+  );
+}
+
+const LOOKS_LIKE_EPIC = 3; // ideas in a direction with no epic before the panel asks (ADR-0071)
+
+/** ADR-0071: "this looks like an epic" — create one (named, with a metric), put the direction in
+ *  an open epic, or approve it as loose cards; then the first OK goes on. */
+function EpicChoiceBox({ conv, epics, busy, onChoose, onCancel }: {
+  conv: Conversation | null; epics: ProductEpic[]; busy: boolean;
+  onChoose: (body: Parameters<typeof api.epicChoice>[2]) => void; onCancel: () => void;
+}) {
+  const direction = conv?.draft.direction ?? "";
+  const [mode, setMode] = useState<"new" | "existing">("new");
+  // the first clause of what the founder said opens the name; they rewrite it
+  const [name, setName] = useState((conv?.title ?? "").split(/[;.,:]/)[0].trim().slice(0, 60));
+  const [goal, setGoal] = useState((direction.split(/(?<=[.!?])\s/)[0] ?? "").slice(0, 300));
+  const [metric, setMetric] = useState("");
+  const [epicId, setEpicId] = useState(epics[0]?.id ?? "");
+  const field = "mt-0.5 w-full rounded-md border border-line bg-ink px-2 py-1 text-xs";
+  return (
+    <div className="space-y-2 rounded-md border border-amber-700/60 bg-amber-950/20 p-2">
+      <div className="font-semibold text-amber-200">Isto parece um épico novo</div>
+      <p className="text-slate-300">O rumo tem várias peças e um resultado próprio. Como épico, ele ganha métrica, teto, previsão e entra na fila do portfólio; como cards avulsos, entra sem nada disso.</p>
+      <div className="flex gap-3 text-slate-300">
+        <label className="flex items-center gap-1"><input type="radio" checked={mode === "new"} onChange={() => setMode("new")} />Criar um épico</label>
+        {epics.length > 0 && <label className="flex items-center gap-1"><input type="radio" checked={mode === "existing"} onChange={() => setMode("existing")} />Pôr num épico existente</label>}
+      </div>
+      {mode === "new" ? (
+        <div className="space-y-1.5">
+          <label className="block text-[11px] text-slate-400">Nome<input className={field} value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="block text-[11px] text-slate-400">Objetivo<input className={field} value={goal} onChange={(e) => setGoal(e.target.value)} /></label>
+          <label className="block text-[11px] text-slate-400">Métrica (como saber que deu certo)<input className={field} value={metric} placeholder="ex.: % de contas pagas em dia" onChange={(e) => setMetric(e.target.value)} /></label>
+        </div>
+      ) : (
+        <select className={field} value={epicId} onChange={(e) => setEpicId(e.target.value)}>
+          {epics.map((e) => <option key={e.id} value={e.id}>{e.id} · {e.name}</option>)}
+        </select>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-primary text-xs" disabled={busy || (mode === "new" ? !name.trim() || !metric.trim() : !epicId)}
+          onClick={() => onChoose(mode === "new" ? { choice: "new", name, goal, metric } : { choice: "existing", epic_id: epicId })}>
+          {mode === "new" ? "Criar o épico e aprovar" : "Pôr no épico e aprovar"}
+        </button>
+        <button className="btn-ghost text-xs" disabled={busy} title="Os cards entram sem épico novo; um card que caiba num épico aberto ainda vai para ele" onClick={() => onChoose({ choice: "none" })}>Aprovar como cards avulsos</button>
+        <button className="text-[11px] text-slate-500 hover:text-slate-300" onClick={onCancel}>voltar</button>
+      </div>
+    </div>
   );
 }
 

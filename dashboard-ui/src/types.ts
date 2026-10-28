@@ -309,6 +309,7 @@ export interface Conversation {
     approved?: { direction: string; ideas: string[]; reviewed: boolean; at: string } | null;
     split?: DraftItem[] | null;
     focus_epic?: string; // ADR-0068: a brainstorm about one epic
+    epic_choice?: "" | "new" | "existing" | "none"; // ADR-0071: the founder's answer before the first OK
     /** backlog cards that leave (cancelled) when the meeting is saved: id -> reason */
     retire?: Record<string, string>;
     /** ADR-0038: the Product Owner's grooming of the waiting backlog */

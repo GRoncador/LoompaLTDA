@@ -111,6 +111,14 @@ class EpicFocusBody(BaseModel):
     epic_id: str = ""
 
 
+class EpicChoiceBody(BaseModel):
+    choice: str  # "new" | "existing" | "none" (ADR-0071)
+    epic_id: str = ""
+    name: str = ""
+    goal: str = ""
+    metric: str = ""
+
+
 class CardEpicBody(BaseModel):
     epic_id: str = ""
     fit: str = ""  # with no epic: "outside" or "" (undecided)
@@ -1159,6 +1167,22 @@ def create_app(
         _, chats = _chat(slug)
         with _chat_errors():
             conv = chats.focus_epic(conversation_id, body.epic_id)
+        return _payload(conv)
+
+    @app.post("/api/factories/{slug}/conversations/{conversation_id}/epic-choice")
+    def epic_choice(slug: str, conversation_id: str, body: EpicChoiceBody) -> dict[str, Any]:
+        """Before the first OK: the direction becomes a new epic, goes into an open one, or stays
+        out of the portfolio (ADR-0071)."""
+        _, chats = _chat(slug)
+        with _chat_errors():
+            conv = chats.choose_epic(
+                conversation_id,
+                body.choice,
+                epic_id=body.epic_id,
+                name=body.name,
+                goal=body.goal,
+                metric=body.metric,
+            )
         return _payload(conv)
 
     @app.put("/api/factories/{slug}/stories/{story_id}/epic")

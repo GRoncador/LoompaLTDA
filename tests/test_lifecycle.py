@@ -305,6 +305,50 @@ async def test_a_brainstorm_opened_from_an_epic_files_its_cards_in_it(factory: F
     assert ctx.store.get_story(result.created[0])["epic_id"] == a
 
 
+async def test_a_direction_that_looks_like_an_epic_becomes_one_before_the_first_ok(
+    factory: Factory, hub
+):
+    """ADR-0071: the founder turns a brainstorm's direction into a new epic (named, with a
+    metric) before approving it, and the split's cards are born in that epic."""
+    from loompa.dashboard.app import create_app
+
+    ctx = make_ctx(factory, dry_run=True)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    await chats.say(conv.id, "Lembretes; histórico; exportar")
+    with pytest.raises(ConversationError):  # an epic needs a name and a metric
+        chats.choose_epic(conv.id, "new", name="Lembretes")
+    with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
+        url = f"/api/factories/{factory.slug}/conversations/{conv.id}/epic-choice"
+        body = {"choice": "new", "name": "Lembretes", "goal": "não esquecer", "metric": "% em dia"}
+        r = cl.post(url, json=body).json()
+        assert r["conversation"]["draft"]["epic_choice"] == "new"
+    (epic,) = Lifecycle(ctx).epics()
+    assert (epic["name"], epic["metric"]) == ("Lembretes", "% em dia")
+    assert chats.board.require(conv.id).draft.focus_epic == epic["id"]
+    await chats.approve(conv.id)
+    split = chats.board.require(conv.id).draft.split
+    assert split and all((c.epic_id, c.epic_fit) == (epic["id"], "epic") for c in split)
+    with pytest.raises(ConversationError):  # after the first OK the choice is closed
+        chats.choose_epic(conv.id, "none")
+
+
+def test_no_new_epic_keeps_a_new_bet_card_outside_and_a_focus_reaches_the_models():
+    from types import SimpleNamespace
+
+    from loompa.agents.product_owner import _split
+    from loompa.conversations import Draft, DraftItem, render_brainstorm
+
+    ideas = [DraftItem(key="D1", title="Compartilhar")]
+    data = {"cards": [{"title": "Compartilhar", "ideas": ["D1"], "fit": "new", "new_epic": "Viral"}]}
+    split, _ = _split(data, SimpleNamespace(items=ideas, epic_choice="none"), {})
+    assert (split[0].epic_fit, split[0].new_epic) == ("outside", "")  # never asked again
+    split, _ = _split(data, SimpleNamespace(items=ideas), {})
+    assert split[0].epic_fit == "new"  # no answer: the per-card question stands
+    text = render_brainstorm(Draft(direction="x", focus_epic="E-002"))
+    assert "Focused epic: E-002" in text and "only what this brainstorm adds" in text
+
+
 def test_grooming_links_an_undecided_card_on_save(factory: Factory):
     from loompa.agents.master import MasterAgent
     from loompa.agents.product_owner import groom_proposals

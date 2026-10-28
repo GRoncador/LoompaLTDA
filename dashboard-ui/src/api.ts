@@ -67,6 +67,9 @@ export const api = {
   /** ADR-0068: a brainstorm about one epic files its cards in it. */
   focusEpic: (slug: string, id: string, epicId: string) =>
     req<ChatReply>(`/api/factories/${slug}/conversations/${id}/focus`, { method: "POST", body: JSON.stringify({ epic_id: epicId }) }),
+  /** ADR-0071: before the first OK, the direction becomes a new epic, goes into an open one, or stays out. */
+  epicChoice: (slug: string, id: string, body: { choice: "new" | "existing" | "none"; epic_id?: string; name?: string; goal?: string; metric?: string }) =>
+    req<ChatReply>(`/api/factories/${slug}/conversations/${id}/epic-choice`, { method: "POST", body: JSON.stringify(body) }),
   /** ADR-0068: the founder moves a card to an epic, outside any, or back to undecided. */
   setStoryEpic: (slug: string, id: string, epicId: string, fit = "") =>
     req<{ epic_id: string; epic_fit: string; epic_why: string }>(`/api/factories/${slug}/stories/${id}/epic`, { method: "PUT", body: JSON.stringify({ epic_id: epicId, fit }) }),

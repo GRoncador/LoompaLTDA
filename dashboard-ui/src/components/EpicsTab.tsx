@@ -184,7 +184,7 @@ function EpicDetailView({ slug, id, view, busy, run, tab, setTab, onOpenStory, o
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs">
             {(e.status === "running" || e.status === "next") && onBrainstorm && (
               <button className="btn-ghost text-amber-300 hover:text-amber-200" title="Abrir brainstorm focado em funcionalidades para concluir este épico" onClick={() => {
-                onBrainstorm(`Quero fazer um brainstorm focado no épico '${e.name}' (${e.id})${e.goal ? ` · Meta: ${e.goal}` : ""}${e.metric ? ` · Métrica: ${e.metric}` : ""}${e.done_when ? ` · Pronto quando: ${e.done_when}` : ""}. Analise o que já temos no produto e no backlog, e proponha a direção e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`, e.id);
+                onBrainstorm(`Quero fazer um brainstorm focado no épico '${e.name}' (${e.id})${e.goal ? ` · Meta: ${e.goal}` : ""}${e.metric ? ` · Métrica: ${e.metric}` : ""}${e.done_when ? ` · Pronto quando: ${e.done_when}` : ""}. Analise o que já temos no produto e no backlog, e proponha o rumo e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`, e.id);
               }}><Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Brainstorm</button>
             )}
             {e.status === "later" && <button className="btn-ghost" disabled={busy} onClick={() => set("next")}>Pôr na fila</button>}

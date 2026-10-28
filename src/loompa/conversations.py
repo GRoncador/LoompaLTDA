@@ -231,6 +231,10 @@ class Draft(BaseModel):
     cancel_reason: str = ""
     # a brainstorm opened from an epic (ADR-0068 §4): its cards are born in it, not by the model
     focus_epic: str = ""
+    # the founder's answer, before the first OK, to "this direction looks like an epic"
+    # (ADR-0071): "new" (an epic was created from it and is the focus), "existing" (an open epic
+    # became the focus) or "none" (no new epic: a card the PO reads as a new bet stays outside)
+    epic_choice: str = ""
     # backlog cards the founder wants gone (obsolete, unwanted): story id -> reason. The Product
     # Owner cancels them on commit (tamagotchi SP-002: "S-010 is obsolete" had no op at all)
     retire: dict[str, str] = Field(default_factory=dict)
@@ -1216,6 +1220,11 @@ def render_opinion(o: Opinion, *, limit: int = 900) -> str:
 def render_brainstorm(draft: Draft) -> str:
     """A brainstorm's draft: the direction, the ideas and the opinions given so far."""
     lines = [f"Direction: {draft.direction or '(not set yet)'}"]
+    if draft.focus_epic:
+        lines.append(
+            f"Focused epic: {draft.focus_epic} (its goal and metric are in the product brief). "
+            "The direction says only what this brainstorm adds to it."
+        )
     if draft.approved is not None:
         lines.append("The founder APPROVED this direction; the Product Owner is splitting it.")
     lines.append("Ideas:")

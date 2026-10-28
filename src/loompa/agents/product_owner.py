@@ -2314,6 +2314,10 @@ def _split(data: dict, draft, cards: dict) -> tuple[list[DraftItem], dict[str, s
                 priority=idea.priority,
                 note=note,
             )
+    if getattr(draft, "epic_choice", "") == "none":  # the founder said no new epic (ADR-0071)
+        for item in split:
+            if item.epic_fit == "new":
+                item.epic_fit, item.new_epic = "outside", ""
     if focus := getattr(draft, "focus_epic", ""):  # its cards are born in it (ADR-0068)
         for item in split:
             if not item.story_id and item.epic_fit not in ("outside", "new"):

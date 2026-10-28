@@ -541,6 +541,41 @@ class Conversations:
         conv.draft.focus_epic = epic_id.upper()
         return self.board.save(conv)
 
+    def choose_epic(
+        self,
+        conversation_id: str,
+        choice: str,
+        *,
+        epic_id: str = "",
+        name: str = "",
+        goal: str = "",
+        metric: str = "",
+    ) -> Conversation:
+        """The founder's answer before the first OK when the direction looks like an epic
+        (ADR-0071): create one from it, put it in an open one, or keep it out of the portfolio.
+        Creating is the founder's decision, made here; the new epic joins the end of the queue."""
+        from loompa.lifecycle import Lifecycle
+
+        conv = self._brainstorm(conversation_id)
+        if conv.draft.approved is not None:
+            raise ConversationError("o rumo já foi aprovado: volte à conversa para mudar")
+        if choice == "new":
+            if not name.strip() or not metric.strip():
+                raise ConversationError("dê um nome e uma métrica ao épico")
+            epic_id = Lifecycle(self.ctx).create_epic(
+                name, goal, metric, why=f"nasceu do brainstorm {conv.id}"
+            )
+        elif choice == "existing":
+            if not epic_id:
+                raise ConversationError("escolha o épico")
+        elif choice != "none":
+            raise ConversationError(f"escolha desconhecida: {choice}")
+        if epic_id:
+            self.focus_epic(conversation_id, epic_id)
+            conv = self.board.require(conversation_id)
+        conv.draft.epic_choice = choice
+        return self.board.save(conv)
+
     async def discover(self, conversation_id: str) -> TurnResult:
         """Discovery in a commercial product's brainstorm (plan 16.2): the Analyst's cited
         competitors, then the product manager's Lean Canvas and hypotheses, to the inbox."""

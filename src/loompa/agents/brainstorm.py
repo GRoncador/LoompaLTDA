@@ -54,6 +54,9 @@ founder adds, corrects, removes and asks for new opinions as often as they like,
 Rules:
 - Keep the direction: one short paragraph saying what the idea is, for whom, and what is in and
   out, as the conversation has shaped it so far. Rewrite it whenever the conversation changes it.
+  When the draft names a focused epic, the direction says only what this brainstorm adds to that
+  epic (the slice, for whom, what is in and out); never restate the epic's goal or metric: the
+  founder already sees them, and a copy drifts from the epic when either is edited.
 - Keep the ideas: the concrete pieces of the direction, each a candidate deliverable, as
   `add`/`update`/`drop` ops. They are not cards yet: the Product Owner splits the approved direction
   into cards later, so do not size them. Follow the founder's corrections literally. Never invent
