@@ -58,3 +58,32 @@ async def test_a_decided_question_sends_the_worker_back_and_never_loops(factory,
     state = await node_dev(ctx, state)  # past the limit the founder is asked, as before
     assert state.blocked_reason is not None
     await ctx.aclose()
+
+
+async def test_a_file_the_decision_names_comes_with_it(factory, monkeypatch):  # noqa: F811
+    """SP-032 (finding 186): the Architect said "add the name to tests/x.test.js"; the task then
+    stopped for the fence, and again because a later task owned that file."""
+    from loompa.engine.graph import TEAM_FILES_KEY
+
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Escolher espécie")
+    state = load_state(ctx, sid)
+    state.route = ["intake", "spec", "plan", "dev", "test", "review"]
+    state.phase = "dev"
+    seen = {}
+
+    async def blocked(self, st, wt):
+        seen["wt"] = wt
+        (wt.path / "tests").mkdir(exist_ok=True)
+        (wt.path / "tests" / "contrato.test.js").write_text("// lista\n")
+        return AgentResult(ok=False, summary="", blocked_reason="O teste de contrato lista os nomes um por um.")
+
+    async def decide(self, st, q, opts=None):
+        return "Add the name to the list in `tests/contrato.test.js`, one line."
+
+    monkeypatch.setattr(graph.WorkerAgent, "run", blocked)
+    monkeypatch.setattr(graph.ArchitectAgent, "team_decision", decide)
+    state = await node_dev(ctx, state)
+    assert "tests/contrato.test.js" in state.allowed_paths
+    assert state.extra[TEAM_FILES_KEY] == ["tests/contrato.test.js"]
+    await ctx.aclose()

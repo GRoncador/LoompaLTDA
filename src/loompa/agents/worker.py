@@ -768,7 +768,11 @@ class WorkerAgent(LoompaAgent):
         elif repro.get("status") == "red":
             # red on purpose until the fix: the tasks in between are told so by the test tool
             task_aci.expected_red = set(repro.get("failing") or [])
-        task_aci.later_tests = later_tests(tasks_md, number)
+        # a file the Architect told this task to edit is not a later task's (finding 186)
+        mine = set(state.extra.get("team_files") or [])
+        task_aci.later_tests = {
+            f: n for f, n in later_tests(tasks_md, number).items() if f not in mine
+        }
         # the tests that already failed before the story: a failure that is not one of them was
         # passing, so it is the story's own regression (review of 27/10, P5)
         base = state.extra.get("baseline") or {}

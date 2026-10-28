@@ -812,6 +812,7 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
 
 TEAM_KEY = "team_decisions"  # Worker questions the Architect answered instead of the founder
 TEAM_LIMIT = 2
+TEAM_FILES_KEY = "team_files"  # files an Architect's decision told the Worker to edit: its own
 
 # Stories past this many acceptance criteria are sliced once, before planning (review of 27/10,
 # P1): over SP-024..SP-031 the ones with 20-47 criteria cost 4-6x the ones with up to 12, and
@@ -1805,6 +1806,14 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
             )
             if decision:
                 state.extra[TEAM_KEY] = int(state.extra.get(TEAM_KEY) or 0) + 1
+                # a file the decision tells the Worker to edit comes with the decision, and it is
+                # this task's: SP-032 (finding 186) had SF-038B's task 3 stop twice more, once for
+                # the fence and once because a later task "owned" the file
+                named = [m.strip("`'\".,;:()") for m in _PATHISH.findall(decision)]
+                grant = [f for f in dict.fromkeys(named) if (wt.path / f).is_file()]
+                if grant:
+                    state.allowed_paths = list(dict.fromkeys([*state.allowed_paths, *grant]))
+                    state.extra[TEAM_FILES_KEY] = sorted({*(state.extra.get(TEAM_FILES_KEY) or []), *grant})
                 state.failure_history.append(
                     "Your question was the team's, not the founder's; the Architect decided: "
                     + decision
