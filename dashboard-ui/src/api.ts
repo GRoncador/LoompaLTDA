@@ -1,5 +1,5 @@
 import type { AASuggestion, PhoenixStatus, TrialStatus, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
-import type { LiveCall, TraceDetail, TraceOutline } from "./types";
+import type { LiveCall, TraceDetail, TraceOutline, WonkaModel, WonkaOverview } from "./types";
 import type { DesignOverview, DesignReference, EpicDetail, GrowthView, ImageSuggestion, PhaseDetail, PreviewView, ProductSettings, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
 import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
 
@@ -111,6 +111,15 @@ export const api = {
   factoryHealth: (status: "open" | "all" = "open") => req<{ findings: FactoryFinding[]; scans: FactoryScan[] }>(`/api/factory-health?status=${status}`),
   resolveFinding: (signature: string, commit: string) =>
     req<{ status: string }>(`/api/factory-health/${encodeURIComponent(signature)}/resolve`, { method: "POST", body: JSON.stringify({ commit }) }),
+  dismissFinding: (signature: string, why: string) =>
+    req<{ status: string }>(`/api/factory-health/${encodeURIComponent(signature)}/dismiss`, { method: "POST", body: JSON.stringify({ why }) }),
+  /** Wonka, one for every factory (ADR-0075): budget, spend, queue, models. */
+  wonka: (factory?: string) => req<WonkaOverview>(`/api/wonka${factory ? `?factory=${encodeURIComponent(factory)}` : ""}`),
+  setWonkaBudget: (usd: number, period: "weekly" | "monthly") =>
+    req<WonkaOverview>(`/api/wonka/budget`, { method: "PUT", body: JSON.stringify({ usd, period }) }),
+  setWonkaModels: (models: WonkaModel[]) =>
+    req<WonkaOverview>(`/api/wonka/models`, { method: "PUT", body: JSON.stringify({ models }) }),
+  runWonkaQueue: () => req<{ started: boolean; waiting: number }>(`/api/wonka/run-waiting`, { method: "POST" }),
   reopenFinding: (signature: string) => req<{ status: string }>(`/api/factory-health/${encodeURIComponent(signature)}/reopen`, { method: "POST" }),
   scanFactory: (slug: string, sprint_id: string | null = null) =>
     req<{ found: number; new: string[]; back: string[]; confirmed: string[] }>(`/api/factories/${slug}/factory-health/scan`, { method: "POST", body: JSON.stringify({ sprint_id }) }),

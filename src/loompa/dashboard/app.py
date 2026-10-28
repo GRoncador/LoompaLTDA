@@ -249,6 +249,7 @@ class Hub:
         self.run_engine = run_engine
         self.store = store or ConfigStore()
         self.runtimes: dict[str, FactoryRuntime] = {}
+        self.background: set[asyncio.Task] = set()  # hub-wide work (Wonka's queue), kept alive
 
     def registry(self):
         return self.store.load()
@@ -1188,6 +1189,87 @@ def create_app(
         if not hub_book().reopen(signature):
             raise HTTPException(404, "achado não encontrado")
         return {"signature": signature, "status": "open"}
+
+    @app.post("/api/factory-health/{signature}/dismiss")
+    def factory_health_dismiss(signature: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Not a defect after all (ADR-0075 §7): kept, so Wonka's precision can be measured."""
+        from loompa.factory_health import hub_book
+
+        why = str(body.get("why") or "").strip()
+        if not why or not hub_book().dismiss(signature, why):
+            raise HTTPException(404, "achado não encontrado ou motivo vazio")
+        return {"signature": signature, "status": "dismissed"}
+
+    # ------------------------------------------------- Wonka, one for every factory (ADR-0075)
+    @app.get("/api/wonka")
+    def wonka_overview(factory: str | None = None) -> dict[str, Any]:
+        """Wonka's budget, spend, queue, next readings and models. `factory`: the one whose
+        engineering tier 1 Wonka falls back to, shown beside the hub's models."""
+        from loompa.factory_review import overview
+
+        out = overview()
+        out["fallback"] = []
+        if factory:
+            with contextlib.suppress(HTTPException, Exception):
+                ctx = hub.get(factory).ctx
+                hub_models = {(m["provider"], m["model"]) for m in out["models"]}
+                _, cands = ctx.router.candidates("wonka", task="wonka.review")
+                out["fallback"] = [
+                    {"provider": c.provider, "model": c.model}
+                    for c in cands
+                    if (c.provider, c.model) not in hub_models
+                ]
+        return out
+
+    @app.put("/api/wonka/budget")
+    def wonka_budget_put(body: dict[str, Any]) -> dict[str, Any]:
+        from loompa.factory_review import overview
+
+        try:
+            usd = float(body["usd"]) if body.get("usd") is not None else None
+            period = body.get("period")
+            if usd is not None and usd < 0:
+                raise ValueError("negativo")
+            if period is not None and period not in ("weekly", "monthly"):
+                raise ValueError("período")
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Saldo em US$ (zero ou mais) e período semana ou mês.") from None
+        hub.store.set_wonka_budget(usd=usd, period=period)
+        return overview()
+
+    @app.put("/api/wonka/models")
+    def wonka_models_put(body: dict[str, Any]) -> dict[str, Any]:
+        from loompa.config.schema import ModelCandidate
+        from loompa.factory_review import overview
+
+        picked = []
+        for m in body.get("models") or []:
+            provider = str((m or {}).get("provider") or "").strip()
+            model = str((m or {}).get("model") or "").strip()
+            if not provider or not model:
+                raise HTTPException(422, "Cada modelo precisa de provedor e modelo.")
+            picked.append(ModelCandidate(provider=provider, model=model))
+        hub.store.set_wonka_models(picked[:6])
+        return overview()
+
+    @app.post("/api/wonka/run-waiting")
+    async def wonka_run_waiting() -> dict[str, Any]:
+        """The queue now, past the budget, as "Rodar mesmo assim" does (ADR-0075 §5): beside
+        the request, each factory's symptoms with its own context."""
+        from loompa.factory_health import hub_book
+        from loompa.factory_review import run_waiting
+
+        waiting = len(hub_book().queued())
+        if not waiting:
+            raise HTTPException(409, "Não há sintomas esperando o saldo.")
+
+        def open_ctx(slug: str) -> Any:
+            return hub.get(slug).ctx
+
+        task = asyncio.create_task(run_waiting(None, kind="extra", open_ctx=open_ctx))
+        hub.background.add(task)
+        task.add_done_callback(hub.background.discard)
+        return {"started": True, "waiting": waiting}
 
     @app.post("/api/factories/{slug}/factory-health/scan")
     async def factory_health_scan(slug: str, body: ScanBody) -> dict[str, Any]:

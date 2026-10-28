@@ -1632,6 +1632,18 @@ class HealthBook:
             ).fetchone()
         return float(row["usd"])
 
+    def wonka_ledger(self, since: str = "", limit: int = 200) -> list[dict[str, Any]]:
+        """Wonka's readings, newest first, every factory's."""
+        with self._lock, self._conn() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT factory, story_id, sprint_id, kind, usd, at FROM wonka_spend "
+                    "WHERE at >= ? ORDER BY id DESC LIMIT ?",
+                    (since, limit),
+                )
+            ]
+
     def enqueue(self, factory: str, signatures: Iterable[str]) -> list[str]:
         """Recurrent symptoms waiting for the budget. Returns the ones that were already
         waiting: they repeated while queued, which is when the founder is asked."""

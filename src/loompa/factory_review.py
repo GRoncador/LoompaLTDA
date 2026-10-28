@@ -237,6 +237,73 @@ def _renews(period: str) -> str:
     return nxt.astimezone().strftime("%d/%m")
 
 
+def overview(slug: str | None = None) -> dict[str, Any]:
+    """Everything about Wonka the panel shows (ADR-0075), one for every factory: the budget and
+    what was spent of it, by factory and kind, the latest readings, the queue, and what the next
+    close of each factory would read."""
+    from loompa.config.store import ConfigStore
+
+    book = _book()
+    budget, spent = room()
+    start = period_start_iso(budget.period)
+    registry = ConfigStore().load()
+    names = {f.slug: f.name for f in registry.factories}
+    ledger = book.wonka_ledger(start)
+    by_factory: dict[str, float] = {}
+    by_kind: dict[str, float] = {}
+    for r in ledger:
+        by_factory[r["factory"]] = by_factory.get(r["factory"], 0.0) + float(r["usd"])
+        by_kind[r["kind"]] = by_kind.get(r["kind"], 0.0) + float(r["usd"])
+    upcoming = []
+    for ref in registry.factories:
+        if not (ref.path / ".loompa" / "config.yaml").is_file():
+            continue
+        rows = recurrent(ref.slug)
+        if rows:
+            upcoming.append(
+                {
+                    "factory": ref.slug,
+                    "name": ref.name,
+                    "symptoms": [
+                        {
+                            "signature": r["signature"],
+                            "title": r["title"],
+                            "severity": r["severity"],
+                        }
+                        for r in rows[:INVESTIGATE_MAX]
+                    ],
+                    "more": max(0, len(rows) - INVESTIGATE_MAX),
+                }
+            )
+    return {
+        "budget": budget.model_dump(),
+        "spent": round(spent, 4),
+        "left": round(max(0.0, budget.usd - spent), 4),
+        "renews": _renews(budget.period),
+        "by_factory": [
+            {"factory": k, "name": names.get(k, k), "usd": round(v, 4)}
+            for k, v in sorted(by_factory.items(), key=lambda kv: -kv[1])
+        ],
+        "by_kind": {k: round(v, 4) for k, v in by_kind.items()},
+        "recent": [
+            {**r, "name": names.get(r["factory"], r["factory"])}
+            for r in book.wonka_ledger(limit=15)
+        ],
+        "queue": [{**q, "name": names.get(q["factory"], q["factory"])} for q in book.queued()],
+        "upcoming": upcoming,
+        "causes_open": len(book.causes()),
+        "models": [{"provider": c.provider, "model": c.model} for c in registry.wonka_models],
+        "estimates": {"stop": _stop_usd(), "investigation": INVESTIGATE_USD},
+        "rules": {"recur_scans": RECUR_SCANS, "per_session": INVESTIGATE_MAX},
+    }
+
+
+def _stop_usd() -> float:
+    from loompa.triage import WONKA_CALL_USD
+
+    return WONKA_CALL_USD
+
+
 def _usd(v: float) -> str:
     return f"US$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 

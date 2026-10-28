@@ -584,14 +584,33 @@ export interface SprintListItem extends SprintSummary {
 /** A finding of the factory about itself (Fase 8.3), kept in the hub. */
 export interface FactoryFinding {
   signature: string; signal: string; area: string; severity: "high" | "medium" | "low"; title: string; detail: string;
-  status: "open" | "resolved" | "vanished"; provisional: number; hypothesis: string; fix: string; resolved_commit: string; resolved_at: string;
+  status: "open" | "resolved" | "vanished" | "dismissed"; provisional: number; hypothesis: string; fix: string; resolved_commit: string; resolved_at: string;
   hypothesis_at?: string; hypothesis_window?: string;
+  /** ADR-0075: the Wonka cause that explains this symptom, his verdict on it, what the rate did after a fix */
+  cause?: string; judged?: string; judged_at?: string; effect?: string;
   first_seen: string; last_seen: string; seen_in: string; evidence: Record<string, unknown>[]; impact: Record<string, number>; stories: string[];
   factories: string[]; trend: { factory: string; sprint_id: string | null; at: string; seen: boolean }[];
 }
 
 /** An automatic check whose alarms were mostly wrong, across enough stories: it only notes now. */
 export interface DemotedGate { gate: string; rule: string; fired: number; kept: number; stories: number }
+
+/** Wonka, one for every factory of the hub (ADR-0075). */
+export interface WonkaModel { provider: string; model: string }
+export interface WonkaOverview {
+  budget: { usd: number; period: "weekly" | "monthly" };
+  spent: number; left: number; renews: string;
+  by_factory: { factory: string; name: string; usd: number }[];
+  by_kind: Record<string, number>;
+  recent: { factory: string; name: string; story_id: string | null; sprint_id: string | null; kind: string; usd: number; at: string }[];
+  queue: { factory: string; name: string; signature: string; title: string; severity: string; queued_at: string; repeats: number }[];
+  upcoming: { factory: string; name: string; symptoms: { signature: string; title: string; severity: string }[]; more: number }[];
+  causes_open: number;
+  models: WonkaModel[];
+  fallback: WonkaModel[];
+  estimates: { stop: number; investigation: number };
+  rules: { recur_scans: number; per_session: number };
+}
 
 export interface FactoryScan { id: number; factory: string; sprint_id: string | null; window_start: string; window_end: string; found: number; at: string }
 

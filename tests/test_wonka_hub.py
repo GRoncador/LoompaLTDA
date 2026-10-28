@@ -13,6 +13,7 @@ from loompa.factory import bootstrap_factory
 from loompa.factory_health import hub_book
 from loompa.hub_notes import broadcast
 from loompa.store import Store
+from test_dashboard import client  # noqa: F401
 from test_engine import factory, make_ctx, seed_story  # noqa: F401
 from test_wonka import CRASH, READING, _wonka
 
@@ -96,3 +97,24 @@ async def test_answering_a_shared_note_closes_it_everywhere(
     finally:
         other.close()
     await ctx.aclose()
+
+
+def test_the_panel_shows_and_sets_wonka_once_for_every_factory(client):  # noqa: F811
+    """ADR-0075 in the panel: the Loompa LTDA logo's Wonka tab."""
+    w = client.get("/api/wonka?factory=demo-hq").json()
+    assert w["budget"] == {"usd": 2.0, "period": "weekly"} and w["spent"] == 0
+    assert w["models"] == [] and w["fallback"]  # the factory's engineering tier 1
+    w = client.put("/api/wonka/budget", json={"usd": 5, "period": "monthly"}).json()
+    assert w["budget"] == {"usd": 5.0, "period": "monthly"}
+    assert ConfigStore().wonka_budget().usd == 5.0  # the hub's, not the factory's
+    assert client.put("/api/wonka/budget", json={"usd": -1}).status_code == 422
+    w = client.put(
+        "/api/wonka/models", json={"models": [{"provider": "openrouter", "model": "x/strong"}]}
+    ).json()
+    assert w["models"] == [{"provider": "openrouter", "model": "x/strong"}]
+    w = client.get("/api/wonka?factory=demo-hq").json()
+    assert all(f["model"] != "x/strong" for f in w["fallback"])
+    hub_book().charge_wonka("demo-hq", 0.3, "stop", story_id="S-1")
+    w = client.get("/api/wonka").json()
+    assert w["by_kind"] == {"stop": 0.3} and w["recent"][0]["name"] == "Demo HQ"
+    assert client.post("/api/wonka/run-waiting").status_code == 409  # nothing waits
