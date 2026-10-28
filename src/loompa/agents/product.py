@@ -64,7 +64,11 @@ Rules:
     + """
 - `deferred`: each part of the request (its title, its description, the founder's answers) that
   this spec leaves for a later story to stay one story, as {{"title": a short card title,
-  "why": one sentence}}. Never leave such a part only in `out_of_scope`, which is for what the
+  "why": one sentence}}. Keep at most 12 acceptance criteria: when the request needs more, keep
+  here the first slice that can be delivered and used on its own and put each other slice in
+  `deferred`, in the order they build on each other. Why: stories past about 15 criteria cost
+  several times as much and fail review again and again, and one sent back to be sliced pays for
+  a second spec and a second review. Never leave such a part only in `out_of_scope`, which is for what the
   request did not ask. Why: a part of the request cut out in silence is lost; the founder decides
   whether it becomes its own card. Empty when the spec covers the whole request.
 - `edge_cases`: invalid input, empty and limit values, failure or concurrency paths; every edge

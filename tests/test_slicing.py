@@ -44,3 +44,41 @@ async def test_a_big_spec_goes_back_once_and_its_slices_become_chained_cards(fac
     again = await node_spec_review(ctx, done)
     assert again.phase != "spec"
     await ctx.aclose()
+
+
+async def test_slices_join_the_running_sprint_link_a_card_that_exists_and_do_not_hold_the_first(factory, monkeypatch):  # noqa: F811
+    """SP-032 (founder, 27/10): the slices went to the backlog and were brought in by hand; SF-039's
+    slice repeated SF-040 (finding 184); SF-038B waited at the plan gate for its slices' specs."""
+    from loompa.agents.master import MasterAgent
+    from loompa.dependencies import plan_gate, rows_by_id
+    from loompa.sprints import SprintBoard
+
+    monkeypatch.setattr(graph.ProductOwnerAgent, "review_spec", _approve)
+    ctx = make_ctx(factory)
+    po = graph.ProductOwnerAgent(ctx)
+    sid = po.add_item("Escolher espécie e carcaça ao começar um pet novo").story_id
+    other = po.add_item("Casos de borda da tela de escolha: fechar a página no meio").story_id
+    MasterAgent(ctx).start_sprint([sid])
+    state = load_state(ctx, sid)
+    state.route = ["intake", "spec", "spec_review", "plan", "dev", "test", "review"]
+    state.phase = "spec_review"
+    state.acceptance = [f"critério {i}" for i in range(SLICE_AT + 2)]
+    state = await node_spec_review(ctx, state)
+    state.acceptance = [f"critério {i}" for i in range(6)]
+    state.extra["deferred"] = [
+        {"title": "Desenhar o pet no visor conforme a espécie", "why": "2", "status": "proposed"},
+        {"title": "Fechar a página no meio da tela de escolha", "why": "3", "status": "proposed"},
+    ]
+    state.phase = "spec_review"
+    state = await node_spec_review(ctx, state)
+    first, second = (d["card"] for d in state.extra["deferred"])
+    assert second == other  # the card that already existed, linked, not filed twice
+    running = SprintBoard(ctx.store, ctx.slug).running()
+    assert first in running.story_ids and other not in running.story_ids
+    note = next(m for m in ctx.store.list_messages(ctx.slug) if m.title == "Dividi uma história grande em partes")
+    assert "entraram neste sprint" in note.context and "já existia" in note.context
+    from loompa.engine import save_state
+
+    save_state(ctx, state, "test")
+    assert not plan_gate(rows_by_id(ctx.store, ctx.slug), sid).chain
+    await ctx.aclose()

@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -104,6 +104,7 @@ from loompa.engine.phases import (
 )
 from loompa.engine.state import (
     PREFIX_STORY_KIND,
+    TERMINAL,
     Autonomy,
     BlockedReason,
     Complexity,
@@ -123,7 +124,7 @@ from loompa.risk import needs_preflight, touches_infra, touches_security
 from loompa.spec_rules import spec_problems
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import TaskItem
-from loompa.sprints import SprintBoard
+from loompa.sprints import SprintBoard, SprintError
 from loompa.stack_check import STACK_KEY, foreign_files, mismatch_note
 from loompa.store import now_iso
 from loompa.worktrees import GitError, MergeConflict, Worktree
@@ -742,6 +743,14 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
         )
         ctx.emit("spec.checked", story_id=state.story_id, problems=problems[:6])
         return goto(state, "spec")
+    # a story too big to deliver well goes back once to be sliced, before any model reviews a
+    # spec that is about to be rewritten (review of 27/10, P1; SP-032: SF-038B's 14-criterion
+    # spec had two review rounds, then was sent back)
+    if len(state.acceptance) > SLICE_AT and not state.extra.get(SLICE_KEY):
+        state.extra[SLICE_KEY] = "asked"
+        state.hand_off(SLICE_ASK.format(n=len(state.acceptance), at=SLICE_TARGET), phase="spec_review")
+        ctx.emit("story.slicing", story_id=state.story_id, criteria=len(state.acceptance))
+        return goto(state, "spec")
     accepted_gaps = state.extra.pop(SPEC_GAPS_KEY, None)
     if accepted_gaps is not None:  # the founder chose to go on with what the review found missing
         review = AgentResult(ok=False, summary="Faltando: " + "; ".join(accepted_gaps[:5]))
@@ -781,13 +790,6 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             }
         )
     ctx.emit("spec.approved", story_id=state.story_id, rounds=state.spec_review_rounds)
-    # a story too big to deliver well goes back once to be sliced (review of 27/10, P1)
-    if len(state.acceptance) > SLICE_AT and not state.extra.get(SLICE_KEY):
-        state.extra[SLICE_KEY] = "asked"
-        state.spec_review_rounds = 0  # the sliced spec gets its own review
-        state.hand_off(SLICE_ASK.format(n=len(state.acceptance), at=SLICE_AT), phase="spec_review")
-        ctx.emit("story.slicing", story_id=state.story_id, criteria=len(state.acceptance))
-        return goto(state, "spec")
     if state.extra.get(SLICE_KEY) == "asked":
         state.extra[SLICE_KEY] = "done"
         slices = [d for d in state.extra.get(DEFERRED_KEY) or [] if d.get("status") == "proposed"]
@@ -814,7 +816,11 @@ TEAM_LIMIT = 2
 # Stories past this many acceptance criteria are sliced once, before planning (review of 27/10,
 # P1): over SP-024..SP-031 the ones with 20-47 criteria cost 4-6x the ones with up to 12, and
 # made most of the 153 rework loops (SF-030B: 33 criteria, 9 failed reviews, US$ 14.44).
-SLICE_AT = 12
+# The spec writer aims at SLICE_TARGET criteria; past SLICE_AT the spec goes back to be sliced.
+# SP-024..031 has data only at <=12 (cheap) and >=20 (4-6x); a 13-15 spec sliced in two pays two
+# specs, two screens and two reviews for little (SP-032, SF-038B: 14 criteria).
+SLICE_TARGET = 12
+SLICE_AT = 15
 SLICE_KEY = "slicing"  # "asked": the spec went back to be sliced; "done": its slices are cards
 SLICE_ASK = (
     "This story has {n} acceptance criteria. Stories this big plan into many tasks that write the "
@@ -827,20 +833,66 @@ SLICE_ASK = (
 )
 
 
+SLICES_KEY = "slices"  # state.extra: the cards this story's slices became, in order
+
+
+def _same_card(rows: Mapping[str, Mapping[str, Any]], title: str, own: str) -> str:
+    """An open card that already is this slice: most of the slice's words in its title. SP-032:
+    SF-039 was sliced into SF-041, the very subject of SF-040 already in the sprint (finding 184)."""
+    from loompa.agents.product import _words
+
+    words = _words(title)
+    if len(words) < 3:
+        return ""
+    for sid, row in rows.items():
+        if sid == own or row["stage"] in TERMINAL:
+            continue
+        theirs = _words(str(row.get("title") or ""))
+        if theirs and len(words & theirs) >= 0.6 * min(len(words), len(theirs)):
+            return sid
+    return ""
+
+
 def _unfold_slices(ctx: EngineContext, state: StoryState, slices: list[dict]) -> None:
-    """The slices of a sliced story become backlog cards, each depending on the one before (the
-    first on this story), and the founder is told, not asked: slicing is the factory's way of
-    building well, not a decision about the product."""
+    """The slices of a sliced story become cards, each depending on the one before (the first on
+    this story), and the founder is told, not asked: slicing is the factory's way of building
+    well, not a decision about the product. They join the running sprint right after this story
+    (the founder, 27/10: the sprint counts on the whole delivery), and a slice that already is an
+    open card is linked instead of filed twice."""
     po = ProductOwnerAgent(ctx)
-    before, made = state.story_id, []
+    board = SprintBoard(ctx.store, ctx.slug)
+    running = board.running()
+    in_sprint = running is not None and state.story_id in running.story_ids
+    before, made, linked = state.story_id, [], []
     for part in slices:
+        rows = rows_by_id(ctx.store, ctx.slug)
+        title = str(part.get("title") or "")
+        if existing := _same_card(rows, title, state.story_id):
+            part["status"], part["card"] = "unfolded", existing
+            linked.append((existing, title))
+            before = existing
+            continue
         sid = po.unfold_deferred(state, part)
         if before != state.story_id:
             po.set_dependencies(sid, [before])
+        if in_sprint:
+            try:
+                board.add(sid, running.id)
+                po.admit(sid)
+            except SprintError:
+                pass  # stays in the backlog, as before
         part["status"], part["card"] = "unfolded", sid
-        made.append((sid, str(part.get("title") or "")))
+        made.append((sid, title))
         before = sid
-    ctx.emit("story.sliced", story_id=state.story_id, cards=[m[0] for m in made])
+    state.extra[SLICES_KEY] = [*state.extra.get(SLICES_KEY, []), *(m[0] for m in made + linked)]
+    ctx.emit("story.sliced", story_id=state.story_id, cards=[m[0] for m in made], linked=[m[0] for m in linked])
+    where = (
+        "entraram neste sprint, logo depois desta, uma depois da outra"
+        if in_sprint
+        else "viraram histórias no backlog, uma depois da outra"
+    )
+    lines = [f"• {sid}: {title}" for sid, title in made]
+    lines += [f"• {sid}: já existia, ficou ligada a esta" for sid, _ in linked]
     ctx.inbox(
         FounderMessage(
             factory=ctx.slug,
@@ -852,10 +904,13 @@ def _unfold_slices(ctx: EngineContext, state: StoryState, slices: list[dict]) ->
                 state.title,
                 f"Esta história tinha mais de {SLICE_AT} critérios. Histórias desse tamanho custam "
                 "várias vezes mais e voltam muito da revisão, então ela ficou com a primeira parte "
-                "que já se entrega sozinha, e o resto virou histórias no backlog, uma depois da "
-                "outra:\n" + "\n".join(f"• {sid}: {title}" for sid, title in made),
+                f"que já se entrega sozinha, e as outras {where}:\n" + "\n".join(lines),
             ),
-            impact="Nenhum pedido ficou de fora: cada parte entra numa próxima reunião de sprint.",
+            impact=(
+                "Nenhum pedido ficou de fora: o sprint segue com a entrega inteira."
+                if in_sprint
+                else "Nenhum pedido ficou de fora: cada parte entra numa próxima reunião de sprint."
+            ),
         )
     )
 

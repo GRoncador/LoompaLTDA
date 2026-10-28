@@ -272,8 +272,17 @@ def plan_gate(rows: Mapping[str, Mapping[str, Any]], story_id: str) -> GateResul
         carried = set(integration_of(me).get("deps") or [])
         if not carried >= set(out.unmerged):
             out.integrate = sorted(out.unmerged)
+    # the later slices of a sliced story build on it, not the other way round: the first slice
+    # does not wait for their specs (SP-032: SF-038B waited for SF-039's and SF-040's)
+    mine = set(_extra(me).get("slices") or [])
+    grew = True
+    while grew:  # and what builds on them: a slice of a slice
+        more = {sid for sid, row in rows.items() if set(deps_of(row)) & mine} - mine
+        grew, mine = bool(more), mine | more
     out.chain = [
-        sid for sid in chain_of(rows, story_id) if sid != story_id and not spec_passed(rows[sid])
+        sid
+        for sid in chain_of(rows, story_id)
+        if sid != story_id and sid not in mine and not spec_passed(rows[sid])
     ]
     if out.gone:
         out.gate = Gate.GONE
