@@ -122,6 +122,7 @@ from loompa.finance.story_cap import (
     over_cap,
 )
 from loompa.finance.story_cap import forecast as cap_forecast
+from loompa.finance.tracker import REVIEW_SOURCE, cost_source_scope
 from loompa.hygiene import is_test_path, unsaved_changes
 from loompa.llm import LLMError
 from loompa.llm.router import TIER_ABOVE
@@ -137,6 +138,7 @@ from loompa.store import now_iso
 from loompa.triage import RETRY_KEYS as TRIAGE_RETRY_KEYS
 from loompa.triage import Cause, Live, Verdict, cause_of, live_note, wonka_ledger
 from loompa.triage import route as triage_route
+from loompa.triage import signals as triage_signals
 from loompa.worktrees import GitError, MergeConflict, Worktree
 
 log = logging.getLogger(__name__)
@@ -214,7 +216,7 @@ async def block(
             msg.options = choices
         if stalls > 1:
             msg.context = f"{REPEAT_NOTE} {msg.context}"
-    triage_stop(ctx, state, reason, technical, msg)
+    triage_stop(ctx, state, reason, technical, msg, parked=bool(state.extra.pop(BRAKE_KEY, None)))
     msg = ctx.inbox(msg)
     state.blocked_reason = reason
     state.blocked_message_id = msg.id
@@ -1416,20 +1418,50 @@ async def cost_cap_block(ctx: EngineContext, state: StoryState, spent: float) ->
             + {"kind": " do mesmo tipo e tamanho", "complexity": " do mesmo tamanho"}.get(
                 f.basis, ""
             )
-            + "). Quando isso acontece, em geral a abordagem não está funcionando, e seguir pode "
-            "gastar mais sem resultado."
+            + ")."
         )
     else:
         why = (
             f"Esta entrega passou do teto de {usd(cap)} por história (a fábrica ainda não tem "
-            "entregas parecidas para prever o custo). Quando isso acontece, em geral a abordagem "
-            "não está funcionando, e seguir pode gastar mais sem resultado."
+            "entregas parecidas para prever o custo)."
         )
+    technical = f"story spent US$ {spent:.4f}; limit US$ {cap:.2f} ({f.basis}, {f.stories} stories)"
+    facts, lines = _cost_facts(ctx, state, spent, technical)
+    # the opinion first, then the founder decides (ADR-0074 §5); what it costs is the story's,
+    # outside its cap
+    with cost_source_scope(REVIEW_SOURCE):
+        opinion = await ArchitectAgent(ctx).cost_opinion(state, facts)
+    state.extra[COST_OPINION_KEY] = opinion
+    if opinion is not None:
+        ctx.emit(
+            "cost.opinion",
+            story_id=state.story_id,
+            by=opinion["by"],
+            recommend=opinion["recommend"],
+            going_well=opinion["going_well"],
+            justified=opinion["justified"],
+        )
+    recommend = (opinion or {}).get("recommend")
+    options = [Option(key="continue", label=f"Continuar (libera mais {usd(cap)})")]
+    if recommend == "change" and (opinion or {}).get("change"):
+        options.append(
+            Option(
+                key="change",
+                label=f"Continuar com a mudança sugerida (libera mais {usd(cap)})",
+                description="O plano é ajustado com a mudança do parecer antes de seguir.",
+            )
+        )
+    options += [
+        Option(key="skip", label="Deixar para depois (volta ao backlog)"),
+        Option(key="drop", label="Cancelar esta entrega"),
+    ]
+    for o in options:
+        o.recommended = o.key == recommend
     return await block(
         ctx,
         state,
         BlockedReason.COST_CAP,
-        f"story spent US$ {spent:.4f}; limit US$ {cap:.2f} ({f.basis}, {f.stories} stories)",
+        technical,
         resume="dev",
         message=FounderMessage(
             factory=ctx.slug,
@@ -1437,15 +1469,126 @@ async def cost_cap_block(ctx: EngineContext, state: StoryState, spent: float) ->
             kind=MessageKind.BLOCKED,
             sender="Finance Loompa",
             title=f"Custo passou do previsto: {usd(spent)}",
-            context=with_subject(state.title, why),
+            context=with_subject(
+                state.title, why + "\n\n" + "\n".join(lines) + _opinion_text(opinion)
+            ),
             impact="A entrega está pausada; as demais seguem normalmente.",
-            options=[
-                Option(key="continue", label=f"Continuar (libera mais {usd(cap)})"),
-                Option(key="skip", label="Deixar para depois (volta ao backlog)"),
-                Option(key="drop", label="Cancelar esta entrega"),
-            ],
+            options=options,
         ),
     )
+
+
+COST_OPINION_KEY = "cost_opinion"  # the opinion sent with the last cost note (ADR-0074 §5)
+# the founder's words for where a story's money went, by role
+ROLE_WORK = {
+    "worker": "programação",
+    "inspector": "revisão de qualidade",
+    "architect": "planejamento",
+    "product": "especificação",
+    "analyst": "especificação",
+    "product_owner": "revisões do Product Owner",
+    "ux": "telas",
+    "designer": "imagens",
+    "master": "coordenação",
+    "wonka": "revisão da fábrica",
+}
+RECOMMEND_PT = {
+    "continue": "continuar com mais orçamento",
+    "change": "continuar com mais orçamento e uma mudança no plano",
+    "skip": "devolver ao backlog",
+    "drop": "cancelar",
+}
+
+
+def _cost_facts(
+    ctx: EngineContext, state: StoryState, spent: float, technical: str
+) -> tuple[list[str], list[str]]:
+    """What a cost note says, measured in code (ADR-0074 §5): English facts for the judge and
+    the founder's lines. What was spent and on what, what moved since the founder last answered,
+    and what is left at this story's own cost per finished task."""
+    usd = lambda v: f"US$ {v:.2f}".replace(".", ",")  # noqa: E731
+    sid = state.story_id
+    review = ctx.store.review_costs(ctx.slug, sid).get(sid, 0.0)
+    roles = ctx.store._q(  # noqa: SLF001 - one story's spend by role
+        "SELECT role, SUM(cost_usd) AS c FROM usage WHERE factory = ? AND story_id = ? "
+        "GROUP BY role ORDER BY c DESC",
+        (ctx.slug, sid),
+    )
+    top = [(str(r["role"]), float(r["c"] or 0)) for r in roles if float(r["c"] or 0) > 0][:3]
+    finished = [
+        float(e["payload"].get("cost_usd") or 0)
+        for e in ctx.store.story_events(sid, ("worker.task",))
+        if e["payload"].get("ended_by") == "done"
+    ]
+    per_task = sum(finished) / len(finished) if finished else 0.0
+    done_tasks = len(set(state.tasks_done))
+    left = max(0, int(state.tasks_total or 0) - done_tasks)
+    facts = [
+        f"spent US$ {spent:.2f} in all (US$ {review:.2f} of it on opinions, outside the cap)",
+        "by role: " + (", ".join(f"{r} US$ {c:.2f}" for r, c in top) or "(none recorded)"),
+        f"tasks: {done_tasks} done of {state.tasks_total}; {left} left",
+    ]
+    lines = [
+        "O que foi medido:",
+        f"• Gasto até agora: {usd(spent)}"
+        + (f" (dos quais {usd(review)} de pareceres da fábrica, fora do limite)" if review else ""),
+    ]
+    if top:
+        lines.append(
+            "• Onde foi o gasto: " + ", ".join(f"{ROLE_WORK.get(r, r)} {usd(c)}" for r, c in top)
+        )
+    try:
+        note = live_note(
+            ctx, sid, Live(reason=BlockedReason.COST_CAP.value, technical=technical, options=[])
+        )
+    except Exception:  # noqa: BLE001 - the note goes out with what is measured
+        note = None
+    if note is not None:
+        done = int(note.progress.get("tasks") or 0)
+        measured = note.failed_before is not None and note.failed_now is not None
+        facts.append(
+            f"since the founder's last answer: {done} task(s) finished"
+            + (f", failing criteria {note.failed_before} -> {note.failed_now}" if measured else "")
+            + (f", {note.loops} task(s) ended by the loop guard" if note.loops else "")
+        )
+        lines.append(
+            f"• Desde a sua última resposta: {done} tarefa(s) concluída(s)"
+            + (f"; critérios reprovados {note.failed_before} → {note.failed_now}" if measured else "")
+            + (f"; {note.loops} tarefa(s) paradas por andar em círculos" if note.loops else "")
+        )
+    if left and per_task:
+        facts.append(
+            f"to finish: {left} task(s) at this story's US$ {per_task:.2f} per finished task "
+            f"= about US$ {left * per_task:.2f}"
+        )
+        lines.append(
+            f"• Falta: {left} tarefa(s); no custo médio desta história por tarefa "
+            f"({usd(per_task)}), cerca de {usd(left * per_task)}"
+        )
+    elif left:
+        lines.append(f"• Falta: {left} tarefa(s), sem tarefa concluída ainda para estimar o custo")
+    return facts, lines
+
+
+def _opinion_text(opinion: dict[str, Any] | None) -> str:
+    """The opinion as the founder reads it under the facts."""
+    if not opinion:
+        return (
+            "\n\nNão foi possível obter o parecer agora: decida pelos fatos acima. Quando o custo "
+            "passa muito do previsto, em geral a abordagem não está funcionando."
+        )
+    who = "do Wonka" if opinion.get("by") == "wonka" else "do Arquiteto"
+    going = "está andando" if opinion.get("going_well") else "não está andando bem"
+    worth = "se justifica" if opinion.get("justified") else "não se justifica"
+    out = (
+        f"\n\nParecer {who}: a história {going}, e o gasto extra {worth}. "
+        f"{opinion.get('assessment', '')}".rstrip()
+        + f"\n• Recomendação: {RECOMMEND_PT.get(opinion.get('recommend', ''), '')}."
+        + (f" {opinion['why']}" if opinion.get("why") else "")
+    )
+    if opinion.get("next_steps"):
+        out += f"\n• Como seguir: {opinion['next_steps']}"
+    return out
 
 
 async def node_preflight(ctx: EngineContext, state: StoryState) -> StoryState:
@@ -2253,6 +2396,25 @@ async def climb(
         # T8 and SF-030B's T5 went to the founder after one try on tier 2, because earlier tasks
         # had spent the story's tier-1 tries (finding 123).
         tries = int((state.extra.get("task_attempts") or {}).get(str(task), 1))
+        if tries == CLIMB_ATTEMPT and str(task) not in (state.extra.get(PRECLIMB_KEY) or []):
+            # before a stronger model is paid, the Architect says whether one would help: a fence,
+            # a stale test or a task too big stops tier 1 the same way (ADR-0074 §3)
+            state.extra.setdefault(PRECLIMB_KEY, []).append(str(task))
+            d = await _diagnosed(
+                ctx, state, failure, allowed=("climb", "change", "factory"), task=task
+            )
+            if d is not None and d["action"] == "change":
+                return _apply_diagnosis(state, d, task)
+            if d is not None and d["action"] == "factory":
+                state.extra[BRAKE_KEY] = "factory"
+                return await block(
+                    ctx,
+                    state,
+                    BlockedReason.PERSISTENT_FAILURE,
+                    failure,
+                    resume="dev",
+                    executive=_honest(executive, state, task),
+                )
         if tries <= 4:
             if tries >= CLIMB_ATTEMPT:  # its next try runs above its base tier
                 ctx.emit(
@@ -2265,25 +2427,11 @@ async def climb(
             else:
                 ctx.emit("story.retry", story_id=state.story_id, tier="tier2", attempt=tries)
             return goto(state, "dev")
-        return await block(
-            ctx,
-            state,
-            BlockedReason.PERSISTENT_FAILURE,
-            failure,
-            resume="dev",
-            executive=_honest(executive, state, task),
-        )
+        return await failed(ctx, state, failure, executive=_honest(executive, state, task), task=task)
     if task_level and any(
         int(att) > 4 for att in (state.extra.get("task_attempts") or {}).values()
     ):
-        return await block(
-            ctx,
-            state,
-            BlockedReason.PERSISTENT_FAILURE,
-            failure,
-            resume="dev",
-            executive=_honest(executive, state),
-        )
+        return await failed(ctx, state, failure, executive=_honest(executive, state))
     sched = ctx.config.schedule
     if state.current_tier == "tier2":
         state.attempts_tier2 += 1
@@ -2324,14 +2472,152 @@ async def climb(
         ctx.emit("story.retry", story_id=state.story_id, tier="tier1", attempt=state.attempts_tier1)
         return goto(state, "dev")
     conflict = checks_in_conflict(state.failure_history)
+    if conflict:  # two of the founder's own checks disagree: his to choose, with their sides
+        return await block(
+            ctx,
+            state,
+            BlockedReason.PERSISTENT_FAILURE,
+            conflict + "\n\n" + failure,
+            resume="dev",
+            executive=f"{conflict}\n\n{executive}",
+            choices=conflict_choices(state.failure_history) or None,
+        )
+    return await failed(ctx, state, failure, executive=executive)
+
+
+DIAGNOSES_KEY = "architect_diagnoses"  # failures the Architect diagnosed here (ADR-0074 §3)
+DIAGNOSE_LIMIT = 2  # the third goes to Wonka: by then the Architect is part of the loop
+PRECLIMB_KEY = "diagnosed_before_climb"  # tasks the Architect looked at before they climbed
+BRAKE_KEY = "brake"  # why the next stop goes to Wonka: "diagnoses", "factory"
+DIAGNOSIS_KEY = "last_diagnosis"
+
+
+def _measured(ctx: EngineContext, state: StoryState, reason: BlockedReason, technical: str) -> list[str]:
+    """Layer 0's facts for the Architect: what the factory measured since the founder's answer."""
+    try:
+        note = live_note(ctx, state.story_id, Live(reason=reason.value, technical=technical, options=[]))
+    except Exception:  # noqa: BLE001 - the judge reads the attempts without them
+        return []
+    return [s.fact for s in triage_signals(note)] + [
+        f"since the founder's last answer: {note.progress.get('tasks', 0)} task(s) finished, "
+        f"{note.progress.get('commits', 0)} commit(s)"
+    ]
+
+
+async def _diagnosed(
+    ctx: EngineContext,
+    state: StoryState,
+    failure: str,
+    *,
+    allowed: tuple[str, ...],
+    task: object = None,
+) -> dict[str, Any] | None:
+    """The Architect's diagnosis, its spend the story's outside its cap (ADR-0074 §3, §6)."""
+    facts = _measured(ctx, state, BlockedReason.PERSISTENT_FAILURE, failure)
+    with cost_source_scope(REVIEW_SOURCE):
+        d = await ArchitectAgent(ctx).diagnose(state, failure, facts, allowed)
+    if d is not None:
+        state.extra[DIAGNOSIS_KEY] = d
+        ctx.emit(
+            "architect.diagnosed",
+            story_id=state.story_id,
+            action=d["action"],
+            why=d["why"][:300],
+            task=task,
+            allowed=list(allowed),
+        )
+    return d
+
+
+def _apply_diagnosis(state: StoryState, d: dict[str, Any], task: object = None) -> StoryState:
+    """A change the Architect named goes into the plan, or a criterion to the Product Owner, and
+    the work gets fresh tries: it is not the same attempt again (ADR-0074 §3)."""
+    said = d["change"] or d["why"]
+    state.failure_history.append("The Architect diagnosed the failures and changed course: " + said)
+    if d["action"] == "criteria":
+        state.extra[ALIGN_KEY] = said
+    else:
+        state.extra[AMEND_KEY] = said
+    if task is not None:
+        state.extra.setdefault("task_attempts", {})[str(task)] = 1
+    else:
+        state.attempts_tier2 = 0
+        state.attempts_tier1 = 0
+        state.current_tier = "tier2"
+    return goto(state, "dev")
+
+
+async def failed(
+    ctx: EngineContext,
+    state: StoryState,
+    failure: str,
+    *,
+    executive: str,
+    task: object = None,
+) -> StoryState:
+    """The ladder is spent. A task that would not finish, or checks that keep failing, go to the
+    Architect before the founder (ADR-0074 §3): he changes course, sends a criterion to the
+    Product Owner, suspects the factory (Wonka), or says why the founder must decide. The third
+    diagnosis of a story is the brake: Wonka. Anything else (money, network, a crash, a merge)
+    goes to `block`, whose triage routes it."""
+    if cause_of(failure) in (Cause.TASK, Cause.CHECKS):
+        n = int(state.extra.get(DIAGNOSES_KEY) or 0)
+        if n >= DIAGNOSE_LIMIT:
+            state.extra[BRAKE_KEY] = "diagnoses"
+        else:
+            d = await _diagnosed(
+                ctx,
+                state,
+                failure,
+                allowed=("change", "criteria", "factory", "founder"),
+                task=task,
+            )
+            if d is not None:
+                state.extra[DIAGNOSES_KEY] = n + 1
+                if d["action"] in ("change", "criteria"):
+                    return _apply_diagnosis(state, d, task)
+                if d["action"] == "factory":
+                    state.extra[BRAKE_KEY] = "factory"
+                else:
+                    return await _founder_after_diagnosis(ctx, state, failure, d, executive)
+    return await block(
+        ctx, state, BlockedReason.PERSISTENT_FAILURE, failure, resume="dev", executive=executive
+    )
+
+
+async def _founder_after_diagnosis(
+    ctx: EngineContext, state: StoryState, failure: str, d: dict[str, Any], measured: str
+) -> StoryState:
+    """The Architect says the founder must decide: the note carries what was measured, his
+    reasons and his recommendation, and "try again" is never the recommended one (ADR-0074 §3)."""
+    executive = (
+        f"{measured}\n\nO Arquiteto analisou as tentativas: {d['why']}"
+        + (f"\n• Como seguir: {d['next_steps']}" if d.get("next_steps") else "")
+    )
+    if d["options"]:  # a product choice: his options, the first one recommended
+        return await block(
+            ctx,
+            state,
+            BlockedReason.PERSISTENT_FAILURE,
+            failure,
+            resume="dev",
+            executive=executive,
+            options=d["options"],
+        )
+    recommend = d.get("recommend")
+    choices = [
+        Option(key="skip", label="Deixar para depois (volta ao backlog)", recommended=recommend == "skip"),
+        Option(key="drop", label="Cancelar esta entrega", recommended=recommend == "drop"),
+        Option(key="retry", label="Tentar de novo mesmo assim"),
+    ]
     return await block(
         ctx,
         state,
         BlockedReason.PERSISTENT_FAILURE,
-        (conflict + "\n\n" if conflict else "") + failure,
+        failure,
         resume="dev",
-        executive=(f"{conflict}\n\n{executive}" if conflict else executive),
-        choices=conflict_choices(state.failure_history) or None,
+        executive=executive,
+        choices=choices,
     )
 
 
@@ -3714,6 +4000,11 @@ def apply_founder_answer(
         # the decision itself is the answer; only what the founder wrote is guidance
         if answer.text and answer.text.strip():
             state.note(answer.text.strip())
+        opinion = state.extra.get(COST_OPINION_KEY) or {}
+        if key == "change" and opinion.get("change"):
+            # the change the opinion named reaches the plan before the work goes on (ADR-0074 §5)
+            state.extra[AMEND_KEY] = opinion["change"]
+            state.failure_history.append("The cost opinion asked for this change: " + opinion["change"])
         if reason == BlockedReason.STACK:
             state.extra[STACK_KEY] = "accepted"
         goto(state, resume or "dev")

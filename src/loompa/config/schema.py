@@ -343,6 +343,20 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         default_tier="tier2",
     ),
     RoleTask(
+        key="architect.diagnose",
+        role="architect",
+        label="Diagnosticar uma falha antes de te perguntar",
+        hint="lê as tentativas, os testes e o código e escolhe o que muda; começa um tier acima, porque a escada já falhou (ADR-0074)",
+        default_tier="tier1",
+    ),
+    RoleTask(
+        key="architect.cost_opinion",
+        role="architect",
+        label="Dar parecer sobre uma história que passou do custo previsto",
+        hint="diz se o gasto extra se justifica e o que fazer; um tier acima do padrão (ADR-0074)",
+        default_tier="tier1",
+    ),
+    RoleTask(
         key="architect.kaizen_urgent",
         role="architect",
         label="Julgar um achado que pode furar a fila",

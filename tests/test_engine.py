@@ -1991,7 +1991,11 @@ async def test_a_story_past_its_cost_cap_waits_and_going_on_grants_another_cap(f
     assert msg.executive_audit() == [] and "teto" in msg.context
     assert [o.key for o in msg.options] == ["continue", "skip", "drop"]
     spent = ctx.store.get_story(sid)["cost_usd"]
-    assert spent > 0 and state.extra["cost_cap_base"] == spent
+    # the base leaves out what the cost opinion spent (ADR-0074 §6); the card shows it all
+    from loompa.finance.story_cap import cap_spent
+
+    assert spent > 0 and state.extra["cost_cap_base"] == pytest.approx(cap_spent(ctx, sid))
+    assert "Parecer do Arquiteto" in msg.context
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="continue"))
     state = load_state(ctx, sid)
     assert state.phase == "dev" and not state.founder_notes  # the choice is not guidance
