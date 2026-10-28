@@ -166,3 +166,26 @@ async def test_a_fix_that_brought_the_rate_down_stays_resolved(factory, tmp_path
     row = hub_book().get(SIG)
     assert row["status"] == "resolved" and row["effect"] == "1.00>0.25"
     await ctx.aclose()
+
+
+async def test_defects_and_symptoms_are_two_lists(factory, tmp_path):  # noqa: F811
+    """A cause is a defect, with where it came from and the symptoms it explains; a symptom it
+    explains leaves the symptoms' list. Stages: observing, recurrent, analyzed."""
+    from loompa.factory_review import defects, symptoms
+
+    ctx = make_ctx(factory, _wonka())
+    _scan(ctx, tmp_path, "SP-1")
+    assert [(s["signature"], s["stage"]) for s in symptoms()] == [(SIG, "observing")]
+    _scan(ctx, tmp_path, "SP-2")
+    _scan(ctx, tmp_path, "SP-3")
+    assert symptoms()[0]["stage"] == "recurrent"
+    await after_scan(ctx, "SP-3")
+    assert symptoms() == []  # explained: shown under its cause
+    assert symptoms("all")[0]["stage"] == "explained"
+    (d,) = defects()
+    assert d["state"] == "open" and d["symptoms"][0]["signature"] == SIG
+    assert d["origins"][0]["origin"] == "recurrence" and d["origins"][0]["sprint"] == "SP-3"
+    assert d["symptoms"][0]["rates"][ctx.slug][-1] == ("SP-3", 1.0)
+    hub_book().resolve(d["signature"], "abc1234")
+    assert defects() == [] and defects("done")[0]["state"] == "measuring"
+    await ctx.aclose()

@@ -147,7 +147,7 @@ async def investigate(
         row = by_sig.get(item["symptom"])
         if row is None:
             continue  # a signature it was not given
-        book.judge(row["signature"], item["verdict"], float(row.get("rate") or 0))
+        book.judge(row["signature"], item["verdict"], float(row.get("rate") or 0), item["why"])
         cause = item.get("cause")
         if item["verdict"] != "factory" or cause is None:
             others.append((row, item))
@@ -162,7 +162,9 @@ async def investigate(
                 area=cause["area"],
                 severity=cause["severity"],
                 stories=list(row.get("stories") or [])[:8],
-                evidence=[{"symptom": row["signature"]}],
+                evidence=[
+                    {"origin": "recurrence", "symptom": row["signature"], "sprint": sprint_id}
+                ],
                 provisional=True,
             ),
             sprint_id=sprint_id,
@@ -296,6 +298,163 @@ def overview(slug: str | None = None) -> dict[str, Any]:
         "estimates": {"stop": _stop_usd(), "investigation": INVESTIGATE_USD},
         "rules": {"recur_scans": RECUR_SCANS, "per_session": INVESTIGATE_MAX},
     }
+
+
+CONFIRM_SCANS = 2  # scans after a fix, in every factory the symptoms showed in, to confirm it
+TODO, DONE = ("open", "failed"), ("measuring", "confirmed", "fixed")
+
+
+def _origin(ev: dict[str, Any]) -> str:
+    """Where a cause came from: a story's stop, the founder's request, or recurring symptoms
+    (a cause filed before ADR-0075 §1 said it by its evidence)."""
+    if ev.get("origin"):
+        return str(ev["origin"])
+    return "recurrence" if ev.get("symptom") else "stop" if ev.get("story") else ""
+
+
+def _defect_state(book: Any, cause: dict[str, Any], linked: list[dict[str, Any]]) -> str:
+    """open · failed (fixed, and its symptoms came back at the same rate) · measuring (fixed,
+    waiting for the scans) · confirmed (the symptoms stayed down) · fixed (nothing to measure:
+    it came from a stop) · dismissed (not a defect)."""
+    status, effect = cause["status"], str(cause.get("effect") or "")
+    if status == "dismissed":
+        return "dismissed"
+    if status == "open":
+        return "failed" if ">" in effect else "open"
+    if not linked:
+        return "fixed"
+    factories = {f for s in linked for f in s["factories"]}
+    after = min((book.scans_after(f, cause["resolved_at"]) for f in factories), default=0)
+    return "confirmed" if after >= CONFIRM_SCANS else "measuring"
+
+
+def _symptom_view(book: Any, s: dict[str, Any]) -> dict[str, Any]:
+    keep = (
+        "signature",
+        "signal",
+        "area",
+        "severity",
+        "title",
+        "detail",
+        "status",
+        "effect",
+        "factories",
+        "impact",
+        "evidence",
+        "stories",
+        "resolved_commit",
+        "resolved_at",
+        "judged",
+        "judged_why",
+        "judged_at",
+        "hypothesis",
+        "hypothesis_at",
+        "provisional",
+        "seen_in",
+        "cause",
+        "trend",
+    )
+    out = {k: s.get(k) for k in keep}
+    out["rates"] = {f: book.rates(s["signature"], f) for f in s["factories"]}
+    return out
+
+
+def defects(which: str = "todo") -> list[dict[str, Any]]:
+    """Wonka's causes for the Defeitos tab (ADR-0075): from a story's stop, the founder's
+    request or recurring symptoms, each with where it came from, the symptoms it explains and
+    their rate per scan, and its state. `which`: todo (to fix), done (fixed) or all."""
+    book = _book()
+    rows = book.findings(status=None)
+    out = []
+    for r in rows:
+        if r["signal"] != "wonka":
+            continue
+        linked = [s for s in rows if s.get("cause") == r["signature"]]
+        state = _defect_state(book, r, linked)
+        if (which == "todo" and state not in TODO) or (which == "done" and state not in DONE):
+            continue
+        origins = []
+        for sg in book.sightings(r["signature"]):
+            for ev in sg["evidence"]:
+                origins.append(
+                    {
+                        "origin": _origin(ev),
+                        "factory": sg["factory"],
+                        "story": ev.get("story"),
+                        "sprint": ev.get("sprint") or sg["sprint_id"],
+                        "symptom": ev.get("symptom"),
+                        "at": sg["at"],
+                    }
+                )
+        out.append(
+            {
+                **{
+                    k: r.get(k)
+                    for k in (
+                        "signature",
+                        "area",
+                        "severity",
+                        "title",
+                        "detail",
+                        "status",
+                        "effect",
+                        "hypothesis",
+                        "fix",
+                        "resolved_commit",
+                        "resolved_at",
+                        "first_seen",
+                        "last_seen",
+                        "factories",
+                    )
+                },
+                "state": state,
+                "origins": origins,
+                "symptoms": [_symptom_view(book, s) for s in linked],
+            }
+        )
+    rank = {"failed": 0, "open": 1, "measuring": 2, "fixed": 3, "confirmed": 4, "dismissed": 5}
+    return sorted(
+        out,
+        key=lambda d: (rank.get(d["state"], 9), SEVERITY_RANK.get(d["severity"], 3)),
+    )
+
+
+def symptoms(which: str = "open") -> list[dict[str, Any]]:
+    """The scans' symptoms for the Sintomas tab (ADR-0075), each with its stage: observing (1
+    or 2 scans in a row), recurrent (Wonka reads it at the next close), analyzed (Wonka found it
+    normal or could not say), explained (a cause on file covers it), or what became of it."""
+    from loompa.config.store import ConfigStore
+
+    book = _book()
+    due = {
+        r["signature"]
+        for ref in ConfigStore().load().factories
+        if (ref.path / ".loompa" / "config.yaml").is_file()
+        for r in recurrent(ref.slug)
+    }
+    out = []
+    for r in book.findings(status=None if which == "all" else "open"):
+        if r["signal"] == "wonka":
+            continue
+        if which == "open" and r.get("cause"):
+            continue  # it is shown under its cause, in Defeitos
+        if r["status"] != "open":
+            stage = r["status"]
+        elif r.get("cause"):
+            stage = "explained"
+        elif r["signature"] in due:
+            stage = "recurrent"
+        elif r.get("judged"):
+            stage = "analyzed"
+        else:
+            stage = "observing"
+        streak = max((book.streak(r["signature"], f)[0] for f in r["factories"]), default=0)
+        out.append({**_symptom_view(book, r), "stage": stage, "streak": streak})
+    rank = {"recurrent": 0, "observing": 1, "analyzed": 2, "explained": 3}
+    return sorted(
+        out,
+        key=lambda s: (rank.get(s["stage"], 4), SEVERITY_RANK.get(s["severity"], 3), -s["streak"]),
+    )
 
 
 def _stop_usd() -> float:

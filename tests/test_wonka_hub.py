@@ -118,3 +118,21 @@ def test_the_panel_shows_and_sets_wonka_once_for_every_factory(client):  # noqa:
     w = client.get("/api/wonka").json()
     assert w["by_kind"] == {"stop": 0.3} and w["recent"][0]["name"] == "Demo HQ"
     assert client.post("/api/wonka/run-waiting").status_code == 409  # nothing waits
+
+
+async def test_a_fault_found_on_a_stop_or_by_request_is_a_defect_with_its_origin(factory):  # noqa: F811
+    from loompa.engine.graph import founder_review
+    from loompa.factory_review import defects
+
+    ctx = make_ctx(factory, _wonka(READING))
+    sid = seed_story(ctx, "Sprites")
+    await block(ctx, load_state(ctx, sid), BlockedReason.PERSISTENT_FAILURE, CRASH, resume="dev")
+    other = seed_story(ctx, "Mapa")
+    state = await block(
+        ctx, load_state(ctx, other), BlockedReason.QUESTION, "which file?", options=["A"]
+    )
+    await founder_review(ctx, state.blocked_message_id)
+    (d,) = defects()
+    assert [(o["origin"], o["story"]) for o in d["origins"]] == [("stop", sid), ("asked", other)]
+    assert d["state"] == "open"
+    await ctx.aclose()

@@ -63,7 +63,7 @@ async def test_a_crash_in_loompa_reaches_the_founder_with_wonka_s_reading(factor
     )
     msg = ctx.store.get_message(state.blocked_message_id)
     assert msg.context.startswith("Revisão da fábrica (Wonka):")
-    assert "registrado nos achados da fábrica" in msg.context
+    assert "registrado na lista de defeitos da fábrica" in msg.context
     assert [o.key for o in msg.options if o.recommended] == ["change"]
     assert "## Measured by the factory" in seen[0] and "## The stop now" in seen[0]
     # the factory's fault is in factory health, for a development session to fix

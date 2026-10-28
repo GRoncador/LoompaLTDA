@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import type { DemotedGate, FactoryFinding, FactoryScan, ProbeResult, WonkaModel, WonkaOverview } from "../types";
+import type { Defect, DemotedGate, FactoryScan, ProbeResult, Symptom, WonkaModel, WonkaOverview } from "../types";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 
@@ -17,63 +17,191 @@ const IMPACT: Record<string, string> = { calls: "chamadas", minutes: "min", usd:
 export default function FactoryModal({ slug, onClose, onOpenSprint, onOpenStory }: {
   slug: string; onClose: () => void; onOpenSprint: (id: string) => void; onOpenStory: (id: string) => void;
 }) {
-  const [tab, setTab] = useState<"findings" | "wonka">("findings");
+  const [tab, setTab] = useState<"defects" | "symptoms" | "wonka">("defects");
   return (
     <Modal wide title="Loompa LTDA — a própria fábrica" onClose={onClose}>
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-2 text-xs">
-        <button className={tab === "findings" ? "btn-primary" : "btn-ghost"} onClick={() => setTab("findings")}>Achados</button>
+        <button className={tab === "defects" ? "btn-primary" : "btn-ghost"} title="O que o Wonka achou no código do Loompa: o que se corrige" onClick={() => setTab("defects")}>Defeitos</button>
+        <button className={tab === "symptoms" ? "btn-primary" : "btn-ghost"} title="O que a fábrica mede em si mesma a cada sprint" onClick={() => setTab("symptoms")}>Sintomas</button>
         <button className={tab === "wonka" ? "btn-primary" : "btn-ghost"} onClick={() => setTab("wonka")}>Wonka</button>
-        <span className="ml-auto text-slate-500" title="Os achados e o Wonka são do hub: as mesmas causas, o mesmo saldo e os mesmos modelos em todas as fábricas.">vale para todas as fábricas</span>
+        <span className="ml-auto text-slate-500" title="Defeitos, sintomas e o Wonka são do hub: os mesmos, com o mesmo saldo e os mesmos modelos, em todas as fábricas.">vale para todas as fábricas</span>
       </div>
-      {tab === "findings"
-        ? <FindingsTab slug={slug} onOpenSprint={onOpenSprint} onOpenStory={onOpenStory} />
-        : <WonkaTab slug={slug} />}
+      {tab === "defects" && <DefectsTab slug={slug} onOpenStory={onOpenStory} />}
+      {tab === "symptoms" && <SymptomsTab slug={slug} onOpenSprint={onOpenSprint} onOpenStory={onOpenStory} />}
+      {tab === "wonka" && <WonkaTab slug={slug} />}
     </Modal>
   );
 }
 
-function FindingsTab({ slug, onOpenSprint, onOpenStory }: {
+const DEFECT_STATE: Record<Defect["state"], { label: string; cls: string; tip: string }> = {
+  open: { label: "a corrigir", cls: "bg-red-900/50 text-red-200", tip: "Achado no código, ainda sem correção" },
+  failed: { label: "a correção não funcionou", cls: "bg-red-900/70 text-red-100", tip: "Os sintomas voltaram no mesmo nível depois do commit" },
+  measuring: { label: "corrigido, medindo", cls: "bg-amber-900/50 text-amber-200", tip: "Esperando as próximas varreduras para ver se os sintomas caíram" },
+  confirmed: { label: "correção confirmada", cls: "bg-emerald-900/50 text-emerald-200", tip: "Os sintomas ficaram baixos nas varreduras depois da correção" },
+  fixed: { label: "corrigido", cls: "bg-emerald-900/40 text-emerald-200", tip: "Veio de uma parada, sem sintoma medido para confirmar" },
+  dismissed: { label: "não era defeito", cls: "bg-slate-800 text-slate-300", tip: "A hipótese não se confirmou no código" },
+};
+const ORIGIN: Record<string, string> = { stop: "parada da história", asked: "revisão pedida por você na história", recurrence: "sintomas recorrentes" };
+const STAGE: Record<string, { label: string; cls: string; tip: string }> = {
+  observing: { label: "observando", cls: "bg-slate-800 text-slate-300", tip: "Visto em menos de 3 varreduras seguidas" },
+  recurrent: { label: "recorrente: vai para o Wonka", cls: "bg-amber-900/50 text-amber-200", tip: "3 varreduras seguidas sem causa: o Wonka lê no próximo fechamento de sprint" },
+  analyzed: { label: "analisado pelo Wonka", cls: "bg-sky-900/40 text-sky-200", tip: "O Wonka leu e não achou defeito no código" },
+  explained: { label: "explicado por um defeito", cls: "bg-sky-900/40 text-sky-200", tip: "Aparece dentro do defeito, na guia Defeitos" },
+  resolved: { label: "resolvido", cls: "bg-emerald-900/50 text-emerald-200", tip: "Corrigido; a frequência é medida nas próximas varreduras" },
+  vanished: { label: "sumiu sem correção", cls: "bg-slate-800 text-slate-300", tip: "Ausente nas duas últimas varreduras, sem correção registrada" },
+  dismissed: { label: "não era defeito", cls: "bg-slate-800 text-slate-300", tip: "" },
+};
+const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
+
+/** The symptom's rate per scan, per factory: what says whether a fix worked. */
+function Rates({ s }: { s: Symptom }) {
+  return (
+    <div className="space-y-0.5">
+      {Object.entries(s.rates).map(([f, rows]) => (
+        <div key={f} className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
+          <span>{f}:</span>
+          {rows.map(([where, v], i) => (
+            <span key={i} title={where} className={v === null ? "text-slate-600" : v >= 0.5 ? "text-amber-300" : "text-slate-300"}>{where.replace(/^SP-0*/, "SP")} {pct(v)}</span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DefectsTab({ slug, onOpenStory }: { slug: string; onOpenStory: (id: string) => void }) {
+  const [which, setWhich] = useState<"todo" | "done" | "all">("todo");
+  const [rows, setRows] = useState<Defect[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try { setRows((await api.defects(which)).defects); setErr(null); } catch (e) { setErr(String(e)); }
+  }, [which]);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <>
+      <p className="mt-2 text-xs text-slate-400">
+        Defeitos que o Wonka achou no código do Loompa: numa parada de história, num pedido seu de revisão ou investigando sintomas que se repetem.
+        Cada um é uma hipótese com o lugar no código e a correção sugerida. Para corrigir, abra uma sessão de desenvolvimento do Loompa e peça para corrigir o próximo defeito da fábrica.
+        Uma correção vale quando os sintomas ligados ao defeito caem nas varreduras seguintes.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        <button className={which === "todo" ? "btn-primary" : "btn-ghost"} onClick={() => setWhich("todo")}>A corrigir</button>
+        <button className={which === "done" ? "btn-primary" : "btn-ghost"} onClick={() => setWhich("done")}>Corrigidos</button>
+        <button className={which === "all" ? "btn-primary" : "btn-ghost"} onClick={() => setWhich("all")}>Todos</button>
+      </div>
+      {err && <p className="mt-2 text-xs text-red-300">{err}</p>}
+      <ul className="mt-3 space-y-2">
+        {rows === null && <li className="text-xs text-slate-500">carregando…</li>}
+        {rows?.length === 0 && <li className="text-xs text-slate-500">{which === "todo" ? "Nenhum defeito a corrigir." : "Nenhum defeito aqui."} O Wonka registra um quando acha a causa no código.</li>}
+        {rows?.map((d) => <DefectCard key={d.signature} d={d} slug={slug} onChanged={load} onOpenStory={onOpenStory} />)}
+      </ul>
+    </>
+  );
+}
+
+function DefectCard({ d, slug, onChanged, onOpenStory }: { d: Defect; slug: string; onChanged: () => void; onOpenStory: (id: string) => void }) {
+  const [open, setOpen] = useState(d.state === "open" || d.state === "failed");
+  const [commit, setCommit] = useState("");
+  const [why, setWhy] = useState("");
+  const sev = SEVERITY[d.severity] ?? SEVERITY.low;
+  const st = DEFECT_STATE[d.state];
+  const origins = [...new Map(d.origins.map((o) => [`${o.origin}:${o.factory}:${o.story ?? o.sprint}`, o])).values()];
+  return (
+    <li className={`rounded-md border border-line/60 bg-raised p-2 text-xs ${d.state === "dismissed" || d.state === "confirmed" ? "opacity-70" : ""}`}>
+      <button className="w-full text-left" onClick={() => setOpen(!open)}>
+        <div className="flex flex-wrap items-center gap-1 text-[10px]">
+          <span className={`chip ${st.cls}`} title={st.tip}>{st.label}</span>
+          <span className={`chip ${sev.cls}`}>{sev.label}</span>
+          <span className="chip bg-slate-800 text-slate-400">{d.area}</span>
+          {d.resolved_commit && <span className="chip bg-slate-800 text-slate-300">commit {d.resolved_commit}</span>}
+          <span className="ml-auto text-slate-500">{d.symptoms.length ? `explica ${d.symptoms.length} sintoma(s)` : "sem sintoma medido"}</span>
+        </div>
+        <div className="mt-1 font-medium text-slate-100">{d.title}</div>
+        <div className="text-slate-400">{d.detail}</div>
+      </button>
+      {open && (
+        <div className="mt-2 space-y-1.5 border-t border-white/10 pt-2">
+          <div className="text-slate-500">de onde veio:</div>
+          <ul className="space-y-0.5 text-slate-400">
+            {origins.map((o, i) => {
+              const here = o.factory === slug;
+              return (
+                <li key={i}>
+                  {o.at.slice(8, 10)}/{o.at.slice(5, 7)} · {ORIGIN[o.origin] ?? "leitura do Wonka"}{" "}
+                  {o.story && (here ? <button className="text-sky-300 hover:underline" onClick={() => onOpenStory(o.story as string)}>{o.story}</button> : o.story)}
+                  {o.origin === "recurrence" && o.sprint ? ` até o ${o.sprint}` : ""} · {o.factory}
+                </li>
+              );
+            })}
+          </ul>
+          {d.hypothesis && <p className="text-sky-200"><span className="text-slate-500">o que o Wonka viu:</span> {d.hypothesis}</p>}
+          {d.fix && <p className="text-sky-200"><span className="text-slate-500">correção sugerida:</span> {d.fix}</p>}
+          {d.state === "failed" && d.effect && <p className="text-red-300">Depois do commit, os sintomas voltaram: de {d.effect.split(">").map((v) => pct(Number(v))).join(" para ")} das histórias.</p>}
+          {d.symptoms.length > 0 && (
+            <>
+              <div className="text-slate-500">sintomas que ele explica (frequência por varredura, a mais recente à direita):</div>
+              <ul className="space-y-1">
+                {d.symptoms.map((s) => (
+                  <li key={s.signature} className="rounded border border-white/5 p-1.5">
+                    <div className="text-slate-200">{s.title}</div>
+                    <Rates s={s} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {d.state === "open" || d.state === "failed" ? (
+              <>
+                <input value={commit} onChange={(e) => setCommit(e.target.value)} placeholder="commit do Loompa que corrigiu" className="w-48 rounded border border-line bg-ink px-2 py-0.5 text-[11px]" />
+                <button className="btn-ghost text-[11px]" disabled={!commit.trim()} title="Os sintomas ligados também ficam resolvidos; as próximas varreduras confirmam" onClick={async () => { await api.resolveFinding(d.signature, commit.trim()); onChanged(); }}>Marcar corrigido</button>
+                <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="por que não é defeito" className="w-48 rounded border border-line bg-ink px-2 py-0.5 text-[11px]" />
+                <button className="btn-ghost text-[11px]" disabled={!why.trim()} title="A hipótese não se confirmou no código: fica registrado, para medir quanto o Wonka acerta" onClick={async () => { await api.dismissFinding(d.signature, why.trim()); onChanged(); }}>Não era defeito</button>
+              </>
+            ) : (
+              <button className="btn-ghost text-[11px]" onClick={async () => { await api.reopenFinding(d.signature); onChanged(); }}>Reabrir</button>
+            )}
+            <code className="ml-auto text-[10px] text-slate-600">{d.signature}</code>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function SymptomsTab({ slug, onOpenSprint, onOpenStory }: {
   slug: string; onOpenSprint: (id: string) => void; onOpenStory: (id: string) => void;
 }) {
-  const [status, setStatus] = useState<"open" | "all" | "wonka">("open");
-  const [findings, setFindings] = useState<FactoryFinding[] | null>(null);
+  const [which, setWhich] = useState<"open" | "all">("open");
+  const [rows, setRows] = useState<Symptom[] | null>(null);
   const [scans, setScans] = useState<FactoryScan[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    try {
-      const r = await api.factoryHealth(status === "all" ? "all" : "open");
-      setFindings(status === "wonka" ? r.findings.filter((f) => f.signal === "wonka") : r.findings);
-      setScans(r.scans); setErr(null);
-    } catch (e) { setErr(String(e)); }
-  }, [status]);
+    try { const r = await api.symptoms(which); setRows(r.symptoms); setScans(r.scans); setErr(null); } catch (e) { setErr(String(e)); }
+  }, [which]);
   useEffect(() => { load(); }, [load]);
 
   const scan = async () => {
     setBusy(true); setNote(null);
     try {
       const r = await api.scanFactory(slug);
-      setNote(`${r.found} achados nos últimos 7 dias: ${r.new.length} novos, ${r.back.length} voltaram, ${r.confirmed.length} correções confirmadas.`);
+      setNote(`${r.found} sintomas nos últimos 7 dias: ${r.new.length} novos, ${r.back.length} voltaram, ${r.confirmed.length} correções confirmadas.`);
       await load();
     } catch (e) { setErr(String(e)); } finally { setBusy(false); }
   };
   const sprints = [...new Set(scans.filter((s) => s.factory === slug && s.sprint_id).map((s) => s.sprint_id as string))].sort();
-  const titles = Object.fromEntries((findings ?? []).map((f) => [f.signature, f.title]));
-
   return (
     <>
       <p className="mt-2 text-xs text-slate-400">
-        Problemas da própria fábrica (não do produto). <b className="text-slate-300">Sintomas</b> são medidos em código a cada sprint: cortes, repetições, esperas, integração, custo.
-        {" "}<b className="text-slate-300">Causas</b> são o que o Wonka achou no código do Loompa e explicam um ou mais sintomas.
-        Não viram cards no backlog: numa sessão de desenvolvimento do Loompa, peça para corrigir o próximo defeito da fábrica.
-        Uma correção vale quando a frequência do sintoma cai; se voltar no mesmo nível, ele reabre.
+        O que a fábrica mede em si mesma ao fechar cada sprint: cortes, repetições, esperas, integração, custo. Um sintoma não diz a causa.
+        Visto em 3 varreduras seguidas, ele vai para o Wonka, que procura a causa no código; quando acha, o sintoma passa a aparecer dentro do defeito, na guia Defeitos.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <button className={status === "open" ? "btn-primary" : "btn-ghost"} onClick={() => setStatus("open")}>Abertos</button>
-        <button className={status === "wonka" ? "btn-primary" : "btn-ghost"} title="Só as causas que o Wonka achou no código" onClick={() => setStatus("wonka")}>Causas do Wonka</button>
-        <button className={status === "all" ? "btn-primary" : "btn-ghost"} onClick={() => setStatus("all")}>Todos</button>
+        <button className={which === "open" ? "btn-primary" : "btn-ghost"} title="Abertos e sem defeito que os explique" onClick={() => setWhich("open")}>Sem causa</button>
+        <button className={which === "all" ? "btn-primary" : "btn-ghost"} onClick={() => setWhich("all")}>Todos</button>
         <div className="mx-auto" />
         {sprints.length > 0 && (
           <span className="text-slate-500">relatórios:{" "}
@@ -84,11 +212,11 @@ function FindingsTab({ slug, onOpenSprint, onOpenStory }: {
       </div>
       {note && <p className="mt-2 text-xs text-emerald-300">{note}</p>}
       {err && <p className="mt-2 text-xs text-red-300">{err}</p>}
-      {status !== "wonka" && <DemotedGates slug={slug} />}
+      <DemotedGates slug={slug} />
       <ul className="mt-3 space-y-2">
-        {findings === null && <li className="text-xs text-slate-500">carregando…</li>}
-        {findings?.length === 0 && <li className="text-xs text-slate-500">{status === "wonka" ? "O Wonka ainda não achou nenhum defeito aberto no código." : `Nenhum achado ${status === "open" ? "aberto" : ""}. A próxima varredura roda quando um sprint fechar.`}</li>}
-        {findings?.map((f) => <FindingCard key={f.signature} f={f} slug={slug} causeTitle={f.cause ? titles[f.cause] : undefined} onChanged={load} onOpenSprint={onOpenSprint} onOpenStory={onOpenStory} />)}
+        {rows === null && <li className="text-xs text-slate-500">carregando…</li>}
+        {rows?.length === 0 && <li className="text-xs text-slate-500">Nenhum sintoma sem causa. A próxima varredura roda quando um sprint fechar.</li>}
+        {rows?.map((s) => <SymptomCard key={s.signature} s={s} slug={slug} onChanged={load} onOpenSprint={onOpenSprint} onOpenStory={onOpenStory} />)}
       </ul>
     </>
   );
@@ -171,7 +299,7 @@ function WonkaTab({ slug }: { slug: string }) {
     <div className="mt-3 space-y-3 text-xs">
       <p className="text-slate-400">
         O Wonka revisa a própria fábrica: lê as evidências e o código do Loompa, sem alterar nada, e diz se o problema é da fábrica ou da história.
-        Um defeito que ele acha vai para os Achados e para a Caixa de Entrada de todas as fábricas.
+        Um defeito que ele acha vai para a guia Defeitos e para a Caixa de Entrada de todas as fábricas.
       </p>
       {note && <p className="text-emerald-300">{note}</p>}
       {err && <p className="text-red-300">{err}</p>}
@@ -291,56 +419,49 @@ function WonkaTab({ slug }: { slug: string }) {
             </tbody>
           </table>
         )}
-        <p className="mt-1 text-slate-500">{w.causes_open} causa(s) aberta(s) nos Achados.</p>
+        <p className="mt-1 text-slate-500">{w.causes_open} defeito(s) aberto(s) na guia Defeitos.</p>
       </section>
     </div>
   );
 }
 
-function FindingCard({ f, slug, causeTitle, onChanged, onOpenSprint, onOpenStory }: {
-  f: FactoryFinding; slug: string; causeTitle?: string; onChanged: () => void; onOpenSprint: (id: string) => void; onOpenStory: (id: string) => void;
+function SymptomCard({ s, slug, onChanged, onOpenSprint, onOpenStory }: {
+  s: Symptom; slug: string; onChanged: () => void; onOpenSprint: (id: string) => void; onOpenStory: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [commit, setCommit] = useState("");
-  const [why, setWhy] = useState("");
-  const sev = SEVERITY[f.severity] ?? SEVERITY.low;
-  const resolved = f.status === "resolved";
-  const vanished = f.status === "vanished" || f.status === "dismissed";
-  const wonka = f.signal === "wonka";
-  const effect = f.effect?.includes(">") ? f.effect.split(">").map((v) => `${Math.round(Number(v) * 100)}%`) : null;
-  const here = f.factories.includes(slug);
+  const sev = SEVERITY[s.severity] ?? SEVERITY.low;
+  const stage = STAGE[s.stage ?? "observing"] ?? STAGE.observing;
+  const closed = s.status !== "open";
+  const here = s.factories.includes(slug);
   return (
-    <li className={`rounded-md border border-line/60 bg-raised p-2 text-xs ${resolved || vanished ? "opacity-70" : ""}`}>
+    <li className={`rounded-md border border-line/60 bg-raised p-2 text-xs ${closed || s.stage === "explained" ? "opacity-70" : ""}`}>
       <button className="w-full text-left" onClick={() => setOpen(!open)}>
         <div className="flex flex-wrap items-center gap-1 text-[10px]">
+          <span className={`chip ${stage.cls}`} title={stage.tip}>{stage.label}</span>
           <span className={`chip ${sev.cls}`}>{sev.label}</span>
-          {wonka && <span className="chip bg-amber-900/50 text-amber-200" title="Causa achada pelo Wonka no código do Loompa: uma hipótese a conferir">causa · Wonka</span>}
-          <span className="chip bg-slate-800 text-slate-400">{f.area}</span>
-          {f.cause && <span className="chip bg-sky-900/40 text-sky-200" title={`Explicado pela causa ${f.cause}`}>causa: {causeTitle ?? f.cause}</span>}
-          {f.judged && !f.cause && <span className="chip bg-slate-800 text-slate-300" title="O veredito do Wonka sobre este sintoma">Wonka: {f.judged === "normal" ? "funciona como previsto" : f.judged === "unclear" ? "sem conclusão" : f.judged}</span>}
-          {effect && resolved && <span className="chip bg-emerald-900/40 text-emerald-200" title="A frequência do sintoma antes e depois da correção">caiu de {effect[0]} para {effect[1]}</span>}
-          {f.status === "dismissed" && <span className="chip bg-slate-800 text-slate-300" title={f.effect}>não era defeito</span>}
-          {!!f.provisional && <span className="chip bg-indigo-900/50 text-indigo-200" title="Limiar ainda não calibrado: lê o rastro, que a Sprint 1 não tinha">provisório</span>}
-          {resolved && <span className="chip bg-emerald-900/50 text-emerald-200">resolvido {f.resolved_commit}</span>}
-          {f.status === "vanished" && <span className="chip bg-slate-800 text-slate-300" title="Ausente nas duas últimas varreduras desta fábrica, sem correção registrada; volta a abrir se o sinal reaparecer">sumiu sem correção</span>}
-          <span className="text-slate-500">visto em {f.seen_in}</span>
+          <span className="chip bg-slate-800 text-slate-400">{s.area}</span>
+          {!!s.provisional && <span className="chip bg-indigo-900/50 text-indigo-200" title="Limiar ainda não calibrado">provisório</span>}
+          <span className="text-slate-500">visto em {s.seen_in}</span>
+          {!!s.streak && <span className="text-slate-500">· {s.streak} varredura(s) seguida(s)</span>}
           <span className="ml-auto flex items-center gap-0.5" title="Varreduras, a mais recente à direita: ● visto · ○ ausente">
-            {f.trend.map((t, i) => <span key={i} className={t.seen ? "text-amber-300" : "text-slate-600"} title={`${t.sprint_id ?? "período"} · ${t.factory}`}>{t.seen ? "●" : "○"}</span>)}
+            {s.trend.map((t, i) => <span key={i} className={t.seen ? "text-amber-300" : "text-slate-600"} title={`${t.sprint_id ?? "período"} · ${t.factory}`}>{t.seen ? "●" : "○"}</span>)}
           </span>
         </div>
-        <div className="mt-1 font-medium text-slate-100">{f.title}</div>
-        <div className="text-slate-400">{f.detail}</div>
-        {Object.keys(f.impact).length > 0 && (
-          <div className="mt-0.5 text-slate-500">impacto: {Object.entries(f.impact).map(([k, v]) => `${k === "usd" ? `US$ ${v.toFixed(2)}` : `${v} ${IMPACT[k] ?? k}`}`).join(" · ")}</div>
+        <div className="mt-1 font-medium text-slate-100">{s.title}</div>
+        <div className="text-slate-400">{s.detail}</div>
+        {Object.keys(s.impact ?? {}).length > 0 && (
+          <div className="mt-0.5 text-slate-500">impacto: {Object.entries(s.impact).map(([k, v]) => `${k === "usd" ? `US$ ${v.toFixed(2)}` : `${v} ${IMPACT[k] ?? k}`}`).join(" · ")}</div>
         )}
       </button>
       {open && (
         <div className="mt-2 space-y-1 border-t border-white/10 pt-2">
-          {f.hypothesis && <p className="text-sky-200"><span className="text-slate-500">hipótese {wonka ? "do Wonka" : "do Ops"}{f.hypothesis_at ? ` (escrita em ${f.hypothesis_at.slice(0, 10)}${f.hypothesis_window && f.hypothesis_window !== f.hypothesis_at.slice(0, 10) ? `, ${f.hypothesis_window}` : ""})` : ""}:</span> {f.hypothesis}</p>}
-          {f.fix && <p className="text-sky-200"><span className="text-slate-500">correção sugerida (hipótese):</span> {f.fix}</p>}
+          <div className="text-slate-500">frequência por varredura (fração das histórias do sprint):</div>
+          <Rates s={s} />
+          {s.judged && <p className="text-sky-200"><span className="text-slate-500">o Wonka ({s.judged === "normal" ? "funciona como previsto" : "sem conclusão"}, {s.judged_at?.slice(0, 10)}):</span> {s.judged_why || "—"}</p>}
+          {!s.judged && !s.cause && s.hypothesis && <p className="text-slate-400"><span className="text-slate-500">palpite sem ler o código (Ops, {s.hypothesis_at?.slice(0, 10)}):</span> {s.hypothesis}</p>}
           <div className="text-slate-500">evidência:</div>
           <ul className="space-y-0.5 text-slate-400">
-            {f.evidence.slice(0, 8).map((ev, i) => {
+            {s.evidence.slice(0, 8).map((ev, i) => {
               const story = typeof ev.story === "string" ? ev.story : null;
               const rest = Object.entries(ev).filter(([k]) => k !== "story" && k !== "command");
               return (
@@ -352,25 +473,16 @@ function FindingCard({ f, slug, causeTitle, onChanged, onOpenSprint, onOpenStory
               );
             })}
           </ul>
-          {f.trend.some((t) => t.sprint_id && t.factory === slug) && (
+          {s.trend.some((t) => t.sprint_id && t.factory === slug) && (
             <div className="text-slate-500">sprints:{" "}
-              {f.trend.filter((t) => t.sprint_id && t.factory === slug).map((t, i) => (
+              {s.trend.filter((t) => t.sprint_id && t.factory === slug).map((t, i) => (
                 <button key={i} className={`ml-1 hover:underline ${t.seen ? "text-amber-300" : "text-slate-500"}`} onClick={() => onOpenSprint(t.sprint_id as string)}>{t.sprint_id}{t.seen ? "" : " (ausente)"}</button>
               ))}
             </div>
           )}
           <div className="flex items-center gap-2 pt-1">
-            {resolved || vanished ? (
-              <button className="btn-ghost text-[11px]" onClick={async () => { await api.reopenFinding(f.signature); onChanged(); }}>Reabrir</button>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <input value={commit} onChange={(e) => setCommit(e.target.value)} placeholder="commit do Loompa que corrigiu" className="w-48 rounded border border-line bg-ink px-2 py-0.5 text-[11px]" />
-                <button className="btn-ghost text-[11px]" disabled={!commit.trim()} onClick={async () => { await api.resolveFinding(f.signature, commit.trim()); onChanged(); }}>Marcar resolvido</button>
-                <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="por que não é defeito" className="w-48 rounded border border-line bg-ink px-2 py-0.5 text-[11px]" />
-                <button className="btn-ghost text-[11px]" disabled={!why.trim()} title="A hipótese não se confirmou no código: fica registrado, para medir quanto o Wonka acerta" onClick={async () => { await api.dismissFinding(f.signature, why.trim()); onChanged(); }}>Não era defeito</button>
-              </div>
-            )}
-            <code className="ml-auto text-[10px] text-slate-600">{f.signature}</code>
+            {closed && <button className="btn-ghost text-[11px]" onClick={async () => { await api.reopenFinding(s.signature); onChanged(); }}>Reabrir</button>}
+            <code className="ml-auto text-[10px] text-slate-600">{s.signature}</code>
           </div>
         </div>
       )}

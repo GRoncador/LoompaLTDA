@@ -1190,6 +1190,24 @@ def create_app(
             raise HTTPException(404, "achado não encontrado")
         return {"signature": signature, "status": "open"}
 
+    @app.get("/api/factory-health/defects")
+    def factory_health_defects(which: str = "todo") -> dict[str, Any]:
+        """Wonka's causes (ADR-0075): from stops, the founder's requests and recurring symptoms."""
+        from loompa.factory_review import defects
+
+        return {"defects": defects(which if which in ("todo", "done", "all") else "todo")}
+
+    @app.get("/api/factory-health/symptoms")
+    def factory_health_symptoms(which: str = "open") -> dict[str, Any]:
+        """The scans' symptoms by stage; one a cause explains is shown under that cause."""
+        from loompa.factory_health import hub_book
+        from loompa.factory_review import symptoms
+
+        return {
+            "symptoms": symptoms("all" if which == "all" else "open"),
+            "scans": hub_book().scans()[:20],
+        }
+
     @app.post("/api/factory-health/{signature}/dismiss")
     def factory_health_dismiss(signature: str, body: dict[str, Any]) -> dict[str, Any]:
         """Not a defect after all (ADR-0075 §7): kept, so Wonka's precision can be measured."""

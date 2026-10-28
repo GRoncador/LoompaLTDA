@@ -365,7 +365,14 @@ async def wonka_reads(
                 area=f["area"],
                 severity=f["severity"],
                 stories=[sid],
-                evidence=[{"story": sid, "command": f"loompa trace {sid}"}],
+                evidence=[
+                    {
+                        "origin": "asked" if asked else "stop",
+                        "story": sid,
+                        "sprint": sprint,
+                        "command": f"loompa trace {sid}",
+                    }
+                ],
                 provisional=True,
             ),
             sprint_id=sprint,
@@ -434,7 +441,7 @@ def reading_text(reading: dict[str, Any]) -> str:
         out += f"\n• O que aconteceu: {reading['what_happened']}"
     out += f"\n• Parecer: {verdict}." + (f" {reading['opinion']}" if reading.get("opinion") else "")
     if reading.get("signature"):
-        out += "\n• O defeito ficou registrado nos achados da fábrica para ser corrigido."
+        out += "\n• O defeito ficou registrado na lista de defeitos da fábrica (logo Loompa LTDA) para ser corrigido."
     out += f"\n• Recomendação: {RECOMMEND_PT.get(reading['recommend'], '')}." + (
         f" {reading['why']}" if reading.get("why") else ""
     )

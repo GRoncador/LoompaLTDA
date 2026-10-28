@@ -595,6 +595,27 @@ export interface FactoryFinding {
 /** An automatic check whose alarms were mostly wrong, across enough stories: it only notes now. */
 export interface DemotedGate { gate: string; rule: string; fired: number; kept: number; stories: number }
 
+/** ADR-0075: a symptom measured by the scans, with its rate per scan and factory. */
+export interface Symptom {
+  signature: string; signal: string; area: string; severity: "high" | "medium" | "low"; title: string; detail: string;
+  status: string; effect?: string; factories: string[]; impact: Record<string, number>; evidence: Record<string, unknown>[];
+  stories: string[]; resolved_commit?: string; resolved_at?: string; judged?: string; judged_why?: string; judged_at?: string;
+  hypothesis?: string; hypothesis_at?: string; provisional?: number; seen_in: string; cause?: string;
+  trend: { factory: string; sprint_id: string | null; at: string; seen: boolean }[];
+  rates: Record<string, [string, number | null][]>;
+  stage?: "observing" | "recurrent" | "analyzed" | "explained" | "resolved" | "vanished" | "dismissed";
+  streak?: number;
+}
+/** ADR-0075: a defect Wonka found in Loompa's code, where it came from and what it explains. */
+export interface Defect {
+  signature: string; area: string; severity: "high" | "medium" | "low"; title: string; detail: string; status: string;
+  effect?: string; hypothesis: string; fix: string; resolved_commit: string; resolved_at: string; first_seen: string; last_seen: string;
+  factories: string[];
+  state: "open" | "failed" | "measuring" | "confirmed" | "fixed" | "dismissed";
+  origins: { origin: string; factory: string; story: string | null; sprint: string | null; symptom: string | null; at: string }[];
+  symptoms: Symptom[];
+}
+
 /** Wonka, one for every factory of the hub (ADR-0075). */
 export interface WonkaModel { provider: string; model: string }
 export interface WonkaOverview {

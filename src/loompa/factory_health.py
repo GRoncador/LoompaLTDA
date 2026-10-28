@@ -1220,6 +1220,7 @@ MIGRATIONS = {
     ("findings", "judged_rate"): "REAL",
     ("findings", "judged_at"): "TEXT NOT NULL DEFAULT ''",
     ("findings", "effect"): "TEXT NOT NULL DEFAULT ''",
+    ("findings", "judged_why"): "TEXT NOT NULL DEFAULT ''",
 }
 VANISH_AFTER = 2  # scans of the same factory in a row without the finding (plan 8.6.9)
 FIX_KEPT = 0.8  # seen after its fix at this share of its rate before or more: the fix did not work
@@ -1541,13 +1542,14 @@ class HealthBook:
                 (cause, symptom),
             )
 
-    def judge(self, symptom: str, verdict: str, rate: float) -> None:
-        """Wonka's verdict on a symptom and its rate then: one judged "normal" is investigated
-        again only when its rate grew by half."""
+    def judge(self, symptom: str, verdict: str, rate: float, why: str = "") -> None:
+        """Wonka's verdict on a symptom, why, and its rate then: one judged "normal" is
+        investigated again only when its rate grew by half."""
         with self._lock, self._conn() as conn:
             conn.execute(
-                "UPDATE findings SET judged = ?, judged_rate = ?, judged_at = ? WHERE signature = ?",
-                (verdict, rate, now_iso(), symptom),
+                "UPDATE findings SET judged = ?, judged_rate = ?, judged_at = ?, judged_why = ? "
+                "WHERE signature = ?",
+                (verdict, rate, now_iso(), why[:600], symptom),
             )
 
     def streak(self, signature: str, factory: str, *, after: str = "") -> tuple[int, float]:
@@ -1703,11 +1705,43 @@ class HealthBook:
     def reopen(self, signature: str) -> bool:
         with self._lock, self._conn() as conn:
             cur = conn.execute(
-                "UPDATE findings SET status = 'open', resolved_commit = '', resolved_at = '' "
-                "WHERE signature = ?",
+                "UPDATE findings SET status = 'open', resolved_commit = '', resolved_at = '', "
+                "effect = '' WHERE signature = ?",
                 (signature,),
             )
             return cur.rowcount > 0
+
+    def sightings(self, signature: str) -> list[dict[str, Any]]:
+        """Every time a finding was seen, oldest first: for a cause, each reading that named it
+        (a stop, the founder's request, a sprint's investigation), with its evidence."""
+        with self._lock, self._conn() as conn:
+            rows = conn.execute(
+                "SELECT factory, sprint_id, seen_at, scan_id, finding_json FROM sightings "
+                "WHERE signature = ? ORDER BY id",
+                (signature,),
+            ).fetchall()
+        out = []
+        for r in rows:
+            data = json.loads(r["finding_json"] or "{}")
+            out.append(
+                {
+                    "factory": r["factory"],
+                    "sprint_id": r["sprint_id"],
+                    "at": r["seen_at"],
+                    "scan_id": r["scan_id"],
+                    "evidence": data.get("evidence") or [],
+                    "stories": data.get("stories") or [],
+                }
+            )
+        return out
+
+    def scans_after(self, factory: str, at: str) -> int:
+        """How many scans of this factory ran after `at` (a fix): what a confirmation needs."""
+        with self._lock, self._conn() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM scans WHERE factory = ? AND at > ?", (factory, at)
+            ).fetchone()
+        return int(row["n"])
 
     def findings(
         self, *, status: str | None = "open", factory: str | None = None
