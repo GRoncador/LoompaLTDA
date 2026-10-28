@@ -83,7 +83,10 @@ def recall(root: Path, command: str) -> str | None:
         return None
     if data.get("command") != command or data.get("tree") != tree_key(root):
         return None
-    return str(data.get("summary") or "") or None
+    summary = str(data.get("summary") or "")
+    if "skipped (not verified" in summary:
+        return None  # a run that skipped tests is no proof of them (SP-032), kept before or not
+    return summary or None
 
 
 def forget(root: Path) -> None:
