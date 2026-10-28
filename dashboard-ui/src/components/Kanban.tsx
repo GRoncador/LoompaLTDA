@@ -480,9 +480,10 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
           );
         })()}
         {/* the stage/phase tag in the bottom-left corner, the Loompa in the bottom-right one */}
-        {(AT_WORK.has(s.stage) || agent || stalled || ((s.busy_ms ?? 0) > 0 && (s.stage === "DONE" || s.stage === "AWAITING_FOUNDER"))) && (
+        {(AT_WORK.has(s.stage) || agent || stalled || ((s.busy_ms ?? 0) > 0 && (s.stage === "DONE" || s.stage === "AWAITING_FOUNDER")) || s.stage === "CANCELLED" || s.stage === "DONE") && (
           <div className="mt-1.5 flex items-end gap-1 text-[10px]">
             {/* the clock is the present: it goes with the card's work, and stops showing with it */}
+            {s.stage === "CANCELLED" && <EndTag s={s} onHl={onHl} />}
             <Stage stage={s.stage} phase={s.phase} busy={busyNow(s.busy_ms, activity, now ?? Date.now(), running)} running={running} parked={parked} ready={!!s.waiting?.ready} />
             <span className="flex-1" />
             {stalled ? (
@@ -618,8 +619,36 @@ const STAGE_TAG: Record<string, { text: string; cls: string; title: string }> = 
   DEV: { text: "dev", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Execução do entregável" },
   TEST: { text: "QA", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Testes e revisões de qualidade" },
   REVIEW: { text: "revisão", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão final e entrega" },
-  DONE: { text: "entregue", cls: "bg-slate-800 text-slate-400", title: "Entregue" },
+  DONE: { text: "entregue", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Entregue" },
 };
+
+// how a card that ended without a delivery reads at the foot of its card: red when it simply
+// stopped, amber when its work went on in other cards (they light up under the pointer)
+const ENDED_WORD: Record<string, string> = {
+  restarted: "substituída por", merged: "juntada a", split: "dividida em", resolved: "resolvida por",
+};
+const ENDED_WHY: Record<string, string> = {
+  restarted: "Recomeçou do zero em outro card; este guarda o histórico e o custo do que já rodou.",
+  merged: "O conteúdo foi juntado a outro card.",
+  split: "Foi dividida em cards menores.",
+  resolved: "O que ela pedia já estava atendido.",
+};
+
+function EndTag({ s, onHl }: { s: StoryCard; onHl?: (h: { ids?: string[] }) => void }) {
+  const o = s.outcome;
+  const ids = o?.ids ?? [];
+  const word = o ? ENDED_WORD[o.kind] : undefined;
+  if (!word) {
+    return <span className="chip bg-red-900/60 px-1.5 py-0 text-[9px] text-red-200 cursor-help" title={o?.reason || "Cancelada: não foi entregue"}>{o?.kind === "retired" ? "retirada" : "cancelada"}</span>;
+  }
+  return (
+    <span className="chip bg-amber-900/60 px-1.5 py-0 text-[9px] text-amber-200 cursor-help"
+      title={`${ENDED_WHY[o!.kind]}${o!.reason ? ` ${o!.reason}` : ""}`}
+      onMouseEnter={() => ids.length && onHl?.({ ids })} onMouseLeave={() => onHl?.({})}>
+      {word}{ids.length ? ` ${ids.join(", ")}` : ""}
+    </span>
+  );
+}
 
 function Stage({ stage, phase, busy, running = false, parked = false, ready = false }: { stage: string; phase?: string | null; busy?: number; running?: boolean; parked?: boolean; ready?: boolean }) {
   const tag = (phase && PHASE_TAG[phase]) || STAGE_TAG[stage];

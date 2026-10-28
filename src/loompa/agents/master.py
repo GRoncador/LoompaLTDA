@@ -629,10 +629,11 @@ class MasterAgent(LoompaAgent):
         """The cards the meeting retired, cancelled by the Product Owner. A card that left the
         backlog meanwhile (it started, or someone else cancelled it) is skipped, not an error.
         Each one keeps why it left (ADR-0038): retired, merged into a card, or split in parts."""
-        from loompa.backlog import OUTCOME_KEY
+        from loompa.backlog import OUTCOME_KEY, announce_outcomes
 
         po = ProductOwnerAgent(self.ctx)
         groomed = {g.ref: g for g in getattr(draft, "grooming", []) if g.accepted}
+        ended: list[tuple[str, str, dict]] = []
         for sid, reason in draft.retire.items():
             row = self.ctx.store.get_story(sid)
             if row is None or row["stage"] != Stage.BACKLOG:
@@ -652,6 +653,25 @@ class MasterAgent(LoompaAgent):
             self.ctx.store.update_story(sid, state=state.model_dump(mode="json"))
             result.retired.append(sid)
             self.ctx.emit("backlog.retired", story_id=sid, agent=po.name, reason=reason)
+            ended.append((sid, state.title, state.extra[OUTCOME_KEY]))
+        announce_outcomes(self.ctx, ended)
+
+    def _stamp_split_parts(self, draft: Any) -> None:
+        """A split card says which cards its parts became, once they have ids: the board's tag
+        points at them. Runs after the parts are filed."""
+        from loompa.backlog import OUTCOME_KEY
+
+        for g in getattr(draft, "grooming", []):
+            if not (g.accepted and g.action == "split"):
+                continue
+            parts = [i.story_id for i in draft.items if i.key in g.keys and i.story_id]
+            row = self.ctx.store.get_story(g.ref)
+            if not parts or row is None:
+                continue
+            state = StoryState.from_row(row)
+            if (state.extra.get(OUTCOME_KEY) or {}).get("kind") == "split":
+                state.extra[OUTCOME_KEY]["parts"] = parts
+                self.ctx.store.update_story(g.ref, state=state.model_dump(mode="json"))
 
     def _restore_cards(self, draft: Any, result: CommitResult) -> None:
         """Cards a meeting cancelled by mistake come back to the backlog as they were (SP-027,
@@ -750,6 +770,7 @@ class MasterAgent(LoompaAgent):
                 else:  # a repeated title matched work that already started
                     result.skipped.append(item.story_id)
         po.save_dependencies(draft.items)
+        self._stamp_split_parts(draft)
         if sprinting:
             if not picks:  # `start_sprint([])` would mean "everything in the backlog"
                 raise ConversationError(
@@ -915,6 +936,7 @@ class MasterAgent(LoompaAgent):
                 (result.created if added.created else result.existing).append(added.story_id)
             board.add(item.story_id, running.id)
             result.joined.append(item.story_id)
+        self._stamp_split_parts(draft)
         po.save_dependencies(
             joining
             + [

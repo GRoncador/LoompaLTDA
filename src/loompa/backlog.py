@@ -84,6 +84,60 @@ class Admission:
 RESTART_OF_KEY = "restart_of"  # state.extra of a copy: the story it starts over
 OUTCOME_KEY = "outcome"  # state.extra of a story that ended other than delivered: how and why
 
+# what the founder reads of an ending: the verb that fits the card, and the cards it points at
+_OUTCOME_NOTE = {
+    "restarted": "recomeçou do zero como {ids}",
+    "merged": "foi juntada a {ids}",
+    "split": "foi dividida em {ids}",
+    "resolved": "já estava resolvida{by}",
+    "retired": "saiu do backlog",
+}
+
+
+def outcome_ids(outcome: dict | None) -> list[str]:
+    """The cards an ending points at: the copy a restart went on in, the card a merge went into,
+    the parts of a split, what already resolved it."""
+    o = outcome or {}
+    ids = [str(o.get("as") or ""), str(o.get("into") or "")]
+    ids += [str(i) for i in o.get("parts") or []] + [str(i) for i in o.get("by") or []]
+    return list(dict.fromkeys(i for i in ids if i))
+
+
+def announce_outcomes(ctx: Any, ended: list[tuple[str, str, dict]]) -> None:
+    """The standard inbox note for a story that ended without a delivery: which one, how, and
+    where its work went on, so a card never vanishes from the board with no word (the founder,
+    28/10: SF-036 left the sprint as SF-036B and nothing said so). One note for the ones that
+    ended together. `ended` is (story id, title, outcome)."""
+    from loompa.comms.executive import FounderMessage, MessageKind
+
+    lines = []
+    for sid, title, outcome in ended:
+        kind = str(outcome.get("kind") or "retired")
+        ids = outcome_ids(outcome)
+        by = f" por {', '.join(ids)}" if ids else ""
+        what = _OUTCOME_NOTE.get(kind, "saiu do backlog").format(
+            ids=", ".join(ids) or "cards menores", by=by
+        )
+        line = f"• {sid} — {title}: {what}."
+        if outcome.get("reason"):
+            line += f"\n  Motivo: {clip(str(outcome['reason']), 160)}"
+        lines.append(line)
+    if not lines:
+        return
+    many = len(lines) > 1
+    ctx.inbox(
+        FounderMessage(
+            factory=ctx.slug,
+            kind=MessageKind.INFO,
+            sender="Product Owner Loompa",
+            title="Histórias encerradas sem entrega" if many else "Uma história foi encerrada",
+            context="\n".join(lines),
+            impact="Nada para decidir: o card segue na coluna Concluído, com a etiqueta do que "
+            "aconteceu e do card que continua o trabalho.",
+            allow_free_text=False,
+        )
+    )
+
 
 def deps_of_row(row: dict) -> list[str]:
     from loompa.dependencies import deps_of
@@ -520,6 +574,7 @@ class Backlog:
         self.ctx.emit(
             "story.restarted", story_id=story_id, agent=self.agent, as_id=new_id, reason=reason
         )
+        announce_outcomes(self.ctx, [(story_id, old.title, old.extra[OUTCOME_KEY])])
         return new_id
 
     def admit(self, story_id: str) -> bool:

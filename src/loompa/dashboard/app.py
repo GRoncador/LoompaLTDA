@@ -2161,7 +2161,19 @@ def _story_card(s: dict[str, Any]) -> dict[str, Any]:
         "branch": s.get("branch", ""),
         "pr_url": st.get("pr_url"),
         "updated_at": s.get("updated_at", ""),
+        "outcome": _outcome_of(st),
     }
+
+
+def _outcome_of(st: dict[str, Any]) -> dict[str, Any] | None:
+    """How a story ended without a delivery and which cards carry its work on: the board's
+    status tag at the bottom of a finished card."""
+    from loompa.backlog import OUTCOME_KEY, outcome_ids
+
+    o = (st.get("extra") or {}).get(OUTCOME_KEY)
+    if not isinstance(o, dict) or not o.get("kind"):
+        return None
+    return {"kind": str(o["kind"]), "ids": outcome_ids(o), "reason": str(o.get("reason") or "")[:240]}
 
 
 def _product_findings(ctx: EngineContext) -> list[dict[str, Any]]:

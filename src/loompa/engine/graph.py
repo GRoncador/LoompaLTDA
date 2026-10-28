@@ -58,7 +58,7 @@ from loompa.agents.worker import (
     later_tests,
     unfinished,
 )
-from loompa.backlog import OUTCOME_KEY, TRIAGE_KEY
+from loompa.backlog import OUTCOME_KEY, TRIAGE_KEY, announce_outcomes
 from loompa.comms import (
     FounderAnswer,
     FounderMessage,
@@ -2907,6 +2907,7 @@ def close_resolved(
         "by": list(by or []),
         "at": now_iso(),
     }
+    announce_outcomes(ctx, [(state.story_id, state.title, state.extra[OUTCOME_KEY])])
     state.stage = Stage.CANCELLED
     state.phase = ""
     state.blocked_reason = None

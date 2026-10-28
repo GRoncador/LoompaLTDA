@@ -300,6 +300,23 @@ async def test_a_restart_nothing_ran_on_is_undone_by_a_meeting(factory: Factory)
     await ctx.aclose()
 
 
+async def test_a_restart_leaves_a_standard_note_and_the_card_points_at_its_copy(factory: Factory):  # noqa: F811
+    """SF-036 (SP-033, 28/10) left the sprint as SF-036B and nothing said so: the inbox gets a
+    note, and the board's card names the copy (hover lights it up)."""
+    from loompa.dashboard.app import _story_card
+
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    sid = _card_with_work(ctx, "Camada de retorno")
+    copy = po.restart_as_copy(sid, "o trabalho anterior ficou sobre uma base antiga")
+    notes = [m for m in ctx.store.list_messages(ctx.slug) if m.kind.value == "info"]
+    assert any(sid in m.context and copy in m.context for m in notes)
+    card = _story_card(ctx.store.get_story(sid))
+    assert card["stage"] == "CANCELLED"
+    assert card["outcome"]["kind"] == "restarted" and card["outcome"]["ids"] == [copy]
+    await ctx.aclose()
+
+
 async def test_a_card_cancelled_with_no_work_comes_back(factory: Factory):  # noqa: F811
     """SF-034 (SP-028, 23/10) was cancelled by a "leave this part out" answer; a meeting brings
     it back. A card with work of its own cancelled outright stays cancelled."""
