@@ -12,6 +12,7 @@ findings with a prefix (SEC-/PERF-/TEST-/ARCH-) and a severity. Verdicts:
 
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 from pathlib import Path
@@ -610,7 +611,10 @@ class InspectorAgent(LoompaAgent):
             return DesignCheck()
         # a round that changed only tests cannot change what the page shows: the last comparison
         # stands (SP-025, S-080: three identical comparisons, a vision call each)
-        key = product_diff_key(diff)
+        # ...unless the comparison itself changed: SP-032 reused a FAIL after its prompt was fixed
+        from loompa.agents.ux import COMPARE_SYSTEM
+
+        key = product_diff_key(diff) + ":" + hashlib.sha1(COMPARE_SYSTEM.encode()).hexdigest()[:8]
         last = state.extra.get(DESIGN_CHECK_KEY) or {}
         if smoke_cmd and last.get("key") == key and all(Path(p).is_file() for p in last["shots"]):
             result = DesignCheck(
