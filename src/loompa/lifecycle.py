@@ -467,13 +467,21 @@ class Lifecycle:
 
     # --------------------------------------------- the phase's box (§5, bounded phases)
     def phase_spent(self, key: str = "") -> float:
-        """US$ the factory spent since the phase started (until it ended)."""
+        """US$ the phase's epics cost: the stories of its epics, dropped epics and cancelled
+        stories included (that money went). Meetings, brainstorms and cards outside any epic
+        are not the phase's (founder, 28/10)."""
         row = self._phase(key) if key else self.current()
-        if row is None or not row.get("started_at"):
+        if row is None:
             return 0.0
-        end = row.get("ended_at") if row["status"] != "current" else None
-        usage = self.store.usage_between(self.slug, row["started_at"], end or now_iso())
-        return round(sum(float(u["cost_usd"] or 0) for u in usage), 4)
+        ids = {e["id"] for e in self.phase_epics(row["key"])}
+        return round(
+            sum(
+                float(s.get("cost_usd") or 0)
+                for s in self.store.list_stories(self.slug)
+                if s.get("epic_id") in ids
+            ),
+            4,
+        )
 
     def allocated(self, key: str, *, skip: str = "") -> float:
         """The budgets its epics already hold (dropped ones released)."""

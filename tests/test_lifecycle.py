@@ -502,3 +502,15 @@ def test_the_panel_edits_the_phase_box_metric_and_gate(factory: Factory, hub):
         assert c.post(f"{base}/pivot", json={"note": ""}).status_code == 400
         view = c.post(f"{base}/end", json={"note": "fim"}).json()
         assert next(p for p in view["phases"] if p["status"] == "current")["key"] == "sunset"
+
+
+def test_the_phase_spends_only_what_its_epics_stories_cost(factory: Factory):
+    ctx, lc = _commercial(factory)
+    a, b = _epics(lc, "A", "B")
+    po = ProductOwnerAgent(ctx)
+    in_a = po.add_item("Do A", link={"fit": "epic", "epic_id": a, "epic_why": "move a métrica"})
+    loose = po.add_item("Avulso", link={"fit": "outside"})
+    ctx.store.update_story(in_a.story_id, cost_usd=1.25)
+    ctx.store.update_story(loose.story_id, cost_usd=9.0)  # outside any epic: not the phase's
+    lc.set_epic_status(b, "dropped")
+    assert lc.phase_spent() == 1.25

@@ -40,10 +40,11 @@ the epics' own; and a personal product has **no** phase layer at all, not one ca
    metric per phase (Sean Ellis' 40% for Validation, AARRR for Growth, a North Star for
    Maturity).
 5. **Box for the early phases only.** Discovery, MVP and Validation may have a `deadline` and a
-   `budget_usd`; other phases refuse them. The phase's spend is every model call since it
-   started. Epics are carved from it: an epic's budget must fit the phase's unallocated budget,
-   an epic's deadline must not pass the phase's, and the phase's budget cannot drop below what
-   its epics hold. At `product.phase_budget_alert` (80%), and once the deadline passes, the
+   `budget_usd`; other phases refuse them. The phase's spend is what its epics' stories cost
+   (dropped epics and cancelled stories included); meetings, brainstorms and cards outside any
+   epic are not the phase's (founder, 28/10). Epics are carved from it: an epic's budget must
+   fit the phase's unallocated budget, an epic's deadline must not pass the phase's, and the
+   phase's budget cannot drop below what its epics hold. At `product.phase_budget_alert` (80%), and once the deadline passes, the
    founder chooses: extend (+50% or +2 weeks), go on and cut scope, or pivot. Nothing stops by
    itself.
 6. **End of life.** `sunset` is the sixth commercial phase, reached only by the founder.

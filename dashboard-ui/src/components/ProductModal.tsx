@@ -156,7 +156,7 @@ function PhaseForm({ slug, phase, busy, run }: { slug: string; phase: ProductPha
             <input className={field} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} />
           </label>
           <p className="text-[11px] text-slate-500 md:col-span-2">
-            Gasto desde o início da fase: US$ {phase.spent_usd.toFixed(2)}{phase.budget_usd > 0 ? ` de ${phase.budget_usd.toFixed(2)} (${pct}%)` : ""} · com os tetos dos épicos: US$ {phase.allocated_usd.toFixed(2)}{phase.budget_usd > 0 ? ` · livre para épicos: US$ ${Math.max(0, phase.budget_usd - phase.allocated_usd).toFixed(2)}` : ""}. Os tetos e prazos dos épicos ficam dentro dos da fase.
+            Gasto dos épicos da fase: US$ {phase.spent_usd.toFixed(2)}{phase.budget_usd > 0 ? ` de ${phase.budget_usd.toFixed(2)} (${pct}%)` : ""} · com os tetos dos épicos: US$ {phase.allocated_usd.toFixed(2)}{phase.budget_usd > 0 ? ` · livre para épicos: US$ ${Math.max(0, phase.budget_usd - phase.allocated_usd).toFixed(2)}` : ""}. Os tetos e prazos dos épicos ficam dentro dos da fase.
           </p>
         </div>
       ) : phase.key !== "sunset" && (

@@ -70,7 +70,6 @@ def product_view(ctx: Any) -> dict[str, Any]:
     phases = []
     for p in lc.phases():
         prog = lc.progress(p["key"])
-        lived = p["status"] != "planned" or bool(p.get("started_at"))
         phases.append(
             {
                 **p,
@@ -78,7 +77,7 @@ def product_view(ctx: Any) -> dict[str, Any]:
                 "percent": prog.percent if prog else 0,
                 "cards": prog.total if prog else 0,
                 "bounded": p["key"] in BOUNDED_PHASES,
-                "spent_usd": lc.phase_spent(p["key"]) if lived else 0.0,
+                "spent_usd": lc.phase_spent(p["key"]),
                 "allocated_usd": lc.allocated(p["key"]),
                 "readings": lc.readings(p["key"]),
                 "metric_hint": PHASE_METRIC_HINT.get(p["key"], ""),
