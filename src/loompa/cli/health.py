@@ -17,7 +17,14 @@ from rich.table import Table
 
 from loompa.cli.main import app, resolve_factory
 from loompa.cli.ops import build_context
-from loompa.factory_health import export_markdown, hub_book, scan, written_note
+from loompa.factory_health import (
+    effect_text,
+    export_markdown,
+    fix_queue,
+    hub_book,
+    scan,
+    written_note,
+)
 from loompa.sprints import SprintBoard
 
 console = Console(emoji=False)  # a signature like "trace.guard_ignored:guard" is not an emoji code
@@ -61,7 +68,12 @@ def health_main(
             "open": "",
             "resolved": " [green](resolvido)[/green]",
             "vanished": " [dim](sumiu sem correção)[/dim]",
+            "dismissed": " [dim](não era defeito)[/dim]",
         }.get(r["status"], "")
+        if r["status"] == "resolved" and effect_text(r):
+            state = f" [green](resolvido; caiu {effect_text(r)})[/green]"
+        if r.get("cause"):
+            state += f" [cyan]→ causa {r['cause']}[/cyan]"
         table.add_row(
             r["signature"],
             SEVERITY.get(r["severity"], r["severity"]),
@@ -145,3 +157,83 @@ def health_resolve(
         console.print(f"[red]Nenhum achado começa com {signature}.[/red]")
         raise typer.Exit(1)
     console.print(f"[green]✔[/green] {row['signature']} resolvido em {commit}")
+
+
+@health_app.command("next")
+def health_next(
+    as_json: bool = typer.Option(False, "--json", help="Em JSON, para uma sessão automatizada."),
+) -> None:
+    """O próximo defeito da fábrica a corrigir, com tudo o que uma sessão precisa (ADR-0075)."""
+    queue = fix_queue(hub_book())
+    if not queue:
+        console.print(
+            "Nenhum defeito aberto na fila. Rode [bold]loompa factory-health scan[/bold]."
+        )
+        return
+    row = queue[0]
+    if as_json:
+        keep = (
+            "signature",
+            "signal",
+            "area",
+            "severity",
+            "title",
+            "detail",
+            "hypothesis",
+            "fix",
+            "evidence",
+            "impact",
+            "stories",
+            "factories",
+            "streak",
+            "usd",
+            "effect",
+        )
+        out = {k: row.get(k) for k in keep}
+        out["symptoms"] = [
+            {k: s.get(k) for k in ("signature", "title", "detail", "evidence", "impact")}
+            for s in row["symptoms"]
+        ]
+        out["left_in_queue"] = len(queue) - 1
+        console.print_json(json.dumps(out, ensure_ascii=False, default=str))
+        return
+    kind = "causa (Wonka)" if row["signal"] == "wonka" else "sintoma"
+    console.print(f"[bold]{row['title']}[/bold]  ({row['signature']}, {kind})")
+    console.print(
+        f"gravidade {SEVERITY.get(row['severity'], row['severity'])} · área {row['area']} · "
+        f"{row['streak']} varredura(s) seguida(s) · fábricas {', '.join(row['factories'])}"
+    )
+    console.print(row["detail"])
+    if row.get("hypothesis"):
+        console.print(f"[cyan]hipótese{written_note(row)}:[/cyan] {row['hypothesis']}")
+    if row.get("fix"):
+        console.print(f"[cyan]correção sugerida (hipótese):[/cyan] {row['fix']}")
+    if row.get("effect"):
+        console.print(f"[yellow]uma correção anterior não baixou a taxa ({row['effect']})[/yellow]")
+    for sym in row["symptoms"]:
+        console.print(f"  sintoma {sym['signature']}: {sym['title']}")
+        for ev in (sym.get("evidence") or [])[:4]:
+            if ev.get("command"):
+                console.print(f"    → {ev['command']}")
+    for ev in (row.get("evidence") or [])[:6]:
+        rest = {k: v for k, v in ev.items() if k != "command"}
+        cmd = ev.get("command")
+        console.print(f"  • {json.dumps(rest, ensure_ascii=False)}" + (f"  → {cmd}" if cmd else ""))
+    console.print(
+        f"\nDepois de corrigir: loompa factory-health resolve {row['signature']} --commit <sha>\n"
+        f'Se não for defeito: loompa factory-health dismiss {row["signature"]} --why "..."\n'
+        f"[dim]{len(queue) - 1} outro(s) na fila.[/dim]"
+    )
+
+
+@health_app.command("dismiss")
+def health_dismiss(
+    signature: str,
+    why: str = typer.Option(..., "--why", help="Por que não é um defeito (lido no código)."),
+) -> None:
+    """Marca um achado que não era defeito: mede a precisão do Wonka (ADR-0075)."""
+    row = hub_book().get(signature)
+    if row is None or not hub_book().dismiss(row["signature"], why):
+        console.print(f"[red]Nenhum achado começa com {signature}.[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]✔[/green] {row['signature']} marcado como não sendo defeito")

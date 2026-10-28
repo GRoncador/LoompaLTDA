@@ -1435,9 +1435,12 @@ class HealthBook:
         now = now_iso()
         sig = finding.signature
         with self._lock, self._conn() as conn:
-            if same_as and conn.execute(
-                "SELECT 1 FROM findings WHERE signature = ? AND signal = 'wonka'", (same_as,)
-            ).fetchone():
+            if (
+                same_as
+                and conn.execute(
+                    "SELECT 1 FROM findings WHERE signature = ? AND signal = 'wonka'", (same_as,)
+                ).fetchone()
+            ):
                 sig = same_as
             row = conn.execute("SELECT status FROM findings WHERE signature = ?", (sig,)).fetchone()
             if row is None:
@@ -1568,6 +1571,26 @@ class HealthBook:
                 break
             n += 1
         return n, (hits.get(scans[0]["id"], 0.0) if scans else 0.0)
+
+    def rates(self, signature: str, factory: str, n: int = 6) -> list[tuple[str, float | None]]:
+        """The symptom's rate in this factory's last `n` scans, oldest first (None: not seen)."""
+        with self._lock, self._conn() as conn:
+            scans = conn.execute(
+                "SELECT id, sprint_id, window_end FROM scans WHERE factory = ? ORDER BY id DESC "
+                "LIMIT ?",
+                (factory, n),
+            ).fetchall()
+            hits = {
+                r["scan_id"]: (1.0 if r["rate"] is None else float(r["rate"]))
+                for r in conn.execute(
+                    "SELECT scan_id, rate FROM sightings WHERE signature = ? AND factory = ?",
+                    (signature, factory),
+                )
+            }
+        return [
+            (sc["sprint_id"] or str(sc["window_end"])[:10], hits.get(sc["id"]))
+            for sc in reversed(scans)
+        ]
 
     def causes(self, statuses: tuple[str, ...] = ("open",)) -> list[dict[str, Any]]:
         """Wonka's causes, for him to name `same_as` instead of filing one twice."""
@@ -1737,6 +1760,52 @@ class HealthBook:
                     (factory,) if factory else (),
                 )
             ]
+
+
+def fix_queue(book: HealthBook) -> list[dict[str, Any]]:
+    """What a development session fixes first (ADR-0075 §7): Wonka's open causes before bare
+    symptoms (a cause points at the code), then severity, how many scans in a row showed it, and
+    what it cost. Each cause carries its symptoms."""
+    rank = {s: i for i, s in enumerate(SEVERITIES)}
+    rows = book.findings(status="open")
+    by_cause: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        if r.get("cause"):
+            by_cause[r["cause"]].append(r)
+
+    def streak(r: dict[str, Any]) -> int:
+        return max((book.streak(r["signature"], f)[0] for f in r["factories"]), default=0)
+
+    out = []
+    for r in rows:
+        if r["signal"] == "wonka":
+            symptoms = by_cause.get(r["signature"], [])
+            usd = sum(float((s.get("impact") or {}).get("usd") or 0) for s in symptoms)
+            out.append(
+                {
+                    **r,
+                    "symptoms": symptoms,
+                    "streak": max(map(streak, symptoms), default=0),
+                    "usd": usd,
+                    "level": 0,
+                }
+            )
+        elif not r.get("cause"):
+            usd = float((r.get("impact") or {}).get("usd") or 0)
+            out.append({**r, "symptoms": [], "streak": streak(r), "usd": usd, "level": 1})
+    return sorted(
+        out, key=lambda r: (r["level"], rank.get(r["severity"], 9), -r["streak"], -r["usd"])
+    )
+
+
+def effect_text(row: dict[str, Any]) -> str:
+    """ "caiu de 100% para 25% das histórias": what the rate did after a fix (ADR-0075 §2)."""
+    effect = str(row.get("effect") or "")
+    before, sep, after = effect.partition(">")
+    try:
+        return f"de {float(before):.0%} para {float(after):.0%} das histórias" if sep else ""
+    except ValueError:
+        return ""
 
 
 def _seen_in(row: dict[str, Any]) -> str:
