@@ -119,7 +119,9 @@ const IMAGE_SLOTS = [
 type ImageSlot = (typeof IMAGE_SLOTS)[number]["key"];
 const MAX_MODELS_PER_SLOT = 4;
 
-function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, setVision }: {
+function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, setVision, defaultRoute, makerOf }: {
+  defaultRoute: "auto" | "openrouter";
+  makerOf: (model: string) => Maker | undefined;
   slug: string;
   slots: Record<ImageSlot, string[]>;
   setSlots: (s: Record<ImageSlot, string[]>) => void;
@@ -188,7 +190,7 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
           </SlotBox>
         );
       })}
-      <VisionSlot slug={slug} vision={vision} setVision={setVision} />
+      <VisionSlot slug={slug} vision={vision} setVision={setVision} defaultRoute={defaultRoute} makerOf={makerOf} />
       <label className="flex items-center gap-2 text-[10px] text-slate-400">
         Teto por imagem na vaga final (US$)
         <input type="number" min={0} step={0.01} className="w-20 rounded border border-line bg-ink px-1 py-0 text-[11px] text-slate-200" value={ceiling} onChange={(e) => setCeiling(Number(e.target.value))} />
@@ -292,6 +294,44 @@ function SlotBox({ label, sublabel, badge, count, onSuggest, onAdd, empty, child
 
 /** One model in a slot: number, the OpenRouter mark, the name (opens the suggestions), the moves;
  *  its numbers below, as badges, like the text clusters' rows. */
+type Maker = { label: string; key: { configured: boolean } };
+
+/** The effort and route of one slot, the same in every cluster (founder, 28/10: the reading slot
+ *  gets what the text clusters have). The route shows only where the maker's key is set. */
+export function SlotControls({ c, defaultRoute, maker, onChange }: {
+  c: Candidate; defaultRoute: "auto" | "openrouter"; maker?: Maker; onChange: (patch: Partial<Candidate>) => void;
+}) {
+  const route = c.route || "";
+  const effective = route || defaultRoute;
+  return (
+    <>
+      <span>esforço</span>
+      <select className="rounded border border-line bg-ink px-1 py-0 text-[10px] text-slate-200"
+        value={c.effort_mode === "fixed" ? `fixed:${c.reasoning_effort ?? ""}` : "auto"}
+        title="Automático: cada tarefa escolhe o esforço. Fixo: toda chamada vai no esforço da vaga."
+        onChange={(e) => { const v = e.target.value; onChange(v === "auto" ? { effort_mode: "auto", reasoning_effort: "" } : { effort_mode: "fixed", reasoning_effort: v.slice(6) }); }}>
+        <option value="auto">automático (por tarefa)</option>
+        {["", "none", "minimal", "low", "medium", "high", "max"].map((e) => (
+          <option key={e} value={`fixed:${e}`}>fixo: {e === "" ? "padrão do provedor" : e === "none" ? "sem raciocínio" : e}</option>
+        ))}
+      </select>
+      {c.provider === "openrouter" && maker && (maker.key.configured || effective === "direct") && (
+        <>
+          <span>rota</span>
+          <select className="rounded border border-line bg-ink px-1 py-0 text-[10px] text-slate-200" value={route} title="Por onde esta vaga chama o modelo"
+            onChange={(e) => onChange({ route: e.target.value as Candidate["route"] })}>
+            <option value="">Padrão da fábrica ({defaultRoute === "auto" ? "automático" : "só OpenRouter"})</option>
+            <option value="auto">Automático ({maker.label} primeiro)</option>
+            <option value="openrouter">Só OpenRouter</option>
+            <option value="direct">Só {maker.label}</option>
+          </select>
+          {!maker.key.configured && effective === "direct" && <span className="text-amber-300">sem a chave da {maker.label}: esta vaga será pulada</span>}
+        </>
+      )}
+    </>
+  );
+}
+
 function SlotRow({ index, name, title, first, last, onOpen, onUp, onDown, onRemove, children }: {
   index: number; name: string; title: string; first: boolean; last: boolean;
   onOpen: () => void; onUp: () => void; onDown: () => void; onRemove: () => void; children?: ReactNode;
@@ -360,7 +400,10 @@ function SlotPopup({ title, note, warn, onClose, onAddId, placeholder, children 
 /** The Image cluster's reading slot: the models that look at pictures (the UX checking its own
  * screens and comparing the built page with the approved one, the Designer picking a draft).
  * Text models billed per token, so the suggestion has its own table. */
-function VisionSlot({ slug, vision, setVision }: { slug: string; vision: Candidate[]; setVision: (v: Candidate[]) => void }) {
+function VisionSlot({ slug, vision, setVision, defaultRoute, makerOf }: {
+  slug: string; vision: Candidate[]; setVision: (v: Candidate[]) => void;
+  defaultRoute: "auto" | "openrouter"; makerOf: (model: string) => Maker | undefined;
+}) {
   const [sug, setSug] = useState<VisionSuggestion | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => { api.visionSuggest(slug).then(setSug).catch(() => {}); }, [slug]);
@@ -386,6 +429,8 @@ function VisionSlot({ slug, vision, setVision }: { slug: string; vision: Candida
               first={i === 0} last={i === vision.length - 1} onOpen={() => setOpen(true)}
               onUp={() => move(i, -1)} onDown={() => move(i, 1)} onRemove={() => write(vision.filter((_, j) => j !== i))}>
               {info?.bench && <MetricBadge strong tip="Acertos na bancada de visão da fábrica">acertou {info.bench.correct}/{info.bench.cases}</MetricBadge>}
+              <SlotControls c={c} defaultRoute={defaultRoute} maker={makerOf(c.model)}
+                onChange={(patch) => write(vision.map((x, j) => (j === i ? { ...x, ...patch } : x)))} />
             </SlotRow>
           );
         })}
@@ -1775,7 +1820,7 @@ function ModelsPanel({
             </div>
           </div>
         ))}
-        <ImageClusterCard slug={slug} slots={imageSlots} setSlots={setImageSlots} ceiling={imageCeiling} setCeiling={setImageCeiling} vision={visionSlots} setVision={setVisionSlots} />
+        <ImageClusterCard slug={slug} slots={imageSlots} setSlots={setImageSlots} ceiling={imageCeiling} setCeiling={setImageCeiling} vision={visionSlots} setVision={setVisionSlots} defaultRoute={defaultRoute} makerOf={makerOf} />
       </div>
 
       {/* ------------------------------------------------------------ roles */}
