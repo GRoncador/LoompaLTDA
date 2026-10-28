@@ -5,6 +5,7 @@ import type { Message } from "../types";
 import { api } from "../api";
 import { DesignScreens } from "./DesignScreens";
 import { Icon } from "./Icon";
+import { ChatText } from "./Markdown";
 import { loompaName } from "../names";
 import { kindOfCard } from "./Kanban";
 
@@ -341,7 +342,7 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
         <>
           {/* a discreet line between the header and the open note */}
           <div className="mt-2 border-t border-line/50" />
-          <p className="mt-2 whitespace-pre-line text-sm text-slate-300">{m.context}</p>
+          <ChatText text={m.context} className="mt-2" />
           {m.sprint_id && (
             <p className="mt-1 text-xs text-slate-400">
               Sprint:{" "}
@@ -361,7 +362,7 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
                 const typed = !q.options.some((o) => o.key === answerOf(q));
                 return (
                   <div key={q.id} className="text-xs">
-                    <div className="text-sm text-slate-100">{q.text}</div>
+                    <div className="text-sm text-slate-200">{q.text}</div>
                     {q.why && <div className="text-slate-400">{q.why}</div>}
                     {closed ? (
                       <div className="mt-1 text-lime-300">{answeredWith(q, m)}</div>

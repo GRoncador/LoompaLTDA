@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { ChatReply, LiveCall, Consultant, Conversation, ConversationKind, DraftItem, EpicIdea, Kickoff, MeetingMode, Opinion, ProductEpic, SprintContext } from "../types";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
+import { ChatText } from "./Markdown";
 import { loompaName, ROLE_NAME } from "../names";
 
 const COPY: Record<ConversationKind, { title: React.ReactNode; hint: string; placeholder: string; agent: string }> = {
@@ -941,9 +942,9 @@ function Bubble({ who, name, text, changes }: { who: "founder" | "agent"; name: 
   const mine = who === "founder";
   return (
     <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-      <div className={`max-w-[85%] rounded-lg px-3 py-2 ${mine ? "bg-brand/20 text-amber-50" : "bg-raised text-slate-100"}`}>
+      <div className={`max-w-[85%] rounded-lg px-3 py-2 ${mine ? "bg-brand/20 text-amber-100/90" : "bg-raised text-slate-300"}`}>
         {!mine && <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{name}</div>}
-        <div className="whitespace-pre-wrap">{text}</div>
+        {mine ? <div className="whitespace-pre-wrap">{text}</div> : <ChatText text={text} />}
         {changes.length > 0 && <ul className="mt-1 space-y-0.5 border-t border-white/10 pt-1 text-[11px] text-emerald-300">{changes.map((c, i) => <li key={i}>• {c}</li>)}</ul>}
       </div>
     </div>

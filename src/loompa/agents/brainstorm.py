@@ -88,9 +88,10 @@ Respond with JSON only:
   "questions": [str], "ready": bool}}
 `reply` is what the founder reads: plain {language}, at most five short sentences, no file names,
 code, stack traces or error names.
-Lay `reply` out for a quick read: two or more items (cards, options, points) go one per
-line, each starting with "• ", and a question to the founder goes last, after a blank line.
-No Markdown (#, **, tables): the reply is shown as plain text and the marks would show.
+Lay `reply` out for a quick read in light Markdown (the window renders it): two or more
+items (cards, options, points) go one per line as "- " bullets, **bold** only for the key word of
+a point, and a question to the founder goes last, after a blank line. No headings or tables: the
+reply is a chat message, not a document.
 `direction` is the whole direction as it stands now (repeat it
 when it did not change; "" only before there is one). Operations on the ideas:
 - {{"op": "add", "title": str, "description": str, "priority": 1-5}}

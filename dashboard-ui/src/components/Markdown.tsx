@@ -10,9 +10,16 @@ export default function Markdown({ text, onLinkClick }: { text: string; onLinkCl
   return <div className="max-w-3xl space-y-2 text-sm leading-relaxed text-slate-300">{blocks(text, onLinkClick)}</div>;
 }
 
+/** A chat reply or an inbox note (founder, 28/10): the same marks, plus the "• " lists the
+ * factory writes, line breaks kept inside a paragraph, and a short "Rótulo:" opening a line in
+ * bold. Light grey on purpose: plain white on the dark panel tired the eyes. */
+export function ChatText({ text, className = "" }: { text: string; className?: string }) {
+  return <div className={`space-y-1.5 text-sm leading-relaxed text-slate-300 ${className}`}>{blocks(text, undefined, true)}</div>;
+}
+
 const H = ["text-xl font-semibold text-slate-100", "text-lg font-semibold text-slate-100", "text-base font-semibold text-slate-200", "text-sm font-semibold text-slate-200"];
 
-function blocks(text: string, onLinkClick?: (href: string) => void): ReactNode[] {
+function blocks(text: string, onLinkClick?: (href: string) => void, chat = false): ReactNode[] {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const out: ReactNode[] = [];
   let i = 0;
@@ -73,7 +80,7 @@ function blocks(text: string, onLinkClick?: (href: string) => void): ReactNode[]
     }
 
     // lists, including the checklists of tasks.md
-    const bullet = /^\s*([-*+]|\d+[.)])\s+/;
+    const bullet = /^\s*([-*+•]|\d+[.)])\s+/;
     if (bullet.test(line)) {
       const ordered = /^\s*\d+[.)]\s/.test(line);
       const items: ReactNode[] = [];
@@ -100,9 +107,18 @@ function blocks(text: string, onLinkClick?: (href: string) => void): ReactNode[]
 
     const body: string[] = [];
     while (i < lines.length && lines[i].trim() && !bullet.test(lines[i]) && !lines[i].startsWith("#") && !lines[i].startsWith("```") && !lines[i].startsWith(">")) body.push(lines[i++]);
-    out.push(<p key={key()}>{inline(body.join(" "), onLinkClick)}</p>);
+    out.push(chat
+      ? <p key={key()}>{body.map((l, n) => <span key={n}>{n > 0 && <br />}{labeled(l)}</span>)}</p>
+      : <p key={key()}>{inline(body.join(" "), onLinkClick)}</p>);
   }
   return out;
+}
+
+/** "História: …" or "Sprint: …" at the start of a line: the label in bold, the rest as is. */
+function labeled(line: string): ReactNode[] {
+  const m = /^([A-ZÀ-Ú][^:*`\[]{0,24}):\s+(.+)$/.exec(line);
+  if (!m) return inline(line);
+  return [<b key="l" className="font-semibold text-slate-200">{m[1]}:</b>, " ", ...inline(m[2])];
 }
 
 /** Inline marks, innermost last so a `code` span is never re-parsed: code, bold, italic, link. */

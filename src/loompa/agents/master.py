@@ -104,7 +104,7 @@ DOCS_CONTRACT = """
 Respond with JSON only:
 {{"reply": str, "ops": [{{"op": "add", "title": str, "description": str}}], "questions": []}}
 
-No Markdown formatting (#, **, tables) in `reply`: the reply is shown as plain text.
+`reply` may use light Markdown (the window renders it): "- " bullets, **bold** for a key word, no headings or tables.
 `ops`:
 - {{"op": "add", "title": str, "description": str}} (propose a documentation card/edit in the draft)
 - {{"op": "drop", "ref": "D1"}} (remove a proposed card from the draft)
