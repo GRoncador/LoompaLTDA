@@ -98,6 +98,10 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
   // the sprint starts (or joins) only after the Product Owner's proposal, and only with cards it saw
   const unseen = proposal ? joining.filter((i) => !proposal.keys.includes(i.key)).map((i) => i.key) : joining.map((i) => i.key);
   const reviewed = !!proposal && unseen.length === 0;
+  // One amber per window (founder, 28/10): the natural next step. While the founder writes it is
+  // sending; otherwise the step the meeting is at. Everything else is ghost or not shown.
+  const typing = !!text.trim();
+  const tone = (next: boolean) => (next && !typing ? "btn-primary" : "btn-ghost");
   const canStart = reviewed && inSprint.length > 0 && !running;
   const canPlan = reviewed && inSprint.length > 0;
   const canApply = joining.length === 0 || reviewed;
@@ -295,6 +299,12 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
     : inSprint.length === 0 ? "Marque ao menos um card para o sprint"
     : unseen.length ? `${unseen.join(", ")} entrou depois da proposta: peça uma nova`
     : undefined;
+  // the running sprint changes: cards in or out, a restart, or the cancel
+  const changed = joining.length > 0 || !!conv?.draft.cancel_sprint
+    || items.some((i) => (isCurrent && !!i.story_id && members.includes(i.story_id) && !i.in_sprint) || i.restart);
+  // something the meeting would write to the backlog besides a sprint
+  const unsaved = items.some((i) => !i.story_id) || Object.keys(conv?.draft.retire ?? {}).length > 0
+    || (conv?.draft.grooming ?? []).some((g) => g.accepted === true);
   const applyHint = canApply ? undefined
     : !proposal ? "O Product Owner avalia o que entra no sprint: peça a avaliação dele"
     : `${unseen.join(", ")} entrou depois da avaliação: peça uma nova`;
@@ -362,7 +372,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                   ) : <p className="text-slate-400">{pm.idea || "Conte a ideia nova na conversa."}</p>}
                   {pm.recommend && <p className="text-slate-400">Recomendação dele: {pm.recommend === "send" ? "mandar ao Product Owner" : "descartar"}.</p>}
                   <div className="flex gap-2">
-                    <button className="btn-primary flex-1" disabled={busy || (!pm.ideas.length && !pm.idea)} title="O Product Owner lê cada card (repetido, vago, grande demais) e grava o que aprovar no backlog" onClick={() => pmDecide(true)}>Mandar ao Product Owner</button>
+                    <button className={`${tone(true)} flex-1`} disabled={busy || (!pm.ideas.length && !pm.idea)} title="O Product Owner lê cada card (repetido, vago, grande demais) e grava o que aprovar no backlog" onClick={() => pmDecide(true)}>Mandar ao Product Owner</button>
                     <button className="btn-ghost flex-1" disabled={busy} title="Nada entra no backlog; o Product Owner retoma a reunião" onClick={() => pmDecide(false)}>Descartar a ideia</button>
                   </div>
                 </div>
@@ -373,11 +383,16 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                   <button className="btn-ghost ml-2 px-1.5 py-0 text-[11px]" disabled={busy} onClick={callPm}>Chamar o Gerente de Produto</button>
                 </div>
               )}
-              {/* always at hand: the Product Owner's proposal reads the conversation so far */}
-              {isMeeting && conv?.mode === "next" && !pmOpen && (
-                <button className="btn-primary mb-2 w-full text-left" disabled={busy || remote} title="O Product Owner propõe o que entra no próximo sprint, a partir do backlog, do rascunho e do que já foi dito nesta conversa" onClick={propose}>
-                  <Icon name="clipboard" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{reviewingPlanned && planned && !proposal ? `Revisar o ${planned.id} com o Product Owner` : proposal ? "Pedir nova sugestão ao Product Owner (considera a conversa)" : "Pedir a sugestão do Product Owner para o próximo sprint"}
-                </button>
+              {/* a question for a consultant is the text being written: offered only then */}
+              {current === "brainstorm" && open && typing && consultants.length > 0 && !conv?.draft.split && (
+                <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px]">
+                  <span className="text-slate-500">Perguntar a:</span>
+                  {consultants.map((c) => (
+                    <button key={c.role} className="btn-ghost px-2 py-0.5 text-[11px]" disabled={busy}
+                      title={`${ROLE_LABEL[c.role] ?? c.role}: ${c.label}. A pergunta é o texto da caixa abaixo; o parecer volta preliminar.`}
+                      onClick={() => consult(c)}>{ROLE_LABEL[c.role] ?? c.role}</button>
+                  ))}
+                </div>
               )}
               <textarea
                 value={text} rows={3} disabled={(busy && !!pending) || choosing}
@@ -388,8 +403,13 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
               />
               <div className="mt-1 flex items-center gap-2">
                 <button className={recording ? "btn bg-red-600 text-white" : "btn-ghost"} onClick={toggleRecord} disabled={busy}>{recording ? <><Icon name="stop" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Parar ditado</> : <><Icon name="mic" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Ditar</>}</button>
+                {isMeeting && conv?.mode && !pmOpen && !pmOffer && (
+                  <button className="btn-ghost text-xs" disabled={busy} title="Uma ideia nova não entra pela reunião de sprint: o Gerente de Produto discute e, se você quiser, manda ao Product Owner" onClick={callPm}>
+                    <Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Ideia nova
+                  </button>
+                )}
                 <div className="mx-auto" />
-                <button className="btn-primary" disabled={busy || !text.trim() || choosing} onClick={send}>Enviar</button>
+                <button className={typing ? "btn-primary" : "btn-ghost"} disabled={busy || !typing || choosing} onClick={send}>Enviar</button>
               </div>
             </div>
           ) : (
@@ -459,7 +479,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                         {g.held ? <span className="text-slate-500"> · o Diretor preferiu perguntar: {g.held}</span> : null}
                       </span>
                       <span className="flex flex-shrink-0 gap-1">
-                        <button className="btn-primary px-1.5 py-0 text-[11px]" disabled={!open || busy} onClick={() => edit([{ op: "groom", ref: g.ref, accept: true }])}>aceitar</button>
+                        <button className="btn-ghost border-emerald-800 px-1.5 py-0 text-[11px] text-emerald-300" disabled={!open || busy} onClick={() => edit([{ op: "groom", ref: g.ref, accept: true }])}>aceitar</button>
                         <button className="btn-ghost px-1.5 py-0 text-[11px]" disabled={!open || busy} title="O card fica como está" onClick={() => edit([{ op: "groom", ref: g.ref, accept: false }])}>manter</button>
                       </span>
                     </div>
@@ -479,50 +499,46 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                 </li>
               )}
             </ul>
-            {open && conv && isCurrent && (
+            {open && conv && isCurrent && !pmOpen && (
               <div className="space-y-1 border-t border-line p-2">
-                <button className="btn-ghost w-full" disabled={busy || joining.length === 0 || !!conv.draft.cancel_sprint} title="O Product Owner avalia os cards que entrariam no sprint em andamento" onClick={propose}>
-                  <Icon name="clipboard" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Pedir a avaliação do Product Owner{joining.length ? ` (${joining.length} entrando)` : ""}
-                </button>
+                {joining.length > 0 && !conv.draft.cancel_sprint && (
+                  <button className={`${tone(!reviewed)} w-full`} disabled={busy} title="O Product Owner avalia os cards que entrariam no sprint em andamento" onClick={propose}>
+                    <Icon name="clipboard" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{proposal ? "Pedir nova avaliação" : "Pedir a avaliação do Product Owner"} ({joining.length} entrando)
+                  </button>
+                )}
                 <div className="flex gap-2">
                   <button className={conv.draft.cancel_sprint ? "btn-ghost flex-1" : "btn flex-1 border border-red-800 text-red-200 hover:bg-red-950"} disabled={busy}
                     onClick={() => { if (conv.draft.cancel_sprint) edit([{ op: "keep_sprint" }]); else if (window.confirm(`Cancelar o ${conv.draft.sprint_id} ao aplicar? As histórias não concluídas voltam ao backlog.`)) edit([{ op: "cancel_sprint", reason: "decisão do Founder na reunião" }]); }}>
                     {conv.draft.cancel_sprint ? "Manter o sprint" : "Cancelar o sprint"}
                   </button>
-                  <button className="btn-primary flex-1" disabled={busy || !canApply} title={applyHint} onClick={async () => { if (await commit(false)) onClose(); }}>Aplicar no sprint</button>
+                  {changed && canApply && <button className={`${tone(true)} flex-1`} disabled={busy} onClick={async () => { if (await commit(false)) onClose(); }}>Aplicar no sprint</button>}
                 </div>
-                {applyHint && <p className="text-center text-[11px] text-slate-500">{applyHint}</p>}
+                {changed && applyHint && <p className="text-center text-[11px] text-slate-500">{applyHint}</p>}
               </div>
             )}
-            {open && conv && isMeeting && conv.mode && !pmOpen && !pmOffer && (
-              <div className="border-t border-line px-2 pt-2">
-                <button className="btn-ghost w-full text-[11px]" disabled={busy} title="Uma ideia nova não entra pela reunião de sprint: o Gerente de Produto discute e, se você quiser, manda ao Product Owner" onClick={callPm}>
-                  <Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Tenho uma ideia nova: chamar o Gerente de Produto
-                </button>
-              </div>
-            )}
-            {open && conv && !isCurrent && (
+            {open && conv && !isCurrent && !pmOpen && (
               <div className="space-y-1 border-t border-line p-2">
-                {isMeeting && (
-                  <button className="btn-ghost w-full" disabled={busy || pmOpen} title="O Product Owner propõe o que entra no sprint, em que ordem e como os cards se relacionam" onClick={propose}>
-                    <Icon name="clipboard" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{reviewingPlanned && planned ? `Revisar o ${planned.id} com o Product Owner` : proposal ? "Pedir nova proposta ao Product Owner" : "Pedir a proposta do Product Owner"}
-                  </button>
+                {isMeeting ? (
+                  <>
+                    {/* 1. the proposal; 2. start it (or save the new cards only). One step amber. */}
+                    <button className={`${tone(!reviewed)} w-full`} disabled={busy || remote} title="O Product Owner propõe o que entra no sprint, em que ordem e como os cards se relacionam, a partir do backlog e do que foi dito nesta conversa" onClick={propose}>
+                      <Icon name="clipboard" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{reviewingPlanned && planned && !proposal ? `Revisar o ${planned.id} com o Product Owner` : proposal ? (unseen.length ? "Pedir nova proposta (há cards novos)" : "Refazer a proposta") : "Pedir a proposta do Product Owner"}
+                    </button>
+                    {(unsaved || (proposal && inSprint.length > 0)) && (
+                      <div className="flex gap-2">
+                        {unsaved && <button className="btn-ghost flex-1" disabled={busy} title="Grava os cards novos e as mudanças do backlog, sem começar sprint" onClick={() => commit(false)}>Só salvar no backlog</button>}
+                        {proposal && inSprint.length > 0 && (running ? (
+                          <button className={`${tone(canPlan)} flex-1`} disabled={busy || !canPlan} title={canPlan ? `Fica montado e espera o ${running.id} terminar` : startHint} onClick={async () => { if (await commit(false, false, true)) onClose(); }}>Salvar como próximo sprint</button>
+                        ) : (
+                          <button className={`${tone(canStart)} flex-1`} disabled={busy || !canStart} title={startHint} onClick={async () => { if (await commit(true)) onClose(); }}>{reviewingPlanned && planned ? <>Iniciar {planned.id} <Icon name="play" className="inline h-3 w-3 align-[-1px]" /></> : <>Começar sprint <Icon name="play" className="inline h-3 w-3 align-[-1px]" /></>}</button>
+                        ))}
+                      </div>
+                    )}
+                    {proposal && !(running ? canPlan : canStart) && startHint && <p className="text-center text-[11px] text-slate-500">{startHint}</p>}
+                  </>
+                ) : (
+                  <button className={`${tone(true)} w-full`} disabled={busy || items.length === 0} onClick={() => commit(false)}>Enviar ao backlog (o Product Owner admite)</button>
                 )}
-                <div className="flex gap-2">
-                  {isMeeting ? (
-                    <>
-                      <button className="btn-ghost flex-1" disabled={busy || items.length === 0} onClick={() => commit(false)}>Salvar no backlog</button>
-                      {running ? (
-                        <button className="btn-primary flex-1" disabled={busy || !canPlan} title={canPlan ? `Fica montado e espera o ${running.id} terminar` : startHint} onClick={async () => { if (await commit(false, false, true)) onClose(); }}>Salvar como próximo sprint</button>
-                      ) : (
-                        <button className="btn-primary flex-1" disabled={busy || !canStart} title={startHint} onClick={async () => { if (await commit(true)) onClose(); }}>{reviewingPlanned && planned ? <>Iniciar {planned.id} <Icon name="play" className="inline h-3 w-3 align-[-1px]" /></> : <>Começar Sprint <Icon name="play" className="inline h-3 w-3 align-[-1px]" /></>}</button>
-                      )}
-                    </>
-                  ) : (
-                    <button className="btn-primary flex-1" disabled={busy || items.length === 0} onClick={() => commit(false)}>Enviar ao backlog (o Product Owner admite)</button>
-                  )}
-                </div>
-                {isMeeting && !(running ? canPlan : canStart) && startHint && items.length > 0 && <p className="text-center text-[11px] text-slate-500">{startHint}</p>}
               </div>
             )}
             {done && conv?.result.created && !isCurrent && <p className="border-t border-line p-3 text-xs text-emerald-300"><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{conv.result.created.length === 1 ? "1 nova história" : `${conv.result.created.length} novas histórias`}{conv.result.sprint_id ? ` · ${conv.result.sprint_id}` : ""}.</p>}
@@ -646,28 +662,18 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
           <p className="flex items-center text-emerald-300"><Icon name="check" className="mr-1 h-3.5 w-3.5" />{[...(conv.result.created ?? []), ...(conv.result.amended ?? [])].join(", ")} no backlog.</p>
         ) : null}
       </div>
-      {open && (
+      {open && (!!split || ideas.length > 0 || !!draft?.direction) && (
         <div className="space-y-1 border-t border-line p-2">
-          {!split && consultants.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1 text-[11px]">
-              <span className="text-slate-500">Pedir parecer:</span>
-              {consultants.map((c) => (
-                <button key={c.role} className="btn-ghost px-2 py-0.5 text-[11px]" disabled={busy || !question}
-                  title={question ? `${ROLE_LABEL[c.role] ?? c.role}: ${c.label}. A pergunta é o texto da caixa ao lado.` : "Escreva a pergunta na caixa de mensagem"}
-                  onClick={() => onConsult(c)}>{ROLE_LABEL[c.role] ?? c.role}</button>
-              ))}
-            </div>
-          )}
           {split ? (
             <div className="flex gap-2">
               <button className="btn-ghost flex-1" disabled={busy} onClick={onReopen}>↩ Voltar à conversa</button>
-              <button className="btn-primary flex-1" disabled={busy || split.length === 0} title="2º OK: o Product Owner grava os cards no backlog" onClick={onCommit}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Gravar no backlog</button>
+              <button className={`${question ? "btn-ghost" : "btn-primary"} flex-1`} disabled={busy || split.length === 0} title="2º OK: o Product Owner grava os cards no backlog" onClick={onCommit}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Gravar no backlog</button>
             </div>
           ) : (
-            <button className={`w-full ${draft?.ready ? "btn-primary" : "btn-ghost"}`} disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}
+            (ideas.length > 0 || !!draft?.direction) && <button className={`w-full ${draft?.ready && !question ? "btn-primary" : "btn-ghost"}`} disabled={busy || !conv}
               title={ideas.length === 0 && epicIdeas.length > 0 ? "1º OK: os épicos do rumo são criados e os cards listados entram neles" : "1º OK: o rumo fica aprovado e o Product Owner propõe os cards"} onClick={() => (looksLikeEpic ? setAsking(true) : onApprove())}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{ideas.length === 0 && epicIdeas.length > 0 ? `Criar ${epicIdeas.length === 1 ? "o épico" : `os ${epicIdeas.length} épicos`}` : "Aprovar o rumo"}</button>
           )}
-          {onDiscover && (
+          {onDiscover && !split && (ideas.length > 0 || !!draft?.direction) && (
             <button className="btn-ghost w-full text-xs" disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}
               title="Produto comercial: concorrentes com fontes, Lean Canvas e hipóteses, para você revisar na Caixa de Entrada" onClick={onDiscover}><Icon name="search" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Descoberta</button>
           )}
