@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import LoompaFigure from "./LoompaFigure";
 import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryResult, SprintSummary, StoryActivity, StoryCard } from "../types";
 import { Icon, type IconName } from "./Icon";
+import { MarkerBadge } from "./MarkerBadge";
 import { loompaName } from "../names";
 import { PASS_NAME, busyNow, currentRound, hm, loopsTip, nowState } from "../live";
 
@@ -316,15 +317,6 @@ const COMPLEXITY: Record<string, { text: string; cls: string; title: string }> =
   COMPLEX: { text: "complexa", cls: "bg-fuchsia-900/50 text-fuchsia-300", title: "História complexa: mais tarefas, mais revisão e mais custo" },
 };
 
-const MARKER_STYLE: Record<string, string> = {
-  schema: "bg-purple-950/80 text-purple-300 border border-purple-800/60",
-  security: "bg-red-950/80 text-red-300 border border-red-800/60",
-  infra: "bg-cyan-950/80 text-cyan-300 border border-cyan-800/60",
-  debt: "bg-amber-950/80 text-amber-300 border border-amber-800/60",
-  personal: "bg-teal-950/80 text-teal-300 border border-teal-800/60",
-  study: "bg-violet-950/80 text-violet-300 border border-violet-800/60",
-  analytics: "bg-sky-950/80 text-sky-300 border border-sky-800/60",
-};
 
 /** The cost's hover: what was spent, what stories like this usually cost, where it would pause. */
 function costTip(s: StoryCard, over: boolean, limit: number): string {
@@ -416,11 +408,9 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
         <span className={`inline-flex items-center justify-center ${kind.color}`} title={kind.label}><Icon name={kind.icon} className="h-3.5 w-3.5" /></span>
         <button className="hover:text-slate-300 font-mono font-medium" onClick={() => onOpen(s.id)}>{s.id}</button>
         <span className={`chip px-1.5 py-0 text-[9px] ${size.cls}`} title={size.title}>{size.text}</span>
-        {s.markers && s.markers.map((m) => (
-          <span key={m} className={`chip px-1 py-0 text-[9px] ${MARKER_STYLE[m] ?? "bg-slate-800 text-slate-300"}`} title={`Marcador: ${m}`}>
-            {m}
-          </span>
-        ))}
+        {s.markers && s.markers.length > 0 && (
+          <span className="inline-flex items-center gap-0.5">{s.markers.map((m) => <MarkerBadge key={m} marker={m} />)}</span>
+        )}
         {s.sprint_id && (
           // one sprint runs at a time: the tag says which, with no highlighting (Founder, 27/10)
           <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-500/80" title={`Sprint ${s.sprint_id}`}>{s.sprint_id}</span>

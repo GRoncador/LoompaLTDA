@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { MARKERS, MarkerBadge, markerHint } from "./MarkerBadge";
 import { Drawer, Row } from "./AgentDrawer";
 import LoompaFigure, { ROLE_NAME } from "./LoompaFigure";
 import Markdown from "./Markdown";
@@ -73,8 +74,8 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
               <Row k="Marcadores de risco" v={
                 <span className="flex flex-wrap gap-1">
                   {st.markers.map((m: string) => (
-                    <span key={m} className="chip bg-slate-800 text-slate-200">
-                      {MARKER_LABEL[m] ?? m}
+                    <span key={m} className="chip inline-flex items-center gap-1 bg-slate-800 text-slate-200" title={markerHint(m)}>
+                      <MarkerBadge marker={m} size={14} />{MARKERS[m]?.label ?? m}
                     </span>
                   ))}
                 </span>
@@ -171,15 +172,6 @@ const KIND_LABEL: Record<string, string> = {
   security: "segurança",
   docs: "documentação",
   upkeep: "manutenção",
-};
-const MARKER_LABEL: Record<string, string> = {
-  schema: "schema",
-  security: "segurança",
-  infra: "infraestrutura",
-  debt: "débito técnico",
-  personal: "dado pessoal",
-  study: "estudo prévio",
-  analytics: "analytics",
 };
 const COMPLEXITY_LABEL: Record<string, string> = { SIMPLE: "simples", STANDARD: "padrão", COMPLEX: "complexa" };
 /** Opens this delivery on localhost, from its own folder, before the founder decides. */
