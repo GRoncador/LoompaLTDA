@@ -210,6 +210,8 @@ def test_the_panel_orders_edits_and_configures_the_portfolio(factory: Factory, h
         assert view["settings"]["epic_wip"] == 3
         assert all(e["status"] == "running" for e in view["epics"])
         assert cl.put(f"{base}/settings", json={"epic_wip": 0}).status_code == 400
+        overview = cl.get(f"/api/factories/{factory.slug}/overview").json()
+        assert [e["id"] for e in overview["epics_running"]] == [c, b, a]  # the board's header
         view = cl.post(f"{base}/objectives", json={"title": "Uso semanal"}).json()
         assert view["objectives"][0]["id"] == "O-001"
         assert cl.post(f"{base}/portfolio").status_code == 200

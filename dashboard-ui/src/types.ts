@@ -347,6 +347,7 @@ export interface Overview {
   next_sprint: { id: string; goal: string; story_ids: string[] } | null; // assembled, waiting (ADR-0018)
   phase?: { key: string; name: string; percent: number; cards: number } | null; // plan 16.7
   epics?: Record<string, string>;
+  epics_running?: { id: string; name: string }[];
   conversations: ConversationSummary[];
   last_event_id: number;
 }

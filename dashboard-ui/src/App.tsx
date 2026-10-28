@@ -177,7 +177,7 @@ export default function App() {
             columns={overview?.columns ?? []} agents={overview?.factory.engine ? overview.agents : []} sprint={overview?.sprint ?? null} nextSprint={overview?.next_sprint ?? null} conversations={overview?.conversations ?? []} live={live} now={now} storyCap={overview?.finance.story_cap_usd ?? 0} engine={overview?.factory.engine_state ? overview.factory.engine_state === "running" : !!overview?.factory.engine}
             pausing={overview?.factory.engine_state === "pausing" ? (overview.factory.in_flight ?? []).map((f) => f.story) : []}
             kickoff={!!overview?.factory.kickoff}
-            epics={overview?.epics ?? {}} phase={overview?.phase ?? null} onProduct={() => setProductOpen2(true)}
+            epics={overview?.epics ?? {}} runningEpics={overview?.epics_running ?? []} phase={overview?.phase ?? null} onProduct={() => setProductOpen2(true)}
             onChat={(kind, resumeId, text) => setChat({ kind, resumeId, text })} onOpen={setStoryId}
             onCreate={createStory}
             onReorder={async (ids, dragged) => { if (slug) { try { await api.reorderBacklog(slug, ids, dragged); } catch (e) { fail(e); } refresh(); } }}

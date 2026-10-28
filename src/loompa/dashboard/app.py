@@ -705,6 +705,12 @@ def create_app(
             "sprint": _sprint_summary(ctx),
             "phase": phase_chip(ctx),  # "MVP: 60%" (plan 16.7)
             "epics": {e["id"]: e["name"] for e in ctx.store.list_epics(ctx.slug)},
+            # the board's header: the epics in progress (ADR-0067)
+            "epics_running": [
+                {"id": e["id"], "name": e["name"]}
+                for e in ctx.store.list_epics(ctx.slug)
+                if e["status"] == "running"
+            ],
             "next_sprint": _sprint_context(ctx)["planned"],
             "conversations": [
                 _conversation_summary(c)

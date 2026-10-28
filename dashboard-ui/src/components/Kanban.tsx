@@ -31,9 +31,10 @@ const KIND_LABEL: Record<string, string> = {
   upkeep: "manutenção",
 };
 
-export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, epics = {}, phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
+export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, epics = {}, runningEpics = [], phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
   onOpenSprint: (id: string) => void; kickoff?: boolean;
   epics?: Record<string, string>; // product epics by id (plan 16.7)
+  runningEpics?: { id: string; name: string }[]; // the epics in progress, for the header
   phase?: { name: string; percent: number; cards: number } | null; onProduct?: () => void;
   columns: Column[]; agents?: Agent[]; sprint: SprintSummary | null; nextSprint: { id: string; goal: string; story_ids: string[] } | null;
   conversations: ConversationSummary[]; live: Record<string, StoryActivity>; now: number;
@@ -55,7 +56,6 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
   // the mouse over a sprint tag, or over what blocks a card, puts those stories in bold: the
   // titles are plain otherwise, so the board has one weight and the pointer does the pointing
   const [hl, setHl] = useState<{ sprint?: string; ids?: string[] }>({});
-  const [epicFilter, setEpicFilter] = useState(""); // only one product epic's cards (16.7)
   const [showArchived, setShowArchived] = useState(false); // Concluído: the cards a later sprint archived
   const dropped = useRef(false); // dragend fires after drop: only a cancelled drag resets
   const backlog = columns.find((c) => c.key === "BACKLOG")?.stories ?? [];
@@ -123,22 +123,30 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
         <div className="flex flex-wrap items-center gap-2">
           {windowButton}
           <h2 className="flex items-center gap-1.5 text-sm font-semibold"><Icon name="clipboard" className="h-4 w-4 text-slate-400" />Kanban</h2>
+          {/* Fase | Épico | Sprint: what is active now (Founder, 28/10) */}
           {phase && (
-            <button className="chip bg-violet-900/50 text-violet-200 hover:bg-violet-800/60" title="Fase do produto e o quanto dos cards dos épicos dela já foi entregue" onClick={onProduct}>
-              {phase.name}{phase.cards > 0 ? `: ${phase.percent}%` : ""}
-            </button>
+            <span className="flex items-center gap-1 text-[11px] text-slate-500">Fase:
+              <button className="chip bg-violet-900/50 text-violet-200 hover:bg-violet-800/60" title="Fase do produto e o quanto dos cards dos épicos dela já foi entregue" onClick={onProduct}>
+                {phase.name}{phase.cards > 0 ? `: ${phase.percent}%` : ""}
+              </button>
+            </span>
           )}
           {Object.keys(epics).length > 0 && (
-            <select className="rounded-md border border-line bg-ink px-1 py-0.5 text-xs" value={epicFilter} onChange={(e) => setEpicFilter(e.target.value)} title="Mostrar só os cards de um épico">
-              <option value="">todos os épicos</option>
-              {Object.entries(epics).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select>
+            <span className="flex items-center gap-1 text-[11px] text-slate-500">{phase && <span className="text-slate-700">|</span>}Épico:
+              {runningEpics.length === 0 ? (
+                <button className="chip bg-slate-800 text-slate-400 hover:bg-slate-700" onClick={onProduct} title="Nenhum épico em andamento">nenhum</button>
+              ) : runningEpics.map((e) => (
+                <button key={e.id} className="chip max-w-[12rem] truncate bg-fuchsia-900/40 text-fuchsia-200 hover:bg-fuchsia-800/50" title={`${e.id} · ${e.name} · em andamento`} onClick={onProduct}>{e.id} · {e.name}</button>
+              ))}
+            </span>
           )}
           {sprint && (
-            <button className="chip bg-sky-900/50 text-sky-200 hover:bg-sky-800/60" title={`${sprint.goal ? `${sprint.goal} · ` : ""}abrir na aba Sprints`} onClick={() => onOpenSprint(sprint.id)}>
-              {sprint.id} · {sprint.status === "open" ? "em planejamento" : "rodando"} · {sprint.progress.done}/{sprint.progress.total}
-              {sprint.progress.waiting > 0 ? ` · ${sprint.progress.waiting} aguardando decisão` : ""}
-            </button>
+            <span className="flex items-center gap-1 text-[11px] text-slate-500">{(phase || Object.keys(epics).length > 0) && <span className="text-slate-700">|</span>}Sprint:
+              <button className="chip bg-sky-900/50 text-sky-200 hover:bg-sky-800/60" title={`${sprint.goal ? `${sprint.goal} · ` : ""}abrir na aba Sprints`} onClick={() => onOpenSprint(sprint.id)}>
+                {sprint.id} · {sprint.status === "open" ? "em planejamento" : "rodando"} · {sprint.progress.done}/{sprint.progress.total}
+                {sprint.progress.waiting > 0 ? ` · ${sprint.progress.waiting} aguardando decisão` : ""}
+              </button>
+            </span>
           )}
           {/* one sprint runs at a time; the next one can be assembled and waits (ADR-0018) */}
           {sprint?.status === "running" && nextSprint && (
@@ -212,7 +220,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
               <span className="text-slate-500">{c.stories.filter((s) => showArchived || !s.archived).length}</span>
             </div>
             <div className="scroll-thin flex-1 space-y-1.5 overflow-y-auto px-2 pb-2 pt-1">
-              {ordered(c).filter((s) => (!epicFilter || s.epic_id === epicFilter) && (showArchived || !s.archived)).map((s) =>
+              {ordered(c).filter((s) => showArchived || !s.archived).map((s) =>
                 c.key === "BACKLOG" ? (
                   <div
                     key={s.id}
@@ -224,11 +232,11 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
                     onDrop={(e) => { e.preventDefault(); drop(); }}
                     onDragEnd={() => { if (!dropped.current) { setDragId(null); setPreview(null); } }}
                   >
-                    <Card s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} cap={storyCap} hl={hl} onHl={setHl} onOpen={onOpen} onUnpin={onUnpin} />
+                    <Card s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} onOpen={onOpen} onUnpin={onUnpin} />
                   </div>
                 ) : (
                   <div key={s.id} className={s.archived ? "opacity-60" : undefined}>
-                    <Card s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, now, engine, pausing)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
+                    <Card s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, now, engine, pausing)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
                   </div>
                 ),
               )}
@@ -335,7 +343,7 @@ function costTone(s: StoryCard, over: boolean): string {
   return "text-slate-500";
 }
 
-function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, deps }: { deps?: Map<string, StoryCard>; epicName?: string; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
+function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, epicsOn = false, deps }: { deps?: Map<string, StoryCard>; epicName?: string; epicsOn?: boolean; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
   const pinned = s.priority_pinned && s.stage === "BACKLOG";
   const kind = kindOfCard(s);
   const open = !["DONE", "CANCELLED"].includes(s.stage);
@@ -417,7 +425,14 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
           // one sprint runs at a time: the tag says which, with no highlighting (Founder, 27/10)
           <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-500/80" title={`Sprint ${s.sprint_id}`}>{s.sprint_id}</span>
         )}
-        {epicName && <span className="max-w-[7rem] truncate rounded bg-violet-950/70 px-1 text-violet-300/90" title={`Épico: ${epicName}`}>{epicName}</span>}
+        {/* the card's epic by id, or avulso when it stands outside any (ADR-0068) */}
+        {s.epic_id ? (
+          <span className="cursor-default rounded bg-fuchsia-950/70 px-1 text-fuchsia-300/90" title={`Épico ${s.epic_id}${epicName ? ` · ${epicName}` : ""}`}>{s.epic_id}</span>
+        ) : epicsOn && s.epic_fit === "outside" ? (
+          <span className="cursor-default rounded bg-slate-800 px-1 text-slate-400" title="Fora de épico: bug, manutenção ou melhoria pequena">avulso</span>
+        ) : epicsOn && (
+          <span className="cursor-default rounded bg-amber-950/60 px-1 text-amber-300/80" title={s.epic_fit === "new" ? "Pede um épico novo: decisão na Caixa de Entrada" : "Sem épico decidido: o Product Owner propõe na limpeza do backlog, ou escolha no card"}>{s.epic_fit === "new" ? "épico novo?" : "sem épico"}</span>
+        )}
         <span className="ml-auto flex items-center gap-1">
           {pinned && onUnpin && (
             <button className="text-[11px] opacity-80 hover:opacity-100" title="Posição fixada por você: o Product Owner não move este card. Clique para devolver a ordem a ele." onClick={() => onUnpin(s.id)}><Icon name="pin" className="h-3 w-3" /></button>
