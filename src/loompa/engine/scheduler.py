@@ -305,6 +305,7 @@ class Scheduler:
         ModelSync(self.ctx).apply_deferred()
         if closed:
             await self._review_phase()
+            await self._review_portfolio()
 
     async def _review_phase(self) -> None:
         """Once per closed sprint, the product manager reads the phase's exit criterion against
@@ -325,6 +326,25 @@ class Scheduler:
             lc.propose_move(
                 review["evidence"], review["missing"]
             )  # an approved model swap waits for the work to end
+
+    async def _review_portfolio(self) -> None:
+        """Every `product.portfolio_review_sprints` closed sprints the PM scores the open epics
+        and names the stalled ones; the founder decides the order (ADR-0067 §5, §7)."""
+        from loompa.agents.product_manager import ProductManagerAgent
+
+        every = self.ctx.config.product.portfolio_review_sprints
+        closed = len(self.ctx.store.list_sprints(self.ctx.slug, status="closed"))
+        key = "lifecycle:portfolio:last_closed"
+        last = int(self.ctx.store.get(key) or 0)
+        if every <= 0 or closed - last < every:
+            return
+        self.ctx.store.set(key, str(closed))
+        if len(Lifecycle(self.ctx).epics(open_only=True)) < 2 and not Lifecycle(self.ctx).stalled():
+            return  # one epic has no order to review
+        try:
+            await ProductManagerAgent(self.ctx).review_portfolio()
+        except Exception:  # noqa: BLE001 - a review is advice; the line never waits on it
+            log.exception("portfolio review failed")
 
     def budget_ok(self) -> BudgetStatus:
         st = self.ctx.tracker.status()
@@ -562,6 +582,7 @@ class Scheduler:
                     self._watch_line()
                     self._watch_publish()
                 awake.hold(bool(self.running))
+                Lifecycle(self.ctx).sweep()  # delivered epics go to measuring (ADR-0067)
                 await self.close_sprints()
                 if not self.running and self._publish is not None and not self._publish.done():
                     # a deploy in flight is waited for, never cut: it would leave staging half-done

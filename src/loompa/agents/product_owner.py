@@ -429,6 +429,11 @@ founder approves or adjusts your proposal, and only then does the sprint start.
 - When the draft is about a sprint that is already running, its running cards stay as they are:
   judge only the cards that would join it now, and what that costs the work in flight.
 - Give each card a priority, 1 (build first) to 5 (last), in the order it should be built.
+- When the material lists product epics, serve them in the founder's order: cards of the epics in
+  progress first, the first epic before the second; cards of the next epics only when the sprint
+  has room left; none of a later, measured or over-budget epic, and say so in its note. Bugs users
+  would meet and cards outside any epic are weighed as before. Why: few epics finished teach the
+  founder more than many half done.
 - Say how the picked cards relate. `depends_on` lists the cards a card needs delivered first,
   only when it genuinely builds on them (it uses what they create or change); the factory then
   writes every spec of that chain before any of it is planned, and plans a card only after what it

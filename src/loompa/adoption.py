@@ -144,6 +144,7 @@ class Adopter:
                 epic_name,
                 goal=f"Decidir e, se for o caso, passar a usar {technology} para {AREAS[area]}.",
                 why=why or "pedido do fundador",
+                status="running",  # the founder asked for it now: it does not queue (ADR-0067)
             )
         )
         known = knowledge(technology)

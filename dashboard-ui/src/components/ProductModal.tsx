@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { ProductPhase, ProductView } from "../types";
+import type { ProductEpic, ProductPhase, ProductView } from "../types";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 
@@ -43,45 +43,48 @@ export default function ProductModal({ slug, onClose, onBrainstorm }: { slug: st
             </div>
           )}
         </section>
+        <ObjectivesSection slug={slug} view={view} busy={busy} run={run} />
         <section className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center gap-2">
             <h4 className="font-semibold text-slate-100">Épicos{current ? ` · ${current.name}` : ""}</h4>
-            <button className="btn-ghost text-xs" disabled={busy} onClick={() => run(async () => {
-              const r = await api.proposeEpics(slug);
-              return r.proposed ? `O PM propôs ${r.proposed} épico(s): decida na Caixa de Entrada.` : "O PM não viu épico novo para esta fase.";
-            })}>{busy ? "…" : "Pedir épicos ao PM"}</button>
+            <span className="text-[11px] text-slate-500">no máximo {view.settings.epic_wip} em andamento; o próximo da fila começa sozinho</span>
+            <div className="ml-auto flex gap-1">
+              <button className="btn-ghost text-xs" disabled={busy || view.epics.length < 2} title="O PM dá nota a cada épico (alcance × impacto × confiança ÷ custo) e sugere uma ordem; você decide na Caixa de Entrada" onClick={() => run(async () => {
+                const r = await api.reviewPortfolio(slug);
+                return r.message_id ? "O PM sugeriu uma ordem: decida na Caixa de Entrada." : "O PM não viu mudança a sugerir na ordem.";
+              })}>Revisar ordem</button>
+              <button className="btn-ghost text-xs" disabled={busy} onClick={() => run(async () => {
+                const r = await api.proposeEpics(slug);
+                return r.proposed ? `O PM propôs ${r.proposed} épico(s): decida na Caixa de Entrada.` : "O PM não viu épico novo para esta fase.";
+              })}>{busy ? "…" : "Pedir épicos ao PM"}</button>
+            </div>
           </div>
           {view.epics.length === 0 && <p className="text-xs text-slate-400">Nenhum épico ainda. Os épicos nascem do PM, com o seu OK, e viram cards pelo Product Owner na reunião de sprint.</p>}
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-            {view.epics.map((e) => (
-              <div key={e.id} className={`rounded-md border p-2 text-xs ${e.status === "active" ? "border-line" : "border-line/40 opacity-60"}`}>
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-500">{e.id}</span>
-                  <span className="font-medium text-slate-100">{e.name}</span>
-                  <span className="ml-auto tabular-nums text-slate-400">{e.done}/{e.cards} cards</span>
-                </div>
-                {e.goal && <p className="mt-1 text-slate-300">{e.goal}</p>}
-                {e.metric && <p className="text-slate-400">Métrica: {e.metric}</p>}
-                <div className="mt-2 flex items-center gap-2">
-                  {e.status === "active" && onBrainstorm && (
-                    <button
-                      className="btn-ghost px-2 py-0.5 text-[11px] text-amber-300 hover:text-amber-200"
-                      title="Abrir brainstorm focado em funcionalidades para concluir este épico"
-                      onClick={() => {
-                        const prompt = `Quero fazer um brainstorm focado no épico ativo '${e.name}' (${e.id})${e.goal ? ` · Meta: ${e.goal}` : ""}${e.metric ? ` · Métrica: ${e.metric}` : ""}. Analise o que já temos no produto e no backlog, e proponha a direção e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`;
-                        onBrainstorm(prompt);
-                      }}
-                    >
-                      <Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" /> brainstorm
-                    </button>
-                  )}
-                  {e.status !== "done" && <button className="text-emerald-300 hover:underline" onClick={() => run(async () => { await api.setEpic(slug, e.id, "done"); })}>concluir</button>}
-                  {e.status === "active" && <button className="text-slate-400 hover:underline" onClick={() => run(async () => { await api.setEpic(slug, e.id, "dropped"); })}>abandonar</button>}
-                  {e.status !== "active" && <button className="text-slate-400 hover:underline" onClick={() => run(async () => { await api.setEpic(slug, e.id, "active"); })}>reativar</button>}
-                </div>
-              </div>
-            ))}
-          </div>
+          {view.epics.length > 0 && (
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+              {LANES.map((lane) => {
+                const rows = view.epics.filter((e) => lane.statuses.includes(e.status));
+                return (
+                  <div key={lane.title} className="space-y-2 rounded-md border border-line/50 p-2">
+                    <div className="text-xs font-semibold text-slate-300">{lane.title} <span className="font-normal text-slate-500">· {lane.hint}</span></div>
+                    {rows.length === 0 && <p className="text-[11px] text-slate-500">nada aqui</p>}
+                    {rows.map((e) => <EpicCard key={e.id} slug={slug} e={e} view={view} busy={busy} run={run} onBrainstorm={onBrainstorm} />)}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {view.epics.some((e) => e.status === "done" || e.status === "dropped") && (
+            <details className="text-xs text-slate-400">
+              <summary className="cursor-pointer">Encerrados ({view.epics.filter((e) => e.status === "done" || e.status === "dropped").length})</summary>
+              <ul className="mt-1 space-y-0.5">
+                {view.epics.filter((e) => e.status === "done" || e.status === "dropped").map((e) => (
+                  <li key={e.id}>{e.id} {e.name} · {e.lane} · {e.done}/{e.cards} cards · US$ {e.spent_usd.toFixed(2)} <button className="ml-1 text-slate-300 hover:underline" onClick={() => run(async () => { await api.setEpic(slug, e.id, "later"); })}>reabrir</button></li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <SettingsRow slug={slug} view={view} busy={busy} run={run} />
         </section>
         {view.discovery && <p className="text-[11px] text-slate-500">A descoberta (Lean Canvas, concorrentes e hipóteses) é pedida no brainstorm, com o botão “Descoberta”.</p>}
       </div>
@@ -109,6 +112,157 @@ function PhaseForm({ slug, phase, busy, run }: { slug: string; phase: ProductPha
       <div className="text-right">
         <button className="btn-primary" disabled={busy} onClick={() => run(async () => { await api.setPhase(slug, phase.key, { goal, exit_criterion: exit, facts }); })}>Salvar fase</button>
       </div>
+    </div>
+  );
+}
+
+type Run = (fn: () => Promise<string | void>) => Promise<void>;
+
+// The roadmap (ADR-0067 §6): Now / Next / Later, read from the epics' flow.
+const LANES: { title: string; hint: string; statuses: string[] }[] = [
+  { title: "Agora", hint: "em andamento e medindo", statuses: ["running", "measuring"] },
+  { title: "Próximo", hint: "começa quando abrir vaga", statuses: ["next"] },
+  { title: "Depois", hint: "estacionado", statuses: ["later"] },
+];
+
+function EpicCard({ slug, e, view, busy, run, onBrainstorm }: { slug: string; e: ProductEpic; view: ProductView; busy: boolean; run: Run; onBrainstorm?: (text: string) => void }) {
+  const [edit, setEdit] = useState(false);
+  const open = view.epics.filter((x) => ["later", "next", "running", "measuring"].includes(x.status));
+  const at = open.findIndex((x) => x.id === e.id);
+  const move = (d: number) => {
+    const ids = open.map((x) => x.id);
+    const j = at + d;
+    if (j < 0 || j >= ids.length) return;
+    [ids[at], ids[j]] = [ids[j], ids[at]];
+    run(async () => { await api.orderEpics(slug, ids); });
+  };
+  const objective = view.objectives.find((o) => o.id === e.objective_id);
+  const pct = e.budget_usd > 0 ? Math.min(100, Math.round((100 * e.spent_usd) / e.budget_usd)) : 0;
+  const set = (status: string) => run(async () => { await api.setEpic(slug, e.id, status); });
+  return (
+    <div className={`rounded-md border p-2 text-xs ${e.over_budget ? "border-red-700/70" : e.stalled ? "border-amber-700/70" : "border-line"}`}>
+      <div className="flex items-center gap-1.5">
+        <span className="tabular-nums text-slate-500">{at + 1}.</span>
+        <span className="font-medium text-slate-100">{e.name}</span>
+        <span className="ml-auto flex gap-0.5">
+          <button className="px-1 text-slate-400 hover:text-slate-100 disabled:opacity-30" disabled={busy || at <= 0} title="Subir na ordem" onClick={() => move(-1)}>↑</button>
+          <button className="px-1 text-slate-400 hover:text-slate-100 disabled:opacity-30" disabled={busy || at >= open.length - 1} title="Descer na ordem" onClick={() => move(1)}>↓</button>
+        </span>
+      </div>
+      <div className="mt-0.5 flex flex-wrap gap-1 text-[11px]">
+        <span className="chip bg-slate-800 text-slate-300">{e.lane}</span>
+        <span className="chip bg-slate-800 text-slate-400">{e.done}/{e.cards} cards</span>
+        {e.stalled && <span className="chip bg-amber-900/50 text-amber-200">parado</span>}
+        {e.over_budget && <span className="chip bg-red-900/50 text-red-200">passou do teto</span>}
+        {objective && <span className="chip bg-violet-900/50 text-violet-200">{objective.title}</span>}
+      </div>
+      {e.goal && <p className="mt-1 text-slate-300">{e.goal}</p>}
+      {e.metric && <p className="text-slate-400">Métrica: {e.metric}</p>}
+      {e.hypothesis && <p className="text-slate-400">Aposta: {e.hypothesis}</p>}
+      {e.done_when && <p className="text-slate-400">Pronto quando: {e.done_when}</p>}
+      <p className="text-slate-400">Gasto: US$ {e.spent_usd.toFixed(2)}{e.budget_usd > 0 ? ` de ${e.budget_usd.toFixed(2)} (${pct}%)` : " · sem teto"}</p>
+      {e.budget_usd > 0 && <div className="mt-0.5 h-1 rounded bg-slate-800"><div className={`h-1 rounded ${pct >= 100 ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${pct}%` }} /></div>}
+      {edit && <EpicForm slug={slug} e={e} view={view} busy={busy} run={run} onDone={() => setEdit(false)} />}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {(e.status === "running" || e.status === "next") && onBrainstorm && (
+          <button className="btn-ghost px-2 py-0.5 text-[11px] text-amber-300 hover:text-amber-200" title="Abrir brainstorm focado em funcionalidades para concluir este épico" onClick={() => {
+            onBrainstorm(`Quero fazer um brainstorm focado no épico '${e.name}' (${e.id})${e.goal ? ` · Meta: ${e.goal}` : ""}${e.metric ? ` · Métrica: ${e.metric}` : ""}${e.done_when ? ` · Pronto quando: ${e.done_when}` : ""}. Analise o que já temos no produto e no backlog, e proponha a direção e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`);
+          }}>
+            <Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" /> brainstorm
+          </button>
+        )}
+        {!edit && <button className="text-slate-300 hover:underline" onClick={() => setEdit(true)}>editar</button>}
+        {e.status === "later" && <button className="text-slate-300 hover:underline" onClick={() => set("next")}>pôr na fila</button>}
+        {e.status === "next" && <button className="text-slate-300 hover:underline" onClick={() => set("running")}>começar já</button>}
+        {(e.status === "next" || e.status === "running") && <button className="text-slate-400 hover:underline" onClick={() => set("later")}>para depois</button>}
+        {e.status === "measuring" && <button className="text-slate-300 hover:underline" onClick={() => set("running")}>mais trabalho</button>}
+        <button className="text-emerald-300 hover:underline" onClick={() => set("done")}>concluir</button>
+        <button className="text-slate-400 hover:underline" onClick={() => { if (window.confirm(`Abandonar o épico ${e.name}?`)) set("dropped"); }}>abandonar</button>
+      </div>
+    </div>
+  );
+}
+
+function EpicForm({ slug, e, view, busy, run, onDone }: { slug: string; e: ProductEpic; view: ProductView; busy: boolean; run: Run; onDone: () => void }) {
+  const [f, setF] = useState({ goal: e.goal, metric: e.metric, hypothesis: e.hypothesis, done_when: e.done_when, reach: e.reach, budget_usd: String(e.budget_usd || ""), objective_id: e.objective_id });
+  const field = "mt-0.5 w-full rounded-md border border-line bg-ink px-2 py-1 text-xs";
+  const text = (k: keyof typeof f, label: string, ph = "") => (
+    <label className="block text-[11px] text-slate-400">{label}
+      <input className={field} value={f[k]} placeholder={ph} onChange={(ev) => setF({ ...f, [k]: ev.target.value })} />
+    </label>
+  );
+  return (
+    <div className="mt-2 space-y-1.5 rounded-md border border-line/60 bg-raised/60 p-2">
+      {text("goal", "Objetivo")}
+      {text("metric", "Métrica")}
+      {text("hypothesis", "Aposta", "Acreditamos que …; saberemos pela métrica …")}
+      {text("done_when", "Pronto quando", "o que precisa ser verdade, medido")}
+      {text("reach", "Alcance (pessoas por mês, de fora da fábrica)", "ex.: 200")}
+      {text("budget_usd", "Teto em US$ (0 = sem teto)")}
+      <label className="block text-[11px] text-slate-400">Objetivo da fase
+        <select className={field} value={f.objective_id} onChange={(ev) => setF({ ...f, objective_id: ev.target.value })}>
+          <option value="">nenhum</option>
+          {view.objectives.filter((o) => o.status === "active").map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
+        </select>
+      </label>
+      <div className="flex justify-end gap-2">
+        <button className="btn-ghost" onClick={onDone}>Cancelar</button>
+        <button className="btn-primary" disabled={busy} onClick={() => run(async () => {
+          await api.editEpic(slug, e.id, { ...f, budget_usd: Number(f.budget_usd.replace(",", ".")) || 0 });
+          onDone();
+        })}>Salvar</button>
+      </div>
+    </div>
+  );
+}
+
+function ObjectivesSection({ slug, view, busy, run }: { slug: string; view: ProductView; busy: boolean; run: Run }) {
+  const [title, setTitle] = useState("");
+  const [krs, setKrs] = useState("");
+  const active = view.objectives.filter((o) => o.status === "active");
+  const field = "rounded-md border border-line bg-ink px-2 py-1 text-xs";
+  return (
+    <section className="space-y-2">
+      <h4 className="font-semibold text-slate-100">Objetivos <span className="text-xs font-normal text-slate-500">· o resultado que a fase persegue e como medir (resultados-chave); os épicos apontam para eles</span></h4>
+      {active.map((o) => (
+        <div key={o.id} className="flex items-start gap-2 text-xs">
+          <span className="text-slate-500">{o.id}</span>
+          <div className="flex-1"><span className="text-slate-100">{o.title}</span>{o.key_results && <span className="text-slate-400"> · {o.key_results}</span>}
+            <span className="ml-2 text-slate-500">{view.epics.filter((e) => e.objective_id === o.id).length} épico(s)</span></div>
+          <button className="text-emerald-300 hover:underline" onClick={() => run(async () => { await api.editObjective(slug, o.id, { status: "done" }); })}>atingido</button>
+          <button className="text-slate-400 hover:underline" onClick={() => run(async () => { await api.editObjective(slug, o.id, { status: "dropped" }); })}>abandonar</button>
+        </div>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <input className={`${field} min-w-[12rem] flex-1`} placeholder="Novo objetivo (ex.: ser usado toda semana)" value={title} onChange={(ev) => setTitle(ev.target.value)} />
+        <input className={`${field} min-w-[12rem] flex-1`} placeholder="Resultados-chave (ex.: 10 pessoas ativas por 4 semanas)" value={krs} onChange={(ev) => setKrs(ev.target.value)} />
+        <button className="btn-ghost text-xs" disabled={busy || !title.trim()} onClick={() => run(async () => { await api.addObjective(slug, title, krs); setTitle(""); setKrs(""); })}>Adicionar</button>
+      </div>
+    </section>
+  );
+}
+
+function SettingsRow({ slug, view, busy, run }: { slug: string; view: ProductView; busy: boolean; run: Run }) {
+  const s = view.settings;
+  const sel = "rounded-md border border-line bg-ink px-1 py-0.5 text-xs";
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+      <label>Épicos em andamento ao mesmo tempo{" "}
+        <select className={sel} value={s.epic_wip} disabled={busy} onChange={(ev) => run(async () => { await api.productSettings(slug, { epic_wip: Number(ev.target.value) }); })}>
+          {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+      <label>PM revisa a ordem a cada{" "}
+        <select className={sel} value={s.portfolio_review_sprints} disabled={busy} onChange={(ev) => run(async () => { await api.productSettings(slug, { portfolio_review_sprints: Number(ev.target.value) }); })}>
+          <option value={0}>nunca (só no botão)</option>
+          {[1, 2, 3, 4, 6].map((n) => <option key={n} value={n}>{n} sprint(s)</option>)}
+        </select>
+      </label>
+      <label>Aviso de teto em{" "}
+        <select className={sel} value={s.epic_budget_alert} disabled={busy} onChange={(ev) => run(async () => { await api.productSettings(slug, { epic_budget_alert: Number(ev.target.value) }); })}>
+          {[0.5, 0.7, 0.8, 0.9, 1].map((n) => <option key={n} value={n}>{Math.round(n * 100)}%</option>)}
+        </select>
+      </label>
     </div>
   );
 }

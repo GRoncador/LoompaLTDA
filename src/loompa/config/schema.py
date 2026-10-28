@@ -60,6 +60,20 @@ class FactoryConfig(BaseModel):
         return slugify(v) if v else ""
 
 
+class ProductConfig(BaseModel):
+    """The epic portfolio (ADR-0067): how many epics are built at once, when the PM reviews the
+    order, and when an epic's spending reaches the founder."""
+
+    # epics in progress at once; the next in the founder's order is pulled when one leaves
+    epic_wip: int = Field(2, ge=1, le=10)
+    # the PM reviews the portfolio every this many closed sprints; 0 = only on request
+    portfolio_review_sprints: int = Field(3, ge=0, le=20)
+    # a running epic with no delivery in this many closed sprints is called stalled in the review
+    stall_sprints: int = Field(3, ge=1, le=20)
+    # the share of an epic's budget that sends the founder a note (once per budget)
+    epic_budget_alert: float = Field(0.8, ge=0.1, le=1)
+
+
 class PromptAB(BaseModel):
     """One live prompt experiment: `variant` (a name in `loompa.prompt_ab.VARIANTS`) of `prompt`
     (worker.SYSTEM, architect.SYSTEM) for `share` of the stories."""
@@ -939,6 +953,7 @@ class LoompaConfig(BaseModel):
     publish: PublishConfig = Field(default_factory=PublishConfig)
     upkeep: UpkeepConfig = Field(default_factory=UpkeepConfig)
     stack: StackProfile = Field(default_factory=StackProfile)
+    product: ProductConfig = Field(default_factory=ProductConfig)
 
     @model_validator(mode="after")
     def _drop_unused_retired_providers(self) -> LoompaConfig:

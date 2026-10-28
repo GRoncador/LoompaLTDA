@@ -663,8 +663,16 @@ export interface ProductPhase {
   key: string; name: string; position: number; goal: string; exit_criterion: string; measure: string;
   facts: string; status: "planned" | "current" | "done"; percent: number; cards: number;
 }
-export interface ProductEpic { id: string; name: string; goal: string; metric: string; phase: string; status: string; why: string; cards: number; done: number }
-export interface ProductView { kind: string; kind_label: string; discovery: boolean; phases: ProductPhase[]; epics: ProductEpic[] }
+/** ADR-0067: later → next → running → measuring → done | dropped, in the founder's order (`rank`). */
+export type EpicStatus = "later" | "next" | "running" | "measuring" | "done" | "dropped";
+export interface ProductEpic {
+  id: string; name: string; goal: string; metric: string; phase: string; status: EpicStatus; why: string; cards: number; done: number;
+  rank: number; hypothesis: string; done_when: string; budget_usd: number; objective_id: string; reach: string;
+  impact: number; confidence: number; effort_usd: number; spent_usd: number; over_budget: boolean; stalled: boolean; lane: string;
+}
+export interface ProductObjective { id: string; phase: string; title: string; key_results: string; status: string }
+export interface ProductSettings { epic_wip: number; portfolio_review_sprints: number; stall_sprints: number; epic_budget_alert: number }
+export interface ProductView { kind: string; kind_label: string; discovery: boolean; phases: ProductPhase[]; epics: ProductEpic[]; objectives: ProductObjective[]; settings: ProductSettings }
 
 // ---------------------------------------------------------------- growth (plan 17)
 export interface GrowthPiece { id: string; kind: "plan" | "copy" | "emails" | "posts"; title?: string; brief: string; round: number; status: string; files: string[]; images: string[]; networks: string[] }

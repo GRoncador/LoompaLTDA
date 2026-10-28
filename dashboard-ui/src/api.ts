@@ -1,6 +1,6 @@
 import type { AASuggestion, PhoenixStatus, TrialStatus, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
 import type { TraceDetail, TraceOutline } from "./types";
-import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, PreviewView, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
+import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, PreviewView, ProductSettings, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
 import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
 
 /** The backend did not answer at all (terminal closed, server stopped, network down). */
@@ -142,6 +142,13 @@ export const api = {
   startPhase: (slug: string, key: string) => req<ProductView>(`/api/factories/${slug}/product/phases/${key}/start`, { method: "POST" }),
   proposeEpics: (slug: string) => req<{ proposed: number; message_id: string | null }>(`/api/factories/${slug}/product/epics/propose`, { method: "POST" }),
   setEpic: (slug: string, id: string, status: string) => req<ProductView>(`/api/factories/${slug}/product/epics/${id}`, { method: "PUT", body: JSON.stringify({ status }) }),
+  /** ADR-0067: the founder's edits of an epic (bet, done-when, reach, budget, objective). */
+  editEpic: (slug: string, id: string, body: Record<string, string | number>) => req<ProductView>(`/api/factories/${slug}/product/epics/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  orderEpics: (slug: string, ids: string[]) => req<ProductView>(`/api/factories/${slug}/product/epics`, { method: "PUT", body: JSON.stringify({ ids }) }),
+  reviewPortfolio: (slug: string) => req<{ scored: { id: string; score: number }[]; stalled: string[]; message_id: string | null }>(`/api/factories/${slug}/product/portfolio`, { method: "POST" }),
+  addObjective: (slug: string, title: string, key_results: string) => req<ProductView>(`/api/factories/${slug}/product/objectives`, { method: "POST", body: JSON.stringify({ title, key_results }) }),
+  editObjective: (slug: string, id: string, body: { title?: string; key_results?: string; status?: string }) => req<ProductView>(`/api/factories/${slug}/product/objectives/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  productSettings: (slug: string, body: Partial<ProductSettings>) => req<ProductView>(`/api/factories/${slug}/product/settings`, { method: "PUT", body: JSON.stringify(body) }),
   reviewPhase: (slug: string) => req<{ exit_met: string; evidence: string; missing: string[]; asked: boolean }>(`/api/factories/${slug}/product/review`, { method: "POST" }),
   discover: (slug: string, conv: string) => req<{ conversation: unknown; turn?: unknown }>(`/api/factories/${slug}/conversations/${conv}/discover`, { method: "POST" }),
   design: (slug: string) => req<DesignOverview>(`/api/factories/${slug}/design`),

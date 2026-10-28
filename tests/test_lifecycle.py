@@ -107,3 +107,138 @@ def test_the_panel_shows_and_edits_the_product(factory: Factory, hub):
         assert c.post(f"/api/factories/{slug}/product/review").json()["exit_met"] == "unknown"
         overview = c.get(f"/api/factories/{slug}/overview").json()
         assert overview["phase"]["name"] == "Descoberta"
+
+
+# ------------------------------------------------------------------ the portfolio (ADR-0067)
+def _epics(lc: Lifecycle, *names: str) -> list[str]:
+    return [lc.create_epic(n, goal=f"meta {n}", metric="m") for n in names]
+
+
+def test_epics_queue_in_order_and_only_the_wip_limit_runs(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    a, b, c = _epics(lc, "A", "B", "C")
+    status = lambda: {e["id"]: e["status"] for e in lc.epics()}  # noqa: E731
+    assert status() == {a: "running", b: "running", c: "next"}  # epic_wip = 2
+    lc.reorder([c, a, b])
+    assert [e["id"] for e in lc.epics()] == [c, a, b]
+    lc.set_epic_status(a, "dropped")  # a slot opens: the next in order is pulled
+    assert status()[c] == "running"
+    lc.set_epic_status(b, "later")
+    assert [e["status"] for e in lc.epics(open_only=True)] == ["running", "later"]
+    brief = lc.brief()
+    assert brief.index("In progress") < brief.index("Later") and "do not plan" in brief
+
+
+async def test_a_delivered_epic_is_measured_before_the_founder_closes_it(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    (a,) = _epics(lc, "Primeiro uso")
+    lc.update_epic(a, done_when="5 pessoas usaram", hypothesis="acreditamos que...")
+    sid = ProductOwnerAgent(ctx).add_item("Tela de boas-vindas", epic="Primeiro uso").story_id
+    assert lc.sweep() == []
+    ctx.store.update_story(sid, stage="DONE")
+    (msg,) = lc.sweep()
+    assert lc.epics()[0]["status"] == "measuring" and not msg.executive_audit()
+    assert "5 pessoas usaram" in msg.context and len(msg.title) <= 60
+    assert lc.sweep() == []  # asked once
+    await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="met"))
+    assert lc.epics()[0]["status"] == "done"
+
+
+async def test_an_epic_past_its_budget_share_asks_the_founder_once(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    (a,) = _epics(lc, "Relatórios")
+    lc.update_epic(a, budget_usd=1.0)
+    sid = ProductOwnerAgent(ctx).add_item("Exportar CSV", epic="Relatórios").story_id
+    ctx.store.update_story(sid, cost_usd=0.85)
+    (msg,) = lc.sweep()
+    assert "teto" in msg.title and not msg.executive_audit()
+    assert lc.sweep() == []
+    await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="raise"))
+    assert lc.epics()[0]["budget_usd"] == 1.5
+    ctx.store.update_story(sid, cost_usd=1.6)
+    lc.sweep()
+    assert lc.over_budget(lc.epics()[0]) and "OVER BUDGET" in lc.brief()
+
+
+async def test_the_pm_proposes_an_order_by_score_and_the_founder_applies_it(factory: Factory):
+    from loompa.agents.product_manager import ProductManagerAgent
+
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    a, b = _epics(lc, "A", "B")
+    lc.update_epic(b, reach="200 pessoas por mês")  # the founder's reach decides the tie
+    out = await ProductManagerAgent(ctx).review_portfolio()
+    assert [s["id"] for s in out["scored"]] == [b, a]
+    msg = ctx.store.get_message(out["message_id"])
+    assert "RICE" in msg.context and not msg.executive_audit()
+    assert lc.epics()[0]["id"] == a  # nothing moves on its own
+    await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="apply"))
+    assert [e["id"] for e in lc.epics()] == [b, a]
+
+
+def test_objectives_frame_the_epics(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    oid = lc.save_objective("Ser usado toda semana", "10 pessoas ativas")
+    (a,) = _epics(lc, "Lembretes")
+    lc.update_epic(a, objective_id=oid)
+    assert "Ser usado toda semana" in lc.brief() and "objective: Ser usado" in lc.brief()
+    with pytest.raises(ValueError):
+        lc.update_epic(a, objective_id="O-999")
+
+
+def test_the_panel_orders_edits_and_configures_the_portfolio(factory: Factory, hub):
+    from loompa.dashboard.app import create_app
+
+    ctx = make_ctx(factory, dry_run=True)
+    a, b, c = _epics(Lifecycle(ctx), "A", "B", "C")
+    with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
+        base = f"/api/factories/{factory.slug}/product"
+        view = cl.put(f"{base}/epics", json={"ids": [c, b, a]}).json()
+        assert [e["id"] for e in view["epics"]] == [c, b, a]
+        view = cl.put(f"{base}/epics/{a}", json={"budget_usd": 3, "done_when": "x"}).json()
+        ea = next(e for e in view["epics"] if e["id"] == a)
+        assert ea["budget_usd"] == 3 and ea["done_when"] == "x" and ea["spent_usd"] == 0
+        view = cl.put(f"{base}/settings", json={"epic_wip": 3}).json()
+        assert view["settings"]["epic_wip"] == 3
+        assert all(e["status"] == "running" for e in view["epics"])
+        assert cl.put(f"{base}/settings", json={"epic_wip": 0}).status_code == 400
+        view = cl.post(f"{base}/objectives", json={"title": "Uso semanal"}).json()
+        assert view["objectives"][0]["id"] == "O-001"
+        assert cl.post(f"{base}/portfolio").status_code == 200
+
+
+async def test_the_scheduler_reviews_the_portfolio_every_n_closed_sprints(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    _epics(lc, "A", "B")
+    sched = Scheduler(ctx)
+
+    def close(n: int) -> None:
+        ctx.store.put_sprint(
+            {
+                "id": f"SP-{n:03d}",
+                "factory": ctx.slug,
+                "status": "closed",
+                "story_ids": [],
+                "created_at": f"2026-10-0{n}",
+                "started_at": f"2026-10-0{n}",
+            }
+        )
+
+    pending = lambda: [  # noqa: E731
+        m
+        for m in ctx.store.list_messages(ctx.slug, "pending")
+        if m.technical_ref == "lifecycle:portfolio"
+    ]
+    for n in (1, 2):
+        close(n)
+        await sched._review_portfolio()
+    assert pending() == []
+    close(3)
+    lc.update_epic(lc.epics()[1]["id"], reach="50")
+    await sched._review_portfolio()
+    assert len(pending()) == 1

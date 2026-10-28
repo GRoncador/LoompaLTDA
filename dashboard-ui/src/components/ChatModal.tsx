@@ -110,7 +110,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
   useEffect(() => {
     if (kind === "brainstorm") {
       api.product(slug).then((v) => {
-        setActiveEpics(v.epics.filter((e) => e.status === "active"));
+        setActiveEpics(v.epics.filter((e) => e.status === "running" || e.status === "next"));
       }).catch(() => {});
     }
   }, [slug, kind]);

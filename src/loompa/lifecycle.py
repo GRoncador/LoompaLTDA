@@ -15,6 +15,14 @@ in checking them against facts, never in a model's invented market size.
   (ADR-0017). A card filed with an epic's name is linked to it (`stories.epic_id`). The old
   `epic` text of a card stays as its group label (the Master's split of a big request).
 * **Progress.** A phase's progress is the share of the cards of its epics that are done.
+* **Portfolio (ADR-0067).** The epics form one queue in the founder's order (`rank`) and flow
+  later → next → running → measuring → done | dropped. At most `product.epic_wip` run at once and
+  the next one is pulled when one leaves. An epic whose cards are all delivered goes to
+  `measuring` and the founder says whether the metric was met. An epic may carry a hypothesis, a
+  "done when", a budget in US$ (a note at `product.epic_budget_alert` of it) and an objective of
+  the phase with its key results. The PM proposes an order by a RICE-like score every
+  `product.portfolio_review_sprints` closed sprints and names the stalled epics; the founder
+  decides.
 
 Messages to and answers from the founder are recognised by `technical_ref` (`lifecycle:…`),
 a pointer never shown to the founder.
@@ -27,6 +35,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option, Question
+from loompa.comms.executive import clip
 from loompa.factory_kind import profile
 from loompa.store import now_iso
 
@@ -44,7 +53,22 @@ PHASE_NAMES = {
 PHASE_REF = "lifecycle:phase:"  # + the phase proposed
 EPICS_REF = "lifecycle:epics"
 DISCOVERY_REF = "lifecycle:discovery"
-EPIC_STATUSES = ("active", "done", "dropped")
+MEASURE_REF = "lifecycle:measure:"  # + the epic
+BUDGET_REF = "lifecycle:budget:"  # + the epic
+PORTFOLIO_REF = "lifecycle:portfolio"
+# The epic's flow (ADR-0067): later → next → running → measuring → done | dropped. The roadmap's
+# Now is running and measuring, Next is next, Later is later.
+EPIC_STATUSES = ("later", "next", "running", "measuring", "done", "dropped")
+OPEN_STATUSES = ("later", "next", "running", "measuring")
+EPIC_LANE = {
+    "later": "depois",
+    "next": "próximo",
+    "running": "agora",
+    "measuring": "medindo",
+    "done": "concluído",
+    "dropped": "abandonado",
+}
+OBJECTIVE_STATUSES = ("active", "done", "dropped")
 
 
 @dataclass
@@ -155,12 +179,17 @@ class Lifecycle:
         return self.ctx.inbox(msg)
 
     # ------------------------------------------------------------------- epics
-    def epics(self, phase: str | None = None, *, active_only: bool = False) -> list[dict]:
+    def epics(
+        self, phase: str | None = None, *, open_only: bool = False, status: str = ""
+    ) -> list[dict]:
+        """The epics in the founder's order (`rank`)."""
         rows = self.store.list_epics(self.slug)
         if phase is not None:
             rows = [e for e in rows if e["phase"] == phase]
-        if active_only:
-            rows = [e for e in rows if e["status"] == "active"]
+        if open_only:
+            rows = [e for e in rows if e["status"] in OPEN_STATUSES]
+        if status:
+            rows = [e for e in rows if e["status"] == status]
         return rows
 
     def epic_by_name(self, name: str) -> dict[str, Any] | None:
@@ -168,13 +197,15 @@ class Lifecycle:
         if not key:
             return None
         return next(
-            (
-                e
-                for e in self.epics()
-                if e["name"].strip().lower() == key and e["status"] == "active"
-            ),
+            (e for e in self.epics(open_only=True) if e["name"].strip().lower() == key),
             None,
         )
+
+    def _epic(self, epic_id: str) -> dict[str, Any]:
+        epic = self.store.get_epic(epic_id)
+        if epic is None or epic["factory"] != self.slug:
+            raise ValueError(f"épico desconhecido: {epic_id}")
+        return epic
 
     def ask_epics(self, proposals: list[dict[str, str]]) -> FounderMessage | None:
         """The product manager's epics go to the founder as one batch: each is a question."""
@@ -187,9 +218,9 @@ class Lifecycle:
             sender="Product Manager Loompa",
             title=f"{len(proposals)} épico(s) para a fase {cur['name'] if cur else ''}".strip(),
             context=(
-                "Um épico agrupa as histórias de um resultado do produto, com uma métrica de "
-                "sucesso. Diga quais criar; os cards deles vêm depois, pelo Product Owner, na "
-                "reunião de sprint."
+                "Um épico é uma aposta num resultado do produto, com uma métrica de sucesso. "
+                "Os criados entram no fim da fila, em “Próximo”; você muda a ordem no painel "
+                "do produto. Os cards deles vêm depois, pelo Product Owner, na reunião de sprint."
             ),
             impact="Nada entra no backlog agora.",
             options=[
@@ -200,8 +231,16 @@ class Lifecycle:
                 Question(
                     id=f"e{i}",
                     text=f"{p['name']}: {p.get('goal', '')}".strip(": "),
-                    why=(f"Métrica: {p.get('metric', '')}. " if p.get("metric") else "")
-                    + str(p.get("why") or ""),
+                    why=" ".join(
+                        x
+                        for x in (
+                            f"Métrica: {p['metric']}." if p.get("metric") else "",
+                            f"Aposta: {p['hypothesis']}" if p.get("hypothesis") else "",
+                            f"Pronto quando: {p['done_when']}." if p.get("done_when") else "",
+                            str(p.get("why") or ""),
+                        )
+                        if x
+                    ),
                     options=[
                         Option(key="create", label="Criar", recommended=True),
                         Option(key="skip", label="Não criar"),
@@ -214,8 +253,22 @@ class Lifecycle:
         self.store.set(f"{EPICS_REF}:{msg.id}", json.dumps(proposals, ensure_ascii=False))
         return self.ctx.inbox(msg)
 
-    def create_epic(self, name: str, goal: str = "", metric: str = "", why: str = "") -> str:
+    def create_epic(
+        self,
+        name: str,
+        goal: str = "",
+        metric: str = "",
+        why: str = "",
+        *,
+        hypothesis: str = "",
+        done_when: str = "",
+        objective_id: str = "",
+        status: str = "next",
+    ) -> str:
+        """A new epic joins the end of the queue; it starts when the work in progress has room
+        (`rebalance`). `status="running"` starts it at once (the founder's own adoption)."""
         cur = self.current()
+        ranks = [int(e["rank"] or 0) for e in self.epics()]
         epic_id = self.store.upsert_epic(
             {
                 "factory": self.slug,
@@ -223,20 +276,70 @@ class Lifecycle:
                 "goal": goal.strip()[:500],
                 "metric": metric.strip()[:300],
                 "why": why.strip()[:500],
+                "hypothesis": hypothesis.strip()[:500],
+                "done_when": done_when.strip()[:500],
+                "objective_id": objective_id if self._objective_ok(objective_id) else "",
                 "phase": cur["key"] if cur else "",
-                "status": "active",
+                "status": status if status in OPEN_STATUSES else "next",
+                "rank": max(ranks, default=0) + 1,
+                "started_at": now_iso() if status == "running" else "",
             }
         )
         self.ctx.emit("lifecycle.epic", epic_id=epic_id, name=name)
+        self.rebalance()
         return epic_id
 
     def set_epic_status(self, epic_id: str, status: str) -> None:
         if status not in EPIC_STATUSES:
             raise ValueError(f"situação desconhecida: {status}")
-        epic = self.store.get_epic(epic_id)
-        if epic is None or epic["factory"] != self.slug:
-            raise ValueError(f"épico desconhecido: {epic_id}")
-        self.store.upsert_epic({**epic, "status": status})
+        epic = self._epic(epic_id)
+        row = {**epic, "status": status}
+        if status == "running" and not epic["started_at"]:
+            row["started_at"] = now_iso()
+        self.store.upsert_epic(row)
+        self.ctx.emit("lifecycle.epic_status", epic_id=epic_id, status=status)
+        self.rebalance()
+
+    def update_epic(self, epic_id: str, **fields: Any) -> None:
+        """The founder's edits: the words of the bet, the budget, the objective, the reach."""
+        epic = self._epic(epic_id)
+        row = dict(epic)
+        for k in ("name", "goal", "metric", "hypothesis", "done_when", "reach"):
+            if fields.get(k) is not None:
+                row[k] = str(fields[k]).strip()[:500]
+        if fields.get("budget_usd") is not None:
+            row["budget_usd"] = max(0.0, float(fields["budget_usd"]))
+        if fields.get("objective_id") is not None:
+            oid = str(fields["objective_id"])
+            if oid and not self._objective_ok(oid):
+                raise ValueError(f"objetivo desconhecido: {oid}")
+            row["objective_id"] = oid
+        self.store.upsert_epic(row)
+
+    def reorder(self, ids: list[str]) -> None:
+        """The founder's order: the ids given first, in that order, then the rest as they were."""
+        rows = self.epics()
+        known = {e["id"]: e for e in rows}
+        order = [i for i in dict.fromkeys(ids) if i in known]
+        order += [e["id"] for e in rows if e["id"] not in order]
+        for n, eid in enumerate(order, 1):
+            if int(known[eid]["rank"] or 0) != n:
+                self.store.upsert_epic({**known[eid], "rank": n})
+        self.rebalance()
+
+    def rebalance(self) -> list[str]:
+        """Pull: while fewer epics run than the limit, the first one waiting in `next` starts.
+        The founder may run more by hand; nothing is ever stopped here."""
+        wip = self.ctx.config.product.epic_wip
+        running = len(self.epics(status="running"))
+        started = []
+        for e in self.epics(status="next"):
+            if running >= wip:
+                break
+            self.store.upsert_epic({**e, "status": "running", "started_at": now_iso()})
+            started.append(e["id"])
+            running += 1
+        return started
 
     def link(self, story_id: str, epic_text: str) -> str:
         """A card filed with an epic's name belongs to that epic (16.5)."""
@@ -245,6 +348,220 @@ class Lifecycle:
             return ""
         self.store.update_story(story_id, epic_id=epic["id"])
         return str(epic["id"])
+
+    # ------------------------------------------------------------ the portfolio
+    def cards(self, epic_id: str) -> list[dict[str, Any]]:
+        return [
+            s
+            for s in self.store.list_stories(self.slug)
+            if s.get("epic_id") == epic_id and s["stage"] != "CANCELLED"
+        ]
+
+    def spent(self, epic_id: str) -> float:
+        """US$ the epic's stories cost so far, cancelled ones included: that money went."""
+        return round(
+            sum(
+                float(s.get("cost_usd") or 0)
+                for s in self.store.list_stories(self.slug)
+                if s.get("epic_id") == epic_id
+            ),
+            4,
+        )
+
+    def over_budget(self, epic: dict[str, Any]) -> bool:
+        return float(epic["budget_usd"] or 0) > 0 and self.spent(epic["id"]) >= float(
+            epic["budget_usd"]
+        )
+
+    def sweep(self) -> list[FounderMessage]:
+        """Checked in code at every tick, no model: a running epic whose cards are all delivered
+        goes to `measuring` and the founder is asked whether the metric was met; an epic past the
+        alert share of its budget sends one note per budget."""
+        out: list[FounderMessage] = []
+        for e in self.epics(status="running"):
+            cards = self.cards(e["id"])
+            if cards and all(s["stage"] == "DONE" for s in cards):
+                self.store.upsert_epic({**e, "status": "measuring"})
+                self.ctx.emit("lifecycle.epic_status", epic_id=e["id"], status="measuring")
+                if (msg := self._ask_measure(e)) is not None:
+                    out.append(msg)
+        alert = self.ctx.config.product.epic_budget_alert
+        for e in self.epics(open_only=True):
+            budget = float(e["budget_usd"] or 0)
+            if budget <= 0:
+                continue
+            spent = self.spent(e["id"])
+            key = f"{BUDGET_REF}{e['id']}"
+            if spent >= alert * budget and self.store.get(key) != str(budget):
+                self.store.set(key, str(budget))
+                out.append(self._ask_budget(e, spent))
+        if out:
+            self.rebalance()
+        return out
+
+    def _ask_measure(self, e: dict[str, Any]) -> FounderMessage | None:
+        ref = f"{MEASURE_REF}{e['id']}"
+        if any(m.technical_ref == ref for m in self.store.list_messages(self.slug, "pending")):
+            return None
+        bits = [f"• Métrica: {e['metric']}" if e["metric"] else "• Métrica: não definida"]
+        if e["done_when"]:
+            bits.append(f"• Pronto quando: {e['done_when']}")
+        if e["hypothesis"]:
+            bits.append(f"• Aposta: {e['hypothesis']}")
+        msg = FounderMessage(
+            factory=self.slug,
+            kind=MessageKind.DECISION,
+            sender="Product Manager Loompa",
+            title=clip(f"Épico entregue: a métrica foi atingida? ({e['name']})", 60),
+            context=(
+                f"Todos os cards do épico “{e['name']}” foram entregues. Entregar não é "
+                "ainda o resultado: só você sabe se as pessoas usam.\n\n" + "\n".join(bits)
+            ),
+            impact="Enquanto mede, o épico não recebe cards novos e o próximo da fila começa.",
+            options=[
+                Option(key="met", label="Atingida: concluir", recommended=True),
+                Option(key="wait", label="Ainda medindo"),
+                Option(key="more", label="Não atingida: mais trabalho"),
+                Option(key="drop", label="Não atingida: abandonar"),
+            ],
+            technical_ref=ref,
+        )
+        return self.ctx.inbox(msg)
+
+    def _ask_budget(self, e: dict[str, Any], spent: float) -> FounderMessage:
+        budget = float(e["budget_usd"])
+        cards = self.cards(e["id"])
+        left = sum(1 for s in cards if s["stage"] != "DONE")
+        msg = FounderMessage(
+            factory=self.slug,
+            kind=MessageKind.DECISION,
+            sender="Product Manager Loompa",
+            title=clip(f"Épico perto do teto: US$ {spent:.2f} de {budget:.2f}", 60),
+            context=(
+                f"O épico “{e['name']}” já custou US$ {spent:.2f} do teto de US$ {budget:.2f} "
+                f"que você deu.\n\n• Cards entregues: {len(cards) - left}\n"
+                f"• Cards por fazer: {left}"
+            ),
+            impact=(
+                "Passado o teto, o Product Owner não propõe cards novos dele até você decidir."
+            ),
+            options=[
+                Option(key="keep", label="Seguir até o teto", recommended=True),
+                Option(key="raise", label="Aumentar o teto em 50%"),
+                Option(key="drop", label="Abandonar o épico"),
+            ],
+            technical_ref=f"{BUDGET_REF}{e['id']}",
+        )
+        return self.ctx.inbox(msg)
+
+    def stalled(self) -> list[dict[str, Any]]:
+        """Running epics with no delivery in the last `stall_sprints` closed sprints, started
+        before them: the portfolio review asks the founder about them."""
+        n = self.ctx.config.product.stall_sprints
+        closed = [
+            s for s in self.store.list_sprints(self.slug, status="closed") if s.get("started_at")
+        ]
+        if len(closed) < n:
+            return []
+        since = str(closed[-n]["started_at"])
+        out = []
+        for e in self.epics(status="running"):
+            if e["started_at"] and e["started_at"] >= since:
+                continue
+            delivered = [
+                s for s in self.cards(e["id"]) if s["stage"] == "DONE" and s["updated_at"] >= since
+            ]
+            if not delivered:
+                out.append(e)
+        return out
+
+    def ask_portfolio(
+        self, scored: list[dict[str, Any]], stalled: list[str]
+    ) -> FounderMessage | None:
+        """The PM's review: an order by score and the stalled epics. The order is the founder's
+        to accept; each stalled epic is a question."""
+        if not scored:
+            return None
+        current = [e["id"] for e in self.epics(open_only=True)]
+        proposed = [s["id"] for s in scored]
+        names = {e["id"]: e["name"] for e in self.epics()}
+        if proposed == current[: len(proposed)] and not stalled:
+            return None  # nothing to decide
+        lines = [
+            f"{n}. {clip(names.get(s['id'], s['id']), 50)} · nota {s['score']:.1f}"
+            for n, s in enumerate(scored, 1)
+        ]
+        msg = FounderMessage(
+            factory=self.slug,
+            kind=MessageKind.DECISION,
+            sender="Product Manager Loompa",
+            title="Revisão dos épicos: ordem sugerida",
+            context=(
+                "A nota é alcance × impacto × confiança ÷ custo previsto, como a RICE. "
+                "O alcance é o que você escreveu no épico; sem ele, conta 1.\n\n" + "\n".join(lines)
+            ),
+            impact="A ordem decide quais épicos a reunião de sprint atende primeiro.",
+            options=[
+                Option(key="apply", label="Usar a ordem sugerida", recommended=True),
+                Option(key="keep", label="Manter a ordem atual"),
+            ],
+            questions=[
+                Question(
+                    id=f"s{i}",
+                    text=f"{names.get(eid, eid)} está parado: nada entregue há "
+                    f"{self.ctx.config.product.stall_sprints} sprints.",
+                    why="Um épico parado ocupa uma vaga do trabalho em andamento.",
+                    options=[
+                        Option(key="keep", label="Manter", recommended=True),
+                        Option(key="later", label="Mandar para depois"),
+                        Option(key="drop", label="Abandonar"),
+                    ],
+                )
+                for i, eid in enumerate(stalled, 1)
+            ],
+            technical_ref=PORTFOLIO_REF,
+        )
+        self.store.set(
+            f"{PORTFOLIO_REF}:{msg.id}",
+            json.dumps({"order": proposed, "stalled": stalled}),
+        )
+        return self.ctx.inbox(msg)
+
+    # -------------------------------------------------------------- objectives
+    def objectives(self, phase: str | None = None, *, active_only: bool = False) -> list[dict]:
+        rows = self.store.list_objectives(self.slug)
+        if phase is not None:
+            rows = [o for o in rows if o["phase"] == phase]
+        if active_only:
+            rows = [o for o in rows if o["status"] == "active"]
+        return rows
+
+    def _objective_ok(self, objective_id: str) -> bool:
+        o = self.store.get_objective(objective_id) if objective_id else None
+        return o is not None and o["factory"] == self.slug
+
+    def save_objective(
+        self, title: str, key_results: str = "", objective_id: str = "", status: str = ""
+    ) -> str:
+        """The founder writes the phase's objectives and their key results (ADR-0067 §8)."""
+        if objective_id and not self._objective_ok(objective_id):
+            raise ValueError(f"objetivo desconhecido: {objective_id}")
+        if status and status not in OBJECTIVE_STATUSES:
+            raise ValueError(f"situação desconhecida: {status}")
+        row: dict[str, Any] = (
+            dict(self.store.get_objective(objective_id) or {})
+            if objective_id
+            else {"factory": self.slug, "phase": (self.current() or {}).get("key", "")}
+        )
+        if title.strip():
+            row["title"] = title.strip()[:200]
+        elif not row.get("title"):
+            raise ValueError("escreva o objetivo")
+        row["key_results"] = (
+            key_results.strip()[:1000] if key_results else row.get("key_results", "")
+        )
+        row["status"] = status or row.get("status") or "active"
+        return self.store.upsert_objective(row)
 
     # ---------------------------------------------------------------- progress
     def progress(self, phase: str | None = None) -> Progress | None:
@@ -276,13 +593,34 @@ class Lifecycle:
         ]
         if cur["facts"]:
             lines.append(f"- facts the founder brought: {cur['facts']}")
-        epics = self.epics(cur["key"], active_only=True)
-        if epics:
-            lines.append("## Product epics of this phase (cards may name them in `epic`)")
-            for e in epics:
+        objectives = {o["id"]: o for o in self.objectives(cur["key"], active_only=True)}
+        if objectives:
+            lines.append("## Objectives of this phase (the founder's, with key results)")
+            for o in objectives.values():
                 lines.append(
-                    f"- {e['name']}: {e['goal']}"
-                    + (f" (metric: {e['metric']})" if e["metric"] else "")
+                    f"- {o['title']}" + (f": {o['key_results']}" if o["key_results"] else "")
+                )
+        groups = (
+            ("running", "In progress: plan their cards first, in this order"),
+            ("next", "Next: only when the sprint has room after the epics in progress"),
+            ("measuring", "Delivered, being measured: no new cards unless the founder reopens it"),
+            ("later", "Later: do not plan their cards yet"),
+        )
+        for status, heading in groups:
+            epics = self.epics(cur["key"], status=status)
+            if not epics:
+                continue
+            lines.append(f"## Product epics, {heading} (cards may name them in `epic`)")
+            for e in epics:
+                extra = []
+                if e["metric"]:
+                    extra.append(f"metric: {e['metric']}")
+                if e["objective_id"] in objectives:
+                    extra.append(f"objective: {objectives[e['objective_id']]['title']}")
+                if self.over_budget(e):
+                    extra.append("OVER BUDGET: propose none of its cards until the founder decides")
+                lines.append(
+                    f"- {e['name']}: {e['goal']}" + (f" ({'; '.join(extra)})" if extra else "")
                 )
         return "\n".join(lines) + "\n\n"
 
@@ -300,9 +638,47 @@ class Lifecycle:
                 pick = answer.answers.get(f"e{i}") or "create"
                 if answer.option_key == "defaults" or pick == "create":
                     if self.epic_by_name(p["name"]) is None:
-                        self.create_epic(
-                            p["name"], p.get("goal", ""), p.get("metric", ""), p.get("why", "")
+                        oid = next(
+                            (
+                                o["id"]
+                                for o in self.objectives(active_only=True)
+                                if o["title"].strip().lower()
+                                == str(p.get("objective") or "").strip().lower()
+                            ),
+                            "",
                         )
+                        self.create_epic(
+                            p["name"],
+                            p.get("goal", ""),
+                            p.get("metric", ""),
+                            p.get("why", ""),
+                            hypothesis=p.get("hypothesis", ""),
+                            done_when=p.get("done_when", ""),
+                            objective_id=oid,
+                        )
+            return True
+        if ref.startswith(MEASURE_REF):
+            eid = ref.removeprefix(MEASURE_REF)
+            to = {"met": "done", "more": "running", "drop": "dropped"}.get(answer.option_key)
+            if to and self.store.get_epic(eid):
+                self.set_epic_status(eid, to)
+            return True
+        if ref.startswith(BUDGET_REF):
+            eid = ref.removeprefix(BUDGET_REF)
+            if (e := self.store.get_epic(eid)) is not None:
+                if answer.option_key == "raise":
+                    self.update_epic(eid, budget_usd=round(float(e["budget_usd"]) * 1.5, 2))
+                elif answer.option_key == "drop":
+                    self.set_epic_status(eid, "dropped")
+            return True
+        if ref == PORTFOLIO_REF:
+            plan = json.loads(self.store.get(f"{PORTFOLIO_REF}:{msg.id}") or "{}")
+            if answer.option_key == "apply":
+                self.reorder(list(plan.get("order") or []))
+            for i, eid in enumerate(plan.get("stalled") or [], 1):
+                pick = answer.answers.get(f"s{i}") or "keep"
+                if pick in ("later", "drop") and self.store.get_epic(eid):
+                    self.set_epic_status(eid, "dropped" if pick == "drop" else "later")
             return True
         if ref == DISCOVERY_REF:
             if answer.option_key == "save":

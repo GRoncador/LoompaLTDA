@@ -551,8 +551,21 @@ def _product_manager(messages: list[Message]) -> str:
                         "name": "Primeiro uso",
                         "goal": "Simulação: usar sem ajuda.",
                         "metric": "Simulação: 5 pessoas",
+                        "hypothesis": "Simulação: acreditamos que usam sem ajuda.",
+                        "done_when": "Simulação: 5 pessoas usaram.",
+                        "objective": "",
                         "why": "Simulação.",
                     }
+                ]
+            }
+        )
+    if "Review the product's epic portfolio" in system:
+        ids = re.findall(r"^- (E-\d+) ", messages[-1].content, re.M)
+        return json.dumps(
+            {
+                "epics": [
+                    {"id": i, "impact": 1, "confidence": 50, "cards_left": 1, "why": "Simulação."}
+                    for i in ids
                 ]
             }
         )

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from loompa.backlog import RESTART_OF_KEY
 from loompa.comms.executive import clip
 from loompa.engine.state import Stage
+from loompa.lifecycle import EPIC_LANE
 
 if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
@@ -60,7 +61,7 @@ def product_status(ctx: EngineContext) -> str:
     blocks = ["Status do produto"]
     commercial = profile(ctx.config).kind == "commercial"
     # a personal product with epics shows their phase too: the epics alone had no frame (C-056)
-    if cur is not None and (commercial or lc.epics(cur["key"], active_only=True)):
+    if cur is not None and (commercial or lc.epics(cur["key"], open_only=True)):
         blocks.append(_phase_block(lc, cur))
     blocks.append(_epics_block(lc, cur, rows))
     blocks.append(_challenges_block(ctx, cur if commercial else None, rows))
@@ -92,7 +93,7 @@ def _phase_block(lc: Any, cur: dict[str, Any]) -> str:
 
 
 def _epics_block(lc: Any, cur: dict[str, Any] | None, rows: list[dict[str, Any]]) -> str:
-    epics = lc.epics(cur["key"], active_only=True) if cur is not None else []
+    epics = lc.epics(cur["key"], open_only=True) if cur is not None else []
     if not epics:
         return (
             "Épicos: nenhum ainda. O Product Manager propõe os épicos da fase no painel do "
@@ -110,6 +111,8 @@ def _epics_block(lc: Any, cur: dict[str, Any] | None, rows: list[dict[str, Any]]
         )
         if waiting:
             line += f", {waiting} no backlog"
+        if e["status"] != "running":
+            line += f" ({EPIC_LANE[e['status']]})"
         if e.get("metric"):
             line += f" · métrica: {clip(e['metric'], 300)}"
         lines.append(line)

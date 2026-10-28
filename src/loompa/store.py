@@ -178,8 +178,28 @@ CREATE TABLE IF NOT EXISTS epics (
     goal TEXT NOT NULL DEFAULT '',
     metric TEXT NOT NULL DEFAULT '',
     phase TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'active',
+    status TEXT NOT NULL DEFAULT 'next',
     why TEXT NOT NULL DEFAULT '',
+    rank INTEGER NOT NULL DEFAULT 0,
+    hypothesis TEXT NOT NULL DEFAULT '',
+    done_when TEXT NOT NULL DEFAULT '',
+    budget_usd REAL NOT NULL DEFAULT 0,
+    objective_id TEXT NOT NULL DEFAULT '',
+    reach TEXT NOT NULL DEFAULT '',
+    impact REAL NOT NULL DEFAULT 0,
+    confidence REAL NOT NULL DEFAULT 0,
+    effort_usd REAL NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS objectives (
+    id TEXT PRIMARY KEY,
+    factory TEXT NOT NULL,
+    phase TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    key_results TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -297,6 +317,19 @@ class Store:
             ("lane", "TEXT NOT NULL DEFAULT ''"),
             ("verdict", "TEXT NOT NULL DEFAULT ''"),
         ),
+        # the epic portfolio (ADR-0067): order, hypothesis, budget, objective, the PM's scores
+        "epics": (
+            ("rank", "INTEGER NOT NULL DEFAULT 0"),
+            ("hypothesis", "TEXT NOT NULL DEFAULT ''"),
+            ("done_when", "TEXT NOT NULL DEFAULT ''"),
+            ("budget_usd", "REAL NOT NULL DEFAULT 0"),
+            ("objective_id", "TEXT NOT NULL DEFAULT ''"),
+            ("reach", "TEXT NOT NULL DEFAULT ''"),
+            ("impact", "REAL NOT NULL DEFAULT 0"),
+            ("confidence", "REAL NOT NULL DEFAULT 0"),
+            ("effort_usd", "REAL NOT NULL DEFAULT 0"),
+            ("started_at", "TEXT NOT NULL DEFAULT ''"),
+        ),
         "usage": (
             ("served_by", "TEXT NOT NULL DEFAULT ''"),
             ("finish_reason", "TEXT NOT NULL DEFAULT ''"),
@@ -329,6 +362,8 @@ class Store:
         tables = {
             r[0] for r in self._conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
+        if "epics" in tables:  # ADR-0067: an epic open before the portfolio was being built
+            self._conn.execute("UPDATE epics SET status = 'running' WHERE status = 'active'")
         for old, new in self.RENAMED_AGENTS.items():
             if "agents" in tables:
                 self._conn.execute("DELETE FROM agents WHERE name = ?", (old,))
@@ -510,7 +545,7 @@ class Store:
             )
 
     def list_epics(self, factory: str) -> list[dict[str, Any]]:
-        return self._q("SELECT * FROM epics WHERE factory = ? ORDER BY id", (factory,))
+        return self._q("SELECT * FROM epics WHERE factory = ? ORDER BY rank, id", (factory,))
 
     def get_epic(self, epic_id: str) -> dict[str, Any] | None:
         rows = self._q("SELECT * FROM epics WHERE id = ?", (epic_id,))
@@ -533,6 +568,31 @@ class Store:
             sets = ", ".join(f"{k} = ?" for k in fields)
             self._x(f"UPDATE epics SET {sets} WHERE id = ?", (*fields.values(), epic["id"]))
         return str(epic["id"])
+
+    def list_objectives(self, factory: str) -> list[dict[str, Any]]:
+        return self._q("SELECT * FROM objectives WHERE factory = ? ORDER BY id", (factory,))
+
+    def get_objective(self, objective_id: str) -> dict[str, Any] | None:
+        rows = self._q("SELECT * FROM objectives WHERE id = ?", (objective_id,))
+        return rows[0] if rows else None
+
+    def upsert_objective(self, obj: dict[str, Any]) -> str:
+        obj = dict(obj)
+        obj["updated_at"] = now_iso()
+        if not obj.get("id"):
+            obj["id"] = f"O-{self._next_number('objectives', 'O-', obj['factory']):03d}"
+        if self.get_objective(obj["id"]) is None:
+            obj.setdefault("created_at", obj["updated_at"])
+            cols = list(obj)
+            self._x(
+                f"INSERT INTO objectives ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})",
+                tuple(obj.values()),
+            )
+        else:
+            fields = {k: v for k, v in obj.items() if k not in ("id", "factory", "created_at")}
+            sets = ", ".join(f"{k} = ?" for k in fields)
+            self._x(f"UPDATE objectives SET {sets} WHERE id = ?", (*fields.values(), obj["id"]))
+        return str(obj["id"])
 
     # ------------------------------------------------ upkeep register (plan 18.7, ADR-0044 §6)
     def list_upkeep(self, factory: str, status: str | None = None) -> list[dict[str, Any]]:
