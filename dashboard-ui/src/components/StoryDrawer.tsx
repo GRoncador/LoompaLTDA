@@ -67,7 +67,8 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
                 {act?.detail && <span className="text-slate-400">· {act.detail}</span>}
               </span>
             } />
-            <Row k="Classificação" v={`${KIND_LABEL[st.kind] ?? st.kind} · ${COMPLEXITY_LABEL[st.complexity] ?? st.complexity ?? "padrão"}${s.epic ? ` · ${s.epic}` : ""}`} />
+            <Row k="Classificação" v={`${KIND_LABEL[st.kind] ?? st.kind} · ${COMPLEXITY_LABEL[st.complexity] ?? st.complexity ?? "padrão"}${s.epic ? ` · grupo ${s.epic}` : ""}`} />
+            <Row k="Épico" v={<EpicPicker slug={slug} story={s} />} />
             {st.markers && st.markers.length > 0 && (
               <Row k="Marcadores de risco" v={
                 <span className="flex flex-wrap gap-1">
@@ -331,5 +332,33 @@ function DiffView({ diff }: { diff: Diff | null }) {
         {diff.diff.split("\n").map((l, i) => <div key={i} className={`whitespace-pre px-1 ${tone(l)}`}>{l || " "}</div>)}
       </pre>
     </div>
+  );
+}
+
+/** ADR-0068: the card's product epic, outside any, or undecided; the Product Owner writes it. */
+function EpicPicker({ slug, story }: { slug: string; story: { id: string; stage: string; epic_id?: string; epic_fit?: string; epic_why?: string } }) {
+  const [epics, setEpics] = useState<{ id: string; name: string; status: string }[]>([]);
+  const [cur, setCur] = useState({ epic_id: story.epic_id ?? "", epic_fit: story.epic_fit ?? "", epic_why: story.epic_why ?? "" });
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.product(slug).then((v) => setEpics(v.epics)).catch(() => {}); }, [slug]);
+  const open = epics.filter((e) => ["later", "next", "running", "measuring"].includes(e.status));
+  const value = cur.epic_id || (cur.epic_fit === "outside" ? "outside" : "");
+  const named = epics.find((e) => e.id === cur.epic_id);
+  const closed = ["DONE", "CANCELLED"].includes(story.stage);
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      <select className="rounded border border-line bg-ink px-1 py-0.5 text-xs" value={value} disabled={closed} onChange={(e) => {
+        const v = e.target.value;
+        setErr(null);
+        api.setStoryEpic(slug, story.id, v === "outside" ? "" : v, v === "outside" ? "outside" : "").then(setCur).catch((x) => setErr(String(x)));
+      }}>
+        <option value="">{cur.epic_fit === "new" ? "esperando decisão de épico novo" : "sem decisão"}</option>
+        {named && !open.includes(named) && <option value={named.id}>{named.id} {named.name} (encerrado)</option>}
+        {open.map((e) => <option key={e.id} value={e.id}>{e.id} {e.name}</option>)}
+        <option value="outside">fora de épico</option>
+      </select>
+      {cur.epic_why && <span className="text-xs text-slate-400">{cur.epic_why}</span>}
+      {err && <span className="text-xs text-red-300">{err}</span>}
+    </span>
   );
 }

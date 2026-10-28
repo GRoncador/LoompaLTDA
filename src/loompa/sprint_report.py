@@ -260,6 +260,8 @@ def _story(
         "id": sid,
         "title": row.get("title", sid),
         "origin": row.get("origin", ""),
+        "epic_id": row.get("epic_id", "") or "",
+        "epic_fit": row.get("epic_fit", "") or "",
         "kind": st.get("kind", "feature"),
         "complexity": st.get("complexity", ""),
         "planned": planned,
@@ -484,6 +486,7 @@ def measure(
         "totals": totals,
         "stories": stories,
         "unplanned": unplanned,
+        "mix": work_mix(stories),
         "later": later,
         "tests_caught": _mutation_sample(store, slug, sprint.id),
         "stage_time": _stage_time(stories),
@@ -556,6 +559,42 @@ def _totals(
         "cuts": sum(s["cuts"] or 0 for s in stories) if traced else None,
         "by_origin": drift_by_origin(stories),
     }
+
+
+def work_mix(stories: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
+    """Where the sprint's effort went (ADR-0068 §6): cards of product epics, cards outside any
+    (bugs, upkeep, small improvements), and cards with no decision; counted and in US$."""
+    out = {k: {"stories": 0, "cost_usd": 0.0} for k in ("epic", "outside", "undecided")}
+    for s in stories:
+        key = (
+            "epic"
+            if s.get("epic_id")
+            else "outside"
+            if s.get("epic_fit") == "outside"
+            else "undecided"
+        )
+        out[key]["stories"] += 1
+        out[key]["cost_usd"] = round(out[key]["cost_usd"] + float(s.get("cost_usd") or 0), 6)
+    return out
+
+
+def mix_line(mix: dict[str, dict[str, float]] | None) -> str:
+    """The mix for the founder: "Esforço: 6 de épicos (60%), 3 fora de épico (30%), …"."""
+    if not mix:
+        return ""
+    total = sum(v["stories"] for v in mix.values())
+    if not total:
+        return ""
+    labels = (("epic", "de épicos"), ("outside", "fora de épico"), ("undecided", "sem decisão"))
+    cost = sum(v["cost_usd"] for v in mix.values())
+    parts = [
+        f"{int(mix[k]['stories'])} {label} ({round(100 * mix[k]['stories'] / total)}%"
+        + (f", {round(100 * mix[k]['cost_usd'] / cost)}% do custo" if cost else "")
+        + ")"
+        for k, label in labels
+        if mix[k]["stories"]
+    ]
+    return "**Onde foi o esforço:** " + ", ".join(parts) + "."
 
 
 def drift_by_origin(stories: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
@@ -747,6 +786,8 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
         + compare
     )
     lines.append("")
+    if mix := mix_line(report.get("mix")):
+        lines += [mix, ""]
     rows = [
         (
             "Duração do sprint",
@@ -1004,6 +1045,12 @@ def summary_facts(report: dict[str, Any]) -> str:
         f"{t['restarts']}, changes the founder asked {t['changes_asked']}). Escalations to a "
         f"stronger model: {t['escalations']}. Blocks: {t['blocks']}.",
     ]
+    if mix := report.get("mix"):
+        lines.append(
+            "Effort mix (stories): product epics "
+            f"{mix['epic']['stories']}, outside any epic (bugs, upkeep, small improvements) "
+            f"{mix['outside']['stories']}, no epic decision {mix['undecided']['stories']}."
+        )
     prev = report.get("previous")
     if prev:
         p = prev["totals"]

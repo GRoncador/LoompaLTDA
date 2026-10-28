@@ -62,8 +62,14 @@ export const api = {
   meeting: (slug: string, goals: string) =>
     req<{ stories: { id: string; title: string }[]; clarifications: string[] }>(`/api/factories/${slug}/meeting`, { method: "POST", body: JSON.stringify({ goals }) }),
   conversation: (slug: string, id: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}`),
-  openConversation: (slug: string, kind: ConversationKind, text: string) =>
-    req<ChatReply>(`/api/factories/${slug}/conversations`, { method: "POST", body: JSON.stringify({ kind, text }) }),
+  openConversation: (slug: string, kind: ConversationKind, text: string, epicId = "") =>
+    req<ChatReply>(`/api/factories/${slug}/conversations`, { method: "POST", body: JSON.stringify({ kind, text, epic_id: epicId }) }),
+  /** ADR-0068: a brainstorm about one epic files its cards in it. */
+  focusEpic: (slug: string, id: string, epicId: string) =>
+    req<ChatReply>(`/api/factories/${slug}/conversations/${id}/focus`, { method: "POST", body: JSON.stringify({ epic_id: epicId }) }),
+  /** ADR-0068: the founder moves a card to an epic, outside any, or back to undecided. */
+  setStoryEpic: (slug: string, id: string, epicId: string, fit = "") =>
+    req<{ epic_id: string; epic_fit: string; epic_why: string }>(`/api/factories/${slug}/stories/${id}/epic`, { method: "PUT", body: JSON.stringify({ epic_id: epicId, fit }) }),
   say: (slug: string, id: string, text: string) =>
     req<ChatReply>(`/api/factories/${slug}/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
   editDraft: (slug: string, id: string, ops: Record<string, unknown>[], split = false) =>

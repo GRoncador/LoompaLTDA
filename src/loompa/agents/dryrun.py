@@ -346,7 +346,11 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                 "title": title.strip(),
                 "description": description.strip(),
                 "kind": "feature",
-                "epic": "",
+                "group": "",
+                "fit": "outside",
+                "epic_id": "",
+                "epic_why": "",
+                "new_epic": "",
                 "after": "",
             }
         )

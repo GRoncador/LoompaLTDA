@@ -104,6 +104,16 @@ class MeetingBody(BaseModel):
 class ChatOpenBody(BaseModel):
     kind: ConversationKind = ConversationKind.MEETING
     text: str = ""
+    epic_id: str = ""  # a brainstorm about one epic (ADR-0068 §4)
+
+
+class EpicFocusBody(BaseModel):
+    epic_id: str = ""
+
+
+class CardEpicBody(BaseModel):
+    epic_id: str = ""
+    fit: str = ""  # with no epic: "outside" or "" (undecided)
 
 
 class ChatSayBody(BaseModel):
@@ -1138,6 +1148,29 @@ def create_app(
         wanted = ConversationStatus(status) if status else None
         return [_conversation_summary(c) for c in board.list(wanted)]
 
+    @app.post("/api/factories/{slug}/conversations/{conversation_id}/focus")
+    def focus_conversation(slug: str, conversation_id: str, body: EpicFocusBody) -> dict[str, Any]:
+        _, chats = _chat(slug)
+        with _chat_errors():
+            conv = chats.focus_epic(conversation_id, body.epic_id)
+        return _payload(conv)
+
+    @app.put("/api/factories/{slug}/stories/{story_id}/epic")
+    def story_epic(slug: str, story_id: str, body: CardEpicBody) -> dict[str, Any]:
+        """The founder moves a card to an epic, outside any, or back to undecided (ADR-0068 §3);
+        the Product Owner writes it."""
+        from loompa.agents import ProductOwnerAgent
+
+        ctx = hub.get(slug).ctx
+        try:
+            ProductOwnerAgent(ctx).set_card_epic(
+                story_id, body.epic_id, body.fit, "escolhido pelo fundador" if body.epic_id else ""
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        row = ctx.store.get_story(story_id) or {}
+        return {k: row.get(k, "") for k in ("epic_id", "epic_fit", "epic_why")}
+
     @app.post("/api/factories/{slug}/conversations")
     async def open_conversation(slug: str, body: ChatOpenBody) -> dict[str, Any]:
         rt, chats = _chat(slug)
@@ -1151,6 +1184,8 @@ def create_app(
         rt.ctx.index_memory()
         with _chat_errors():
             conv = chats.open(body.kind)
+            if body.epic_id and body.kind == ConversationKind.BRAINSTORM:
+                conv = chats.focus_epic(conv.id, body.epic_id)
         turn = None
         failed = False
         async with rt.chat_lock(conv.id):
@@ -2030,6 +2065,8 @@ def _story_card(s: dict[str, Any]) -> dict[str, Any]:
         "title": s["title"],
         "epic": s.get("epic", ""),
         "epic_id": s.get("epic_id", ""),
+        "epic_fit": s.get("epic_fit", "") or "",
+        "epic_why": s.get("epic_why", "") or "",
         "stage": s["stage"],
         "column": kanban_column(s["stage"]),
         "priority": s.get("priority", 100),

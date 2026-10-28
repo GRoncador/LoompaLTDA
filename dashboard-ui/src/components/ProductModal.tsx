@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 
 /** The product's life cycle (plan 16): the phases with their goal, exit criterion and facts; the
  *  product epics with their progress; the PM's proposals. Moving to a phase is the founder's call. */
-export default function ProductModal({ slug, onClose, onBrainstorm }: { slug: string; onClose: () => void; onBrainstorm?: (text: string) => void }) {
+export default function ProductModal({ slug, onClose, onBrainstorm }: { slug: string; onClose: () => void; onBrainstorm?: (text: string, epicId?: string) => void }) {
   const [view, setView] = useState<ProductView | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,7 +125,7 @@ const LANES: { title: string; hint: string; statuses: string[] }[] = [
   { title: "Depois", hint: "estacionado", statuses: ["later"] },
 ];
 
-function EpicCard({ slug, e, view, busy, run, onBrainstorm }: { slug: string; e: ProductEpic; view: ProductView; busy: boolean; run: Run; onBrainstorm?: (text: string) => void }) {
+function EpicCard({ slug, e, view, busy, run, onBrainstorm }: { slug: string; e: ProductEpic; view: ProductView; busy: boolean; run: Run; onBrainstorm?: (text: string, epicId?: string) => void }) {
   const [edit, setEdit] = useState(false);
   const open = view.epics.filter((x) => ["later", "next", "running", "measuring"].includes(x.status));
   const at = open.findIndex((x) => x.id === e.id);
@@ -166,7 +166,7 @@ function EpicCard({ slug, e, view, busy, run, onBrainstorm }: { slug: string; e:
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {(e.status === "running" || e.status === "next") && onBrainstorm && (
           <button className="btn-ghost px-2 py-0.5 text-[11px] text-amber-300 hover:text-amber-200" title="Abrir brainstorm focado em funcionalidades para concluir este épico" onClick={() => {
-            onBrainstorm(`Quero fazer um brainstorm focado no épico '${e.name}' (${e.id})${e.goal ? ` · Meta: ${e.goal}` : ""}${e.metric ? ` · Métrica: ${e.metric}` : ""}${e.done_when ? ` · Pronto quando: ${e.done_when}` : ""}. Analise o que já temos no produto e no backlog, e proponha a direção e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`);
+            onBrainstorm(`Quero fazer um brainstorm focado no épico '${e.name}' (${e.id})${e.goal ? ` · Meta: ${e.goal}` : ""}${e.metric ? ` · Métrica: ${e.metric}` : ""}${e.done_when ? ` · Pronto quando: ${e.done_when}` : ""}. Analise o que já temos no produto e no backlog, e proponha a direção e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`, e.id);
           }}>
             <Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" /> brainstorm
           </button>

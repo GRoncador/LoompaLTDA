@@ -118,6 +118,14 @@ def _epics_block(lc: Any, cur: dict[str, Any] | None, rows: list[dict[str, Any]]
         lines.append(line)
     if len(epics) > 8:
         lines.append(f"• e mais {len(epics) - 8}")
+    if orphans := lc.orphans():
+        lines.append(
+            f"• {_n(len(orphans), 'card', 'cards')} no backlog sem épico decidido: o Product "
+            "Owner propõe onde cada um entra na limpeza do backlog"
+        )
+    if lc.epics(status="running"):
+        share = round(100 * lc.ctx.config.product.epic_share)
+        lines.append(f"• Meta do sprint: pelo menos {share}% dos cards nos épicos em andamento")
     return "\n".join(lines)
 
 

@@ -56,10 +56,29 @@ DISCOVERY_REF = "lifecycle:discovery"
 MEASURE_REF = "lifecycle:measure:"  # + the epic
 BUDGET_REF = "lifecycle:budget:"  # + the epic
 PORTFOLIO_REF = "lifecycle:portfolio"
+NEW_EPIC_REF = "lifecycle:new_epic:"  # + the card that asked for it (ADR-0068)
+# cards the factory files for itself: outside any product epic unless one is named
+FACTORY_ORIGINS = ("kaizen", "upkeep")
 # The epic's flow (ADR-0067): later → next → running → measuring → done | dropped. The roadmap's
 # Now is running and measuring, Next is next, Later is later.
 EPIC_STATUSES = ("later", "next", "running", "measuring", "done", "dropped")
 OPEN_STATUSES = ("later", "next", "running", "measuring")
+# How a card meets the product epics, in every prompt that writes cards (ADR-0068). Model-facing.
+EPIC_RULE = """- Every new card says where it stands toward the product epics the material lists (by id,
+  E-001…), in `fit`:
+  "epic" with `epic_id` when it serves one, and `epic_why`: one sentence on how it moves that
+  epic's metric. A card on the same subject that does not move the metric is not the epic's.
+  "outside" when it is a bug, upkeep or a small improvement no epic covers.
+  "new" with `new_epic` (at most five words) when it opens an outcome no epic covers and is a
+  bet, not a small improvement: the founder decides whether the epic is created, and the card
+  waits for it.
+  With no epics listed, or when unsure, "outside". Why: a card left outside its epic leaves the
+  epic's progress at zero, and a new bet filed silently is never weighed.
+- `group` is only a short label the cards filed together share; it is not an epic."""
+EPIC_FIELDS = (
+    '"group": str, "fit": "epic"|"outside"|"new", "epic_id": str, "epic_why": str, "new_epic": str'
+)
+
 EPIC_LANE = {
     "later": "depois",
     "next": "próximo",
@@ -346,8 +365,133 @@ class Lifecycle:
         epic = self.epic_by_name(epic_text)
         if epic is None:
             return ""
-        self.store.update_story(story_id, epic_id=epic["id"])
+        self.store.update_story(story_id, epic_id=epic["id"], epic_fit="epic")
         return str(epic["id"])
+
+    # ------------------------------------------------- cards and epics (ADR-0068)
+    def epic_ref(self, ref: str) -> dict[str, Any] | None:
+        """An open epic by its id (`E-003`) or, for older contracts, its exact name."""
+        ref = (ref or "").strip()
+        if not ref:
+            return None
+        if (e := self.store.get_epic(ref.upper())) is not None:
+            return e if e["factory"] == self.slug and e["status"] in OPEN_STATUSES else None
+        return self.epic_by_name(ref)
+
+    def read_link(self, raw: Any) -> dict[str, str]:
+        """A model's epic decision for one card, checked in code: a link only to an open epic
+        and only with the sentence on how the card moves its metric; anything else is left
+        undecided, never guessed."""
+        raw = raw if isinstance(raw, dict) else {}
+        fit = str(raw.get("fit") or "").strip().lower()
+        why = str(raw.get("epic_why") or "").strip()[:300]
+        if fit == "outside":
+            return {"fit": "outside", "epic_id": "", "why": why}
+        if fit == "new":
+            name = str(raw.get("new_epic") or "").strip()[:80]
+            if name:
+                return {"fit": "new", "epic_id": "", "why": why, "new_epic": name}
+            return {"fit": "", "epic_id": "", "why": ""}
+        epic = self.epic_ref(str(raw.get("epic_id") or ""))
+        if epic is not None and why:
+            return {"fit": "epic", "epic_id": epic["id"], "why": why}
+        return {"fit": "", "epic_id": "", "why": ""}
+
+    def attach(
+        self,
+        story_id: str,
+        link: dict[str, Any] | None,
+        group: str = "",
+        origin: str = "",
+    ) -> str:
+        """Where a new card stands toward the epics: the decision given, else a match of its
+        group with an open epic's name (16.5), else outside for the factory's own work (its
+        bugs, upkeep), else undecided: an orphan the meeting shows."""
+        link = self.read_link(link) if link else {}  # checked here, whoever proposed it
+        fit = link.get("fit", "")
+        if fit == "epic" and link.get("epic_id"):
+            self.store.update_story(
+                story_id, epic_id=link["epic_id"], epic_fit="epic", epic_why=link.get("why", "")
+            )
+            return "epic"
+        if fit == "new":
+            self.store.update_story(story_id, epic_fit="new", epic_why=link.get("why", ""))
+            self.ask_new_epic(story_id, link.get("new_epic", ""), link.get("why", ""))
+            return "new"
+        if fit == "outside":
+            self.store.update_story(story_id, epic_fit="outside", epic_why=link.get("why", ""))
+            return "outside"
+        if group and self.link(story_id, group):
+            return "epic"
+        if origin in FACTORY_ORIGINS:
+            self.store.update_story(story_id, epic_fit="outside")
+            return "outside"
+        return ""
+
+    def set_card_epic(self, story_id: str, epic_id: str, fit: str = "", why: str = "") -> None:
+        """The founder's (or the Product Owner's grooming) choice for a card: an epic, outside
+        any, or undecided. Only through `ProductOwnerAgent.set_card_epic` (ADR-0008)."""
+        if self.store.get_story(story_id) is None:
+            raise ValueError(f"história desconhecida: {story_id}")
+        if epic_id:
+            if self.epic_ref(epic_id) is None:
+                raise ValueError(f"épico desconhecido ou encerrado: {epic_id}")
+            self.store.update_story(story_id, epic_id=epic_id, epic_fit="epic", epic_why=why)
+            return
+        fit = fit if fit in ("outside", "") else ""
+        self.store.update_story(story_id, epic_id="", epic_fit=fit, epic_why=why)
+
+    def ask_new_epic(self, story_id: str, name: str, why: str = "") -> FounderMessage | None:
+        """A card that no open epic covers and that the Product Owner thinks opens a new bet:
+        the founder decides; the card waits for it (ADR-0068 §2)."""
+        row = self.store.get_story(story_id)
+        if row is None or not name:
+            return None
+        ref = f"{NEW_EPIC_REF}{story_id}"
+        msg = FounderMessage(
+            factory=self.slug,
+            story_id=story_id,
+            kind=MessageKind.DECISION,
+            sender="Product Manager Loompa",
+            title=clip(f"Card pede um épico novo: {name}", 60),
+            context=(
+                f"O card “{row['title']}” não cabe em nenhum épico aberto, e o Product Owner "
+                f"acha que ele abre uma aposta nova: “{name}”."
+                + (f"\n\n• Por quê: {why}" if why else "")
+            ),
+            impact="O card espera esta decisão para entrar numa proposta de sprint.",
+            options=[
+                Option(key="create", label="Criar o épico", recommended=True),
+                Option(key="outside", label="Deixar o card fora de épico"),
+            ],
+            technical_ref=ref,
+        )
+        self.store.set(ref, json.dumps({"name": name, "why": why}, ensure_ascii=False))
+        return self.ctx.inbox(msg)
+
+    def orphans(self) -> list[dict[str, Any]]:
+        """Waiting cards with no decision toward the epics."""
+        return [
+            s
+            for s in self.store.list_stories(self.slug, stage="BACKLOG")
+            if not s.get("epic_id") and s.get("epic_fit", "") in ("", "new")
+        ]
+
+    def mix(self, story_ids: list[str]) -> dict[str, int]:
+        """How a set of cards splits: epics in progress, other epics, outside, undecided."""
+        running = {e["id"] for e in self.epics(status="running")}
+        out = {"running": 0, "other_epic": 0, "outside": 0, "undecided": 0}
+        for sid in story_ids:
+            row = self.store.get_story(sid) or {}
+            if row.get("epic_id") in running:
+                out["running"] += 1
+            elif row.get("epic_id"):
+                out["other_epic"] += 1
+            elif row.get("epic_fit") == "outside":
+                out["outside"] += 1
+            else:
+                out["undecided"] += 1
+        return out
 
     # ------------------------------------------------------------ the portfolio
     def cards(self, epic_id: str) -> list[dict[str, Any]]:
@@ -610,7 +754,7 @@ class Lifecycle:
             epics = self.epics(cur["key"], status=status)
             if not epics:
                 continue
-            lines.append(f"## Product epics, {heading} (cards may name them in `epic`)")
+            lines.append(f"## Product epics, {heading} (cards name them by id in `epic_id`)")
             for e in epics:
                 extra = []
                 if e["metric"]:
@@ -620,9 +764,22 @@ class Lifecycle:
                 if self.over_budget(e):
                     extra.append("OVER BUDGET: propose none of its cards until the founder decides")
                 lines.append(
-                    f"- {e['name']}: {e['goal']}" + (f" ({'; '.join(extra)})" if extra else "")
+                    f"- {e['id']} {e['name']}: {e['goal']}"
+                    + (f" ({'; '.join(extra)})" if extra else "")
                 )
         return "\n".join(lines) + "\n\n"
+
+    def allocation(self) -> str:
+        """The capacity rule for the sprint proposal (ADR-0068 §6), as prompt material."""
+        if not self.epics(status="running"):
+            return ""
+        share = round(100 * self.ctx.config.product.epic_share)
+        return (
+            f"## Capacity allocation\nAt least {share}% of the sprint's cards serve the epics in "
+            "progress, when enough of their cards are ready to build; the rest goes to bugs users "
+            "would meet, upkeep and small improvements. A bug users would meet is never left out "
+            "to reach the share. Say in the reply how the picks split.\n\n"
+        )
 
     # ----------------------------------------------------------------- answers
     def on_answer(self, msg: FounderMessage, answer: FounderAnswer) -> bool:
@@ -656,6 +813,22 @@ class Lifecycle:
                             done_when=p.get("done_when", ""),
                             objective_id=oid,
                         )
+            return True
+        if ref.startswith(NEW_EPIC_REF):
+            sid = ref.removeprefix(NEW_EPIC_REF)
+            asked = json.loads(self.store.get(ref) or "{}")
+            if self.store.get_story(sid) is None:
+                return True
+            if answer.option_key == "create" and asked.get("name"):
+                epic = self.epic_by_name(asked["name"])
+                eid = (
+                    epic["id"]
+                    if epic
+                    else self.create_epic(asked["name"], why=asked.get("why", ""))
+                )
+                self.set_card_epic(sid, eid, why=asked.get("why", ""))
+            else:
+                self.set_card_epic(sid, "", "outside")
             return True
         if ref.startswith(MEASURE_REF):
             eid = ref.removeprefix(MEASURE_REF)

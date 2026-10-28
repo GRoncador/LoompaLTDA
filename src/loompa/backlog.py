@@ -18,7 +18,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from loompa.comms.executive import clip
 from loompa.engine.state import TERMINAL, Stage, StoryKind, StoryState
@@ -59,7 +59,10 @@ class Triage(BaseModel):
     title: str = ""
     description: str = ""
     kind: str = ""  # StoryKind value, "" when the Product Owner did not say
-    epic: str = ""
+    epic: str = ""  # the group label
+    # the Product Owner's decision toward the product epics (ADR-0068), as the model gave it;
+    # `Lifecycle.attach` checks it when the card is filed
+    link: dict[str, str] = Field(default_factory=dict)
     after: str | None = None  # slot right after this waiting card; TOP = first; None = unplaced
     reviewed: bool = True  # False: the model could not be asked, the request went in as written
 
@@ -169,6 +172,7 @@ class Backlog:
         extra: dict[str, Any] | None = None,
         after: str | None = None,
         judged: bool = False,
+        link: dict[str, str] | None = None,
     ) -> Admission:
         """Create a card in the backlog, or point at the open card that already says the same.
         `after` slots the new card right after that waiting card (`TOP`: first) without moving
@@ -217,10 +221,11 @@ class Backlog:
         )
         if after is not None:
             self.place(story_id, after)
-        if state.epic:
-            from loompa.lifecycle import Lifecycle
+        from loompa.lifecycle import Lifecycle
 
-            Lifecycle(self.ctx).link(story_id, state.epic)  # a product epic's card (16.5)
+        # its product epic, outside any, a new one to ask for, or undecided (ADR-0068);
+        # `epic` is only the group label of the cards filed together
+        Lifecycle(self.ctx).attach(story_id, link, group=state.epic, origin=origin)
         return Admission(story_id, created=True)
 
     def set_priority(self, story_id: str, priority: int) -> None:
@@ -477,6 +482,10 @@ class Backlog:
                 "title": old.title,
                 "description": old.description,
                 "epic": old.epic,
+                # the copy serves the same product epic (ADR-0068): it used to lose it
+                "epic_id": row.get("epic_id") or "",
+                "epic_fit": row.get("epic_fit") or "",
+                "epic_why": row.get("epic_why") or "",
                 "stage": Stage.BACKLOG,
                 "priority": row["priority"],
                 "origin": row.get("origin") or "founder",

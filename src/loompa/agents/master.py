@@ -47,6 +47,7 @@ from loompa.conversations import (
     ConversationKind,
     Turn,
     from_scale,
+    item_link,
     to_scale,
 )
 from loompa.dependencies import QUESTION_HOLD, missing_from, rows_by_id
@@ -609,6 +610,21 @@ class MasterAgent(LoompaAgent):
         self.ctx.emit("kickoff.stack_proposed", conversation_id=conv.id, options=len(options))
         return options
 
+    def _relink_cards(self, draft: Any) -> None:
+        """The epics the meeting gave waiting cards (ADR-0068), set by the Product Owner. A card
+        that left the backlog, or an epic closed meanwhile, is skipped."""
+        po = ProductOwnerAgent(self.ctx)
+        for sid, link in (getattr(draft, "relink", None) or {}).items():
+            row = self.ctx.store.get_story(sid)
+            if row is None or row["stage"] != Stage.BACKLOG:
+                continue
+            try:
+                po.set_card_epic(
+                    sid, link.get("epic_id", ""), link.get("fit", ""), link.get("why", "")
+                )
+            except ValueError:
+                log.info("relink of %s skipped: the epic is no longer open", sid)
+
     def _retire_cards(self, draft: Any, result: CommitResult) -> None:
         """The cards the meeting retired, cancelled by the Product Owner. A card that left the
         backlog meanwhile (it started, or someone else cancelled it) is skipped, not an error.
@@ -671,7 +687,7 @@ class MasterAgent(LoompaAgent):
         store, po = self.ctx.store, ProductOwnerAgent(self.ctx)
         draft = conv.draft
         board = SprintBoard(store, self.ctx.slug)
-        if not (draft.items or draft.retire or draft.restore or draft.publish or draft.adopt):
+        if not (draft.items or draft.retire or draft.relink or draft.restore or draft.publish or draft.adopt):
             raise ConversationError("o rascunho está vazio")
         sprinting = start_sprint or plan_next
         if sprinting and not draft.in_sprint():
@@ -701,6 +717,7 @@ class MasterAgent(LoompaAgent):
             )
         result = CommitResult()
         self._retire_cards(draft, result)
+        self._relink_cards(draft)
         self._restore_cards(draft, result)
         picks: list[str] = []
         for item in draft.items:
@@ -720,6 +737,7 @@ class MasterAgent(LoompaAgent):
                     item.title,
                     item.description,
                     epic=item.epic,
+                    link=item_link(item),
                     priority=from_scale(item.priority),
                     origin=item.origin,
                 )
@@ -854,6 +872,7 @@ class MasterAgent(LoompaAgent):
                 if item.story_id not in draft.retire:
                     result.withdrawn.append(item.story_id)
         self._retire_cards(draft, result)  # after: a retired sprint card is back in the backlog
+        self._relink_cards(draft)
         self._restore_cards(draft, result)
         # a member of the sprint back in the backlog (restored after a cancel by mistake) goes
         # back to work: it is no newcomer, so nothing else admits it (SF-034, SP-028, 24/10)
@@ -888,6 +907,7 @@ class MasterAgent(LoompaAgent):
                     item.title,
                     item.description,
                     epic=item.epic,
+                    link=item_link(item),
                     priority=from_scale(item.priority),
                     origin=item.origin,
                 )

@@ -55,8 +55,8 @@ function detail(e: unknown): string {
   try { return String(JSON.parse(json).detail ?? raw); } catch { return raw; }
 }
 
-export default function ChatModal({ slug, kind, resumeId, initialText, kickoff = false, commercial = false, onBrainstorm, onClose }: {
-  slug: string; kind: ConversationKind; resumeId?: string; initialText?: string; kickoff?: boolean; commercial?: boolean;
+export default function ChatModal({ slug, kind, resumeId, initialText, epicId, kickoff = false, commercial = false, onBrainstorm, onClose }: {
+  slug: string; kind: ConversationKind; resumeId?: string; initialText?: string; epicId?: string; kickoff?: boolean; commercial?: boolean;
   onBrainstorm?: (text: string) => void; onClose: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(null);
@@ -70,6 +70,8 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
   const [goal, setGoal] = useState("");
   const [consultants, setConsultants] = useState<Consultant[]>([]);
   const [activeEpics, setActiveEpics] = useState<ProductEpic[]>([]);
+  const [openEpics, setOpenEpics] = useState<ProductEpic[]>([]); // the split's epic picker (ADR-0068)
+  const focus = useRef(epicId ?? ""); // a brainstorm about one epic files its cards in it
   const [recording, setRecording] = useState(false);
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -111,6 +113,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
     if (kind === "brainstorm") {
       api.product(slug).then((v) => {
         setActiveEpics(v.epics.filter((e) => e.status === "running" || e.status === "next"));
+        setOpenEpics(v.epics.filter((e) => ["later", "next", "running", "measuring"].includes(e.status)));
       }).catch(() => {});
     }
   }, [slug, kind]);
@@ -127,7 +130,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
       if (initialText && initialText.trim()) {
         opening.current = true;
         setPending(initialText.trim());
-        run(() => api.openConversation(slug, "brainstorm", initialText.trim()), "O Gerente de Produto está pensando").then(() => {
+        run(() => api.openConversation(slug, "brainstorm", initialText.trim(), focus.current), "O Gerente de Produto está pensando").then(() => {
           setPending(null);
         });
       } else if (kickoff) {
@@ -165,7 +168,11 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
     const t = customText.trim();
     if (!t || busy) return;
     setText(""); setPending(t);
-    const ok = await run(() => (conv ? api.say(slug, conv.id, t) : api.openConversation(slug, kind, t)), `${loompaName(speaker)} está pensando`);
+    const ok = await run(async () => {
+      if (!conv) return api.openConversation(slug, kind, t, kind === "brainstorm" ? focus.current : "");
+      if (kind === "brainstorm" && focus.current && conv.draft.focus_epic !== focus.current) await api.focusEpic(slug, conv.id, focus.current);
+      return api.say(slug, conv.id, t);
+    }, `${loompaName(speaker)} está pensando`);
     setPending(null);
     if (!ok) setText(t);
   };
@@ -297,6 +304,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
                           className="chip border border-brand/50 bg-ink hover:border-brand hover:text-white text-left transition-colors"
                           onClick={() => {
                             const p = `Quero fazer um brainstorm focado no épico ativo '${ep.name}' (${ep.id})${ep.goal ? ` · Meta: ${ep.goal}` : ""}${ep.metric ? ` · Métrica: ${ep.metric}` : ""}. Analise o que já temos no produto e no backlog, e proponha a direção e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`;
+                            focus.current = ep.id;
                             sendText(p);
                           }}
                         >
@@ -362,7 +370,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
         </section>
 
         {current === "brainstorm" ? (
-          <BrainstormPanel conv={conv} consultants={consultants} busy={busy} open={open} question={text.trim()}
+          <BrainstormPanel conv={conv} consultants={consultants} busy={busy} open={open} question={text.trim()} epics={openEpics}
             onConsult={consult} onEdit={(ops) => edit(ops)} onEditSplit={editSplit} onApprove={approve} onReopen={reopen} onDiscover={commercial ? discover : undefined}
             onCommit={() => commit(false)} onDiscard={discard} />
         ) : isReview ? (
@@ -419,7 +427,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, kickoff =
                     <div key={g.ref} className="flex items-start justify-between gap-2">
                       <span className="text-slate-300">
                         <span className="font-mono text-slate-400">{g.ref}</span>{" "}
-                        {g.action === "merge" ? `junta-se a ${g.into}` : g.action === "split" ? `divide-se em ${g.parts.length} cards (${g.parts.map((p) => p.title).join("; ")})` : "sai do backlog"}
+                        {g.action === "link" ? (g.epic_id ? `entra no épico ${g.epic_id}` : "fica fora de épico") : g.action === "merge" ? `junta-se a ${g.into}` : g.action === "split" ? `divide-se em ${g.parts.length} cards (${g.parts.map((p) => p.title).join("; ")})` : "sai do backlog"}
                         {g.reason ? ` · ${g.reason}` : ""}
                         {g.held ? <span className="text-slate-500"> · o Diretor preferiu perguntar: {g.held}</span> : null}
                       </span>
@@ -537,8 +545,8 @@ function KickoffBox({ k, editable, onEdit }: { k: Kickoff; editable: boolean; on
 
 /** A brainstorm (ADR-0020): the direction and the ideas while it is a conversation, the opinions
  *  the roles gave, and, after the first OK, the Product Owner's split waiting for the second. */
-function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, onEdit, onEditSplit, onApprove, onReopen, onCommit, onDiscard, onDiscover }: {
-  onDiscover?: () => void;
+function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, onEdit, onEditSplit, onApprove, onReopen, onCommit, onDiscard, onDiscover, epics = [] }: {
+  onDiscover?: () => void; epics?: ProductEpic[];
   conv: Conversation | null; consultants: Consultant[]; busy: boolean; open: boolean; question: string;
   onConsult: (c: Consultant) => void; onEdit: (ops: Record<string, unknown>[]) => void; onEditSplit: (ops: Record<string, unknown>[]) => void;
   onApprove: () => void; onReopen: () => void; onCommit: () => void; onDiscard: () => void;
@@ -553,6 +561,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
     <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
         <h4 className="text-sm font-semibold">{split ? "Proposta de cards do Product Owner" : "Rumo da ideia"}</h4>
+        {draft?.focus_epic && <span className="chip bg-violet-900/50 text-[10px] text-violet-200" title="Os cards deste brainstorm nascem neste épico">épico {draft.focus_epic}{epics.find((e) => e.id === draft.focus_epic) ? ` · ${epics.find((e) => e.id === draft.focus_epic)!.name}` : ""}</span>}
         <span className="text-[11px] text-slate-500">{split ? `${split.length} cards` : `${ideas.length} ${ideas.length === 1 ? "ideia" : "ideias"} · ${opinions.length} ${opinions.length === 1 ? "parecer" : "pareceres"}`}</span>
       </div>
       <div className="scroll-thin flex-1 space-y-2 overflow-y-auto p-3 text-xs">
@@ -562,7 +571,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
               Você aprovou o rumo. Confira os cards: mude a prioridade ou tire um; nada vai ao backlog até você gravar.
             </p>
             <ul className="space-y-1.5">
-              {split.map((c) => <SplitCard key={c.key} item={c} editable={editable} onEdit={onEditSplit} />)}
+              {split.map((c) => <SplitCard key={c.key} item={c} editable={editable} onEdit={onEditSplit} epics={epics} />)}
             </ul>
             {ideas.some((i) => i.note) && (
               <div className="space-y-1">
@@ -655,7 +664,10 @@ function OpinionCard({ o, editable, onEdit }: { o: Opinion; editable: boolean; o
   );
 }
 
-function SplitCard({ item, editable, onEdit }: { item: DraftItem; editable: boolean; onEdit: (ops: Record<string, unknown>[]) => void }) {
+function SplitCard({ item, editable, onEdit, epics = [] }: { item: DraftItem; editable: boolean; onEdit: (ops: Record<string, unknown>[]) => void; epics?: ProductEpic[] }) {
+  // ADR-0068: where the new card stands toward the epics, shown and changeable before filing
+  const pick = item.epic_id ? item.epic_id : item.epic_fit === "outside" ? "outside" : item.epic_fit === "new" ? "new" : "";
+  const setPick = (v: string) => onEdit([{ op: "update", ref: item.key, ...(v === "outside" ? { fit: "outside", epic_id: "", epic_why: "" } : v === "" ? { fit: "", epic_id: "", epic_why: "" } : v === "new" ? { fit: "new", epic_id: "", new_epic: item.new_epic ?? "", epic_why: item.epic_why ?? "" } : { fit: "epic", epic_id: v, epic_why: item.epic_why || "escolhido pelo fundador" }) }]);
   return (
     <li className="rounded-md border border-line/60 bg-raised p-2">
       <div className="flex items-start gap-2">
@@ -673,6 +685,19 @@ function SplitCard({ item, editable, onEdit }: { item: DraftItem; editable: bool
           <div className="font-medium leading-snug text-slate-100">{item.title}</div>
           {(item.amend || item.description) && <div className="mt-0.5 line-clamp-3 text-slate-400">{item.amend || item.description}</div>}
           {item.note && <div className="mt-1 text-amber-300">{item.note}</div>}
+          {!item.story_id && (
+            <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+              <span className="text-slate-500">Épico:</span>
+              <select value={pick} disabled={!editable} onChange={(e) => setPick(e.target.value)} className={`rounded border bg-ink px-1 py-0.5 ${pick ? "border-line" : "border-amber-600"}`}>
+                <option value="">sem decisão</option>
+                {epics.map((e) => <option key={e.id} value={e.id}>{e.id} {e.name}</option>)}
+                <option value="outside">fora de épico (bug, manutenção, melhoria)</option>
+                {item.epic_fit === "new" && <option value="new">épico novo: {item.new_epic}</option>}
+              </select>
+              {item.epic_why && pick && pick !== "outside" && <span className="text-slate-400">{item.epic_why}</span>}
+              {pick === "new" && <span className="text-amber-300">você decide na Caixa de Entrada; o card espera</span>}
+            </div>
+          )}
         </div>
         <select value={item.priority} disabled={!editable} title="Prioridade (1 = primeiro)" onChange={(e) => onEdit([{ op: "update", ref: item.key, priority: Number(e.target.value) }])} className="rounded border border-line bg-ink px-1 py-0.5 text-[11px]">
           {[1, 2, 3, 4, 5].map((p) => <option key={p} value={p}>P{p}</option>)}

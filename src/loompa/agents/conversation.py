@@ -71,8 +71,14 @@ No Markdown (#, **, tables): the reply is shown as plain text and the marks woul
 `ops` edit the DRAFT of the backlog and of the sprint; they are
 proposals the founder can still change, and nothing reaches the backlog until the founder commits.
 Never say a card was created or a sprint started. Operations:
-- {{"op": "add", "title": str, "description": str, "epic": str, "priority": 1-5, "in_sprint": bool}}
-- {{"op": "update", "ref": "D1" or "S-004", "title"?: str, "description"?: str, "epic"?: str,
+- {{"op": "add", "title": str, "description": str, "group": str, "fit": "epic"|"outside"|"new",
+   "epic_id": str, "epic_why": str, "new_epic": str, "priority": 1-5, "in_sprint": bool}}
+   (`fit`, `epic_id`, `epic_why`, `new_epic`: how a new card meets the product epics the material
+   lists, by id. "epic" only when it moves that epic's metric, with one sentence why; "outside"
+   for a bug, upkeep or small improvement no epic covers; "new" with a name when it opens an
+   outcome no epic covers, which the founder decides; when unsure, "outside". `group` is only a
+   label cards filed together share.)
+- {{"op": "update", "ref": "D1" or "S-004", "title"?: str, "description"?: str, "group"?: str,
    "priority"?: 1-5, "in_sprint"?: bool, "pinned"?: false}}  (a ref to a backlog card pulls it into
    the draft; for a card that already exists only `priority` and `in_sprint` can change, and
    `"pinned": false` hands a card the founder pinned by dragging back to the Product Owner's
@@ -522,6 +528,19 @@ class Conversations:
         opinion = await consult(self.ctx, self.board, conv, who.role, question, asked_by="founder")
         return TurnResult(opinion_text(opinion), failed=opinion.failed)
 
+    def focus_epic(self, conversation_id: str, epic_id: str) -> Conversation:
+        """A brainstorm about one epic (ADR-0068 §4): the cards it files are born in it, set by
+        code at the split, not by the model's reading of the text."""
+        from loompa.lifecycle import Lifecycle
+
+        conv = self.board.require(conversation_id)
+        if conv.kind != ConversationKind.BRAINSTORM:
+            raise ConversationError("só um brainstorm é focado num épico")
+        if epic_id and Lifecycle(self.ctx).epic_ref(epic_id) is None:
+            raise ConversationError("esse épico não existe ou já foi encerrado")
+        conv.draft.focus_epic = epic_id.upper()
+        return self.board.save(conv)
+
     async def discover(self, conversation_id: str) -> TurnResult:
         """Discovery in a commercial product's brainstorm (plan 16.2): the Analyst's cited
         competitors, then the product manager's Lean Canvas and hypotheses, to the inbox."""
@@ -773,6 +792,8 @@ class Conversations:
                 title=verdict.title or title,
                 description=verdict.description or description,
                 epic=verdict.epic,
+                epic_id=verdict.link.get("epic_id", ""),
+                epic_fit=verdict.link.get("fit", ""),
                 note=verdict.reason,
             )
         ]

@@ -72,6 +72,9 @@ class ProductConfig(BaseModel):
     stall_sprints: int = Field(3, ge=1, le=20)
     # the share of an epic's budget that sends the founder a note (once per budget)
     epic_budget_alert: float = Field(0.8, ge=0.1, le=1)
+    # the share of a sprint's cards the Product Owner gives the epics in progress when enough of
+    # their cards are ready; the rest goes to bugs, upkeep and small improvements (ADR-0068 §6)
+    epic_share: float = Field(0.7, ge=0, le=1)
 
 
 class PromptAB(BaseModel):

@@ -31,7 +31,7 @@ export default function App() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [events, setEvents] = useState<LoompaEvent[]>([]);
   const [ready, setReady] = useState<{ id: string; kind?: ConversationKind; failed: boolean } | null>(null);
-  const [chat, setChat] = useState<{ kind: ConversationKind; resumeId?: string; text?: string } | null>(null);
+  const [chat, setChat] = useState<{ kind: ConversationKind; resumeId?: string; text?: string; epicId?: string } | null>(null);
   const [newFactoryOpen, setNewFactoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState<false | SettingsTab>(false);
   const [financeOpen, setFinanceOpen] = useState(false);
@@ -186,7 +186,7 @@ export default function App() {
         </section>
       </main>
       <EventTicker events={events} agents={overview?.agents ?? []} factory={overview?.factory.name ?? ""} />
-      {chat && slug && <ChatModal key={chat.resumeId ?? chat.kind} slug={slug} kind={chat.kind} resumeId={chat.resumeId} initialText={chat.text} kickoff={!!overview?.factory.kickoff} commercial={overview?.factory.kind === "commercial"} onBrainstorm={(text) => setChat({ kind: "brainstorm", text })} onClose={() => { setChat(null); refresh(); }} />}
+      {chat && slug && <ChatModal key={chat.resumeId ?? chat.kind} slug={slug} kind={chat.kind} resumeId={chat.resumeId} initialText={chat.text} epicId={chat.epicId} kickoff={!!overview?.factory.kickoff} commercial={overview?.factory.kind === "commercial"} onBrainstorm={(text) => setChat({ kind: "brainstorm", text })} onClose={() => { setChat(null); refresh(); }} />}
       {financeOpen && slug && <FinanceModal slug={slug} onClose={() => setFinanceOpen(false)} />}
       {factoryOpen && slug && <FactoryModal slug={slug} onClose={() => setFactoryOpen(false)} onOpenSprint={(id) => { setFactoryOpen(false); setSprintsAt(id); }} onOpenStory={setStoryId} />}
       {growthOpen && slug && <GrowthModal slug={slug} onClose={() => { setGrowthOpen(false); refresh(); }} />}
@@ -202,7 +202,7 @@ export default function App() {
           }}
         />
       )}
-      {productOpen2 && slug && <ProductModal slug={slug} onBrainstorm={(text) => { setProductOpen2(false); setChat({ kind: "brainstorm", text }); }} onClose={() => { setProductOpen2(false); refresh(); }} />}
+      {productOpen2 && slug && <ProductModal slug={slug} onBrainstorm={(text, epicId) => { setProductOpen2(false); setChat({ kind: "brainstorm", text, epicId }); }} onClose={() => { setProductOpen2(false); refresh(); }} />}
       {design && slug && <DesignModal slug={slug} story={design.story} onReply={reply} onOpenStory={setStoryId} onClose={() => { setDesign(null); refresh(); }} />}
       {sprintsAt !== null && slug && <SprintsModal slug={slug} initial={sprintsAt || null} onClose={() => setSprintsAt(null)} onOpenStory={setStoryId} />}
       {settingsOpen && slug && <SettingsModal slug={slug} initialTab={settingsOpen} onClose={() => { setSettingsOpen(false); refresh(); }} />}

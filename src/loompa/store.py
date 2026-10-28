@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS stories (
     description TEXT NOT NULL DEFAULT '',
     epic TEXT NOT NULL DEFAULT '',
     epic_id TEXT NOT NULL DEFAULT '',
+    epic_fit TEXT NOT NULL DEFAULT '',
+    epic_why TEXT NOT NULL DEFAULT '',
     stage TEXT NOT NULL,
     priority INTEGER NOT NULL DEFAULT 100,
     priority_pinned INTEGER NOT NULL DEFAULT 0,
@@ -310,6 +312,10 @@ class Store:
             ("depends_on", "TEXT NOT NULL DEFAULT '[]'"),
             # the product epic the card belongs to (plan 16.5); `epic` stays the group label
             ("epic_id", "TEXT NOT NULL DEFAULT ''"),
+            # ADR-0068: "epic" | "outside" | "new" (waits for the founder) | "" (not decided yet),
+            # and the one sentence on how the card moves its epic's metric
+            ("epic_fit", "TEXT NOT NULL DEFAULT ''"),
+            ("epic_why", "TEXT NOT NULL DEFAULT ''"),
         ),
         # the finding's lane (plan 20.12, 20.13): "batch" waits for the sprint's close, "urgent"
         # went to a card at once, "" is what the register held before lanes; the close's verdict
@@ -362,6 +368,10 @@ class Store:
         tables = {
             r[0] for r in self._conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
+        if "stories" in tables:  # ADR-0068: a card linked before the fit was recorded
+            self._conn.execute(
+                "UPDATE stories SET epic_fit = 'epic' WHERE epic_id != '' AND epic_fit = ''"
+            )
         if "epics" in tables:  # ADR-0067: an epic open before the portfolio was being built
             self._conn.execute("UPDATE epics SET status = 'running' WHERE status = 'active'")
         for old, new in self.RENAMED_AGENTS.items():
@@ -436,6 +446,8 @@ class Store:
             "description",
             "epic",
             "epic_id",
+            "epic_fit",
+            "epic_why",
             "stage",
             "priority",
             "priority_pinned",
@@ -466,6 +478,8 @@ class Store:
                 "description": "",
                 "epic": "",
                 "epic_id": "",
+                "epic_fit": "",
+                "epic_why": "",
                 "priority": 100,
                 "priority_pinned": 0,
                 "depends_on": "[]",

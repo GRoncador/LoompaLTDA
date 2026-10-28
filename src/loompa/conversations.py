@@ -79,7 +79,12 @@ class DraftItem(BaseModel):
     key: str  # D1, D2… for new cards (never reused); the story id for existing ones
     title: str
     description: str = ""
-    epic: str = ""
+    epic: str = ""  # the group label of cards filed together; `group` in model contracts
+    # where the card stands toward the product epics (ADR-0068), checked again in code on filing
+    epic_id: str = ""
+    epic_fit: str = ""  # "epic" | "outside" | "new" | ""
+    epic_why: str = ""  # how the card moves its epic's metric
+    new_epic: str = ""  # with fit "new": the epic the founder is asked to create
     priority: int = 3  # 1 urgent … 5 nice to have
     in_sprint: bool = False
     # the founder's own /incluir or /excluir: the Product Owner's proposal keeps it (ADR-0063 §10)
@@ -184,7 +189,7 @@ class Kickoff(BaseModel):
         return self.stacks[self.chosen - 1]
 
 
-GROOM_ACTIONS = ("retire", "merge", "split")
+GROOM_ACTIONS = ("retire", "merge", "split", "link")
 FACTORY_ORIGINS = (
     "kaizen",
     "upkeep",
@@ -198,7 +203,7 @@ class GroomProposal(BaseModel):
     founder's answer. Either way nothing leaves the backlog until the meeting is saved."""
 
     ref: str  # the card: S-074
-    action: str  # retire | merge | split
+    action: str  # retire | merge | split | link (ADR-0068: an orphan card meets the epics)
     reason: str = ""  # for the founder, plain words
     into: str = ""  # merge: the waiting card that takes this one's content
     parts: list[dict[str, str]] = Field(default_factory=list)  # split: [{"title", "description"}]
@@ -207,6 +212,8 @@ class GroomProposal(BaseModel):
     accepted: bool | None = None  # None: waiting for the founder; True: in the draft; False: no
     keys: list[str] = Field(default_factory=list)  # draft keys this proposal added (split parts)
     pulled: bool = False  # merge: the target was pulled into the draft by this proposal
+    epic_id: str = ""  # link: the epic, or "" with fit "outside"
+    fit: str = ""  # link: "epic" | "outside"
 
 
 class Draft(BaseModel):
@@ -222,11 +229,15 @@ class Draft(BaseModel):
     members_deps: bool = False
     cancel_sprint: bool = False  # a meeting about the running sprint: call it off on commit
     cancel_reason: str = ""
+    # a brainstorm opened from an epic (ADR-0068 §4): its cards are born in it, not by the model
+    focus_epic: str = ""
     # backlog cards the founder wants gone (obsolete, unwanted): story id -> reason. The Product
     # Owner cancels them on commit (tamagotchi SP-002: "S-010 is obsolete" had no op at all)
     retire: dict[str, str] = Field(default_factory=dict)
     # cancelled cards the founder wants back in the backlog (SP-027, finding 121): story id -> why
     restore: dict[str, str] = Field(default_factory=dict)
+    # waiting cards whose epic the meeting sets (ADR-0068): story id -> {"epic_id", "fit", "why"}
+    relink: dict[str, dict[str, str]] = Field(default_factory=dict)
     # the Product Owner's grooming of the waiting backlog, once per meeting (ADR-0038)
     grooming: list[GroomProposal] = Field(default_factory=list)
     groomed: bool = False
@@ -339,6 +350,8 @@ class OpenCard:
     priority: int  # 1-5
     epic: str = ""
     origin: str = "founder"
+    epic_id: str = ""
+    epic_fit: str = ""
     pinned: bool = False  # the founder dragged it into place
     kind: str = ""
     depends_on: tuple[str, ...] = ()
@@ -723,6 +736,14 @@ def materialize(
     if card is None or not card.waiting:
         report.ignored.append(f"{prop.ref} não está mais esperando no backlog")
         return False
+    if prop.action == "link":  # the card stays; only its epic changes on commit
+        draft.relink[prop.ref] = {"epic_id": prop.epic_id, "fit": prop.fit, "why": prop.reason}
+        report.changes.append(
+            f"{prop.ref} entra no épico {prop.epic_id}"
+            if prop.epic_id
+            else f"{prop.ref} fica fora de épico"
+        )
+        return True
     if any(prop.ref in c.depends_on for c in cards.values() if c.id != prop.ref):
         report.ignored.append(f"outro card depende de {prop.ref}: decida na conversa")
         return False
@@ -766,6 +787,9 @@ def materialize(
 
 
 def dematerialize(draft: Draft, prop: GroomProposal) -> None:
+    if prop.action == "link":
+        draft.relink.pop(prop.ref, None)
+        return
     draft.retire.pop(prop.ref, None)
     if prop.action == "merge":
         item = draft.find(prop.into)
@@ -847,7 +871,7 @@ def _add(
         key=f"D{draft.next_key}",
         title=title,
         description=(_text(raw, "description", 4000) or ""),
-        epic=(_text(raw, "epic", 60) or ""),
+        **link_fields(raw),
         priority=_prio(raw.get("priority")) or 3,
         in_sprint=in_sprint,
         origin=origin,
@@ -931,6 +955,39 @@ def _unfold(
         report.changes.append(f"“{item.title}” não entrou")
 
 
+def link_fields(raw: Mapping[str, Any]) -> dict[str, str]:
+    """A model's card fields toward the epics (ADR-0068), as given: `Lifecycle.attach` checks
+    them in code when the card is filed. `group` is the label (older contracts said `epic`)."""
+    group = raw.get("group") if "group" in raw else raw.get("epic")
+    return {
+        "epic": str(group or "").strip()[:60],
+        "epic_id": str(raw.get("epic_id") or "").strip().upper()[:12],
+        "epic_fit": str(raw.get("fit") or "").strip().lower()[:10],
+        "epic_why": str(raw.get("epic_why") or "").strip()[:300],
+        "new_epic": str(raw.get("new_epic") or "").strip()[:80],
+    }
+
+
+def item_link(item: DraftItem) -> dict[str, str]:
+    """What `add_item(link=...)` takes from a draft card."""
+    return {
+        "fit": item.epic_fit,
+        "epic_id": item.epic_id,
+        "epic_why": item.epic_why,
+        "new_epic": item.new_epic,
+    }
+
+
+def epic_tag(epic_id: str, fit: str) -> str:
+    """How a card stands toward the epics, for a model's material."""
+    if epic_id:
+        return f"epic {epic_id}"
+    return {
+        "outside": "outside any epic",
+        "new": "waits for the founder's new-epic decision",
+    }.get(fit, "no epic decision yet")
+
+
 def clip_note(text: str) -> str:
     return text if len(text) <= 240 else text[:239].rsplit(" ", 1)[0] + "…"
 
@@ -938,6 +995,12 @@ def clip_note(text: str) -> str:
 def _apply_fields(item: DraftItem, raw: Mapping[str, Any]) -> list[str]:
     """Copy the editable fields present in `raw`; returns the names of the fields it refused."""
     refused: list[str] = []
+    raw = {**raw, "epic": raw["group"]} if "group" in raw else raw  # the label's new name
+    if not item.story_id and any(k in raw for k in ("fit", "epic_id")):
+        fields = link_fields(raw)
+        fields.pop("epic")
+        for k, v in fields.items():
+            setattr(item, k, v)
     for name, limit in (("title", MAX_TITLE), ("description", 4000), ("epic", 60)):
         value = _text(raw, name, limit)
         if value is None or value == getattr(item, name):
@@ -1104,7 +1167,9 @@ def render_draft(draft: Draft) -> str:
         if i.in_sprint and draft.members:
             where = "JOINS THE RUNNING SPRINT"
         existing = " · existing backlog card" if i.story_id else ""
-        epic = f" · epic: {i.epic}" if i.epic else ""
+        epic = f" · group: {i.epic}" if i.epic else ""
+        if not i.story_id:
+            epic += f" · {epic_tag(i.epic_id, i.epic_fit)}"
         needs = f" · depends on {', '.join(i.depends_on)}" if i.depends_on else ""
         lines.append(f'- {i.key} · P{i.priority} · {where}{existing}{epic}{needs} · "{i.title}"')
         if i.description and not i.story_id:
@@ -1206,8 +1271,9 @@ def render_backlog(
         tags.append(c.origin)
         if c.kind not in ("", "feature", "code"):
             tags.append(c.kind)
+        tags.append(epic_tag(c.epic_id, c.epic_fit))
         if c.epic:
-            tags.append(f"epic: {c.epic}")
+            tags.append(f"group: {c.epic}")
         if c.depends_on:
             tags.append(f"depends on {', '.join(c.depends_on)}")
         lines.append(f'- {c.id} · {" · ".join(tags)} · "{c.title}"')
@@ -1317,6 +1383,8 @@ class ConversationBoard:
                 priority=to_scale(row["priority"]),
                 epic=row.get("epic", ""),
                 origin=row.get("origin", "founder"),
+                epic_id=row.get("epic_id", "") or "",
+                epic_fit=row.get("epic_fit", "") or "",
                 pinned=bool(row.get("priority_pinned")),
                 kind=str((row.get("state") or {}).get("kind") or ""),
                 depends_on=tuple(row.get("depends_on") or ()),

@@ -23,6 +23,8 @@ export interface StoryCard {
   title: string;
   epic: string;
   epic_id?: string; // the product epic (plan 16.5)
+  epic_fit?: "" | "epic" | "outside" | "new"; // ADR-0068: where the card stands toward the epics
+  epic_why?: string;
   stage: string;
   column: string;
   archived?: boolean; // finished before the sprint that started last: Concluído hides it unless asked
@@ -235,6 +237,7 @@ export interface DraftItem {
   stage?: string; restart?: boolean; restart_reason?: string; // a card of the running sprint
   kind?: string; ideas?: string[]; amend?: string; // a brainstorm's split (ADR-0020)
   depends_on?: string[]; // keys of the cards it needs delivered first (ADR-0021)
+  epic_id?: string; epic_fit?: string; epic_why?: string; new_epic?: string; // ADR-0068
   parent?: string; // a Sprint Meeting's unfolding: the backlog card it is a prerequisite of (ADR-0062)
 }
 
@@ -284,7 +287,7 @@ export type QuickStoryResult =
 export interface Turn { who: "founder" | "agent"; name: string; text: string; changes: string[]; at: string }
 
 export interface GroomProposal {
-  ref: string; action: "retire" | "merge" | "split"; reason: string; into: string;
+  ref: string; action: "retire" | "merge" | "split" | "link"; reason: string; into: string; epic_id?: string; fit?: string;
   parts: { title: string; description: string }[]; founder: boolean; held: string;
   accepted: boolean | null;
 }
@@ -305,6 +308,7 @@ export interface Conversation {
     direction?: string; ready?: boolean; consults?: Opinion[];
     approved?: { direction: string; ideas: string[]; reviewed: boolean; at: string } | null;
     split?: DraftItem[] | null;
+    focus_epic?: string; // ADR-0068: a brainstorm about one epic
     /** backlog cards that leave (cancelled) when the meeting is saved: id -> reason */
     retire?: Record<string, string>;
     /** ADR-0038: the Product Owner's grooming of the waiting backlog */

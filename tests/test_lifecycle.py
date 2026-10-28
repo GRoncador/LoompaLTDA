@@ -242,3 +242,126 @@ async def test_the_scheduler_reviews_the_portfolio_every_n_closed_sprints(factor
     lc.update_epic(lc.epics()[1]["id"], reach="50")
     await sched._review_portfolio()
     assert len(pending()) == 1
+
+
+# ------------------------------------------------------- cards and epics (ADR-0068)
+def test_a_cards_epic_is_checked_in_code_never_guessed(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    (a,) = _epics(lc, "Primeiro uso")
+    po = ProductOwnerAgent(ctx)
+
+    def filed(title: str, link: dict) -> dict:
+        return ctx.store.get_story(po.add_item(title, link=link).story_id)
+
+    ok = filed("Boas-vindas", {"fit": "epic", "epic_id": a.lower(), "epic_why": "reduz o abandono"})
+    assert (ok["epic_id"], ok["epic_fit"], ok["epic_why"]) == (a, "epic", "reduz o abandono")
+    no_why = filed("Tela X", {"fit": "epic", "epic_id": a})
+    ghost = filed("Tela Y", {"fit": "epic", "epic_id": "E-999", "epic_why": "x"})
+    assert (no_why["epic_id"], no_why["epic_fit"]) == ("", "")  # no sentence, no link
+    assert (ghost["epic_id"], ghost["epic_fit"]) == ("", "")
+    assert filed("Corrigir botão", {"fit": "outside"})["epic_fit"] == "outside"
+    assert ProductOwnerAgent(ctx).add_item("Achado", origin="kaizen").story_id
+    assert {s["title"] for s in lc.orphans()} == {"Tela X", "Tela Y"}
+    assert "E-001 Primeiro uso" in lc.brief() and "`epic_id`" in lc.brief()
+
+
+async def test_a_card_that_opens_a_new_bet_asks_the_founder(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    _epics(lc, "Primeiro uso")
+    sid = (
+        ProductOwnerAgent(ctx)
+        .add_item("Compartilhar por link", link={"fit": "new", "new_epic": "Viralidade"})
+        .story_id
+    )
+    assert ctx.store.get_story(sid)["epic_fit"] == "new"
+    (msg,) = [m for m in ctx.store.list_messages(ctx.slug, "pending") if m.story_id == sid]
+    assert "épico novo" in msg.title and not msg.executive_audit()
+    await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="create"))
+    epic = lc.epic_by_name("Viralidade")
+    assert epic is not None and ctx.store.get_story(sid)["epic_id"] == epic["id"]
+
+
+async def test_a_brainstorm_opened_from_an_epic_files_its_cards_in_it(factory: Factory):
+    ctx = make_ctx(factory, dry_run=True)
+    (a,) = _epics(Lifecycle(ctx), "Primeiro uso")
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    with pytest.raises(ConversationError):
+        chats.focus_epic(conv.id, "E-999")
+    chats.focus_epic(conv.id, a)
+    await chats.say(conv.id, "Como melhorar o onboarding?")
+    await chats.approve(conv.id)
+    split = chats.board.require(conv.id).draft.split
+    assert all((c.epic_id, c.epic_fit) == (a, "epic") for c in split)
+    result = await chats.commit(conv.id)
+    assert ctx.store.get_story(result.created[0])["epic_id"] == a
+
+
+def test_grooming_links_an_undecided_card_on_save(factory: Factory):
+    from loompa.agents.master import MasterAgent
+    from loompa.agents.product_owner import groom_proposals
+    from loompa.conversations import ConversationBoard, Draft, OpsReport, materialize
+
+    ctx = make_ctx(factory, dry_run=True)
+    (a,) = _epics(Lifecycle(ctx), "Primeiro uso")
+    po = ProductOwnerAgent(ctx)
+    x, y, z = (po.add_item(t).story_id for t in ("Alfa", "Beta", "Gama"))
+    po.set_card_epic(z, "", "outside")
+    cards = ConversationBoard(ctx.store, ctx.slug).cards()
+    data = {
+        "cards": [
+            {"ref": x, "verdict": "link", "epic_id": a, "reason": "ajuda a métrica"},
+            {"ref": y, "verdict": "link", "epic_id": "E-777", "reason": "?"},  # not open
+            {"ref": z, "verdict": "link", "epic_id": a, "reason": "já decidido"},
+        ]
+    }
+    props = groom_proposals(data, [x, y, z], cards, [a])
+    assert [(g.ref, g.epic_id) for g in props] == [(x, a)]
+    draft = Draft()
+    assert materialize(draft, props[0], cards, OpsReport())
+    MasterAgent(ctx)._relink_cards(draft)
+    assert ctx.store.get_story(x)["epic_id"] == a
+
+
+def test_the_meeting_and_the_report_show_where_the_effort_goes(factory: Factory):
+    from loompa.meeting_status import product_status
+    from loompa.sprint_report import mix_line, work_mix
+
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    _epics(lc, "Primeiro uso")
+    ProductOwnerAgent(ctx).add_item("Sem decisão")
+    text = product_status(ctx)
+    assert "1 card no backlog sem épico decidido" in text and "pelo menos 70%" in text
+    assert "70%" in lc.allocation()
+    mix = work_mix(
+        [
+            {"epic_id": "E-001", "cost_usd": 3.0},
+            {"epic_fit": "outside", "cost_usd": 1.0},
+            {"cost_usd": 0.0},
+            {"epic_id": "E-001", "cost_usd": 0.0},
+        ]
+    )
+    assert mix_line(mix) == (
+        "**Onde foi o esforço:** 2 de épicos (50%, 75% do custo), 1 fora de épico (25%, 25% do "
+        "custo), 1 sem decisão (25%, 0% do custo)."
+    )
+
+
+def test_the_founder_moves_a_card_between_epics_on_the_panel(factory: Factory, hub):
+    from loompa.dashboard.app import create_app
+
+    ctx = make_ctx(factory, dry_run=True)
+    (a,) = _epics(Lifecycle(ctx), "Primeiro uso")
+    sid = ProductOwnerAgent(ctx).add_item("Alfa").story_id
+    with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
+        url = f"/api/factories/{factory.slug}/stories/{sid}/epic"
+        assert cl.put(url, json={"epic_id": a}).json()["epic_id"] == a
+        assert cl.put(url, json={"fit": "outside"}).json() == {
+            "epic_id": "",
+            "epic_fit": "outside",
+            "epic_why": "",
+        }
+        assert cl.put(url, json={"epic_id": "E-404"}).status_code == 400
