@@ -1,6 +1,6 @@
 import type { AASuggestion, PhoenixStatus, TrialStatus, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
 import type { TraceDetail, TraceOutline } from "./types";
-import type { DesignOverview, DesignReference, GrowthView, ImageSuggestion, PreviewView, ProductSettings, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
+import type { DesignOverview, DesignReference, EpicDetail, GrowthView, ImageSuggestion, PhaseDetail, PreviewView, ProductSettings, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
 import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
 
 /** The backend did not answer at all (terminal closed, server stopped, network down). */
@@ -143,6 +143,8 @@ export const api = {
   growthPiece: (slug: string, body: { kind: string; brief: string; networks?: string[] }) => req<{ id: string }>(`/api/factories/${slug}/growth/pieces`, { method: "POST", body: JSON.stringify(body) }),
   growthLanding: (slug: string) => req<{ story_id: string | null; refused: boolean }>(`/api/factories/${slug}/growth/landing`, { method: "POST" }),
   product: (slug: string) => req<ProductView>(`/api/factories/${slug}/product`),
+  epic: (slug: string, id: string) => req<EpicDetail>(`/api/factories/${slug}/product/epics/${id}`),
+  phase: (slug: string, key: string) => req<PhaseDetail>(`/api/factories/${slug}/product/phases/${key}`),
   setPhase: (slug: string, key: string, body: { goal?: string; exit_criterion?: string; facts?: string; measure?: string; metric?: string; target?: number | string; unit?: string; deadline?: string; budget_usd?: number }) =>
     req<ProductView>(`/api/factories/${slug}/product/phases/${key}`, { method: "PUT", body: JSON.stringify(body) }),
   /** ADR-0069: the phase metric's value today; the gate's pivot and end. */

@@ -408,7 +408,7 @@ class MasterAgent(LoompaAgent):
                     + "."
                     + (f" Meta: {sprint.goal}" if sprint.goal else "")
                 ),
-                impact="O relatório completo está na aba Sprints do painel. " + _next_step(board),
+                impact="O relatório completo está em Entregas › Sprints, no painel. " + _next_step(board),
                 allow_free_text=False,
                 sprint_id=sprint.id,
             )

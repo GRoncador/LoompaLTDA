@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -10,6 +12,7 @@ from pydantic import BaseModel
 
 from loompa.factory_kind import KIND_LABEL, profile
 from loompa.lifecycle import BOUNDED_PHASES, EPIC_LANE, PHASE_METRIC_HINT, Lifecycle
+from loompa.store import now_iso
 
 
 class PhaseBody(BaseModel):
@@ -114,6 +117,150 @@ def product_view(ctx: Any) -> dict[str, Any]:
     }
 
 
+def _by_sprint(ctx: Any, cards: list[dict[str, Any]], since: str = "", until: str = "") -> list:
+    """The cards' burn-up over the started sprints ending after `since` (and starting before
+    `until`): at each sprint's end, the scope (cards that existed) and the cards done so far, the
+    cards that sprint delivered, what they cost and their share of the sprint. A card counts in the
+    last sprint it went through, and is done from that sprint's end (its `updated_at` moves with
+    any later edit); a card cancelled since then is out of every point."""
+    from loompa import sprint_report
+    from loompa.sprints import SprintBoard
+
+    live = [s for s in cards if s["stage"] != "CANCELLED"]
+    last = sprint_report.current_sprints(ctx.store, ctx.slug)
+    mine = {s["id"] for s in cards}
+    started = [sp for sp in SprintBoard(ctx.store, ctx.slug).sprints() if sp.started_at]
+    ends = {sp.id: sp.closed_at or now_iso() for sp in started}
+    done_at = {  # a delivered card with no sprint (done by hand) counts from its last change
+        s["id"]: ends.get(last.get(s["id"], ""), s["updated_at"])
+        for s in live
+        if s["stage"] == "DONE"
+    }
+    out = []
+    for sp in started:
+        end = ends[sp.id]
+        if (since and end < since) or (until and sp.started_at > until):
+            continue
+        here = [s for s in cards if last.get(s["id"]) == sp.id]
+        out.append(
+            {
+                "id": sp.id,
+                "status": str(sp.status),
+                "started_at": sp.started_at,
+                "closed_at": sp.closed_at,
+                "scope": sum(1 for s in live if s["created_at"] <= end),
+                "done": sum(1 for at in done_at.values() if at <= end),
+                "delivered": sum(1 for s in here if s["stage"] == "DONE"),
+                "cards": len(here),
+                "sprint_cards": len(sp.story_ids),
+                "share": round(sum(1 for sid in sp.story_ids if sid in mine) / len(sp.story_ids), 2)
+                if sp.story_ids
+                else 0.0,
+                "cost_usd": round(sum(float(s.get("cost_usd") or 0) for s in here), 4),
+            }
+        )
+    while out and not out[0]["scope"] and not out[0]["cards"]:  # before its first card
+        out.pop(0)
+    return out
+
+
+def _forecast(cards: list[dict[str, Any]], series: list[dict[str, Any]]) -> dict[str, Any]:
+    """What is left, at the pace of the last three closed sprints and at the cost per delivered
+    card so far: a projection the founder reads, never a commitment (no velocity, no number)."""
+    live = [s for s in cards if s["stage"] != "CANCELLED"]
+    done = [s for s in live if s["stage"] == "DONE"]
+    left = len(live) - len(done)
+    closed = [p["delivered"] for p in series if p["closed_at"]][-3:]
+    pace = sum(closed) / len(closed) if closed else 0.0
+    per_card = sum(float(s.get("cost_usd") or 0) for s in done) / len(done) if done else None
+    return {
+        "left": left,
+        "pace": round(pace, 2),
+        "sprints_left": math.ceil(left / pace) if pace > 0 and left else (0 if not left else None),
+        "per_card_usd": round(per_card, 4) if per_card is not None else None,
+        "left_usd": round(per_card * left, 2) if per_card is not None else None,
+    }
+
+
+def _story_row(s: dict[str, Any], last: dict[str, str]) -> dict[str, Any]:
+    return {
+        "id": s["id"],
+        "title": s["title"],
+        "stage": s["stage"],
+        "cost_usd": round(float(s.get("cost_usd") or 0), 4),
+        "sprint": last.get(s["id"], ""),
+        "why": s.get("epic_why") or "",
+        "updated_at": s["updated_at"],
+    }
+
+
+def epic_detail(ctx: Any, epic_id: str) -> dict[str, Any]:
+    """One epic for the Entregas tab: its row as in the portfolio, its cards, the burn-up over
+    the sprints since it was born, the forecast and its RICE-like score (ADR-0067 §6)."""
+    from loompa import sprint_report
+    from loompa.agents.product_manager import reach_of
+
+    view = product_view(ctx)
+    row = next((e for e in view["epics"] if e["id"] == epic_id), None)
+    if row is None:
+        raise HTTPException(404, epic_id)
+    cards = [s for s in ctx.store.list_stories(ctx.slug) if s.get("epic_id") == epic_id]
+    last = sprint_report.current_sprints(ctx.store, ctx.slug)
+    # a card filed before its epic existed and linked later counts from its own birth
+    since = min([row["created_at"], *(s["created_at"] for s in cards)])
+    series = _by_sprint(ctx, cards, since=since)
+    if row["status"] in ("done", "dropped"):  # an ended epic stops at its last sprint with cards
+        while series and not series[-1]["cards"]:
+            series.pop()
+    score = (
+        round(reach_of(row) * row["impact"] * row["confidence"] / 100 / row["effort_usd"], 2)
+        if row["impact"] and row["confidence"] and row["effort_usd"]
+        else None
+    )
+    return {
+        "epic": row,
+        "score": score,
+        "objective": next((o for o in view["objectives"] if o["id"] == row["objective_id"]), None),
+        "stories": [_story_row(s, last) for s in cards],
+        "sprints": series,
+        "forecast": _forecast(cards, series),
+    }
+
+
+def phase_detail(ctx: Any, key: str) -> dict[str, Any]:
+    """One phase for the Entregas tab: its row, its epics, its objectives, the burn-up of its
+    epics' cards over the sprints it was current, and the time and money box (ADR-0069 §5)."""
+    view = product_view(ctx)
+    row = next((p for p in view["phases"] if p["key"] == key), None)
+    if row is None:
+        raise HTTPException(404, key)
+    lc = Lifecycle(ctx)
+    ids = {e["id"] for e in lc.phase_epics(key) if e["status"] != "dropped"}
+    cards = [s for s in ctx.store.list_stories(ctx.slug) if s.get("epic_id") in ids]
+    started = row.get("started_at") or ""
+    series = (
+        _by_sprint(ctx, cards, since=started, until=row.get("ended_at") or "") if started else []
+    )
+    box: dict[str, Any] = {"days_in": None, "days_total": None, "days_left": None}
+    if started:
+        begin = datetime.fromisoformat(started[:10])
+        today = datetime.fromisoformat((row.get("ended_at") or now_iso())[:10])
+        box["days_in"] = (today - begin).days
+        if row["deadline"]:
+            end = datetime.fromisoformat(row["deadline"][:10])
+            box["days_total"] = max((end - begin).days, 1)
+            box["days_left"] = (end - today).days
+    epics = [e for e in view["epics"] if e["id"] in {x["id"] for x in lc.phase_epics(key)}]
+    return {
+        "phase": row,
+        "epics": epics,
+        "objectives": lc.objectives(key),
+        "sprints": series,
+        "forecast": _forecast(cards, series),
+        "box": box,
+    }
+
+
 def phase_chip(ctx: Any) -> dict[str, Any] | None:
     """ "MVP: 60%" for the board's header (16.7)."""
     lc = Lifecycle(ctx)
@@ -127,6 +274,14 @@ def register(app: FastAPI, hub: Any) -> None:
     @app.get("/api/factories/{slug}/product")
     def product(slug: str) -> dict[str, Any]:
         return product_view(hub.get(slug).ctx)
+
+    @app.get("/api/factories/{slug}/product/epics/{epic_id}")
+    def epic(slug: str, epic_id: str) -> dict[str, Any]:
+        return epic_detail(hub.get(slug).ctx, epic_id)
+
+    @app.get("/api/factories/{slug}/product/phases/{key}")
+    def phase(slug: str, key: str) -> dict[str, Any]:
+        return phase_detail(hub.get(slug).ctx, key)
 
     @app.put("/api/factories/{slug}/product/phases/{key}")
     async def set_phase(slug: str, key: str, body: PhaseBody) -> dict[str, Any]:

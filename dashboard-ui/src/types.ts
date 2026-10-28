@@ -672,6 +672,7 @@ export interface ProductPhase {
   bounded: boolean; spent_usd: number; allocated_usd: number; metric_hint: string; reached: boolean;
   readings: { value: number; note: string; at: string }[];
   history: { at: string; decision: string; to: string; note: string }[];
+  started_at: string | null; ended_at: string | null;
 }
 /** ADR-0067: later → next → running → measuring → done | dropped, in the founder's order (`rank`). */
 export type EpicStatus = "later" | "next" | "running" | "measuring" | "done" | "dropped";
@@ -679,9 +680,23 @@ export interface ProductEpic {
   id: string; name: string; goal: string; metric: string; phase: string; status: EpicStatus; why: string; cards: number; done: number;
   rank: number; hypothesis: string; done_when: string; budget_usd: number; objective_id: string; reach: string;
   impact: number; confidence: number; effort_usd: number; deadline: string; spent_usd: number; over_budget: boolean; stalled: boolean; lane: string;
+  created_at: string; started_at: string; updated_at: string;
 }
 export interface ProductObjective { id: string; phase: string; title: string; key_results: string; status: string }
 export interface ProductSettings { epic_wip: number; portfolio_review_sprints: number; stall_sprints: number; epic_budget_alert: number; epic_share: number; facts_reminder_sprints: number; phase_budget_alert: number }
+/** Entregas (28/10): an epic's or a phase's cards at the end of each sprint since it began. */
+export interface DeliveryPoint {
+  id: string; status: string; started_at: string; closed_at: string | null;
+  scope: number; done: number; delivered: number; cards: number; sprint_cards: number; share: number; cost_usd: number;
+}
+/** What is left, at the pace of the last three closed sprints: a projection, never a commitment. */
+export interface DeliveryForecast { left: number; pace: number; sprints_left: number | null; per_card_usd: number | null; left_usd: number | null }
+export interface EpicStoryRow { id: string; title: string; stage: string; cost_usd: number; sprint: string; why: string; updated_at: string }
+export interface EpicDetail { epic: ProductEpic; score: number | null; objective: ProductObjective | null; stories: EpicStoryRow[]; sprints: DeliveryPoint[]; forecast: DeliveryForecast }
+export interface PhaseDetail {
+  phase: ProductPhase; epics: ProductEpic[]; objectives: ProductObjective[]; sprints: DeliveryPoint[]; forecast: DeliveryForecast;
+  box: { days_in: number | null; days_total: number | null; days_left: number | null };
+}
 export interface ProductView { kind: string; kind_label: string; discovery: boolean; phases: ProductPhase[]; epics: ProductEpic[]; objectives: ProductObjective[]; settings: ProductSettings }
 
 // ---------------------------------------------------------------- growth (plan 17)

@@ -14,10 +14,9 @@ import NewFactoryModal from "./components/NewFactoryModal";
 import EventTicker from "./components/EventTicker";
 import SettingsModal from "./components/SettingsModal";
 import FinanceModal from "./components/FinanceModal";
-import SprintsModal from "./components/SprintsModal";
+import DeliveriesModal, { type DeliveriesAt } from "./components/DeliveriesModal";
 import FactoryModal from "./components/FactoryModal";
 import DesignModal from "./components/DesignModal";
-import ProductModal from "./components/ProductModal";
 import GrowthModal from "./components/GrowthModal";
 import PublishModal from "./components/PublishModal";
 import VaultModal from "./components/VaultModal";
@@ -37,13 +36,13 @@ export default function App() {
   const [financeOpen, setFinanceOpen] = useState(false);
   const [factoryOpen, setFactoryOpen] = useState(false); // the factory's self-diagnosis (8.4)
   const [design, setDesign] = useState<{ story?: string | null } | null>(null); // the design gate (ADR-0039)
-  const [productOpen2, setProductOpen2] = useState(false); // phases and epics (plan 16)
   const [growthOpen, setGrowthOpen] = useState(false); // marketing drafts (plan 17)
   const [publishOpen, setPublishOpen] = useState(false); // staging, production, upkeep (plan 18)
   const [vaultOpen, setVaultOpen] = useState(false); // documents vault (ADR-0050)
   const [phoenixOpen, setPhoenixOpen] = useState(false); // trace viewer (ADR-0023)
-  // the Sprints tab (10.8): open, and on which sprint ("" = the current one)
-  const [sprintsAt, setSprintsAt] = useState<string | null>(null);
+  // Entregas (28/10): open, on which tab and item (none = the current sprint, epic or phase)
+  const [deliveries, setDeliveries] = useState<DeliveriesAt | null>(null);
+  const setSprintsAt = (id: string) => setDeliveries({ tab: "sprints", id: id || null });
   const [agentName, setAgentName] = useState<string | null>(null);
   const [storyId, setStoryId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,7 +139,7 @@ export default function App() {
       )}
       <Header
         factories={factories} slug={slug} overview={overview} connected={connected}
-        onSwitch={switchFactory} onNewFactory={() => setNewFactoryOpen(true)} onEngine={engineAction} onSettings={() => setSettingsOpen("providers")} onFinance={() => setFinanceOpen(true)} onSprints={() => setSprintsAt("")} onFactory={() => setFactoryOpen(true)} onDesign={() => setDesign({})} onDocuments={() => setVaultOpen(true)} onPhoenix={() => setPhoenixOpen(true)} onGrowth={overview?.factory.kind === "commercial" ? () => setGrowthOpen(true) : undefined} onPublish={() => setPublishOpen(true)}
+        onSwitch={switchFactory} onNewFactory={() => setNewFactoryOpen(true)} onEngine={engineAction} onSettings={() => setSettingsOpen("providers")} onFinance={() => setFinanceOpen(true)} onSprints={() => setDeliveries({ tab: "sprints" })} onFactory={() => setFactoryOpen(true)} onDesign={() => setDesign({})} onDocuments={() => setVaultOpen(true)} onPhoenix={() => setPhoenixOpen(true)} onGrowth={overview?.factory.kind === "commercial" ? () => setGrowthOpen(true) : undefined} onPublish={() => setPublishOpen(true)}
         designPending={(overview?.inbox ?? []).filter((m) => m.status === "pending" && ((m.screens?.length ?? 0) > 0 || (m.questions?.length ?? 0) > 0)).length}
       />
       {ready && (
@@ -177,7 +176,7 @@ export default function App() {
             columns={overview?.columns ?? []} agents={overview?.factory.engine ? overview.agents : []} sprint={overview?.sprint ?? null} nextSprint={overview?.next_sprint ?? null} conversations={overview?.conversations ?? []} live={live} now={now} storyCap={overview?.finance.story_cap_usd ?? 0} engine={overview?.factory.engine_state ? overview.factory.engine_state === "running" : !!overview?.factory.engine}
             pausing={overview?.factory.engine_state === "pausing" ? (overview.factory.in_flight ?? []).map((f) => f.story) : []}
             kickoff={!!overview?.factory.kickoff}
-            epics={overview?.epics ?? {}} runningEpics={overview?.epics_running ?? []} phase={overview?.phase ?? null} onProduct={() => setProductOpen2(true)}
+            epics={overview?.epics ?? {}} runningEpics={overview?.epics_running ?? []} phase={overview?.phase ?? null} onProduct={(tab, id) => setDeliveries({ tab, id })}
             onChat={(kind, resumeId, text) => setChat({ kind, resumeId, text })} onOpen={setStoryId}
             onCreate={createStory}
             onReorder={async (ids, dragged) => { if (slug) { try { await api.reorderBacklog(slug, ids, dragged); } catch (e) { fail(e); } refresh(); } }}
@@ -202,9 +201,8 @@ export default function App() {
           }}
         />
       )}
-      {productOpen2 && slug && <ProductModal slug={slug} onBrainstorm={(text, epicId) => { setProductOpen2(false); setChat({ kind: "brainstorm", text, epicId }); }} onClose={() => { setProductOpen2(false); refresh(); }} />}
       {design && slug && <DesignModal slug={slug} story={design.story} onReply={reply} onOpenStory={setStoryId} onClose={() => { setDesign(null); refresh(); }} />}
-      {sprintsAt !== null && slug && <SprintsModal slug={slug} initial={sprintsAt || null} onClose={() => setSprintsAt(null)} onOpenStory={setStoryId} />}
+      {deliveries && slug && <DeliveriesModal slug={slug} at={deliveries} onClose={() => { setDeliveries(null); refresh(); }} onOpenStory={setStoryId} onBrainstorm={(text, epicId) => { setDeliveries(null); setChat({ kind: "brainstorm", text, epicId }); }} />}
       {settingsOpen && slug && <SettingsModal slug={slug} initialTab={settingsOpen} onClose={() => { setSettingsOpen(false); refresh(); }} />}
       {newFactoryOpen && <NewFactoryModal onClose={async (created) => { setNewFactoryOpen(false); await loadFactories(); if (created) setSlug(created); }} />}
       {agentName && slug && <AgentDrawer slug={slug} name={agentName} onClose={() => setAgentName(null)} onOpenStory={setStoryId} />}

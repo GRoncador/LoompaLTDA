@@ -36,7 +36,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
   onOpenSprint: (id: string) => void; kickoff?: boolean;
   epics?: Record<string, string>; // product epics by id (plan 16.7)
   runningEpics?: { id: string; name: string }[]; // the epics in progress, for the header
-  phase?: { name: string; percent: number; cards: number } | null; onProduct?: () => void;
+  phase?: { name: string; percent: number; cards: number } | null; onProduct?: (tab: "epics" | "phases", id?: string) => void;
   columns: Column[]; agents?: Agent[]; sprint: SprintSummary | null; nextSprint: { id: string; goal: string; story_ids: string[] } | null;
   conversations: ConversationSummary[]; live: Record<string, StoryActivity>; now: number;
   storyCap?: number; // o teto por história da aba Orçamento (0 = sem teto)
@@ -127,7 +127,7 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
           {/* Fase | Épico | Sprint: what is active now (Founder, 28/10) */}
           {phase && (
             <span className="flex items-center gap-1 text-[11px] text-slate-500">Fase:
-              <button className="chip bg-violet-900/50 text-violet-200 hover:bg-violet-800/60" title="Fase do produto e o quanto dos cards dos épicos dela já foi entregue" onClick={onProduct}>
+              <button className="chip bg-violet-900/50 text-violet-200 hover:bg-violet-800/60" title="Fase do produto e o quanto dos cards dos épicos dela já foi entregue · abrir em Entregas › Fases" onClick={() => onProduct?.("phases")}>
                 {phase.name}{phase.cards > 0 ? `: ${phase.percent}%` : ""}
               </button>
             </span>
@@ -135,15 +135,15 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
           {Object.keys(epics).length > 0 && (
             <span className="flex items-center gap-1 text-[11px] text-slate-500">{phase && <span className="text-slate-700">|</span>}Épico:
               {runningEpics.length === 0 ? (
-                <button className="chip bg-slate-800 text-slate-400 hover:bg-slate-700" onClick={onProduct} title="Nenhum épico em andamento">nenhum</button>
+                <button className="chip bg-slate-800 text-slate-400 hover:bg-slate-700" onClick={() => onProduct?.("epics")} title="Nenhum épico em andamento · abrir em Entregas › Épicos">nenhum</button>
               ) : runningEpics.map((e) => (
-                <button key={e.id} className="chip max-w-[12rem] truncate bg-fuchsia-900/40 text-fuchsia-200 hover:bg-fuchsia-800/50" title={`${e.id} · ${e.name} · em andamento`} onClick={onProduct}>{e.id} · {e.name}</button>
+                <button key={e.id} className="chip max-w-[12rem] truncate bg-fuchsia-900/40 text-fuchsia-200 hover:bg-fuchsia-800/50" title={`${e.id} · ${e.name} · em andamento · abrir em Entregas › Épicos`} onClick={() => onProduct?.("epics", e.id)}>{e.id} · {e.name}</button>
               ))}
             </span>
           )}
           {sprint && (
             <span className="flex items-center gap-1 text-[11px] text-slate-500">{(phase || Object.keys(epics).length > 0) && <span className="text-slate-700">|</span>}Sprint:
-              <button className="chip bg-sky-900/50 text-sky-200 hover:bg-sky-800/60" title={`${sprint.goal ? `${sprint.goal} · ` : ""}abrir na aba Sprints`} onClick={() => onOpenSprint(sprint.id)}>
+              <button className="chip bg-sky-900/50 text-sky-200 hover:bg-sky-800/60" title={`${sprint.goal ? `${sprint.goal} · ` : ""}abrir em Entregas › Sprints`} onClick={() => onOpenSprint(sprint.id)}>
                 {sprint.id} · {sprint.status === "open" ? "em planejamento" : "rodando"} · {sprint.progress.done}/{sprint.progress.total}
                 {sprint.progress.waiting > 0 ? ` · ${sprint.progress.waiting} aguardando decisão` : ""}
               </button>

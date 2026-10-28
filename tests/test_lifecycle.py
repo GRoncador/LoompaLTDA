@@ -536,3 +536,57 @@ def test_the_phase_spends_only_what_its_epics_cost_while_it_was_current(factory:
     lc.pivot("Acreditamos que é outro problema")  # Discovery is current again
     call(sid.story_id, 0.25)
     assert (lc.phase_spent("discovery"), lc.phase_spent("mvp")) == (1.5, 0.5)
+
+
+def test_the_entregas_tab_shows_an_epic_and_a_phase_over_the_sprints(factory: Factory, hub):
+    from loompa.dashboard.app import create_app
+
+    factory.config.factory.kind = "commercial"
+    factory.save()
+    ctx = make_ctx(factory, dry_run=True)
+    ctx.config.factory.kind = "commercial"
+    lc = Lifecycle(ctx)
+    lc.phases()  # discovery becomes current now, before the epic and its cards
+    (a,) = _epics(lc, "Primeiro uso")
+    link = {"fit": "epic", "epic_id": a, "epic_why": "reduz o abandono"}
+    po = ProductOwnerAgent(ctx)
+    x, y, z = (po.add_item(t, link=link).story_id for t in ("Alfa", "Beta", "Gama"))
+    ctx.store.update_story(x, stage="DONE", cost_usd=2.0)
+    ctx.store.update_story(y, stage="DONE", cost_usd=1.0)
+    for n, ids in ((1, [x]), (2, [y, z, "S-999"])):
+        ctx.store.put_sprint(
+            {
+                "id": f"SP-00{n}",
+                "factory": ctx.slug,
+                "status": "closed",
+                "story_ids": ids,
+                "created_at": "2026-01-01",
+                "started_at": f"2099-01-0{n}",
+                "closed_at": f"2099-01-0{n}T12:00:00",
+            }
+        )
+    with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
+        base = f"/api/factories/{factory.slug}/product"
+        d = cl.get(f"{base}/epics/{a}").json()
+        assert [s["id"] for s in d["stories"]] == [x, y, z]
+        assert (
+            d["stories"][0]["sprint"] == "SP-001" and d["stories"][0]["why"] == "reduz o abandono"
+        )
+        sp1, sp2 = d["sprints"]
+        # done from the end of the sprint that delivered it, not from the card's last change
+        assert (sp1["scope"], sp1["done"], sp1["delivered"], sp1["cost_usd"]) == (3, 1, 1, 2.0)
+        assert (sp2["done"], sp2["delivered"], sp2["share"]) == (2, 1, 0.67)
+        # each closed sprint delivered one card: one left, one sprint, at US$ 1.50 per card
+        assert d["forecast"] == {
+            "left": 1,
+            "pace": 1.0,
+            "sprints_left": 1,
+            "per_card_usd": 1.5,
+            "left_usd": 1.5,
+        }
+        assert d["score"] is None  # the PM never scored it
+        p = cl.get(f"{base}/phases/discovery").json()
+        assert [e["id"] for e in p["epics"]] == [a] and p["box"]["days_in"] == 0
+        assert p["forecast"]["left"] == 1 and len(p["sprints"]) == 2
+        assert cl.get(f"{base}/epics/E-404").status_code == 404
+        assert cl.get(f"{base}/phases/nope").status_code == 404

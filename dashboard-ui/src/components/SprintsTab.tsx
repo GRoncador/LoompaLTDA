@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import { Modal } from "./Modal";
 import type { SprintListItem, SprintReport, SprintStoryReport, SprintTotals } from "../types";
-import { Icon } from "./Icon";
 
 // One series, one hue (as in Custos); the burn-up's three series take the validated dark
 // categorical slots 1-3 in fixed order (blue, orange, aqua: all checks pass on #13171e).
-const BAR = "#f59e0b";
-const GRID = "#272d38";
+export const BAR = "#f59e0b";
+export const GRID = "#272d38";
 const BURN = [
   { key: "done", label: "Concluídas", color: "#3987e5" },
   { key: "waiting", label: "Aguardando decisão", color: "#d95926" },
@@ -27,24 +25,25 @@ const RESULT: Record<string, { label: string; cls: string }> = {
   waiting: { label: "aguardando decisão", cls: "text-amber-300" },
   working: { label: "em andamento", cls: "text-sky-300" },
 };
-const STAGE: Record<string, string> = {
+export const STAGE: Record<string, string> = {
   BACKLOG: "Backlog", SPEC: "Especificação", PLAN: "Planejamento", DEV: "Desenvolvimento", TEST: "Testes", REVIEW: "Revisão", AWAITING_FOUNDER: "Aguardando decisão", DONE: "Concluída", CANCELLED: "Cancelada",
 };
-const NOT_MEASURED = "não medido";
+export const NOT_MEASURED = "não medido";
 
-const usd = (v: number | null | undefined) => (v == null ? NOT_MEASURED : v >= 1 ? `US$ ${v.toFixed(2)}` : `US$ ${v.toFixed(4)}`);
-function dur(s: number | null | undefined): string {
+export const usd = (v: number | null | undefined) => (v == null ? NOT_MEASURED : v >= 1 ? `US$ ${v.toFixed(2)}` : `US$ ${v.toFixed(4)}`);
+export function dur(s: number | null | undefined): string {
   if (s == null) return NOT_MEASURED;
   if (s < 60) return `${Math.round(s)} s`;
   if (s < 3600) return `${Math.floor(s / 60)} min`;
   if (s < 86400) return `${Math.floor(s / 3600)}h${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}`;
   return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
 }
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
+export const day = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 
 type Tab = "overview" | "stories" | "report";
 
-export default function SprintsModal({ slug, initial, onClose, onOpenStory }: { slug: string; initial?: string | null; onClose: () => void; onOpenStory: (id: string) => void }) {
+/** The Sprints tab of Entregas (10.8): the sprints on the left, the chosen one's report on the right. */
+export default function SprintsTab({ slug, initial, onOpenStory }: { slug: string; initial?: string | null; onOpenStory: (id: string) => void }) {
   const [list, setList] = useState<SprintListItem[] | null>(null);
   const [selected, setSelected] = useState<string | null>(initial ?? null);
   const [report, setReport] = useState<SprintReport | null>(null);
@@ -65,7 +64,7 @@ export default function SprintsModal({ slug, initial, onClose, onOpenStory }: { 
   }, [slug, selected]);
   const ordered = useMemo(() => [...(list ?? [])].reverse(), [list]);
   return (
-    <Modal title={<><Icon name="flag" className="mr-1.5 inline h-4 w-4 align-[-2px]" />Sprints</>} onClose={onClose} className="w-[96vw] max-w-[1400px]">
+    <>
       {error && <p className="text-sm text-red-300">{error}</p>}
       {!list && !error && <p className="text-sm text-slate-400">carregando…</p>}
       {list && list.length === 0 && <p className="text-sm text-slate-400">Nenhum sprint ainda. Eles começam numa Reunião de Sprint.</p>}
@@ -96,7 +95,7 @@ export default function SprintsModal({ slug, initial, onClose, onOpenStory }: { 
           </section>
         </div>
       )}
-    </Modal>
+    </>
   );
 }
 
@@ -280,7 +279,7 @@ function BurnTable({ report }: { report: SprintReport }) {
   );
 }
 
-function Legend({ items }: { items: { label: string; color: string }[] }) {
+export function Legend({ items }: { items: { label: string; color: string }[] }) {
   return (
     <div className="mb-1 flex flex-wrap gap-3 text-[11px] text-slate-300">
       {items.map((i) => <span key={i.label} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: i.color }} />{i.label}</span>)}
@@ -290,9 +289,9 @@ function Legend({ items }: { items: { label: string; color: string }[] }) {
 
 // ------------------------------------------------------------------------------- bars
 
-type BarRow = { key: string; label: string; value: number; note?: string };
+export type BarRow = { key: string; label: string; value: number; note?: string };
 
-function HBars({ rows, fmt, asTable, head, onPick }: { rows: BarRow[]; fmt: (v: number) => string; asTable: boolean; head: string; onPick?: (key: string) => void }) {
+export function HBars({ rows, fmt, asTable, head, onPick }: { rows: BarRow[]; fmt: (v: number) => string; asTable: boolean; head: string; onPick?: (key: string) => void }) {
   const shown = [...rows].sort((a, b) => b.value - a.value);
   const max = Math.max(...shown.map((r) => r.value), 0);
   if (!shown.length || max <= 0) return <p className="text-xs text-slate-500">Nada medido.</p>;
@@ -347,7 +346,7 @@ function Compare({ list, current, asTable, onPick }: { list: SprintListItem[]; c
   );
 }
 
-function ColumnChart({ items, fmt, onPick }: { items: { key: string; value: number | null; current: boolean }[]; fmt: (v: number) => string; onPick: (id: string) => void }) {
+export function ColumnChart({ items, fmt, onPick }: { items: { key: string; value: number | null; current: boolean }[]; fmt: (v: number) => string; onPick: (id: string) => void }) {
   const [hover, setHover] = useState<number | null>(null);
   const W = 300, H = 120, top = 16, bottom = 18;
   const plotH = H - top - bottom;

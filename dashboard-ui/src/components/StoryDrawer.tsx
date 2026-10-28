@@ -94,7 +94,7 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
                 <span className="tabular-nums text-slate-300">{s.tasks_done}/{s.tasks_total} concluídas</span>
               </span>
             } />}
-            {data.sprints?.length > 0 && <Row k="Sprints" v={<span className="flex flex-wrap gap-1">{data.sprints.map((sp: string) => <button key={sp} className="chip bg-sky-900/50 text-sky-200 hover:bg-sky-800/60" title="abrir na aba Sprints" onClick={() => onOpenSprint(sp)}>{sp}</button>)}</span>} />}
+            {data.sprints?.length > 0 && <Row k="Sprints" v={<span className="flex flex-wrap gap-1">{data.sprints.map((sp: string) => <button key={sp} className="chip bg-sky-900/50 text-sky-200 hover:bg-sky-800/60" title="abrir em Entregas › Sprints" onClick={() => onOpenSprint(sp)}>{sp}</button>)}</span>} />}
             <Row k="Custo" v={
               <span className={overCap ? "text-amber-400" : ""}>
                 US$ {Number(data.usage?.cost_usd ?? 0).toFixed(4)} · {data.usage?.calls ?? 0} consultas

@@ -119,7 +119,7 @@ async def test_the_report_measures_each_story_and_what_was_not_planned(factory: 
         m for m in ctx.store.list_messages(ctx.slug) if m.title == "Sprint S-001 concluído"
     )
     assert note.sprint_id == "S-001" and note.context == report["summary"]
-    assert "aba Sprints" in note.impact and note.executive_audit() == []
+    assert "Entregas › Sprints" in note.impact and note.executive_audit() == []
     await ctx.aclose()
 
 

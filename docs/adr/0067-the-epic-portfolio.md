@@ -43,7 +43,7 @@ The founder asked for all eight proposed improvements on 28/10.
    founder's number (1 when unwritten: the model never estimates it) and effort = cards left ×
    the typical delivery cost (`story_cap.predict`). The order goes to the founder ("Usar a ordem
    sugerida" / "Manter").
-7. **Roadmap.** The Produto modal shows Agora (running, measuring) / Próximo / Depois, from the
+7. **Roadmap.** The Entregas › Épicos tab (ADR-0070) shows Agora (running, measuring) / Próximo / Depois, from the
    statuses; no extra entity.
 8. **Periodic review and stalled epics.** Every `product.portfolio_review_sprints` (3) closed
    sprints the scheduler runs the review; running epics with no delivery in the last
@@ -51,7 +51,7 @@ The founder asked for all eight proposed improvements on 28/10.
 9. **Objectives.** Table `objectives` (title, key results, phase, status), written by the
    founder; an epic may point to one (`objective_id`); the PM's epic proposal names it.
 
-Settings (`product.*`) are changed in the Produto modal.
+Settings (`product.*`) are changed in Entregas (ADR-0070).
 
 ## Consequences
 
