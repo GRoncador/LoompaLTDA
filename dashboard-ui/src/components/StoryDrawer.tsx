@@ -5,7 +5,7 @@ import LoompaFigure, { ROLE_NAME } from "./LoompaFigure";
 import Markdown from "./Markdown";
 import AgentTrace from "./AgentTrace";
 import { Icon } from "./Icon";
-import { openPreview, previewError } from "./TestMenu";
+import { openPreview, previewError, PreviewLink } from "./TestMenu";
 import { released } from "./Kanban";
 import type { StoryActivity, StoryCard, StoryLoops } from "../types";
 import { busyNow, hm } from "../live";
@@ -185,9 +185,10 @@ const COMPLEXITY_LABEL: Record<string, string> = { SIMPLE: "simples", STANDARD: 
 function TestThis({ slug, id }: { slug: string; id: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [url, setUrl] = useState("");
   const go = async () => {
     setBusy(true); setError("");
-    try { await openPreview(slug, id); } catch (e) { setError(previewError(e)); } finally { setBusy(false); }
+    try { setUrl(await openPreview(slug, id)); } catch (e) { setError(previewError(e)); } finally { setBusy(false); }
   };
   return (
     <span className="flex flex-wrap items-center gap-2">
@@ -195,6 +196,7 @@ function TestThis({ slug, id }: { slug: string; id: string }) {
         <Icon name="flask" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{busy ? "abrindo…" : "Testar esta entrega"}
       </button>
       {error && <span className="text-slate-300">{error}</span>}
+      {url && <span className="w-full"><PreviewLink url={url} /></span>}
     </span>
   );
 }

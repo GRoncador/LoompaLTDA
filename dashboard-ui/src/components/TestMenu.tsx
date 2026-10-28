@@ -52,7 +52,7 @@ export default function TestMenu({ slug, onPublish }: { slug: string; onPublish:
               <p className="px-2 text-slate-500">Este produto não tem tela: ele roda sem interface, então não há o que abrir.</p>
             ) : (
               <Line
-                label="Versão principal" hint={local?.reason || (local?.running ? until(local.until) : view?.interface === "missing" ? "o produto ainda não diz como roda; um Loompa prepara ao abrir" : "o que já foi aprovado")}
+                label="Versão principal" url={local?.url} hint={local?.reason || (local?.running ? until(local.until) : view?.interface === "missing" ? "o produto ainda não diz como roda; um Loompa prepara ao abrir" : "o que já foi aprovado")}
                 running={!!local?.running} disabled={!!local?.reason} busy={busy === "main"}
                 onOpen={() => start("main")} onStop={() => stop("main")}
               />
@@ -76,12 +76,12 @@ export default function TestMenu({ slug, onPublish }: { slug: string; onPublish:
               <p className="px-2 text-slate-500">Nenhuma agora. Uma entrega aparece aqui quando passa pelo Inspetor e espera o seu aceite.</p>
             ) : (
               view!.stories.map((s) => (
-                <Line key={s.id} label={`${s.id} · ${s.title}`} hint={s.running ? until(s.until) : ""}
+                <Line key={s.id} label={`${s.id} · ${s.title}`} url={s.url} hint={s.running ? until(s.until) : ""}
                   running={s.running} busy={busy === s.id} onOpen={() => start(s.id)} onStop={() => stop(s.id)} />
               ))
             )}
             {together?.available && (
-              <Line label="Todas juntas" hint={togetherHint(together)}
+              <Line label="Todas juntas" url={together.url} hint={togetherHint(together)}
                 running={together.running} busy={busy === "together"} onOpen={() => start("together")} onStop={() => stop("together")} />
             )}
           </section>
@@ -92,26 +92,40 @@ export default function TestMenu({ slug, onPublish }: { slug: string; onPublish:
   );
 }
 
-function Line({ label, hint, running, disabled, busy, onOpen, onStop }: { label: string; hint: string; running: boolean; disabled?: boolean; busy: boolean; onOpen: () => void; onStop: () => void }) {
+function Line({ label, hint, url, running, disabled, busy, onOpen, onStop }: { label: string; hint: string; url?: string; running: boolean; disabled?: boolean; busy: boolean; onOpen: () => void; onStop: () => void }) {
   return (
-    <div className="flex items-center gap-2 rounded px-2 py-1 hover:bg-line">
+    <div className="rounded px-2 py-1 hover:bg-line">
+    <div className="flex items-center gap-2">
       <button className="min-w-0 flex-1 text-left disabled:opacity-50" disabled={disabled || busy} onClick={onOpen} title={running ? "Abrir de novo (o servidor já está rodando)" : "Subir e abrir numa aba nova"}>
         <div className="truncate text-slate-100">{running && <span className="mr-1 text-emerald-400">●</span>}{label}</div>
         {(busy || hint) && <div className="truncate text-[10px] text-slate-500">{busy ? "abrindo…" : hint}</div>}
       </button>
       {running && <button className="text-slate-400 hover:text-slate-100" title="Parar este servidor" aria-label="Parar" onClick={onStop} disabled={busy}><Icon name="stop" className="h-3.5 w-3.5" /></button>}
     </div>
+    {running && url && <PreviewLink url={url} />}
+    </div>
+  );
+}
+
+/** Where the test server answers, with a button that opens it: the automatic tab can be blocked. */
+export function PreviewLink({ url }: { url: string }) {
+  return (
+    <div className="mt-1 flex items-center gap-2">
+      <a className="min-w-0 flex-1 truncate font-mono text-[10px] text-brand hover:underline" href={url} target="_blank" rel="noreferrer">{url}</a>
+      <a className="btn-ghost px-2 py-0.5 text-[10px]" href={url} target="_blank" rel="noreferrer">Abrir</a>
+    </div>
   );
 }
 
 /** Start (or renew) a test server and open it. The tab opens before the wait, or the browser
  *  would block it as a pop-up; it closes again when the server does not come up. */
-export async function openPreview(slug: string, target: string): Promise<void> {
+export async function openPreview(slug: string, target: string): Promise<string> {
   const tab = window.open("about:blank", "_blank");
   try {
     const { url } = await api.previewStart(slug, target);
-    if (tab) tab.location.href = url;
+    if (tab && !tab.closed) tab.location.href = url;
     else window.open(url, "_blank");
+    return url;
   } catch (e) {
     tab?.close();
     throw e;
