@@ -112,6 +112,7 @@ BUDGET_REF = "lifecycle:budget:"  # + the epic
 PORTFOLIO_REF = "lifecycle:portfolio"
 CARRY_REF = "lifecycle:carry:"  # + the phase the epics were carried into (ADR-0069 §1)
 FACTS_REF = "lifecycle:facts:"  # + the phase whose metric is asked (§8)
+SPENT_KEY = "lifecycle:spent:"  # + the phase: what its closed active windows cost (§5)
 BOX_REF = "lifecycle:box:"  # + "<phase>:budget" or "<phase>:deadline" (§5)
 NEW_EPIC_REF = "lifecycle:new_epic:"  # + the card that asked for it (ADR-0068)
 # cards the factory files for itself: outside any product epic unless one is named
@@ -281,11 +282,13 @@ class Lifecycle:
         (ADR-0069 §1): they used to vanish from the proposal while holding work slots."""
         self._phase(key)
         cur = self.current()
+        at = now_iso()  # one instant: the old window ends where the new one starts
         if cur and cur["key"] != key:
             self._log(cur["key"], {"decision": kind, "to": key, "note": note})
             status = "planned" if kind == "pivot" else "done"
-            self.store.upsert_phase(self.slug, cur["key"], status=status, ended_at=now_iso())
-        self.store.upsert_phase(self.slug, key, status="current", started_at=now_iso())
+            self._close_window(cur, at)
+            self.store.upsert_phase(self.slug, cur["key"], status=status, ended_at=at)
+        self.store.upsert_phase(self.slug, key, status="current", started_at=at)
         self.ctx.emit("lifecycle.phase", phase=key, decision=kind)
         return self._carry_epics(cur["key"] if cur else "", key)
 
@@ -300,7 +303,9 @@ class Lifecycle:
         back = self.previous_phase() or cur
         if back["key"] == cur["key"]:
             self._log(cur["key"], {"decision": "pivot", "to": cur["key"], "note": hypothesis})
-            self.store.upsert_phase(self.slug, cur["key"], started_at=now_iso())
+            at = now_iso()
+            self._close_window(cur, at)
+            self.store.upsert_phase(self.slug, cur["key"], started_at=at)
             self.ctx.emit("lifecycle.phase", phase=cur["key"], decision="pivot")
             return None
         return self.move_to(back["key"], kind="pivot", note=hypothesis.strip()[:500])
@@ -467,21 +472,34 @@ class Lifecycle:
 
     # --------------------------------------------- the phase's box (§5, bounded phases)
     def phase_spent(self, key: str = "") -> float:
-        """US$ the phase's epics cost: the stories of its epics, dropped epics and cancelled
-        stories included (that money went). Meetings, brainstorms and cards outside any epic
-        are not the phase's (founder, 28/10)."""
+        """US$ the product's epics cost while this phase was the current one: the model calls of
+        stories that belong to an epic, inside the phase's active windows (a pivot can make a
+        phase current twice). An epic carried into the next phase leaves its past cost behind.
+        Meetings, brainstorms and cards outside any epic are not the phase's (founder, 28/10)."""
         row = self._phase(key) if key else self.current()
         if row is None:
             return 0.0
-        ids = {e["id"] for e in self.phase_epics(row["key"])}
-        return round(
-            sum(
-                float(s.get("cost_usd") or 0)
-                for s in self.store.list_stories(self.slug)
-                if s.get("epic_id") in ids
-            ),
-            4,
+        spent = float(self.store.get(f"{SPENT_KEY}{row['key']}") or 0)
+        if row["status"] == "current" and row.get("started_at"):
+            spent += self._window(row["started_at"], now_iso(), open_end=True)
+        return round(spent, 4)
+
+    def _window(self, start: str, end: str, *, open_end: bool = False) -> float:
+        """A closed window excludes its last millisecond, which the next window starts on."""
+        epic_cards = {s["id"] for s in self.store.list_stories(self.slug) if s.get("epic_id")}
+        return sum(
+            float(u["cost_usd"] or 0)
+            for u in self.store.usage_between(self.slug, start, end)
+            if u["story_id"] in epic_cards and (open_end or u["created_at"] < end)
         )
+
+    def _close_window(self, row: dict[str, Any], end: str) -> None:
+        """The phase stops being current: what its window cost is kept for good."""
+        if not row.get("started_at"):
+            return
+        key = f"{SPENT_KEY}{row['key']}"
+        total = float(self.store.get(key) or 0) + self._window(row["started_at"], end)
+        self.store.set(key, str(round(total, 6)))
 
     def allocated(self, key: str, *, skip: str = "") -> float:
         """The budgets its epics already hold (dropped ones released)."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -504,13 +505,32 @@ def test_the_panel_edits_the_phase_box_metric_and_gate(factory: Factory, hub):
         assert next(p for p in view["phases"] if p["status"] == "current")["key"] == "sunset"
 
 
-def test_the_phase_spends_only_what_its_epics_stories_cost(factory: Factory):
+def test_the_phase_spends_only_what_its_epics_cost_while_it_was_current(factory: Factory):
     ctx, lc = _commercial(factory)
-    a, b = _epics(lc, "A", "B")
+    (a,) = _epics(lc, "A")
     po = ProductOwnerAgent(ctx)
-    in_a = po.add_item("Do A", link={"fit": "epic", "epic_id": a, "epic_why": "move a métrica"})
-    loose = po.add_item("Avulso", link={"fit": "outside"})
-    ctx.store.update_story(in_a.story_id, cost_usd=1.25)
-    ctx.store.update_story(loose.story_id, cost_usd=9.0)  # outside any epic: not the phase's
-    lc.set_epic_status(b, "dropped")
+    sid = po.add_item("Do A", link={"fit": "epic", "epic_id": a, "epic_why": "move a métrica"})
+    loose = po.add_item("Avulso", link={"fit": "outside"}).story_id
+
+    def call(story: str, usd: float) -> None:
+        ctx.store.record_usage(
+            factory=ctx.slug,
+            story_id=story,
+            agent="Worker Loompa",
+            role="worker",
+            provider="p",
+            model="m",
+            tier="tier2",
+            cost_usd=usd,
+        )
+        time.sleep(0.005)  # a gate in the same millisecond would take the call into the next phase
+
+    call(sid.story_id, 1.25)
+    call(loose, 9.0)  # outside any epic: not the phase's
     assert lc.phase_spent() == 1.25
+    lc.move_to("mvp")  # the epic comes along; its past cost stays in Discovery
+    call(sid.story_id, 0.5)
+    assert (lc.phase_spent("discovery"), lc.phase_spent("mvp")) == (1.25, 0.5)
+    lc.pivot("Acreditamos que é outro problema")  # Discovery is current again
+    call(sid.story_id, 0.25)
+    assert (lc.phase_spent("discovery"), lc.phase_spent("mvp")) == (1.5, 0.5)
