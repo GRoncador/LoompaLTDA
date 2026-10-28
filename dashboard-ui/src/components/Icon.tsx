@@ -14,6 +14,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
   mic: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 19v3" /></>,
   check: <path d="M4 12.5l5 5L20 6.5" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
+  trash: <><path d="M3 6h18" /><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" /><path d="M5 6l1 14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-14" /><path d="M10 11v6M14 11v6" /></>,
   palette: <><path d="M12 22a10 10 0 1 1 10-10c0 2-1.5 3-3.5 3H16a2 2 0 0 0-1 3.7c.6.4.5 1.3-.5 1.3z" /><circle cx="7.5" cy="10.5" r="1" /><circle cx="12" cy="7" r="1" /><circle cx="16.5" cy="10.5" r="1" /></>,
   puzzle: <path d="M19.4 13.5h-1.9V10a2 2 0 0 0-2-2h-3.5V6.1a2.1 2.1 0 1 0-4.2 0V8H4.2a2 2 0 0 0-2 2v3.5h1.9a2.2 2.2 0 1 1 0 4.4H2.2V21a2 2 0 0 0 2 2h14.7" />,
   lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
@@ -56,7 +57,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
   bookOpen: <><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></>,
 };
 
-export type IconName = "lightbulb" | "calendar" | "clipboard" | "wrench" | "search" | "pin" | "inbox" | "pause" | "stop" | "play" | "mic" | "check" | "x" | "palette" | "puzzle" | "lock" | "unlock" | "flag" | "wallet" | "compass" | "megaphone" | "image" | "building" | "message" | "bug" | "user" | "smile" | "settings" | "flask" | "brain" | "refresh" | "rocket" | "ban" | "sparkles" | "barChart" | "globe" | "key" | "edit" | "star" | "arrowUp" | "square" | "checkSquare" | "landmark" | "radio" | "filterEye" | "chevronLeft" | "chevronRight" | "chevronsLeft" | "chevronsRight" | "maximize" | "minimize" | "shield" | "bookOpen";
+export type IconName = "lightbulb" | "calendar" | "clipboard" | "wrench" | "search" | "pin" | "inbox" | "pause" | "stop" | "play" | "mic" | "check" | "x" | "trash" | "palette" | "puzzle" | "lock" | "unlock" | "flag" | "wallet" | "compass" | "megaphone" | "image" | "building" | "message" | "bug" | "user" | "smile" | "settings" | "flask" | "brain" | "refresh" | "rocket" | "ban" | "sparkles" | "barChart" | "globe" | "key" | "edit" | "star" | "arrowUp" | "square" | "checkSquare" | "landmark" | "radio" | "filterEye" | "chevronLeft" | "chevronRight" | "chevronsLeft" | "chevronsRight" | "maximize" | "minimize" | "shield" | "bookOpen";
 
 export function Icon({ name, className = "h-4 w-4" }: { name: IconName; className?: string }) {
   return (

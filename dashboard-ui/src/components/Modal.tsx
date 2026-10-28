@@ -6,8 +6,11 @@ export function Modal({
   onClose,
   wide = false,
   className,
+  actions,
 }: {
   title: React.ReactNode;
+  /** buttons beside the close one, e.g. a conversation's trash */
+  actions?: React.ReactNode;
   children: React.ReactNode;
   onClose: () => void;
   wide?: boolean;
@@ -19,7 +22,10 @@ export function Modal({
       <div className={`card w-full !bg-panel ${widthClass} max-h-[90vh] overflow-y-auto p-5`} onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-base font-semibold">{title}</h3>
-          <button className="text-slate-400 hover:text-white" onClick={onClose}><Icon name="x" /></button>
+          <div className="flex items-center gap-3">
+            {actions}
+            <button className="text-slate-400 hover:text-white" onClick={onClose}><Icon name="x" /></button>
+          </div>
         </div>
         {children}
       </div>

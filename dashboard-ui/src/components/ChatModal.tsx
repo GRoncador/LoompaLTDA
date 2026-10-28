@@ -208,7 +208,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
   const callPm = () => conv && run(() => api.callPm(slug, conv.id), "O Gerente de Produto está chegando à reunião");
   const pmDecide = (send: boolean) => conv && run(() => api.pmDecide(slug, conv.id, send), send ? "O Product Owner está lendo a ideia para o backlog" : null);
   const discard = async () => {
-    if (!conv || !window.confirm(isReview ? "Desistir deste pedido? Nada será gravado." : "Descartar esta conversa? Nada do rascunho será salvo.")) return;
+    if (!conv) return; // confirmed by the trash button itself (no window.confirm: Safari, 28/10)
     // not through `run`: it must work while the Product Owner is still proposing (it cancels it)
     try { await api.discard(slug, conv.id); proposing.current = false; onClose(); } catch (e) { setErr(detail(e)); }
   };
@@ -288,7 +288,8 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
     : !proposal ? "O Product Owner avalia o que entra no sprint: peça a avaliação dele"
     : `${unseen.join(", ")} entrou depois da avaliação: peça uma nova`;
   return (
-    <Modal wide title={copy.title} onClose={close}>
+    <Modal wide title={copy.title} onClose={close}
+      actions={conv && conv.status === "open" ? <TrashButton what={isReview ? "Desistir deste pedido? Nada será gravado." : isMeeting ? "Descartar a reunião? Nada do rascunho é aplicado." : "Descartar esta conversa? Nada do rascunho será salvo."} onConfirm={discard} /> : undefined}>
       <p className="text-xs text-slate-400">{copy.hint}</p>
       {conv?.limits.map((l, i) => <p key={i} className="mt-2 rounded-md border border-amber-700/60 bg-amber-900/30 px-2 py-1 text-xs text-amber-100">{l}</p>)}
       <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -379,12 +380,12 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
         {current === "brainstorm" ? (
           <BrainstormPanel conv={conv} consultants={consultants} busy={busy} open={open} question={text.trim()} epics={openEpics}
             onConsult={consult} onEdit={(ops) => edit(ops)} onEditSplit={editSplit} onApprove={approve} onChooseEpic={chooseEpic} onReopen={reopen} onDiscover={commercial ? discover : undefined}
-            onCommit={() => commit(false)} onDiscard={discard} />
+            onCommit={() => commit(false)} />
         ) : isReview ? (
           <ReviewPanel conv={conv} review={review} busy={busy} open={open} founderTurns={founderTurns}
-            onForce={() => commit(false, true)} onBrainstorm={onBrainstorm ? toBrainstorm : undefined} onDiscard={discard} />
+            onForce={() => commit(false, true)} onBrainstorm={onBrainstorm ? toBrainstorm : undefined} />
         ) : isDocs ? (
-          <DocsPanel conv={conv} busy={busy} open={open} onEdit={(ops) => edit(ops)} onCommit={async () => { if (await commit(false)) onClose(); }} onDiscard={discard} />
+          <DocsPanel conv={conv} busy={busy} open={open} onEdit={(ops) => edit(ops)} onCommit={async () => { if (await commit(false)) onClose(); }} />
         ) : choosing && running ? (
           <section className="flex h-[52vh] flex-col justify-center gap-3 rounded-md border border-line bg-ink/40 p-4">
             <h4 className="text-sm font-semibold">Do que trata esta reunião?</h4>
@@ -396,7 +397,6 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
               <Icon name="calendar" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Pré-montar o próximo sprint <span className="text-amber-300">(não recomendado)</span>
               <span className="mt-0.5 block text-[11px] font-normal text-slate-400">ele espera o {running.id} terminar e começa por uma nova reunião; o que este sprint ensinar ainda não entrou</span>
             </button>
-            <button className="text-[11px] text-slate-500 hover:text-red-300" onClick={discard}>Descartar conversa</button>
           </section>
         ) : (
           <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
@@ -472,7 +472,6 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                   <button className="btn-primary flex-1" disabled={busy || !canApply} title={applyHint} onClick={async () => { if (await commit(false)) onClose(); }}>Aplicar no sprint</button>
                 </div>
                 {applyHint && <p className="text-center text-[11px] text-slate-500">{applyHint}</p>}
-                <button className="w-full text-[11px] text-slate-500 hover:text-red-300" onClick={discard}>Descartar conversa (nada muda)</button>
               </div>
             )}
             {open && conv && isMeeting && conv.mode && !pmOpen && !pmOffer && (
@@ -504,7 +503,6 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                   )}
                 </div>
                 {isMeeting && !(running ? canPlan : canStart) && startHint && items.length > 0 && <p className="text-center text-[11px] text-slate-500">{startHint}</p>}
-                <button className="w-full text-[11px] text-slate-500 hover:text-red-300" title="Nada do rascunho é aplicado; a proposta em andamento é cancelada" onClick={discard}>{isMeeting ? "Descartar reunião e começar de novo" : "Descartar conversa"}</button>
               </div>
             )}
             {done && conv?.result.created && !isCurrent && <p className="border-t border-line p-3 text-xs text-emerald-300"><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{conv.result.created.length === 1 ? "1 nova história" : `${conv.result.created.length} novas histórias`}{conv.result.sprint_id ? ` · ${conv.result.sprint_id}` : ""}.</p>}
@@ -552,11 +550,11 @@ function KickoffBox({ k, editable, onEdit }: { k: Kickoff; editable: boolean; on
 
 /** A brainstorm (ADR-0020): the direction and the ideas while it is a conversation, the opinions
  *  the roles gave, and, after the first OK, the Product Owner's split waiting for the second. */
-function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, onEdit, onEditSplit, onApprove, onChooseEpic, onReopen, onCommit, onDiscard, onDiscover, epics = [] }: {
+function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, onEdit, onEditSplit, onApprove, onChooseEpic, onReopen, onCommit, onDiscover, epics = [] }: {
   onDiscover?: () => void; epics?: ProductEpic[]; onChooseEpic: (body: Parameters<typeof api.epicChoice>[2]) => void;
   conv: Conversation | null; consultants: Consultant[]; busy: boolean; open: boolean; question: string;
   onConsult: (c: Consultant) => void; onEdit: (ops: Record<string, unknown>[]) => void; onEditSplit: (ops: Record<string, unknown>[]) => void;
-  onApprove: () => void; onReopen: () => void; onCommit: () => void; onDiscard: () => void;
+  onApprove: () => void; onReopen: () => void; onCommit: () => void;
 }) {
   const draft = conv?.draft;
   const ideas = draft?.items ?? [];
@@ -650,7 +648,6 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
             <button className="btn-ghost w-full text-xs" disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}
               title="Produto comercial: concorrentes com fontes, Lean Canvas e hipóteses, para você revisar na Caixa de Entrada" onClick={onDiscover}><Icon name="search" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Descoberta</button>
           )}
-          <button className="w-full text-[11px] text-slate-500 hover:text-red-300" disabled={busy || !conv} onClick={onDiscard}>Descartar conversa</button>
         </div>
       )}
     </section>
@@ -701,6 +698,26 @@ function EpicChoiceBox({ conv, epics, busy, onChoose, onCancel }: {
         <button className="text-[11px] text-slate-500 hover:text-slate-300" onClick={onCancel}>voltar</button>
       </div>
     </div>
+  );
+}
+
+/** The conversation's trash (28/10): red, at the top, confirmed inline — the link under the
+ *  buttons was out of reach in Safari and `window.confirm` is not needed for a yes/no. */
+function TrashButton({ what, onConfirm }: { what: string; onConfirm: () => void }) {
+  const [asking, setAsking] = useState(false);
+  if (asking) {
+    return (
+      <span className="flex items-center gap-2 rounded-md border border-red-800/70 bg-red-950/40 px-2 py-1 text-xs text-red-100">
+        {what}
+        <button className="rounded bg-red-600 px-2 py-0.5 font-semibold text-white hover:bg-red-500" onClick={() => { setAsking(false); onConfirm(); }}>Descartar</button>
+        <button className="text-slate-300 hover:text-white" onClick={() => setAsking(false)}>Não</button>
+      </span>
+    );
+  }
+  return (
+    <button className="text-red-400 hover:text-red-300" title="Descartar a conversa" aria-label="Descartar a conversa" onClick={() => setAsking(true)}>
+      <Icon name="trash" className="h-4 w-4" />
+    </button>
   );
 }
 
@@ -779,9 +796,9 @@ function SplitCard({ item, editable, onEdit, epics = [] }: { item: DraftItem; ed
 
 /** A refused quick story: the card as the Product Owner would file it, why it did not, and the
  *  founder's ways out (clarify in the chat, file it anyway, take it to a brainstorm, give up). */
-function ReviewPanel({ conv, review, busy, open, founderTurns, onForce, onBrainstorm, onDiscard }: {
+function ReviewPanel({ conv, review, busy, open, founderTurns, onForce, onBrainstorm }: {
   conv: Conversation | null; review: Conversation["draft"]["review"]; busy: boolean; open: boolean; founderTurns: number;
-  onForce: () => void; onBrainstorm?: () => void; onDiscard: () => void;
+  onForce: () => void; onBrainstorm?: () => void;
 }) {
   const item = conv?.draft.items[0];
   const filed = conv?.result.created?.[0] ?? conv?.result.existing?.[0];
@@ -811,7 +828,6 @@ function ReviewPanel({ conv, review, busy, open, founderTurns, onForce, onBrains
             title={founderTurns < 2 ? "Antes, diga ao Product Owner por que o card deve entrar" : "A objeção do Product Owner fica registrada no card"} onClick={onForce}>
             Gravar mesmo assim
           </button>
-          <button className="w-full text-[11px] text-slate-500 hover:text-red-300" disabled={busy} onClick={onDiscard}>Desistir do pedido</button>
         </div>
       )}
     </section>
@@ -824,14 +840,12 @@ function DocsPanel({
   open,
   onEdit,
   onCommit,
-  onDiscard,
 }: {
   conv: Conversation | null;
   busy: boolean;
   open: boolean;
   onEdit: (ops: Record<string, unknown>[]) => void;
   onCommit: () => void;
-  onDiscard: () => void;
 }) {
   const items = conv?.draft.items ?? [];
   const done = conv && conv.status !== "open";
@@ -863,14 +877,6 @@ function DocsPanel({
           >
             <Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
             Enviar ao PO
-          </button>
-          <button
-            className="w-full text-[11px] text-slate-500 hover:text-red-300"
-            disabled={busy}
-            title="Nada do rascunho é salvo"
-            onClick={onDiscard}
-          >
-            Descartar conversa
           </button>
         </div>
       )}
