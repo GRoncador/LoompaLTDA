@@ -1030,7 +1030,7 @@ def create_app(
 
     @app.post("/api/factories/{slug}/inbox/{message_id}/instruct/discard")
     def instruct_discard(slug: str, message_id: str) -> dict[str, Any]:
-        from loompa.instructions import Instructions
+        from loompa.instructions import InstructionError, Instructions
 
         ctx = hub.get(slug).ctx
         try:
@@ -1039,6 +1039,8 @@ def create_app(
             raise HTTPException(404, message_id) from None
         except MessageClosed:
             raise HTTPException(409, "Esta nota já foi respondida.") from None
+        except InstructionError as e:
+            raise HTTPException(409, str(e)) from None
 
     @app.get("/api/factories/{slug}/stories/{story_id}/shots/{name}")
     def story_shot(slug: str, story_id: str, name: str) -> FileResponse:

@@ -60,6 +60,28 @@ loops, no dead ends, and communication first.
      it: a story that keeps coming back is a sign to leave it for later, restart or cancel.
 7. **Dry-run**: picks the recommended option (or the first) with the founder's words, so the
    flow works with no keys.
+8. **Review of 28/10** (after 146a793), what the first version got wrong:
+   - The story's record of the words was saved *after* the answer was injected into the graph,
+     whose next node saved the injected copy over it: the count behind §6's warning stayed at 0.
+     It goes into the state before the inject now (the option path writes it before `aanswer`
+     and takes it back when the fate does not run).
+   - A confirm holds the note (`running`, same 5-minute rule as a reading) before anything runs:
+     a double click filed the cards twice. And a fate that fails because another answer got there
+     first leaves that answer alone; the rollback used to put the note back to pending over it.
+     A fate that failed after the story moved keeps the note answered and says to check the card.
+   - `back_to` restarts the tries ladder, as "try again" does: with the ladder spent, a story
+     sent back got one paid try and returned to the founder. `back_to dev` files the round as
+     "Founder asked for changes" (a delivery: the criteria are aligned first), as the delivery
+     path does: without it a finished story went through test and review again unchanged. A new
+     plan (`plan`, `spec`) forgets the old tasks' tries; `design` with nothing built goes on to
+     the plan, not to a test. On a cost note, `back_to` says it grants another spending stretch.
+   - A note with options and no story keeps its decision open when the instruction took none
+     (only cards or rules): closing it dropped a phase gate's or a deploy's decision. The
+     confirmation says so before it runs.
+   - A restart's reason (the copy's first founder note), a cancel's reason and a resolve's `why`
+     carry only the words about the story; the whole text went there, other cards' requests too.
+   - The panel no longer waits forever on a reading that died: past 5 minutes it offers to
+     write again, and shows what was already done when a fate fails.
 
 ## Consequences
 

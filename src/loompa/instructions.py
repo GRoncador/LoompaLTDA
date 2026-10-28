@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from loompa.comms import sanitize_for_founder
 from loompa.comms.executive import FounderAnswer, FounderMessage, MessageClosed, MessageStatus
-from loompa.engine.state import TERMINAL, Stage, StoryState
+from loompa.engine.state import TERMINAL, BlockedReason, Stage, StoryState
 
 if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_READINGS = 3  # readings of one note: after that, an option or a meeting (no model loop)
-LOCK_S = 300  # a reading in flight older than this died with its process: it counts as failed
+LOCK_S = 300  # a reading or a confirm in flight older than this died with its process
 MAX_TEXT = 4000
 MAX_NEW_CARDS = 3
 MAX_BACKLOG = 5
@@ -44,6 +44,9 @@ PHASE_PT = {
     "research": "a pesquisa",
     "write": "o documento",
 }
+# a note whose own decision the instruction did not take stays open for it (a phase gate, a
+# deploy): closing it would drop that decision with no one left to take it
+KEEP_OPEN = "Manter esta nota aberta: ela continua esperando uma das opções dela."
 
 
 class InstructionError(Exception):
@@ -56,6 +59,13 @@ def _now() -> str:
 
 def _clean(value: Any, limit: int) -> str:
     return " ".join(str(value or "").split())[:limit].strip()
+
+
+def _busy(ins: dict[str, Any]) -> bool:
+    """A reading or a confirm runs on this note now (a stale one died with its process)."""
+    return ins.get("status") in ("reading", "running") and (
+        time.time() - float(ins.get("started") or 0) < LOCK_S
+    )
 
 
 class Instructions:
@@ -242,7 +252,9 @@ class Instructions:
             if not note:
                 dropped.append("Para refazer uma etapa preciso do que mudar.")
                 return None
-            return {"do": "back_to", "phase": phase, "note": note}
+            # going on past the cost note is the "Continuar" grant: the founder sees it
+            grant = state.blocked_reason == BlockedReason.COST_CAP
+            return {"do": "back_to", "phase": phase, "note": note, "grant": grant}
         if do == "later":
             position = "top" if str(item.get("position") or "").lower() == "top" else "back"
             return {"do": "later", "position": position, "note": note}
@@ -269,7 +281,12 @@ class Instructions:
                 extra += f" (e {len(a['decisions'])} decisão(ões) sobre cards sugeridos)"
             return f"Escolher “{a['label']}”{extra}{said}"
         if do == "back_to":
-            return f"Refazer {PHASE_PT[a['phase']]} desta história{said}"
+            spend = (
+                " (isto libera mais um teto de gasto nesta história, como a opção “Continuar”)"
+                if a.get("grant")
+                else ""
+            )
+            return f"Refazer {PHASE_PT[a['phase']]} desta história{spend}{said}"
         if do == "later":
             where = "no topo da fila" if a["position"] == "top" else "no fim da fila"
             return f"Devolver a história ao backlog, {where}{said}"
@@ -311,8 +328,8 @@ class Instructions:
         if not text:
             raise InstructionError("Escreva o que a fábrica deve fazer.")
         ins = dict(msg.instruction or {})
-        if ins.get("status") == "reading" and time.time() - float(ins.get("started") or 0) < LOCK_S:
-            raise InstructionError("Ainda estou lendo a sua instrução anterior desta nota.")
+        if _busy(ins):
+            raise InstructionError("Ainda estou cuidando da sua instrução anterior desta nota.")
         readings = int(ins.get("readings") or 0)
         if readings >= MAX_READINGS:
             raise InstructionError(
@@ -375,6 +392,9 @@ class Instructions:
                 "deixar para depois, recomeçar ou cancelar?"
             )
         taken = len((state.extra.get(INSTRUCTIONS_KEY) if state else None) or [])
+        lines = [] if question else [self.describe(a) for a in actions]
+        if lines and msg.options and not any(a["do"] in FATES for a in actions):
+            lines.append(KEEP_OPEN)
         msg = self.store.get_message(message_id) or msg
         msg.instruction = {
             "status": "asked" if question else "proposed",
@@ -386,7 +406,7 @@ class Instructions:
             "question": question,
             "raw": raw[:20],
             "actions": [] if question else actions,
-            "lines": [] if question else [self.describe(a) for a in actions],
+            "lines": lines,
             "dropped": list(dict.fromkeys(dropped + refused)),
             "warn": (
                 f"Esta já é a {taken + 1}ª instrução sua nesta história. Se ela continuar voltando, "
@@ -424,6 +444,8 @@ class Instructions:
         already made still count."""
         msg = self._message(message_id)
         ins = msg.instruction or {}
+        if ins.get("status") == "running" and _busy(ins):
+            raise InstructionError("A sua instrução já está sendo aplicada nesta nota.")
         msg.instruction = {"status": "discarded", "readings": int(ins.get("readings") or 0)}
         self.store.put_message(msg)
         self.ctx.emit(
@@ -457,23 +479,45 @@ class Instructions:
                 "inbox.instruction", story_id=msg.story_id, message_id=msg.id, status="failed"
             )
             raise InstructionError(msg.instruction["error"])
+        # the confirm holds the note before anything runs: a second click, or another tab,
+        # would file the same cards and answer the note twice
+        msg.instruction = {**ins, "status": "running", "started": time.time()}
+        self.store.put_message(msg)
+        self.ctx.emit(
+            "inbox.instruction", story_id=msg.story_id, message_id=msg.id, status="running"
+        )
         literal = "\n".join(
             [h["text"] for h in ins.get("history") or [] if h.get("text")] + [ins["text"]]
         )
         done: list[str] = []
         fate = next((a for a in actions if a["do"] in FATES), None)
-        for a in actions:
-            if a is fate:
-                continue
+        sides = [a for a in actions if a is not fate]
+        # what the story's agents may read when its fate carries no words of its own: the literal
+        # text only when it asked nothing else (§5)
+        story_words = "" if sides else literal
+        for a in sides:
             try:
                 done.append(await self._side(a, msg, state))
             except Exception:  # noqa: BLE001 - each side action reports on its own
                 log.exception("instruction side action %s failed on %s", a["do"], msg.id)
                 done.append(f"Não consegui fazer isto: {self.describe(a)}.")
+        if fate is None and msg.options:
+            # the note's own decision was not taken: it stays open for one of its options
+            return self._finish(msg, ins, "applied", done, literal, actions), None
+        entry = {
+            "at": _now(),
+            "message": msg.id,
+            "text": literal[:2000],
+            "actions": [a["do"] for a in actions],
+        }
         sched = Scheduler(self.ctx)
         result: StoryState | None = None
         try:
             if fate is not None and fate["do"] == "option":
+                if state is not None:
+                    # into the state `aanswer` loads and injects: written after it, the next node
+                    # saved the injected copy over it
+                    self._keep_words(state.story_id, entry)
                 result = await sched.aanswer(
                     msg.id,
                     FounderAnswer(
@@ -484,16 +528,36 @@ class Instructions:
                     ),
                 )
             else:
+                current = self.store.get_message(msg.id)
+                if current is None or current.status != MessageStatus.PENDING:
+                    raise MessageClosed(msg.id)  # answered elsewhere while the cards were filed
                 self.store.answer_message(msg.id, FounderAnswer(text=literal))
                 self.ctx.emit(
                     "inbox.answered", story_id=msg.story_id, message_id=msg.id, option=None
                 )
                 if fate is not None and state is not None:
-                    result = await self._fate_run(fate, state, literal, msg)
+                    result = await self._fate_run(fate, state, story_words, entry)
                     await sched.close_after_answer()
+        except MessageClosed:
+            # another answer got there first (a click in another tab): that one stands
+            self._drop_words(state, msg.id)
+            back = self.store.get_message(msg.id) or msg
+            back.instruction = {**ins, "status": "failed", "done": done, "error": ""}
+            self.store.put_message(back)
+            raise
         except Exception:  # noqa: BLE001 - never half answered: the note stays open with why
             log.exception("instruction fate %s failed on %s", fate and fate["do"], msg.id)
             back = self.store.get_message(msg.id) or msg
+            if state is not None and self.story_of(back) is None:
+                # the story moved before it failed: the note stays answered and says so,
+                # instead of offering a confirm that would act on a story already elsewhere
+                done.append(
+                    "Não consegui terminar de aplicar o destino da história; confira o card dela."
+                )
+                row = self.store.get_story(state.story_id)
+                final = self._finish(back, ins, "done", done, literal, actions)
+                return final, StoryState.from_row(row) if row else None
+            self._drop_words(state, msg.id)
             back.status, back.answer = MessageStatus.PENDING, None
             back.instruction = {
                 **ins,
@@ -509,11 +573,21 @@ class Instructions:
             raise InstructionError(back.instruction["error"]) from None
         if fate is not None:
             done.append(self.describe(fate))
-        self._record(result, msg, literal, actions)
+        return self._finish(msg, ins, "done", done, literal, actions), result
+
+    def _finish(
+        self,
+        msg: FounderMessage,
+        ins: dict[str, Any],
+        status: str,
+        done: list[str],
+        literal: str,
+        actions: list[dict[str, Any]],
+    ) -> FounderMessage:
         final = self.store.get_message(msg.id) or msg
         final.instruction = {
             **ins,
-            "status": "done",
+            "status": status,
             "done": done,
             "literal": literal,
             "at": _now(),
@@ -526,28 +600,36 @@ class Instructions:
             text=literal[:2000],
             actions=[{k: v for k, v in a.items() if k != "description"} for a in actions],
         )
-        return final, result
+        return final
 
-    def _record(
-        self, state: StoryState | None, msg: FounderMessage, literal: str, actions: list[dict]
-    ) -> None:
-        """The literal words go with the story that goes on (ADR-0073 §5)."""
+    @staticmethod
+    def _add_words(state: StoryState, entry: dict[str, Any]) -> None:
+        """The literal words go with the story that goes on (ADR-0073 §5), once per note."""
+        kept = [
+            e
+            for e in state.extra.get(INSTRUCTIONS_KEY) or []
+            if e.get("message") != entry["message"]
+        ]
+        state.extra[INSTRUCTIONS_KEY] = [*kept, entry][-10:]
+
+    def _keep_words(self, story_id: str, entry: dict[str, Any]) -> None:
+        from loompa.engine.scheduler import load_state, save_state
+
+        fresh = load_state(self.ctx, story_id)
+        self._add_words(fresh, entry)
+        save_state(self.ctx, fresh, "founder_instruction")
+
+    def _drop_words(self, state: StoryState | None, message_id: str) -> None:
+        """A fate that did not run leaves no record behind: it would count as an instruction."""
         if state is None:
             return
         from loompa.engine.scheduler import load_state, save_state
 
         fresh = load_state(self.ctx, state.story_id)
-        kept = list(fresh.extra.get(INSTRUCTIONS_KEY) or [])
-        kept.append(
-            {
-                "at": _now(),
-                "message": msg.id,
-                "text": literal[:2000],
-                "actions": [a["do"] for a in actions],
-            }
-        )
-        fresh.extra[INSTRUCTIONS_KEY] = kept[-10:]
-        save_state(self.ctx, fresh, "founder_instruction")
+        kept = fresh.extra.get(INSTRUCTIONS_KEY) or []
+        if any(e.get("message") == message_id for e in kept):
+            fresh.extra[INSTRUCTIONS_KEY] = [e for e in kept if e.get("message") != message_id]
+            save_state(self.ctx, fresh, "founder_instruction")
 
     async def _side(self, a: dict[str, Any], msg: FounderMessage, state: StoryState | None) -> str:
         from loompa.agents.product_owner import ProductOwnerAgent
@@ -608,11 +690,16 @@ class Instructions:
         return line + "."
 
     async def _fate_run(
-        self, a: dict[str, Any], state: StoryState, literal: str, msg: FounderMessage
+        self, a: dict[str, Any], state: StoryState, words: str, entry: dict[str, Any]
     ) -> StoryState:
+        """`words`: the literal text when it was only about this story, else ''. `entry` is the
+        record of the instruction, kept in the state before it is injected."""
         from loompa.agents.product_owner import ProductOwnerAgent
+        from loompa.agents.worker import FOUNDER_CHANGES
         from loompa.backlog import OUTCOME_KEY
+        from loompa.engine.design_gate import DESIGN_KEY
         from loompa.engine.graph import (
+            ALIGN_KEY,
             AMEND_KEY,
             RESOLVE_KEY,
             SKIPPED_PRIORITY,
@@ -627,11 +714,11 @@ class Instructions:
         resume = state.resume_phase or "dev"
         do = a["do"]
         if do == "restart":
+            # the reason is the copy's first founder note: only what was said about this story
             fresh = await Scheduler(self.ctx).restart_story(
-                state.story_id, f"Pedido do fundador: {literal[:300]}"
+                state.story_id, (note or words)[:1500] or "Recomeçada a pedido do fundador."
             )
-            if note:
-                fresh.note(note)
+            self._add_words(fresh, entry)
             save_state(self.ctx, fresh, "founder_instruction")
             await runtime_for(self.ctx).inject_founder_answer(fresh)
             return fresh
@@ -640,7 +727,7 @@ class Instructions:
             state.stage, state.phase = Stage.CANCELLED, ""
             state.extra[OUTCOME_KEY] = {
                 "kind": "cancelled",
-                "reason": (a.get("reason") or literal)[:500],
+                "reason": (a.get("reason") or words or "Cancelada a pedido do fundador.")[:500],
                 "at": _now(),
             }
             self.ctx.worktrees.remove(state.story_id)
@@ -653,25 +740,42 @@ class Instructions:
             if note:
                 state.note(note)
         elif do == "resolved":
-            state.extra[RESOLVE_KEY] = {"why": note or literal, "resume": resume, "founder": True}
+            state.extra[RESOLVE_KEY] = {"why": note or words, "resume": resume, "founder": True}
             goto(state, "resolve")
         elif do == "back_to":
             phase = a["phase"]
             state.note(note)
+            # the founder redirected the work: its tries start again, as on "try again". With the
+            # ladder spent, a story sent back took one paid try and came back to the founder
+            state.attempts_tier2 = state.attempts_tier1 = 0
+            state.current_tier = "tier2"
             if phase == "spec":
                 _back_to_spec(self.ctx, state)
             elif phase == "design":
-                if not redraw_screens(state, note):
+                if redraw_screens(state, note):
+                    if not state.commits:  # nothing built yet: on to the plan, not to a test
+                        (state.extra.get(DESIGN_KEY) or {}).pop("resume", None)
+                else:
                     goto(state, "design")
             elif phase == "plan":
                 state.plan_ready = False
                 state.plan_review_rounds = 0
                 state.tasks_done = []
                 state.extra.pop(AMEND_KEY, None)
+                state.extra.pop("task_attempts", None)  # a new plan numbers its tasks again
                 goto(state, "plan")
             elif phase == "dev":
+                # as a delivery sent back with changes (`apply_founder_answer`): the Worker does a
+                # pass for them even when every task is done, and the judge reads the round as
+                # the founder's. Without it a finished story went through test and review again
+                # unchanged and came back to the founder as it was
+                state.failure_history.append(f"{FOUNDER_CHANGES}: {note}")
+                if state.blocked_reason == BlockedReason.DELIVERY and state.acceptance:
+                    state.extra[ALIGN_KEY] = note  # the criteria follow the change first
                 if "plan" in state.route:
                     state.extra[AMEND_KEY] = note  # the Architect adds the tasks it needs
+                else:
+                    state.tasks_done = []
                 goto(state, "dev")
             elif phase == "research":
                 state.research_review_rounds = 0
@@ -687,6 +791,7 @@ class Instructions:
         self.ctx.emit(
             "story.resumed", story_id=state.story_id, stage=state.stage.value, answer="instruction"
         )
+        self._add_words(state, entry)
         save_state(self.ctx, state, "founder_instruction")
         await runtime_for(self.ctx).inject_founder_answer(state)
         return state

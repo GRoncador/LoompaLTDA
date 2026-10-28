@@ -3406,6 +3406,9 @@ def _back_to_spec(ctx: EngineContext, state: StoryState) -> None:
     state.plan_review_rounds = 0
     state.tasks_done = []
     state.extra.pop(AMEND_KEY, None)
+    # the new plan numbers its tasks from 1 again: the old T3's spent tries would stop the new T3
+    # at its first failure
+    state.extra.pop("task_attempts", None)
     ctx.emit("story.respec", story_id=state.story_id)
     goto(state, "spec")
 

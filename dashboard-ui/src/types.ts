@@ -114,7 +114,9 @@ export interface SprintSummary {
 }
 
 export interface Instruction {
-  status: "reading" | "proposed" | "asked" | "failed" | "discarded" | "done";
+  // running: a confirm in flight; applied: done, and the note still waits for one of its options
+  status: "reading" | "running" | "proposed" | "asked" | "failed" | "discarded" | "done" | "applied";
+  started?: number; // epoch seconds of a reading or a confirm in flight (5 min: it died)
   proposal?: string;
   text?: string;
   readings?: number;

@@ -246,3 +246,126 @@ async def test_dry_run_follows_the_recommended_option(factory: Factory):  # noqa
     _, state = await Instructions(ctx).confirm(msg.id, read.instruction["proposal"])
     assert state.stage == Stage.DEV
     await ctx.aclose()
+
+
+def instruction_ctx(factory: Factory, actions: list[dict[str, Any]]):  # noqa: F811
+    return make_ctx(
+        factory, reading({"understood": "", "actions": actions, "refused": [], "question": ""})
+    )
+
+
+async def test_the_words_reach_the_story_that_resumes(factory: Factory):  # noqa: F811
+    """The record goes into the state the graph resumes with: written after the inject, the next
+    node saved the injected copy over it and the third-instruction warning never came."""
+    from loompa.engine.langgraph_engine import thread_config
+    from loompa.engine.scheduler import runtime_for
+
+    for n, actions in enumerate(
+        (
+            [{"do": "option", "key": "retry", "note": "sem mexer no login"}],
+            [{"do": "back_to", "phase": "dev", "note": "sem mexer no login"}],
+        )
+    ):
+        ctx = instruction_ctx(factory, actions)
+        sid, msg = blocked(ctx, f"Tela {n}")
+        ins = Instructions(ctx)
+        read = await ins.read(msg.id, "sem mexer no login")
+        await ins.confirm(msg.id, read.instruction["proposal"])
+        graph = await runtime_for(ctx).graph()
+        snap = await graph.aget_state(thread_config(sid))
+        assert snap.values["extra"]["instructions"][-1]["text"] == "sem mexer no login"
+        assert len(load_state(ctx, sid).extra["instructions"]) == 1  # once, not twice
+        await ctx.aclose()
+
+
+async def test_a_note_answered_meanwhile_is_never_reopened(factory: Factory):  # noqa: F811
+    """A click in another tab while the side actions ran: the confirm stops, and the note keeps
+    that answer instead of being put back to pending over it."""
+    ctx = instruction_ctx(
+        factory,
+        [
+            {"do": "new_card", "title": "Exportar CSV", "description": ""},
+            {"do": "option", "key": "retry", "note": "de novo"},
+        ],
+    )
+    sid, msg = blocked(ctx)
+    ins = Instructions(ctx)
+    read = await ins.read(msg.id, "de novo, e abre um card de CSV")
+
+    async def clicked(a, m, s):
+        with pytest.raises(InstructionError):  # a second confirm meanwhile: it is running
+            await Instructions(ctx).confirm(msg.id, read.instruction["proposal"])
+        await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="skip"))
+        return "feito"
+
+    ins._side = clicked  # type: ignore[method-assign]
+    with pytest.raises(MessageClosed):
+        await ins.confirm(msg.id, read.instruction["proposal"])
+    after = ctx.store.get_message(msg.id)
+    assert after.status == MessageStatus.ANSWERED and after.answer.option_key == "skip"
+    assert load_state(ctx, sid).stage == Stage.BACKLOG
+    await ctx.aclose()
+
+
+async def test_redoing_dev_gets_a_fresh_ladder_and_the_founders_round(factory: Factory):  # noqa: F811
+    """Back to dev after the tries ran out: the ladder starts again (one paid try and back to the
+    founder otherwise), and the Worker and the judge know the founder asked for changes."""
+    from loompa.agents.worker import FOUNDER_CHANGES
+    from loompa.engine.graph import ALIGN_KEY, AMEND_KEY
+
+    ctx = instruction_ctx(
+        factory, [{"do": "back_to", "phase": "dev", "note": "o botão fica à direita"}]
+    )
+    sid, msg = blocked(ctx)
+    state = load_state(ctx, sid)
+    state.attempts_tier2, state.attempts_tier1, state.current_tier = 2, 3, "tier1"
+    state.blocked_reason, state.acceptance = BlockedReason.DELIVERY, ["O botão salva"]
+    save_state(ctx, state, "test")
+    ins = Instructions(ctx)
+    read = await ins.read(msg.id, "o botão fica à direita")
+    _, state = await ins.confirm(msg.id, read.instruction["proposal"])
+    assert state.phase == "dev" and (state.attempts_tier2, state.attempts_tier1) == (0, 0)
+    assert state.current_tier == "tier2"
+    assert state.failure_history[-1] == f"{FOUNDER_CHANGES}: o botão fica à direita"
+    assert state.extra[AMEND_KEY] == state.extra[ALIGN_KEY] == "o botão fica à direita"
+    await ctx.aclose()
+
+
+async def test_a_note_without_a_story_keeps_its_decision_open(factory: Factory):  # noqa: F811
+    """Only a card asked on a note that decides something else: the card is filed and the note
+    still waits for one of its options, said before the confirm."""
+    ctx = instruction_ctx(factory, [{"do": "new_card", "title": "Exportar CSV", "description": ""}])
+    msg = ctx.inbox(
+        FounderMessage(
+            factory=ctx.slug,
+            kind=MessageKind.DECISION,
+            title="Mudar de fase?",
+            context="O produto cumpriu a meta da fase.",
+            options=[Option(key="move", label="Mudar de fase"), Option(key="stay", label="Ficar")],
+        )
+    )
+    ins = Instructions(ctx)
+    read = await ins.read(msg.id, "abre um card para exportar CSV")
+    assert "nota aberta" in read.instruction["lines"][-1]
+    after, _ = await ins.confirm(msg.id, read.instruction["proposal"])
+    assert after.status == MessageStatus.PENDING and after.instruction["status"] == "applied"
+    assert any(r["title"] == "Exportar CSV" for r in ctx.store.list_stories(ctx.slug))
+    await ctx.aclose()
+
+
+async def test_a_restart_carries_only_the_words_about_the_story(factory: Factory):  # noqa: F811
+    ctx = instruction_ctx(
+        factory,
+        [
+            {"do": "new_card", "title": "Exportar CSV", "description": ""},
+            {"do": "restart", "note": "comece pelo formulário"},
+        ],
+    )
+    sid, msg = blocked(ctx)
+    ins = Instructions(ctx)
+    read = await ins.read(msg.id, "recomeça pelo formulário; e abre um card para exportar CSV")
+    _, state = await ins.confirm(msg.id, read.instruction["proposal"])
+    notes = " ".join(state.founder_notes)
+    assert "formulário" in notes and "CSV" not in notes
+    assert notes.count("comece pelo formulário") == 1
+    await ctx.aclose()
