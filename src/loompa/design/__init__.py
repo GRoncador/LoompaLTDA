@@ -17,6 +17,7 @@ screen is already in the final medium and is the picture the built page is compa
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import shutil
@@ -350,28 +351,51 @@ def screen_files(folder: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+CUT_MARK = "cut here by the factory's room"
+PLAN_SCREENS_ROOM = 30_000  # the Architect's room for the approved screens, in characters
+
+
 def approved_html(factory_root: Path, story_id: str, max_chars: int = 40_000) -> str:
     """The approved screens' HTML, for the Architect and the Worker (15.5 §8): the contract the
-    story is built and checked against. Empty when the story has none. A screen too long for the
-    room says where it was cut: at 12 000 characters the SVG pet of SF-036 (SP-030) ended halfway
-    with nothing to say so, and the Worker redrew it from a text description for US$ 5."""
+    story is built and checked against. Empty when the story has none.
+
+    Every screen gets its share of the room, not what the ones before it left: tamagotchi
+    SF-036B (SP-033) had three LCD screens of 16 700 characters, the Worker's 40 000 ended inside
+    the third one's pet and the Architect's 30 000 never showed it, so the plan called the screen
+    "missing" and the founder was asked to send a file the factory held. A screen that repeats
+    one already shown goes as its differences from it (those three shared 95% of their markup).
+    A screen still too long for its share says where it was cut (SP-030: SF-036's pet SVG ended
+    halfway at 12 000 characters with nothing to say so, and was redrawn from text for US$ 5)."""
     paths = DesignPaths.of(factory_root)
     data = approved_manifest(factory_root, story_id)
     if not data:
         return ""
-    parts, left = [], max_chars
+    screens: list[tuple[dict[str, Any], str, str]] = []  # (files, title, text to show)
+    whole: list[tuple[str, list[str]]] = []  # screens shown whole: (title, lines)
     for f in screen_files(paths.approved(story_id), data):
-        if not f["html"].is_file() or left <= 0:
+        if not f["html"].is_file():
             continue
         body = re.sub(
             rf"<style {TOKENS_MARK}>.*?</style>\s*", "", f["html"].read_text("utf-8"), flags=re.S
         )
-        if len(body) > left:
-            body = (
-                body[:left] + f"\n<!-- cut here: {len(body) - left} more characters of this "
-                "screen are not shown; do not guess what they hold -->"
+        title = f"{f['title'] or f['screen']} · {f['state']}"
+        text = _as_differences(body, whole)
+        if text is None:
+            text = body
+            whole.append((title, body.splitlines()))
+        screens.append((f, title, text))
+    if not screens:
+        return ""
+    parts = []
+    for (f, title, text), room in zip(
+        screens, fair_shares([len(s[2]) for s in screens], max_chars), strict=True
+    ):
+        if len(text) > room:
+            text = text[:room] + (
+                f"\n<!-- {CUT_MARK}: {len(text) - room} more characters of "
+                "this screen exist and are not shown. Do not guess what they hold, and do not ask "
+                "the founder for them: name this screen as cut and the team sends it -->"
             )
-        left -= len(body)
         route = f" (route `{f['route']}`)" if f["route"] else ""
         setup = ""
         if f["setup"]:
@@ -379,11 +403,8 @@ def approved_html(factory_root: Path, story_id: str, max_chars: int = 40_000) ->
                 "\nThe factory opens the built page with this saved data before comparing it: "
                 f"`{json.dumps(f['setup'], ensure_ascii=False)[:600]}`"
             )
-        parts.append(
-            f"### {f['title'] or f['screen']} · {f['state']}{route}\n```html\n{body}\n```{setup}"
-        )
-    if not parts:
-        return ""
+        fence = "diff" if text.startswith(SAME_AS) else "html"
+        parts.append(f"### {title}{route}\n```{fence}\n{text}\n```{setup}")
     tokens = load_tokens(factory_root)
     head = (
         "## Approved screens (the founder approved these; build to match them)\n"
@@ -396,6 +417,57 @@ def approved_html(factory_root: Path, story_id: str, max_chars: int = 40_000) ->
         + (f"Design tokens:\n```css\n{tokens_css(tokens)[:2500]}```\n" if tokens else "")
     )
     return head + "\n\n".join(parts) + "\n\n"
+
+
+def approved_on_file(factory_root: Path, story_id: str) -> str:
+    """A fact for the plan's review: the story's approved screens that are on file. SF-036B's plan
+    (SP-033) marked a criterion "blocked: the approved screen did not come" and was approved."""
+    paths = DesignPaths.of(factory_root)
+    titles = [
+        f"{f['title'] or f['screen']} · {f['state']}"
+        for f in screen_files(paths.approved(story_id), approved_manifest(factory_root, story_id))
+        if f["html"].is_file()
+    ]
+    if not titles:
+        return ""
+    cut = CUT_MARK in approved_html(factory_root, story_id, PLAN_SCREENS_ROOM)
+    how = (
+        "the Architect's copy was cut by the factory's room"
+        if cut
+        else "given to the Architect whole"
+    )
+    return f"\n- approved screens on file, {how}: " + "; ".join(f"«{t}»" for t in titles)
+
+
+SAME_AS = "Same markup as the screen "
+
+
+def _as_differences(body: str, shown: list[tuple[str, list[str]]]) -> str | None:
+    """`body` as a unified diff against the screen shown whole that it is closest to, when that
+    diff is under half its size; None when the screen is better shown whole."""
+    lines = body.splitlines()
+    best: str | None = None
+    for title, base in shown:
+        diff = "\n".join(list(difflib.unified_diff(base, lines, lineterm="", n=2))[2:])
+        text = (
+            f"{SAME_AS}«{title}» above, except these lines (unified diff: `-` lines are that "
+            f"screen's, `+` lines are this screen's; every changed line is here whole)\n{diff}"
+        )
+        if len(text) * 2 < len(body) and (best is None or len(text) < len(best)):
+            best = text
+    return best
+
+
+def fair_shares(sizes: list[int], room: int) -> list[int]:
+    """How many characters each item gets of `room`: what it needs when that fits, otherwise an
+    even share, with what the short ones leave going to the long ones."""
+    out = [0] * len(sizes)
+    left = room
+    order = sorted(range(len(sizes)), key=sizes.__getitem__)
+    for k, i in enumerate(order):
+        out[i] = min(sizes[i], left // (len(sizes) - k))
+        left -= out[i]
+    return out
 
 
 def ensure_gitignore(root: Path) -> None:

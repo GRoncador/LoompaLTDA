@@ -14,7 +14,7 @@ from loompa.agents.revision import Revision, founder_guidance
 from loompa.callers import callers_of_plan
 from loompa.comms.executive import clip
 from loompa.dependencies import delivered_brief
-from loompa.design import approved_html
+from loompa.design import PLAN_SCREENS_ROOM, approved_html
 from loompa.engine.state import Complexity, Stage, StoryKind, StoryState
 from loompa.hygiene import TEST_DIRS, is_test_path
 from loompa.prompt_ab import prompt_for
@@ -642,6 +642,8 @@ Respond with JSON only: {{"rule": str, "generalizable": bool}}
 """
 
 
+TEAM_SCREENS_ROOM = 150_000  # the approved screens the team decision reads, in characters
+
 TEAM_DECISION_SYSTEM = """<!-- role:architect -->
 You are the Architect Loompa. A Worker building a story stopped with a question meant for the
 founder. Before the founder is asked, decide whether the question is the founder's at all. The
@@ -651,14 +653,19 @@ wording of the product, prices, purchases, accounts and credentials, personal da
 points, a destructive change to the user's data, and which of two of the founder's own
 requirements wins when they conflict. Everything about how to build is the team's: which files
 to read, change or reread, tests and which task owns them, the order of the tasks, the plan's
-files, tools, retrying, the factory's own records. Why: a technical question sent to the founder
-stops the story for hours on something the founder cannot judge better than you.
-Steps: read the question; read the code it names when that settles it; then either
+files, tools, retrying, the factory's own records. So is the story's own material (its spec, plan
+or approved screens) when the Worker says a part of it is missing, cut or unreadable: the founder
+cannot send what the factory already holds, and the approved screens, when the story has them,
+are given to you below whole. Why: a technical question sent to the founder stops the story for
+hours on something the founder cannot judge better than you.
+Steps: read the question; read the code it names when that settles it; when it says material is
+missing, look for it in the material below first; then either
 - founder=false and a decision the Worker can act on at once (what to do, in which files, and why),
-  when the question is the team's; or
+  when the question is the team's; when the Worker lacked a part of the material, quote that part
+  in the decision, exactly as it is, in at most 2000 characters, or say where it is; or
 - founder=true, when it is about the product or money as above, or when you are unsure.
 Respond with JSON only: {{"founder": bool, "decision": str, "why": str}}. Write `decision` in
-English for the Worker and `why` in {language}, one sentence each.
+English for the Worker and `why` in {language}, one sentence each apart from the quoted material.
 """
 
 URGENT_SYSTEM = """<!-- role:architect -->
@@ -871,7 +878,7 @@ class ArchitectAgent(LoompaAgent):
         )
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## Spec\n{fit_sections(spec, 16000, SPEC_FOR_REVIEW)}\n\n"
-            + approved_html(self.ctx.root, state.story_id, 30_000)
+            + approved_html(self.ctx.root, state.story_id, PLAN_SCREENS_ROOM)
             + delivered_brief(self.ctx.store, state.story_id)
             + self._waiting_cards(state)
             + (
@@ -1075,6 +1082,7 @@ class ArchitectAgent(LoompaAgent):
             state.tasks_total = max(numbers, default=state.tasks_total)
             return AgentResult(ok=True, summary="orientação já aplicada ao plano")
         self.set_state("WORKING", state, detail="ajustando o plano ao pedido do Founder")
+        wt = self.ctx.worktrees.get(state.story_id)
         user = (
             f"# Story {state.story_id}: {state.title}\n\n"
             + ("## Founder's guidance\n" if source == "founder" else "## The Worker's request\n")
@@ -1089,7 +1097,9 @@ class ArchitectAgent(LoompaAgent):
         data = await self.ask_json_with_tools(
             AMEND_SYSTEM.format(language=self.language) + EXPLORE_HINT,
             user,
-            self.explore_tools(),
+            # the branch, where the work done so far is: SF-036B's amend read the main checkout
+            # and found its first task's file "missing" (SP-033)
+            self.explore_tools(wt.path if wt else None),
             story=state,
             max_iterations=4,
             task="architect.amend",
@@ -1341,7 +1351,10 @@ class ArchitectAgent(LoompaAgent):
         opts = "\n".join(f"- {o}" for o in options or []) or "- (none)"
         user = (
             f"## Worker's question\n{question.strip()[:2000]}\n\n## Its options\n{opts}\n\n"
-            f"## Story\n{state.story_id}: {state.title}"
+            f"## Story\n{state.story_id}: {state.title}\n\n"
+            # whole, whatever the Worker's room: SF-036B's Worker asked the founder to resend an
+            # approved screen its own prompt had cut (SP-033)
+            + approved_html(self.ctx.root, state.story_id, TEAM_SCREENS_ROOM)
         )
         try:
             data = await self.ask_json_with_tools(
@@ -1350,7 +1363,7 @@ class ArchitectAgent(LoompaAgent):
                 self.explore_tools(at or self.ctx.root),
                 story=state,
                 task="architect.team_decision",
-                max_tokens=1200,
+                max_tokens=2500,
             )
         except Exception:  # noqa: BLE001 - when unsure, the founder is asked, as before
             return ""

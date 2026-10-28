@@ -290,7 +290,65 @@ def test_an_approved_screen_with_a_long_drawing_reaches_the_worker_whole_or_says
     whole = approved_html(root, "SF-036")
     assert pet in whole and "5 dias" in whole and "cut here" not in whole
     short = approved_html(root, "SF-036", 2_000)
-    assert "5 dias" not in short and "more characters of this screen are not shown" in short
+    assert "5 dias" not in short and "more characters of this screen exist and are not shown" in short
+
+
+def _lcd_screens(root: Path, story_id: str, pets: dict[str, str]) -> None:
+    from loompa.design import DesignPaths
+
+    folder = DesignPaths.of(root).approved(story_id)
+    shell = "\n".join(f'<rect x="{i}" y="1" width="2" height="2"/>' for i in range(400))
+    screens = []
+    for name, pet in pets.items():
+        (folder / name).mkdir(parents=True)
+        (folder / name / "main.html").write_text(
+            f"<header>Fome</header>\n{shell}\n<g id='pet'>\n{pet}\n</g>\n<p>{name}</p>\n"
+        )
+        screens.append({"id": name, "dir": name, "title": f"Tela {name}", "states": ["main"]})
+    (folder / "manifest.json").write_text(json.dumps({"screens": screens}))
+
+
+def test_screens_that_repeat_one_come_as_their_differences_and_the_last_one_is_never_left_out(
+    git_repo: Path, hub
+):
+    """tamagotchi SF-036B (SP-033): three LCD screens of 16 700 characters sharing 95% of their
+    markup; the Worker's 40 000 ended inside the third pet, the Architect's 30 000 never showed it,
+    and the founder was asked to resend a screen the factory held."""
+    from loompa.design import CUT_MARK, approved_html, approved_on_file
+
+    root = bootstrap_factory(git_repo, name="Shop", store=hub).factory.root
+    pets = {
+        n: "\n".join(f'<rect x="{k * 7 + j}" y="{60 + j}" width="3" height="1"/>' for j in range(40))
+        for k, n in enumerate(("dragao", "gatinho", "passarinho"))
+    }
+    _lcd_screens(root, "SF-036B", pets)
+    text = approved_html(root, "SF-036B", 30_000)
+    assert CUT_MARK not in text and text.count("```diff") == 2
+    assert all(f"+{line}" in text for line in pets["passarinho"].splitlines())
+    assert "Same markup as the screen «Tela dragao · main»" in text
+    assert "given to the Architect whole" in approved_on_file(root, "SF-036B")
+
+
+def test_screens_too_long_share_the_room_instead_of_the_first_taking_it_all():
+    from loompa.design import fair_shares
+
+    assert fair_shares([10, 10, 10], 100) == [10, 10, 10]
+    assert fair_shares([50_000, 2_000, 50_000], 40_000) == [19_000, 2_000, 19_000]
+    assert sum(fair_shares([16_700] * 3, 30_000)) == 30_000
+
+
+def test_a_screen_still_too_long_says_it_was_cut_by_the_factory(git_repo: Path, hub):
+    from loompa.design import CUT_MARK, approved_html, approved_on_file
+
+    root = bootstrap_factory(git_repo, name="Shop", store=hub).factory.root
+    pets = {
+        n: "\n".join(f'<circle cx="{k}{j}" r="{j}"/>' for j in range(2000))
+        for k, n in enumerate(("a", "b"))
+    }
+    _lcd_screens(root, "SF-050", pets)
+    text = approved_html(root, "SF-050", 30_000)
+    assert text.count(CUT_MARK) == 2 and "Tela b" in text and "do not ask the founder" in text
+    assert "cut by the factory's room" in approved_on_file(root, "SF-050")
 
 
 def test_a_figma_link_names_its_file_and_frame():

@@ -124,3 +124,27 @@ async def test_unplanned_old_tests_go_to_the_architect_once(factory, monkeypatch
     last = AgentResult(ok=False, summary="", data={"unplanned": ["tests/b.test.js"]})
     assert not await _plan_unplanned(ctx, state, last)  # two asks a story at most
     await ctx.aclose()
+
+
+async def test_material_the_worker_lacks_is_judged_with_the_approved_screens_whole(factory):  # noqa: F811
+    """SP-033: SF-036B's Worker asked the founder to resend an approved screen its own prompt had
+    cut; the team decision reads every approved screen whole and knows that is the team's."""
+    from test_design_gate import _lcd_screens
+
+    seen: list[str] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if "## Worker's question" in messages[-1].content:
+            seen.append(messages[0].content + messages[-1].content)
+            return json.dumps({"founder": False, "decision": "The screen is below.", "why": "x"})
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Sprites")
+    pet = "\n".join(f'<rect x="{j}" y="9" width="1" height="1"/>' for j in range(30_000 // 40))
+    _lcd_screens(ctx.root, sid, {"um": pet, "dois": pet.replace('y="9"', 'y="8"')})
+    state = load_state(ctx, sid)
+    await ArchitectAgent(ctx).team_decision(state, "A tela 'dois' veio cortada; reenvie?")
+    assert seen and "the factory already holds" in seen[0]
+    assert '<rect x="749" y="8" width="1" height="1"/>' in seen[0]
+    await ctx.aclose()

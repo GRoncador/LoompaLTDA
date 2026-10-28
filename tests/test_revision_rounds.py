@@ -152,7 +152,9 @@ async def test_an_amend_sees_what_the_branch_already_holds(factory: Factory):  #
 
     class _Trees:
         def get(self, sid):  # noqa: ANN001
-            return object()
+            from types import SimpleNamespace
+
+            return SimpleNamespace(path=factory.root)  # the amend reads the story's checkout
 
         def log(self, wt):  # noqa: ANN001
             return ["811d8f7 test(sb-012): dublê compartilhado + reproducer"]
