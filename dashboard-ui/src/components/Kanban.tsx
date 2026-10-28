@@ -425,13 +425,12 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
           // one sprint runs at a time: the tag says which, with no highlighting (Founder, 27/10)
           <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-500/80" title={`Sprint ${s.sprint_id}`}>{s.sprint_id}</span>
         )}
-        {/* the card's epic by id, or avulso when it stands outside any (ADR-0068) */}
+        {/* the card's epic by id; "avulso" when it was decided outside any, or when it went into a
+            sprint with no decision; an undecided card waiting in the backlog has no tag (Founder, 28/10) */}
         {s.epic_id ? (
           <span className="cursor-default rounded bg-fuchsia-950/70 px-1 text-fuchsia-300/90" title={`Épico ${s.epic_id}${epicName ? ` · ${epicName}` : ""}`}>{s.epic_id}</span>
-        ) : epicsOn && s.epic_fit === "outside" ? (
-          <span className="cursor-default rounded bg-slate-800 px-1 text-slate-400" title="Fora de épico: bug, manutenção ou melhoria pequena">avulso</span>
-        ) : epicsOn && (
-          <span className="cursor-default rounded bg-amber-950/60 px-1 text-amber-300/80" title={s.epic_fit === "new" ? "Pede um épico novo: decisão na Caixa de Entrada" : "Sem épico decidido: o Product Owner propõe na limpeza do backlog, ou escolha no card"}>{s.epic_fit === "new" ? "épico novo?" : "sem épico"}</span>
+        ) : epicsOn && (s.epic_fit === "outside" || !!s.sprint_id) && (
+          <span className="cursor-default rounded bg-slate-800 px-1 text-slate-400" title="Fora de épico">avulso</span>
         )}
         <span className="ml-auto flex items-center gap-1">
           {pinned && onUnpin && (
