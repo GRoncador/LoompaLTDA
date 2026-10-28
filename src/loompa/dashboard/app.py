@@ -995,6 +995,31 @@ def create_app(
             "stage": state.stage.value if state else None,
         }
 
+    @app.post("/api/factories/{slug}/inbox/{message_id}/review")
+    async def review(slug: str, message_id: str) -> dict[str, Any]:
+        """"Pedir revisão da fábrica" (ADR-0074 §8): the line pauses, Wonka reads the note's story
+        in the background, and the note comes back with its reading."""
+        from loompa.engine.graph import ReviewRefused, founder_review
+
+        rt = hub.get(slug)
+        msg = rt.ctx.store.get_message(message_id)
+        if msg is None:
+            raise HTTPException(404, message_id)
+        if msg.answer is not None or not msg.story_id:
+            raise HTTPException(409, "Esta nota já foi respondida ou não é de uma história.")
+        hub.pause_engine(slug)
+
+        async def run() -> None:
+            try:
+                await founder_review(rt.ctx, message_id)
+            except (KeyError, ReviewRefused):
+                pass
+
+        task = asyncio.create_task(run(), name=f"review:{message_id}")
+        rt.background.add(task)
+        task.add_done_callback(rt.background.discard)
+        return {"started": True, "engine": hub.engine_state(slug)}
+
     # the founder's own instruction (ADR-0073): read → confirm or discard
     @app.post("/api/factories/{slug}/inbox/{message_id}/instruct")
     async def instruct(slug: str, message_id: str, body: dict[str, Any]) -> dict[str, Any]:

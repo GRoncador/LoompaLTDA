@@ -64,6 +64,8 @@ export const api = {
     req<{ message: Message; stage: string | null }>(`/api/factories/${slug}/inbox/${id}/instruct/confirm`, { method: "POST", body: JSON.stringify({ proposal }) }),
   instructDiscard: (slug: string, id: string) =>
     req<Message>(`/api/factories/${slug}/inbox/${id}/instruct/discard`, { method: "POST" }),
+  review: (slug: string, id: string) =>
+    req<{ started: boolean; engine: string }>(`/api/factories/${slug}/inbox/${id}/review`, { method: "POST" }),
   archive: (slug: string, id: string) => req(`/api/factories/${slug}/inbox/${id}/archive`, { method: "POST" }),
   meeting: (slug: string, goals: string) =>
     req<{ stories: { id: string; title: string }[]; clarifications: string[] }>(`/api/factories/${slug}/meeting`, { method: "POST", body: JSON.stringify({ goals }) }),

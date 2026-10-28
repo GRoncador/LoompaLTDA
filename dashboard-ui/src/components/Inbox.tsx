@@ -309,6 +309,8 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
   const [mine, setMine] = useState<{ ins: Instruction | null | undefined; status?: Message["status"] } | null>(null);
   const ins = mine ? mine.ins : m.instruction;
   const [insError, setInsError] = useState("");
+  // "Pedir revisão da fábrica" (ADR-0074 §8): asked once, the note comes back with Wonka's reading
+  const [review, setReview] = useState<"" | "asked" | "error">("");
   const instruct = async (fn: () => Promise<Message>) => {
     setBusy(true); setInsError("");
     try { const r = await fn(); setMine({ ins: r.instruction, status: r.status }); if (r.status === "pending") setText(""); }
@@ -458,6 +460,20 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
                   <Icon name="edit" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Enviar como instrução
                 </button>
               )}
+            </div>
+          )}
+          {!closed && m.story_id && m.kind !== "info" && (
+            <div className="mt-2 text-[11px]">
+              {review === "asked" ? (
+                <span className="text-amber-300">Revisão da fábrica pedida: a esteira foi pausada e o Wonka está lendo esta história. A nota volta com o parecer; depois, retome a esteira pelo Play.</span>
+              ) : (
+                <button className="text-slate-400 underline-offset-2 hover:text-amber-300 hover:underline" disabled={busy}
+                  title="Desconfia de um laço ou de um problema da própria fábrica? A esteira pausa e o Wonka revisa esta história e o código do Loompa."
+                  onClick={() => api.review(m.factory, m.id).then(() => setReview("asked"), () => setReview("error"))}>
+                  <Icon name="search" className="mr-1 inline h-3 w-3 align-[-2px]" />Pedir revisão da fábrica
+                </button>
+              )}
+              {review === "error" && <span className="ml-2 text-red-300">não consegui pedir agora; tente de novo</span>}
             </div>
           )}
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">

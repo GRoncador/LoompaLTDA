@@ -477,6 +477,65 @@ async def _reviewed(
             recommend_option(msg, state, {"recommend": "skip"})
 
 
+class ReviewRefused(ValueError):
+    """A note the founder cannot ask a factory review on (answered, or about no story)."""
+
+
+async def founder_review(ctx: EngineContext, message_id: str) -> dict[str, Any] | None:
+    """"Pedir revisão da fábrica" on a note (ADR-0074 §8): the founder suspects a loop or a
+    problem of the factory. Wonka reads that story whatever the sprint's room (the founder
+    asked), and the note, still open, comes back with the reading above it and its
+    recommendation among the options. The line was paused by the caller and stays paused."""
+    from loompa.engine.scheduler import load_state, save_state
+
+    msg = ctx.store.get_message(message_id)
+    if msg is None:
+        raise KeyError(message_id)
+    if msg.answer is not None or not msg.story_id:
+        raise ReviewRefused("Esta nota já foi respondida ou não é de uma história.")
+    state = load_state(ctx, msg.story_id)
+    ctx.emit("inbox.review_asked", story_id=state.story_id, message_id=message_id)
+    sections = _tech_records(ctx, state.story_id)
+    technical = sections[-1] if sections else msg.context
+    reading = await wonka_reads(
+        ctx,
+        state,
+        why=(
+            "the founder suspects a loop or a problem of the factory and asked for this review "
+            f"from the note «{msg.title}»"
+        ),
+        technical=technical,
+        asked=True,
+    )
+    msg = ctx.store.get_message(message_id) or msg
+    if msg.answer is not None:  # answered meanwhile: the reading stays on the story only
+        save_state(ctx, state, "founder_review")
+        return reading
+    if reading is None:
+        msg.context = (
+            "Você pediu uma revisão da fábrica, mas ela não respondeu agora. Peça de novo daqui "
+            f"a pouco ou decida pelo que está abaixo.\n\n{msg.context}"
+        )
+    else:
+        msg.context = f"{reading_text(reading)}\n\n{msg.context}"
+        recommend_option(msg, state, reading)
+    ctx.store.put_message(msg)
+    save_state(ctx, state, "founder_review")
+    ctx.emit(
+        "inbox.reviewed",
+        story_id=state.story_id,
+        message_id=message_id,
+        verdict=(reading or {}).get("verdict"),
+    )
+    return reading
+
+
+def _tech_records(ctx: EngineContext, story_id: str) -> list[str]:
+    from loompa.triage import _tech_sections
+
+    return _tech_sections(ctx.root, story_id)
+
+
 async def gate_plan(ctx: EngineContext, state: StoryState) -> StoryState | None:
     """The gate before `plan` (ADR-0021). None: plan now. Otherwise the state to keep: parked
     (the chain is not ready; the run ends and the slot frees) or blocked for the founder (a

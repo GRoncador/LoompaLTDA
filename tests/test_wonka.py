@@ -121,3 +121,25 @@ def test_the_router_puts_the_hub_s_wonka_models_before_the_factory_s_tier_1(fact
     assert tier == "tier1" and cands[0].model == "hub/wonka" and len(cands) > 1
     _, worker = ModelRouter(factory.config).candidates("worker")
     assert all(c.model != "hub/wonka" for c in worker)
+
+
+async def test_the_founder_s_review_runs_whatever_the_room_and_returns_on_the_note(factory):  # noqa: F811
+    """ "Pedir revisão da fábrica" (ADR-0074 §8): asked by the founder, it runs past the limits,
+    and the note, still open, comes back with the reading and its recommendation."""
+    from loompa.engine.graph import founder_review
+
+    reading = {**READING, "recommend": "skip"}
+    ctx = make_ctx(factory, _wonka(reading))
+    sid = seed_story(ctx, "Sprites")
+    state = await block(
+        ctx, load_state(ctx, sid), BlockedReason.QUESTION, "which file?", options=["A"]
+    )
+    for _ in range(12):  # the sprint's room long spent
+        ctx.store.emit(ctx.slug, "wonka.read", story_id="S-x", sprint_id=None, cost_usd=0.2)
+    await founder_review(ctx, state.blocked_message_id)
+    msg = ctx.store.get_message(state.blocked_message_id)
+    assert msg.answer is None and msg.context.startswith("Revisão da fábrica (Wonka):")
+    assert [o.key for o in msg.options if o.recommended] == ["skip"]
+    reads = ctx.store.story_events(sid, ("wonka.read",))
+    assert reads[-1]["payload"]["asked"] is True
+    await ctx.aclose()
