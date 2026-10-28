@@ -12,7 +12,9 @@ export default function Header(props: {
   const { factories, slug, overview, connected } = props;
   const fin = overview?.finance;
   return (
-    <header className="flex flex-wrap items-center gap-3 border-b border-line bg-panel px-4 py-2">
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel px-4 py-2">
+      {/* left: factory (logo, company, settings, traces, cost); middle: product work; right: only the line's actions */}
+      <div className="flex flex-1 flex-wrap items-center justify-start gap-3">
       {/* the logo opens what the Loompa found about itself: it is the Loompa's, not a factory's */}
       <button className="flex items-center gap-2 rounded-md px-1 hover:bg-line disabled:hover:bg-transparent" disabled={!slug} title="O que o Loompa achou sobre si mesmo: ajustes e correções do próprio Loompa" onClick={props.onFactory}>
         <img src={logo} alt="" className="h-7 w-7" />
@@ -31,6 +33,7 @@ export default function Header(props: {
         <>
           {/* only the gear: same size and hover as the budget item beside it */}
           <button className="flex items-center rounded-md px-1.5 py-0.5 text-sm text-slate-300 hover:bg-line" aria-label="Configurações" title="Configurações: provedores, modelos, chaves e orçamento" onClick={props.onSettings}><Icon name="settings" className="h-4 w-4" /></button>
+          <button className="flex items-center rounded-md px-1.5 py-0.5 text-sm text-slate-300 hover:bg-line" aria-label="Rastros" title="Rastros no Phoenix: cada etapa, consulta ao modelo e ferramenta de cada história, num visor nesta máquina" onClick={props.onPhoenix}><Icon name="radio" className="h-4 w-4" /></button>
           {fin && (
             <button
               className={`flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-sm hover:bg-line ${fin.warn ? "text-amber-300" : "text-slate-300"}`}
@@ -44,20 +47,23 @@ export default function Header(props: {
           {overview.factory.dry_run && <span className="chip bg-amber-900/60 text-amber-200">simulação</span>}
         </>
       )}
-      {/* the right side: sprints, testar and design, then stop, then play/pause at the far edge */}
-      <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-3">
         {overview && (
           <>
+            <button className="btn-ghost" title="Documentos: empresa, decisões, constituição, especificações, lições, design, crescimento e relatórios" onClick={props.onDocuments}><Icon name="bookOpen" className="mr-1 h-3.5 w-3.5" />Documentos</button>
+            <button className="btn-ghost" title="Telas para aprovar, base visual e referências" onClick={props.onDesign}><Icon name="palette" className="mr-1 h-3.5 w-3.5" />Design{props.designPending > 0 ? ` (${props.designPending})` : ""}</button>
             <button className="btn-ghost" title="Histórico de sprints: andamento, custo, tempo e relatórios" onClick={props.onSprints}><Icon name="flag" className="mr-1 h-3.5 w-3.5" />Sprints</button>
             {slug && <TestMenu slug={slug} onPublish={props.onPublish} />}
-            <button className="btn-ghost" title="Telas para aprovar, base visual e referências" onClick={props.onDesign}><Icon name="palette" className="mr-1 h-3.5 w-3.5" />Design{props.designPending > 0 ? ` (${props.designPending})` : ""}</button>
-            <button className="btn-ghost" title="Documentos: empresa, decisões, constituição, especificações, lições, design, crescimento e relatórios" onClick={props.onDocuments}><Icon name="bookOpen" className="mr-1 h-3.5 w-3.5" />Documentos</button>
-            <button className="btn-ghost" title="Rastros no Phoenix: cada etapa, consulta ao modelo e ferramenta de cada história, num visor nesta máquina" onClick={props.onPhoenix}><Icon name="radio" className="mr-1 h-3.5 w-3.5" />Rastros</button>
             <button className="btn-ghost" title="Onde o produto está publicado: versão de teste, versão no ar, manutenção e conta do servidor" onClick={props.onPublish}><Icon name="globe" className="mr-1 h-3.5 w-3.5" />Publicação</button>
             {props.onGrowth && <button className="btn-ghost" title="Plano de marketing, textos, e-mails, posts e anúncios para você revisar" onClick={props.onGrowth}><Icon name="megaphone" className="mr-1 h-3.5 w-3.5" />Growth</button>}
-            <EngineButtons state={overview.factory.engine_state ?? (overview.factory.engine ? "running" : "stopped")} inFlight={overview.factory.in_flight ?? []} onEngine={props.onEngine} />
           </>
         )}
+      </div>
+      <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
+        {overview && <>
+            <EngineButtons state={overview.factory.engine_state ?? (overview.factory.engine ? "running" : "stopped")} inFlight={overview.factory.in_flight ?? []} onEngine={props.onEngine} />
+        </>}
         <span className={`h-2 w-2 rounded-full ${connected ? "bg-emerald-400" : "bg-red-500"}`} title={connected ? "tempo real conectado" : "reconectando…"} />
       </div>
     </header>
