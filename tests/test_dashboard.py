@@ -168,6 +168,8 @@ def test_meeting_run_inbox_flow(client: TestClient):
     assert merged["source"] == "merged" and merged["diff"] == diff["diff"]
     assert client.get("/api/factories/demo-hq/stories/S-404/diff").status_code == 404
     assert client.post("/api/factories/demo-hq/inbox/unknown/reply", json={}).status_code == 404
+    wrong = client.post("/api/factories/demo-hq/inbox/unknown/reply", json={"option": "approve"})
+    assert wrong.status_code == 422  # finding 183: an unknown field is refused, not ignored
     events = client.get("/api/factories/demo-hq/events?after=0").json()
     assert {"story.created", "story.stage", "inbox.new", "story.merged"} <= {
         e["type"] for e in events

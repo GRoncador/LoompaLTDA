@@ -28,7 +28,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from loompa import __version__, sprint_report
 from loompa.comms import FounderAnswer, MessageClosed
@@ -83,6 +83,10 @@ DEFAULT_AGENTS = [
 
 
 class ReplyBody(BaseModel):
+    # a misspelt field was taken as an answer with no option: an approval became "adjust" and
+    # redrew four screens (SP-032, finding 183)
+    model_config = ConfigDict(extra="forbid")
+
     option_key: str | None = None
     text: str | None = None
     decisions: dict[str, str] = {}
