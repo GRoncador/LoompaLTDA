@@ -1585,6 +1585,34 @@ async def _reorder_tasks(ctx: EngineContext, state: StoryState, res: AgentResult
     return True
 
 
+UNPLANNED_KEY = "unplanned_tests"  # old test files the Architect was asked to plan, once
+
+
+async def _plan_unplanned(ctx: EngineContext, state: StoryState, res: AgentResult) -> bool:
+    """A task stopped with failures in old test files no task of the plan touches: the change
+    broke them and nothing will fix them. The Architect plans them once a story, as tasks or as
+    part of the open one (SP-032: SF-038B's task 5, four passes)."""
+    files = [f for f in (res.data or {}).get("unplanned") or [] if f]
+    if not files or state.extra.get(UNPLANNED_KEY):
+        return False
+    state.extra[UNPLANNED_KEY] = files
+    guidance = (
+        "The open task stopped with failing tests in existing test files that no task of the plan "
+        "touches: " + ", ".join(files) + ". They passed before this story, so the story's new "
+        "behaviour broke what they assume (for example a page test that opens without saved "
+        "data and now meets a new screen). Plan the adaptation: add these files to the task "
+        "whose change broke them, or add one task right after the open one that adapts them to "
+        "the new behaviour without dropping what they check. Never move a finished task."
+    )
+    try:
+        await ArchitectAgent(ctx).amend(state, guidance, source="worker")
+    except LLMError as exc:
+        ctx.emit("plan.amend_failed", story_id=state.story_id, error=str(exc)[:200])
+        return False
+    ctx.emit("plan.unplanned_tests", story_id=state.story_id, files=files)
+    return True
+
+
 LATER_KEY = "later_task_stops"  # test files a Worker stopped over that a later task owns
 
 
@@ -1779,7 +1807,8 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
     # three other test files and went to the founder. Each file is reviewed once, so it ends.
     for _ in range(PLAN_FIXES_PER_RUN):
         if not (
-            _later_task_stop(ctx, state, res)
+            await _plan_unplanned(ctx, state, res)
+            or _later_task_stop(ctx, state, res)
             or await _widen_fence(ctx, state, res)
             or await _drop_records_task(ctx, state, res)
             or await _reorder_tasks(ctx, state, res)

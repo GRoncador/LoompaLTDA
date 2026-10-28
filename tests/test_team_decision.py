@@ -87,3 +87,36 @@ async def test_a_file_the_decision_names_comes_with_it(factory, monkeypatch):  #
     assert "tests/contrato.test.js" in state.allowed_paths
     assert state.extra[TEAM_FILES_KEY] == ["tests/contrato.test.js"]
     await ctx.aclose()
+
+
+def test_failures_in_test_files_the_plan_never_names_are_found():
+    from loompa.agents.worker import unplanned_failures
+
+    out = (
+        "[node] FAIL (3 failed)\n- cartão da volta (tests/camada_retorno_pagina.test.js:27)\n"
+        "- fluxo do álbum (tests/casca_modularizacao.test.js:353)\n- nomes (tests/escolha_inicio.test.js:9)"
+    )
+    plan = "- [ ] T6: Em tests/escolha_inicio.test.js, os casos de reabertura"
+    assert unplanned_failures(out, plan) == [
+        "tests/camada_retorno_pagina.test.js", "tests/casca_modularizacao.test.js",
+    ]
+
+
+async def test_unplanned_old_tests_go_to_the_architect_once(factory, monkeypatch):  # noqa: F811
+    """SP-032: SF-038B's task 5 ran four passes against old page tests no task planned."""
+    from loompa.engine.graph import UNPLANNED_KEY, _plan_unplanned
+
+    ctx = make_ctx(factory)
+    state = load_state(ctx, seed_story(ctx, "Escolher espécie"))
+    asked = []
+
+    async def amend(self, st, guidance, source=""):
+        asked.append(guidance)
+        return AgentResult(ok=True, summary="")
+
+    monkeypatch.setattr(graph.ArchitectAgent, "amend", amend)
+    res = AgentResult(ok=False, summary="", data={"unplanned": ["tests/casca_modularizacao.test.js"]})
+    assert await _plan_unplanned(ctx, state, res)
+    assert "tests/casca_modularizacao.test.js" in asked[0] and state.extra[UNPLANNED_KEY]
+    assert not await _plan_unplanned(ctx, state, res)  # once a story: never a loop
+    await ctx.aclose()

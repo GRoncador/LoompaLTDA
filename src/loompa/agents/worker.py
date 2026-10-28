@@ -350,6 +350,15 @@ def _test_task(text: str) -> bool:
     return test_task(text)
 
 
+_TEST_FILE = re.compile(r"(?:^|[\s'\"(/])((?:tests?|spec|__tests__)/[\w./-]+\.(?:test|spec)\.[jt]sx?|tests?/[\w./-]*test_[\w-]+\.py)")
+
+
+def unplanned_failures(output: str, tasks_md: str) -> list[str]:
+    """The test files a failing run names that the plan never mentions."""
+    named = dict.fromkeys(m.group(1) for m in _TEST_FILE.finditer(output))
+    return [f for f in named if f not in tasks_md][:8]
+
+
 def shared_later(tasks_md: str, number: int) -> set[str]:
     """Test files an open task after `number` names, whether or not task `number` names them too.
     SF-038 (SP-031, 27/10): all nine tasks wrote tests/escolha_ovo.test.js, so task 1 (a pure
@@ -793,7 +802,7 @@ class WorkerAgent(LoompaAgent):
             leftover=leftover,
         )
         if unfinished(result) and not reproducer:
-            result = await self._salvage(state, wt, task_aci, number, text, result)
+            result = await self._salvage(state, wt, task_aci, number, text, result, tasks_md)
         if reproducer and not result.blocked_reason and not unfinished(result):
             result = await self._prove_reproduced(
                 state, wt, task_aci, number, text, spec, plan, tasks_md, outline
@@ -934,7 +943,14 @@ class WorkerAgent(LoompaAgent):
         )
 
     async def _salvage(
-        self, state: StoryState, wt: Worktree, aci: ACI, number: int, text: str, result: AgentResult
+        self,
+        state: StoryState,
+        wt: Worktree,
+        aci: ACI,
+        number: int,
+        text: str,
+        result: AgentResult,
+        tasks_md: str = "",
     ) -> AgentResult:
         """A task stopped by a loop or the call limit may already be done: contas S-041's Worker
         looped writing extra tests after its fix was in and green, and two tier-1 attempts and a
@@ -945,6 +961,12 @@ class WorkerAgent(LoompaAgent):
             return result
         tests = await aci.tool_run_tests()
         if not re.match(r"^\[[^\]]+\] PASS", tests.strip()) and "[expected red]" not in tests:
+            if files := unplanned_failures(tests, tasks_md):
+                # old tests the story's change broke that no task of the plan touches: the task
+                # cannot finish them, and no later task will (SP-032: SF-038B's task 5 ran four
+                # passes against page tests that open without a save, now covered by the new
+                # screen). The engine asks the Architect to plan them.
+                result.data = {**(result.data or {}), "unplanned": files}
             return result
         if await self._dod_check(state, wt, text, result.summary):
             return result
