@@ -313,8 +313,11 @@ class Scheduler:
         from loompa.agents.product_manager import ProductManagerAgent
 
         lc = Lifecycle(self.ctx)
+        lc.ask_facts()  # the phase metric's value, when none came lately (ADR-0069 §8)
         cur = lc.current()
-        if cur is None or not cur["exit_criterion"] or lc.next_phase() is None:
+        if cur is None or not (cur["exit_criterion"] or cur.get("metric")):
+            return
+        if lc.next_phase() is None:
             return
         try:
             review = await ProductManagerAgent(self.ctx).review_phase()

@@ -143,8 +143,12 @@ export const api = {
   growthPiece: (slug: string, body: { kind: string; brief: string; networks?: string[] }) => req<{ id: string }>(`/api/factories/${slug}/growth/pieces`, { method: "POST", body: JSON.stringify(body) }),
   growthLanding: (slug: string) => req<{ story_id: string | null; refused: boolean }>(`/api/factories/${slug}/growth/landing`, { method: "POST" }),
   product: (slug: string) => req<ProductView>(`/api/factories/${slug}/product`),
-  setPhase: (slug: string, key: string, body: { goal?: string; exit_criterion?: string; facts?: string; measure?: string }) =>
+  setPhase: (slug: string, key: string, body: { goal?: string; exit_criterion?: string; facts?: string; measure?: string; metric?: string; target?: number | string; unit?: string; deadline?: string; budget_usd?: number }) =>
     req<ProductView>(`/api/factories/${slug}/product/phases/${key}`, { method: "PUT", body: JSON.stringify(body) }),
+  /** ADR-0069: the phase metric's value today; the gate's pivot and end. */
+  addReading: (slug: string, value: number, note: string) => req<ProductView>(`/api/factories/${slug}/product/readings`, { method: "POST", body: JSON.stringify({ value, note }) }),
+  pivot: (slug: string, note: string) => req<ProductView>(`/api/factories/${slug}/product/pivot`, { method: "POST", body: JSON.stringify({ note }) }),
+  endProduct: (slug: string, note: string) => req<ProductView>(`/api/factories/${slug}/product/end`, { method: "POST", body: JSON.stringify({ note }) }),
   startPhase: (slug: string, key: string) => req<ProductView>(`/api/factories/${slug}/product/phases/${key}/start`, { method: "POST" }),
   proposeEpics: (slug: string) => req<{ proposed: number; message_id: string | null }>(`/api/factories/${slug}/product/epics/propose`, { method: "POST" }),
   setEpic: (slug: string, id: string, status: string) => req<ProductView>(`/api/factories/${slug}/product/epics/${id}`, { method: "PUT", body: JSON.stringify({ status }) }),

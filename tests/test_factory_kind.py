@@ -25,7 +25,7 @@ def test_a_factory_made_before_the_question_loads_as_personal(git_repo: Path, hu
     cfg = load_config(git_repo)
     assert cfg.factory.kind == "personal"
     p = profile(cfg)
-    assert p.phases == ("in_use",) and not p.market_discovery and not p.growth
+    assert p.phases == () and not p.market_discovery and not p.growth
     assert p.design_gate == "light"
 
 

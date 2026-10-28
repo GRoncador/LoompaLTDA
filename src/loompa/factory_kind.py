@@ -5,7 +5,8 @@ is the product **commercial** (sold to a market) or **personal** (for the founde
 around them)? The answer is read here, in one place, by everything that depends on it:
 
 * the life cycle (16.2, 16.3): a commercial product goes through market discovery and phases
-  with exit criteria; a personal one has a single phase, "in use", and no market discovery;
+  with exit criteria; a personal one has no phases at all and no market discovery (ADR-0069:
+  the layer is simply absent, the epics stand alone);
 * growth (Phase 17): only a commercial product gets marketing pieces;
 * the design gate (15.5): full on a commercial product (alternatives, every state), light on a
   personal one (one screen per story, its main state only).
@@ -29,8 +30,8 @@ KIND_LABEL: dict[str, str] = {"personal": "pessoal", "commercial": "comercial"}
 
 KIND_HINT: dict[str, str] = {
     "personal": (
-        "Para você e quem está por perto: sem pesquisa de mercado nem growth, uma fase só "
-        "(em uso) e telas aprovadas no modo leve."
+        "Para você e quem está por perto: sem pesquisa de mercado, growth nem fases, "
+        "e telas aprovadas no modo leve."
     ),
     "commercial": (
         "Para vender a um mercado: descoberta com concorrentes e hipóteses, fases com critério "
@@ -53,14 +54,15 @@ PROFILES: dict[str, KindProfile] = {
         kind="personal",
         market_discovery=False,
         growth=False,
-        phases=("in_use",),
+        phases=(),
         design_gate="light",
     ),
     "commercial": KindProfile(
         kind="commercial",
         market_discovery=True,
         growth=True,
-        phases=("discovery", "mvp", "validation", "growth", "maturity"),
+        # "sunset" is reached only by the founder's decision to end the product (ADR-0069 §6)
+        phases=("discovery", "mvp", "validation", "growth", "maturity", "sunset"),
         design_gate="full",
     ),
 }

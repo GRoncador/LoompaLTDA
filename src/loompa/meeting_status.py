@@ -60,8 +60,8 @@ def product_status(ctx: EngineContext) -> str:
     rows = ctx.store.list_stories(ctx.slug)
     blocks = ["Status do produto"]
     commercial = profile(ctx.config).kind == "commercial"
-    # a personal product with epics shows their phase too: the epics alone had no frame (C-056)
-    if cur is not None and (commercial or lc.epics(cur["key"], open_only=True)):
+    # a personal product has no phases (ADR-0069): the epics stand alone
+    if cur is not None:
         blocks.append(_phase_block(lc, cur))
     blocks.append(_epics_block(lc, cur, rows))
     blocks.append(_challenges_block(ctx, cur if commercial else None, rows))
@@ -78,6 +78,15 @@ def _phase_block(lc: Any, cur: dict[str, Any]) -> str:
     )
     if cur.get("measure"):
         lines.append(f"• Como medir: {clip(cur['measure'], 200)}")
+    if metric := lc.metric_line(cur):
+        lines.append(f"• Métrica de saída: {clip(metric, 200)}")
+    if cur.get("deadline"):
+        lines.append(f"• Prazo: {_day(cur['deadline'])}")
+    if float(cur.get("budget_usd") or 0):
+        lines.append(
+            f"• Orçamento: {_usd(lc.phase_spent())} de {_usd(float(cur['budget_usd']))} gastos; "
+            f"{_usd(lc.allocated(cur['key']))} com os épicos"
+        )
     if cur.get("facts"):
         lines.append(f"• Fatos que você trouxe: {clip(cur['facts'], 240)}")
     prog = lc.progress()
@@ -93,7 +102,7 @@ def _phase_block(lc: Any, cur: dict[str, Any]) -> str:
 
 
 def _epics_block(lc: Any, cur: dict[str, Any] | None, rows: list[dict[str, Any]]) -> str:
-    epics = lc.epics(cur["key"], open_only=True) if cur is not None else []
+    epics = lc.phase_epics(open_only=True)
     if not epics:
         return (
             "Épicos: nenhum ainda. O Product Manager propõe os épicos da fase no painel do "
@@ -124,7 +133,7 @@ def _epics_block(lc: Any, cur: dict[str, Any] | None, rows: list[dict[str, Any]]
             "Owner propõe onde cada um entra na limpeza do backlog"
         )
     if lc.epics(status="running"):
-        share = round(100 * lc.ctx.config.product.epic_share)
+        share = round(100 * lc.epic_share())
         lines.append(f"• Meta do sprint: pelo menos {share}% dos cards nos épicos em andamento")
     return "\n".join(lines)
 

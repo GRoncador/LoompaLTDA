@@ -171,7 +171,21 @@ CREATE TABLE IF NOT EXISTS phases (
     status TEXT NOT NULL DEFAULT 'planned',
     started_at TEXT,
     ended_at TEXT,
+    metric TEXT NOT NULL DEFAULT '',
+    target REAL,
+    unit TEXT NOT NULL DEFAULT '',
+    deadline TEXT NOT NULL DEFAULT '',
+    budget_usd REAL NOT NULL DEFAULT 0,
+    history TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (factory, key)
+);
+CREATE TABLE IF NOT EXISTS phase_readings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    factory TEXT NOT NULL,
+    phase TEXT NOT NULL,
+    value REAL NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS epics (
     id TEXT PRIMARY KEY,
@@ -192,6 +206,7 @@ CREATE TABLE IF NOT EXISTS epics (
     confidence REAL NOT NULL DEFAULT 0,
     effort_usd REAL NOT NULL DEFAULT 0,
     started_at TEXT NOT NULL DEFAULT '',
+    deadline TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -335,6 +350,17 @@ class Store:
             ("confidence", "REAL NOT NULL DEFAULT 0"),
             ("effort_usd", "REAL NOT NULL DEFAULT 0"),
             ("started_at", "TEXT NOT NULL DEFAULT ''"),
+            ("deadline", "TEXT NOT NULL DEFAULT ''"),  # ADR-0069: within its phase's
+        ),
+        # ADR-0069: the phase's measured exit (metric, target, unit), its box (deadline and
+        # budget, only before the product proved itself) and its gate decisions
+        "phases": (
+            ("metric", "TEXT NOT NULL DEFAULT ''"),
+            ("target", "REAL"),
+            ("unit", "TEXT NOT NULL DEFAULT ''"),
+            ("deadline", "TEXT NOT NULL DEFAULT ''"),
+            ("budget_usd", "REAL NOT NULL DEFAULT 0"),
+            ("history", "TEXT NOT NULL DEFAULT '[]'"),
         ),
         "usage": (
             ("served_by", "TEXT NOT NULL DEFAULT ''"),
@@ -557,6 +583,18 @@ class Store:
                 f"UPDATE phases SET {sets} WHERE factory = ? AND key = ?",
                 (*fields.values(), factory, key),
             )
+
+    def add_reading(self, factory: str, phase: str, value: float, note: str = "") -> None:
+        self._x(
+            "INSERT INTO phase_readings (factory, phase, value, note, at) VALUES (?, ?, ?, ?, ?)",
+            (factory, phase, value, note, now_iso()),
+        )
+
+    def list_readings(self, factory: str, phase: str) -> list[dict[str, Any]]:
+        return self._q(
+            "SELECT * FROM phase_readings WHERE factory = ? AND phase = ? ORDER BY id",
+            (factory, phase),
+        )
 
     def list_epics(self, factory: str) -> list[dict[str, Any]]:
         return self._q("SELECT * FROM epics WHERE factory = ? ORDER BY rank, id", (factory,))

@@ -61,7 +61,7 @@ from loompa.design.render import file_url, look_at
 from loompa.engine.context import EngineContext
 from loompa.engine.phases import Phase, advance, goto, register
 from loompa.engine.state import TERMINAL, BlockedReason, Stage, StoryKind, StoryState
-from loompa.factory_kind import design_gate, profile
+from loompa.factory_kind import profile
 from loompa.run_contract import ContractError, resolve
 from loompa.smoke import served
 
@@ -111,7 +111,9 @@ def has_screen(ctx: EngineContext, limit: int = 4000) -> bool:
 def gated(ctx: EngineContext, screen: bool) -> str:
     """The gate's mode for a story the Master classified (`screen`: it changes what a person
     sees), or "" when it does not pass through the gate."""
-    mode = design_gate(ctx.config)
+    from loompa.lifecycle import Lifecycle
+
+    mode = Lifecycle(ctx).design_gate()  # the phase's rigor under `auto` (ADR-0069 §3)
     return mode if screen and mode != "off" and has_screen(ctx) else ""
 
 

@@ -666,16 +666,21 @@ export interface InFlight { story: string; minutes: number; doing: string }
 export interface ProductPhase {
   key: string; name: string; position: number; goal: string; exit_criterion: string; measure: string;
   facts: string; status: "planned" | "current" | "done"; percent: number; cards: number;
+  // ADR-0069: measured exit, the box of the early phases, the gate's history
+  metric: string; target: number | null; unit: string; deadline: string; budget_usd: number;
+  bounded: boolean; spent_usd: number; allocated_usd: number; metric_hint: string; reached: boolean;
+  readings: { value: number; note: string; at: string }[];
+  history: { at: string; decision: string; to: string; note: string }[];
 }
 /** ADR-0067: later → next → running → measuring → done | dropped, in the founder's order (`rank`). */
 export type EpicStatus = "later" | "next" | "running" | "measuring" | "done" | "dropped";
 export interface ProductEpic {
   id: string; name: string; goal: string; metric: string; phase: string; status: EpicStatus; why: string; cards: number; done: number;
   rank: number; hypothesis: string; done_when: string; budget_usd: number; objective_id: string; reach: string;
-  impact: number; confidence: number; effort_usd: number; spent_usd: number; over_budget: boolean; stalled: boolean; lane: string;
+  impact: number; confidence: number; effort_usd: number; deadline: string; spent_usd: number; over_budget: boolean; stalled: boolean; lane: string;
 }
 export interface ProductObjective { id: string; phase: string; title: string; key_results: string; status: string }
-export interface ProductSettings { epic_wip: number; portfolio_review_sprints: number; stall_sprints: number; epic_budget_alert: number }
+export interface ProductSettings { epic_wip: number; portfolio_review_sprints: number; stall_sprints: number; epic_budget_alert: number; epic_share: number; facts_reminder_sprints: number; phase_budget_alert: number }
 export interface ProductView { kind: string; kind_label: string; discovery: boolean; phases: ProductPhase[]; epics: ProductEpic[]; objectives: ProductObjective[]; settings: ProductSettings }
 
 // ---------------------------------------------------------------- growth (plan 17)

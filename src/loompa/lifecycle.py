@@ -31,6 +31,7 @@ a pointer never shown to the founder.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -48,7 +49,60 @@ PHASE_NAMES = {
     "validation": "Validação",
     "growth": "Crescimento",
     "maturity": "Maturidade",
-    "in_use": "Em uso",
+    "sunset": "Encerramento",
+}
+# ADR-0069 §5: only these phases have a deadline and a budget; after Validation the product
+# proved itself and only its epics and stories are bounded
+BOUNDED_PHASES = ("discovery", "mvp", "validation")
+# ADR-0069 §3: the rigor of each phase. `design_gate` and `mutation` change the factory's checks
+# (on a commercial product whose design gate is `auto`); `epic_share` overrides the founder's
+# share of epic work; `note` goes to the models that plan and split the work. Model-facing.
+PHASE_RIGOR: dict[str, dict[str, Any]] = {
+    "discovery": {
+        "design_gate": "light",
+        "mutation": False,
+        "note": "Discovery: build the smallest thing that tests the phase's hypothesis (a "
+        "prototype, a fake door, a manual step behind a screen); no polish, no edge cases.",
+    },
+    "mvp": {
+        "design_gate": "light",
+        "mutation": False,
+        "note": "MVP: speed first. Quality where a user touches the product; nothing for scale "
+        "or for cases nobody meets yet.",
+    },
+    "validation": {
+        "design_gate": "full",
+        "mutation": True,
+        "note": "Validation: every card that serves an epic also records the event its metric "
+        "counts, so the phase's exit can be measured.",
+    },
+    "growth": {
+        "design_gate": "full",
+        "mutation": True,
+        "note": "Growth: acquisition, activation and retention outcomes; measure every change.",
+    },
+    "maturity": {
+        "design_gate": "full",
+        "mutation": True,
+        "epic_share": 0.5,
+        "note": "Maturity: quality, performance and debt weigh as much as new features.",
+    },
+    "sunset": {
+        "design_gate": "off",
+        "mutation": True,
+        "epic_share": 0.0,
+        "note": "Sunset: the product is being ended. No new features or epics; only fixes users "
+        "would meet, upkeep and what the shutdown needs.",
+    },
+}
+# ADR-0069 §4: what each phase usually measures, shown to the founder as a starting point
+PHASE_METRIC_HINT = {
+    "discovery": "entrevistas que confirmam o problema (ex.: 8 de 10)",
+    "mvp": "pessoas que usaram por 2 semanas seguidas",
+    "validation": "% que ficaria muito desapontado sem o produto (teste de Sean Ellis, meta 40)",
+    "growth": "um número AARRR: ativação, retenção em 30 dias, receita ou indicação",
+    "maturity": "a métrica norte do produto (o valor que ele entrega, por semana)",
+    "sunset": "pessoas que ainda dependem do produto",
 }
 PHASE_REF = "lifecycle:phase:"  # + the phase proposed
 EPICS_REF = "lifecycle:epics"
@@ -56,6 +110,9 @@ DISCOVERY_REF = "lifecycle:discovery"
 MEASURE_REF = "lifecycle:measure:"  # + the epic
 BUDGET_REF = "lifecycle:budget:"  # + the epic
 PORTFOLIO_REF = "lifecycle:portfolio"
+CARRY_REF = "lifecycle:carry:"  # + the phase the epics were carried into (ADR-0069 §1)
+FACTS_REF = "lifecycle:facts:"  # + the phase whose metric is asked (§8)
+BOX_REF = "lifecycle:box:"  # + "<phase>:budget" or "<phase>:deadline" (§5)
 NEW_EPIC_REF = "lifecycle:new_epic:"  # + the card that asked for it (ADR-0068)
 # cards the factory files for itself: outside any product epic unless one is named
 FACTORY_ORIGINS = ("kaizen", "upkeep")
@@ -90,6 +147,17 @@ EPIC_LANE = {
 OBJECTIVE_STATUSES = ("active", "done", "dropped")
 
 
+def _num(v: float | None) -> str:
+    """18.0 → "18", 0.5 → "0,5" (pt-BR)."""
+    if v is None:
+        return ""
+    return f"{v:g}".replace(".", ",")
+
+
+def _day(iso: str) -> str:
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if len(iso) >= 10 else iso
+
+
 @dataclass
 class Progress:
     phase: str
@@ -111,8 +179,11 @@ class Lifecycle:
     # ------------------------------------------------------------------ phases
     def phases(self) -> list[dict[str, Any]]:
         """The kind's phases, created on first use; the first is current. A kind switched later
-        adds the phases it lacks and keeps the ones already lived."""
+        adds the phases it lacks and keeps the ones already lived. A personal product has none:
+        the layer is absent (ADR-0069)."""
         keys = profile(self.ctx.config).phases
+        if not keys:
+            return []
         have = {p["key"]: p for p in self.store.list_phases(self.slug)}
         for i, key in enumerate(keys):
             if key not in have:
@@ -135,41 +206,163 @@ class Lifecycle:
     def current(self) -> dict[str, Any] | None:
         return next((p for p in self.phases() if p["status"] == "current"), None)
 
-    def set_phase(self, key: str, **fields: str) -> None:
-        """The founder's words for a phase: goal, exit criterion, facts, how to measure."""
-        if key not in {p["key"] for p in self.phases()}:
+    def _phase(self, key: str) -> dict[str, Any]:
+        row = next((p for p in self.phases() if p["key"] == key), None)
+        if row is None:
             raise ValueError(f"fase desconhecida: {key}")
-        allowed = {
+        return row
+
+    def set_phase(self, key: str, **fields: Any) -> None:
+        """The founder's words and numbers for a phase: goal, exit criterion, facts, how to
+        measure, the exit metric with its target, and (before the product proved itself) the
+        deadline and the budget, which bound its epics' (ADR-0069)."""
+        phase = self._phase(key)
+        allowed: dict[str, Any] = {
             k: str(v).strip()[:2000]
             for k, v in fields.items()
-            if k in ("goal", "exit_criterion", "facts", "measure")
+            if k in ("goal", "exit_criterion", "facts", "measure", "metric", "unit")
+            and v is not None
         }
+        if fields.get("target") is not None:
+            allowed["target"] = None if fields["target"] == "" else float(fields["target"])
+        boxed = {k: fields[k] for k in ("deadline", "budget_usd") if fields.get(k) is not None}
+        if boxed and key not in BOUNDED_PHASES and any(boxed.values()):
+            raise ValueError(
+                f"a fase {phase['name']} não tem prazo nem orçamento: o produto já se provou, "
+                "os limites ficam nos épicos e nas histórias"
+            )
+        if "budget_usd" in boxed:
+            budget = max(0.0, float(boxed["budget_usd"] or 0))
+            given = self.allocated(key)
+            if budget and given > budget:
+                raise ValueError(
+                    f"os épicos da fase já têm US$ {given:.2f} de teto; o orçamento não pode "
+                    "ficar abaixo disso"
+                )
+            allowed["budget_usd"] = budget
+        if "deadline" in boxed:
+            deadline = str(boxed["deadline"] or "")[:10]
+            late = [
+                e["name"]
+                for e in self.phase_epics(key, open_only=True)
+                if deadline and e["deadline"] and e["deadline"] > deadline
+            ]
+            if late:
+                raise ValueError(f"épicos com prazo depois desse: {', '.join(late)}")
+            allowed["deadline"] = deadline
         if allowed:
             self.store.upsert_phase(self.slug, key, **allowed)
 
     def next_phase(self) -> dict[str, Any] | None:
-        rows = self.phases()
+        """The next phase of the cycle; ending the product is never "next" (ADR-0069 §2)."""
+        rows = [p for p in self.phases() if p["key"] != "sunset"]
         cur = self.current()
         if cur is None:
             return None
         later = [p for p in rows if p["position"] > cur["position"]]
         return later[0] if later else None
 
-    def move_to(self, key: str) -> None:
-        """The founder's decision: the current phase ends and `key` starts."""
-        rows = {p["key"]: p for p in self.phases()}
-        if key not in rows:
-            raise ValueError(f"fase desconhecida: {key}")
+    def previous_phase(self) -> dict[str, Any] | None:
+        cur = self.current()
+        if cur is None:
+            return None
+        before = [p for p in self.phases() if p["position"] < cur["position"]]
+        return before[-1] if before else None
+
+    def _log(self, key: str, entry: dict[str, Any]) -> None:
+        row = self._phase(key)
+        history = json.loads(row.get("history") or "[]")
+        history.append({"at": now_iso(), **entry})
+        self.store.upsert_phase(self.slug, key, history=json.dumps(history, ensure_ascii=False))
+
+    def move_to(self, key: str, *, kind: str = "go", note: str = "") -> FounderMessage | None:
+        """The founder's gate decision: the current phase ends (or, on a pivot, goes back to
+        planned) and `key` starts. The open epics come along and the founder says which stay
+        (ADR-0069 §1): they used to vanish from the proposal while holding work slots."""
+        self._phase(key)
         cur = self.current()
         if cur and cur["key"] != key:
-            self.store.upsert_phase(self.slug, cur["key"], status="done", ended_at=now_iso())
+            self._log(cur["key"], {"decision": kind, "to": key, "note": note})
+            status = "planned" if kind == "pivot" else "done"
+            self.store.upsert_phase(self.slug, cur["key"], status=status, ended_at=now_iso())
         self.store.upsert_phase(self.slug, key, status="current", started_at=now_iso())
-        self.ctx.emit("lifecycle.phase", phase=key)
+        self.ctx.emit("lifecycle.phase", phase=key, decision=kind)
+        return self._carry_epics(cur["key"] if cur else "", key)
+
+    def pivot(self, hypothesis: str) -> FounderMessage | None:
+        """Recycle (Stage-Gate) / pivot (Lean Startup): back to the previous phase, or a fresh
+        start of this one, with the new hypothesis on record."""
+        cur = self.current()
+        if cur is None:
+            raise ValueError("este produto não tem fases")
+        if not hypothesis.strip():
+            raise ValueError("diga qual é a nova aposta")
+        back = self.previous_phase() or cur
+        if back["key"] == cur["key"]:
+            self._log(cur["key"], {"decision": "pivot", "to": cur["key"], "note": hypothesis})
+            self.store.upsert_phase(self.slug, cur["key"], started_at=now_iso())
+            self.ctx.emit("lifecycle.phase", phase=cur["key"], decision="pivot")
+            return None
+        return self.move_to(back["key"], kind="pivot", note=hypothesis.strip()[:500])
+
+    def end_product(self, note: str = "") -> FounderMessage | None:
+        """Kill: the product goes to Sunset, where only fixes and upkeep are built."""
+        if "sunset" not in {p["key"] for p in self.phases()}:
+            raise ValueError("este produto não tem fases")
+        return self.move_to("sunset", kind="end", note=note)
+
+    def _carry_epics(self, old: str, new: str) -> FounderMessage | None:
+        """Every open epic of the phase that ended moves to the new one at once, so the
+        proposal still sees it; the founder then says which stay, wait, end or go."""
+        known = {p["key"] for p in self.phases()}
+        moved = [
+            e
+            for e in self.epics(open_only=True)
+            if e["phase"] != new and (e["phase"] == old or e["phase"] not in known)
+        ]
+        for e in moved:
+            self.store.upsert_epic({**e, "phase": new})
+        if not moved:
+            return None
+        name = PHASE_NAMES.get(new, new)
+        msg = FounderMessage(
+            factory=self.slug,
+            kind=MessageKind.DECISION,
+            sender="Product Manager Loompa",
+            title=clip(f"Épicos abertos na fase {name}: o que fica?", 60),
+            context=(
+                f"O produto passou para a fase {name}. Os épicos ainda abertos vieram junto; "
+                "diga o que fazer com cada um."
+            ),
+            impact="Até você responder, todos seguem como estavam.",
+            options=[
+                Option(key="answer", label="Enviar as respostas", recommended=True),
+                Option(key="defaults", label="Manter todos"),
+            ],
+            questions=[
+                Question(
+                    id=f"c{i}",
+                    text=f"{e['name']} ({EPIC_LANE.get(e['status'], e['status'])})",
+                    why=f"Objetivo: {e['goal']}" if e["goal"] else "",
+                    options=[
+                        Option(key="keep", label="Manter", recommended=True),
+                        Option(key="later", label="Para depois"),
+                        Option(key="done", label="Concluir"),
+                        Option(key="drop", label="Abandonar"),
+                    ],
+                )
+                for i, e in enumerate(moved, 1)
+            ],
+            technical_ref=f"{CARRY_REF}{new}",
+        )
+        self.store.set(f"{CARRY_REF}{new}:{msg.id}", json.dumps([e["id"] for e in moved]))
+        return self.ctx.inbox(msg)
 
     def propose_move(
         self, evidence: str, missing: list[str] | None = None
     ) -> FounderMessage | None:
-        """The product manager thinks the exit criterion holds: the founder decides (16.3)."""
+        """The product manager thinks the exit criterion holds: the founder decides at the gate
+        (16.3): go, hold, pivot (recycle) or end the product (kill), ADR-0069 §2."""
         cur, nxt = self.current(), self.next_phase()
         if cur is None or nxt is None:
             return None
@@ -187,15 +380,193 @@ class Lifecycle:
                 f"O critério de saída que você definiu: “{cur['exit_criterion'] or 'não definido'}”.\n\n"
                 f"O que eu vi: {evidence}"
                 + (f"\n\nO que ainda não sei: {'; '.join(missing)}" if missing else "")
+                + "\n\nPara pivotar, escreva a nova aposta na resposta."
             ),
             impact="Mudar de fase muda os épicos que a reunião de sprint propõe. Nada muda sem você.",
             options=[
                 Option(key="move", label=f"Passar para {nxt['name']}", recommended=True),
                 Option(key="stay", label=f"Continuar em {cur['name']}"),
+                Option(key="pivot", label="Pivotar com uma nova aposta"),
+                Option(key="end", label="Encerrar o produto"),
             ],
             technical_ref=PHASE_REF + nxt["key"],
         )
         return self.ctx.inbox(msg)
+
+    # ------------------------------------------------- the phase's measured exit (§4, §8)
+    def add_reading(self, value: float, note: str = "", phase: str = "") -> None:
+        key = phase or (self.current() or {}).get("key", "")
+        if not key:
+            raise ValueError("este produto não tem fases")
+        self._phase(key)
+        self.store.add_reading(self.slug, key, float(value), note.strip()[:300])
+        self.ctx.emit("lifecycle.reading", phase=key, value=float(value))
+
+    def readings(self, phase: str = "") -> list[dict[str, Any]]:
+        key = phase or (self.current() or {}).get("key", "")
+        return self.store.list_readings(self.slug, key) if key else []
+
+    def metric_line(self, cur: dict[str, Any]) -> str:
+        """ "retenção em 30 dias: 18 de 40 %" for the founder, or "" with no metric."""
+        if not cur.get("metric"):
+            return ""
+        last = (self.readings(cur["key"]) or [None])[-1]
+        unit = f" {cur['unit']}" if cur.get("unit") else ""
+        now = _num(last["value"]) if last else "sem valor ainda"
+        goal = f" de {_num(cur['target'])}{unit}" if cur.get("target") is not None else unit
+        return f"{cur['metric']}: {now}{goal if last else ''}"
+
+    def reached(self, cur: dict[str, Any]) -> bool:
+        last = (self.readings(cur["key"]) or [None])[-1]
+        return bool(last and cur.get("target") is not None and last["value"] >= cur["target"])
+
+    def facts_due(self) -> bool:
+        """No value of the phase metric in the last `facts_reminder_sprints` closed sprints."""
+        cur = self.current()
+        n = self.ctx.config.product.facts_reminder_sprints
+        if cur is None or not cur.get("metric") or n <= 0:
+            return False
+        closed = [
+            s for s in self.store.list_sprints(self.slug, status="closed") if s.get("started_at")
+        ]
+        if len(closed) < n:
+            return False
+        since = max(str(closed[-n]["started_at"]), str(cur.get("started_at") or ""))
+        return not any(r["at"] >= since for r in self.readings(cur["key"]))
+
+    def ask_facts(self) -> FounderMessage | None:
+        cur = self.current()
+        if cur is None or not self.facts_due():
+            return None
+        ref = f"{FACTS_REF}{cur['key']}"
+        if any(m.technical_ref == ref for m in self.store.list_messages(self.slug, "pending")):
+            return None
+        target = (
+            f" (meta: {_num(cur['target'])}{' ' + cur['unit'] if cur.get('unit') else ''})"
+            if cur.get("target") is not None
+            else ""
+        )
+        msg = FounderMessage(
+            factory=self.slug,
+            kind=MessageKind.DECISION,
+            sender="Product Manager Loompa",
+            title=clip(f"Qual o valor de hoje: {cur['metric']}?", 60),
+            context=(
+                f"A fase {cur['name']} termina por esta métrica: {cur['metric']}{target}. Só "
+                "você sabe o número de fora da fábrica.\n\nResponda com o número; um "
+                "comentário depois dele também vale."
+            ),
+            impact="Sem o número, a revisão da fase responde “não sei”.",
+            options=[
+                Option(key="answer", label="Enviar o número", recommended=True),
+                Option(key="skip", label="Ainda não sei"),
+            ],
+            technical_ref=ref,
+        )
+        return self.ctx.inbox(msg)
+
+    # --------------------------------------------- the phase's box (§5, bounded phases)
+    def phase_spent(self, key: str = "") -> float:
+        """US$ the factory spent since the phase started (until it ended)."""
+        row = self._phase(key) if key else self.current()
+        if row is None or not row.get("started_at"):
+            return 0.0
+        end = row.get("ended_at") if row["status"] != "current" else None
+        usage = self.store.usage_between(self.slug, row["started_at"], end or now_iso())
+        return round(sum(float(u["cost_usd"] or 0) for u in usage), 4)
+
+    def allocated(self, key: str, *, skip: str = "") -> float:
+        """The budgets its epics already hold (dropped ones released)."""
+        return round(
+            sum(
+                float(e["budget_usd"] or 0)
+                for e in self.phase_epics(key)
+                if e["status"] != "dropped" and e["id"] != skip
+            ),
+            2,
+        )
+
+    def _box_alerts(self) -> list[FounderMessage]:
+        cur = self.current()
+        if cur is None or cur["key"] not in BOUNDED_PHASES:
+            return []
+        out = []
+        budget = float(cur.get("budget_usd") or 0)
+        if budget > 0:
+            spent = self.phase_spent()
+            key = f"{BOX_REF}{cur['key']}:budget"
+            alert = self.ctx.config.product.phase_budget_alert
+            if spent >= alert * budget and self.store.get(key) != str(budget):
+                self.store.set(key, str(budget))
+                out.append(
+                    self._ask_box(
+                        cur,
+                        "budget",
+                        clip(f"Fase {cur['name']}: US$ {spent:.2f} de {budget:.2f}", 60),
+                        f"A fase {cur['name']} já custou US$ {spent:.2f} do orçamento de "
+                        f"US$ {budget:.2f} que você deu.",
+                        "Aumentar o orçamento em 50%",
+                    )
+                )
+        deadline = cur.get("deadline") or ""
+        if deadline and now_iso()[:10] > deadline:
+            key = f"{BOX_REF}{cur['key']}:deadline"
+            if self.store.get(key) != deadline:
+                self.store.set(key, deadline)
+                out.append(
+                    self._ask_box(
+                        cur,
+                        "deadline",
+                        clip(f"Fase {cur['name']} passou do prazo", 60),
+                        f"O prazo da fase {cur['name']} era {_day(deadline)}.",
+                        "Estender o prazo em 2 semanas",
+                    )
+                )
+        return out
+
+    def _ask_box(
+        self, cur: dict[str, Any], what: str, title: str, context: str, extend: str
+    ) -> FounderMessage:
+        status = self.metric_line(cur)
+        msg = FounderMessage(
+            factory=self.slug,
+            kind=MessageKind.DECISION,
+            sender="Product Manager Loompa",
+            title=title,
+            context=context
+            + (f"\n\n• {status}" if status else "")
+            + "\n\nPara pivotar, escreva a nova aposta na resposta.",
+            impact="Nada para sozinho: os épicos e as histórias seguem com os tetos deles.",
+            options=[
+                Option(key="extend", label=extend, recommended=True),
+                Option(key="cut", label="Seguir e cortar escopo"),
+                Option(key="pivot", label="Rever a aposta (pivotar)"),
+            ],
+            technical_ref=f"{BOX_REF}{cur['key']}:{what}",
+        )
+        return self.ctx.inbox(msg)
+
+    # ------------------------------------------------------------------ rigor (§3)
+    def rigor(self) -> dict[str, Any]:
+        """The current phase's rigor, or {} with no phases (a personal product)."""
+        cur = self.current()
+        return PHASE_RIGOR.get(cur["key"], {}) if cur else {}
+
+    def design_gate(self) -> str:
+        """The design gate's mode: the phase's under `auto` on a commercial product."""
+        from loompa.factory_kind import design_gate
+
+        mode = design_gate(self.ctx.config)
+        if self.ctx.config.design.gate == "auto" and (phase := self.rigor().get("design_gate")):
+            return str(phase)
+        return mode
+
+    def mutation_on(self) -> bool:
+        return bool(self.rigor().get("mutation", True))
+
+    def epic_share(self) -> float:
+        share = self.rigor().get("epic_share")
+        return self.ctx.config.product.epic_share if share is None else float(share)
 
     # ------------------------------------------------------------------- epics
     def epics(
@@ -210,6 +581,21 @@ class Lifecycle:
         if status:
             rows = [e for e in rows if e["status"] == status]
         return rows
+
+    def phase_epics(
+        self, key: str | None = None, *, open_only: bool = False, status: str = ""
+    ) -> list[dict]:
+        """The epics of a phase (the current one by default). An epic from a phase this product
+        does not have (born with no phases, or before a kind switch) counts as the current
+        phase's; with no phases at all, every epic counts (ADR-0069)."""
+        rows = self.epics(open_only=open_only, status=status)
+        cur = self.current()
+        key = key if key is not None else (cur["key"] if cur else None)
+        if key is None:
+            return rows
+        known = {p["key"] for p in self.phases()}
+        here = cur is not None and key == cur["key"]
+        return [e for e in rows if e["phase"] == key or (here and e["phase"] not in known)]
 
     def epic_by_name(self, name: str) -> dict[str, Any] | None:
         key = name.strip().lower()
@@ -328,12 +714,39 @@ class Lifecycle:
                 row[k] = str(fields[k]).strip()[:500]
         if fields.get("budget_usd") is not None:
             row["budget_usd"] = max(0.0, float(fields["budget_usd"]))
+            self._fits_phase_budget(epic, row["budget_usd"])
+        if fields.get("deadline") is not None:
+            row["deadline"] = str(fields["deadline"] or "")[:10]
+            self._fits_phase_deadline(epic, row["deadline"])
         if fields.get("objective_id") is not None:
             oid = str(fields["objective_id"])
             if oid and not self._objective_ok(oid):
                 raise ValueError(f"objetivo desconhecido: {oid}")
             row["objective_id"] = oid
         self.store.upsert_epic(row)
+
+    def _epic_phase(self, epic: dict[str, Any]) -> dict[str, Any] | None:
+        known = {p["key"]: p for p in self.phases()}
+        return known.get(epic["phase"]) or self.current()
+
+    def _fits_phase_budget(self, epic: dict[str, Any], budget: float) -> None:
+        """An epic's budget is carved from its phase's, when the phase has one (ADR-0069 §5)."""
+        phase = self._epic_phase(epic)
+        if phase is None or not float(phase.get("budget_usd") or 0):
+            return
+        room = float(phase["budget_usd"]) - self.allocated(phase["key"], skip=epic["id"])
+        if budget > room + 1e-9:
+            raise ValueError(
+                f"passa do orçamento da fase {phase['name']}: sobram US$ {max(room, 0):.2f} "
+                "para os épicos"
+            )
+
+    def _fits_phase_deadline(self, epic: dict[str, Any], deadline: str) -> None:
+        phase = self._epic_phase(epic)
+        if phase is None or not phase.get("deadline") or not deadline:
+            return
+        if deadline > phase["deadline"]:
+            raise ValueError(f"passa do prazo da fase {phase['name']} ({_day(phase['deadline'])})")
 
     def reorder(self, ids: list[str]) -> None:
         """The founder's order: the ids given first, in that order, then the rest as they were."""
@@ -539,6 +952,7 @@ class Lifecycle:
             if spent >= alert * budget and self.store.get(key) != str(budget):
                 self.store.set(key, str(budget))
                 out.append(self._ask_budget(e, spent))
+        out += self._box_alerts()
         if out:
             self.rebalance()
         return out
@@ -716,7 +1130,7 @@ class Lifecycle:
         )
         if cur is None:
             return None
-        ids = {e["id"] for e in self.epics(cur["key"]) if e["status"] != "dropped"}
+        ids = {e["id"] for e in self.phase_epics(cur["key"]) if e["status"] != "dropped"}
         cards = [
             s
             for s in self.store.list_stories(self.slug)
@@ -726,20 +1140,40 @@ class Lifecycle:
         return Progress(cur["key"], cur["name"], done, len(cards))
 
     def brief(self) -> str:
-        """The phase and its epics as prompt material (the PM, the PO's sprint proposal)."""
+        """The phase (when the product has phases) and its epics as prompt material (the PM,
+        the PO's proposal, split and triage)."""
         cur = self.current()
-        if cur is None:
-            return ""
-        lines = [
-            f"## Product phase: {cur['name']} ({cur['key']})",
-            f"- goal: {cur['goal'] or '(not written yet)'}",
-            f"- exit criterion: {cur['exit_criterion'] or '(not written yet)'}",
-        ]
-        if cur["facts"]:
-            lines.append(f"- facts the founder brought: {cur['facts']}")
-        objectives = {o["id"]: o for o in self.objectives(cur["key"], active_only=True)}
+        lines: list[str] = []
+        if cur is not None:
+            lines += [
+                f"## Product phase: {cur['name']} ({cur['key']})",
+                f"- goal: {cur['goal'] or '(not written yet)'}",
+                f"- exit criterion: {cur['exit_criterion'] or '(not written yet)'}",
+            ]
+            if cur.get("metric"):
+                last = (self.readings(cur["key"]) or [None])[-1]
+                lines.append(
+                    f"- exit metric, the phase's main key result: {cur['metric']}"
+                    + (
+                        f", target {cur['target']:g} {cur.get('unit') or ''}".rstrip()
+                        if cur.get("target") is not None
+                        else ""
+                    )
+                    + (
+                        f", last value {last['value']:g} ({last['at'][:10]})"
+                        if last
+                        else ", no value reported yet"
+                    )
+                )
+            if cur["facts"]:
+                lines.append(f"- facts the founder brought: {cur['facts']}")
+            if note := self.rigor().get("note"):
+                lines.append(f"- rigor of this phase: {note}")
+        objectives = {
+            o["id"]: o for o in self.objectives(cur["key"] if cur else None, active_only=True)
+        }
         if objectives:
-            lines.append("## Objectives of this phase (the founder's, with key results)")
+            lines.append("## Objectives (the founder's, with key results)")
             for o in objectives.values():
                 lines.append(
                     f"- {o['title']}" + (f": {o['key_results']}" if o["key_results"] else "")
@@ -751,7 +1185,7 @@ class Lifecycle:
             ("later", "Later: do not plan their cards yet"),
         )
         for status, heading in groups:
-            epics = self.epics(cur["key"], status=status)
+            epics = self.phase_epics(status=status)
             if not epics:
                 continue
             lines.append(f"## Product epics, {heading} (cards name them by id in `epic_id`)")
@@ -761,21 +1195,30 @@ class Lifecycle:
                     extra.append(f"metric: {e['metric']}")
                 if e["objective_id"] in objectives:
                     extra.append(f"objective: {objectives[e['objective_id']]['title']}")
+                if e.get("deadline"):
+                    extra.append(f"deadline {e['deadline']}")
                 if self.over_budget(e):
                     extra.append("OVER BUDGET: propose none of its cards until the founder decides")
                 lines.append(
                     f"- {e['id']} {e['name']}: {e['goal']}"
                     + (f" ({'; '.join(extra)})" if extra else "")
                 )
-        return "\n".join(lines) + "\n\n"
+        return ("\n".join(lines) + "\n\n") if lines else ""
 
     def allocation(self) -> str:
-        """The capacity rule for the sprint proposal (ADR-0068 §6), as prompt material."""
+        """The capacity rule for the sprint proposal (ADR-0068 §6; the phase may override the
+        share, ADR-0069 §3), as prompt material."""
+        share = self.epic_share()
+        if share <= 0 and self.current() is not None:
+            return (
+                "## Capacity allocation\nThis phase builds no epic work: only fixes users would "
+                "meet, upkeep and small improvements.\n\n"
+            )
         if not self.epics(status="running"):
             return ""
-        share = round(100 * self.ctx.config.product.epic_share)
+        pct = round(100 * share)
         return (
-            f"## Capacity allocation\nAt least {share}% of the sprint's cards serve the epics in "
+            f"## Capacity allocation\nAt least {pct}% of the sprint's cards serve the epics in "
             "progress, when enough of their cards are ready to build; the rest goes to bugs users "
             "would meet, upkeep and small improvements. A bug users would meet is never left out "
             "to reach the share. Say in the reply how the picks split.\n\n"
@@ -788,6 +1231,43 @@ class Lifecycle:
         if ref.startswith(PHASE_REF):
             if answer.option_key == "move":
                 self.move_to(ref.removeprefix(PHASE_REF))
+            elif answer.option_key == "pivot" and (answer.text or "").strip():
+                self.pivot(answer.text or "")
+            elif answer.option_key == "end":
+                self.end_product(answer.text or "")
+            return True
+        if ref.startswith(CARRY_REF):
+            ids = json.loads(self.store.get(f"{ref}:{msg.id}") or "[]")
+            to = {"later": "later", "done": "done", "drop": "dropped"}
+            for i, eid in enumerate(ids, 1):
+                pick = "keep" if answer.option_key == "defaults" else answer.answers.get(f"c{i}")
+                if pick in to and self.store.get_epic(eid):
+                    self.set_epic_status(eid, to[pick])
+            return True
+        if ref.startswith(FACTS_REF):
+            m = re.search(r"-?\d+(?:[.,]\d+)?", answer.text or "")
+            if answer.option_key != "skip" and m:
+                note = (answer.text or "")[m.end() :].strip(" .:-—")
+                self.add_reading(
+                    float(m.group().replace(",", ".")), note, ref.removeprefix(FACTS_REF)
+                )
+            return True
+        if ref.startswith(BOX_REF):
+            key, _, what = ref.removeprefix(BOX_REF).partition(":")
+            if answer.option_key == "extend" and (
+                row := next((p for p in self.phases() if p["key"] == key), None)
+            ):
+                if what == "budget":
+                    self.store.upsert_phase(
+                        self.slug, key, budget_usd=round(float(row["budget_usd"]) * 1.5, 2)
+                    )
+                elif row.get("deadline"):
+                    from datetime import date, timedelta
+
+                    later = date.fromisoformat(row["deadline"]) + timedelta(days=14)
+                    self.store.upsert_phase(self.slug, key, deadline=later.isoformat())
+            elif answer.option_key == "pivot" and (answer.text or "").strip():
+                self.pivot(answer.text or "")
             return True
         if ref == EPICS_REF:
             proposals = json.loads(self.store.get(f"{EPICS_REF}:{msg.id}") or "[]")

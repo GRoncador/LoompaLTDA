@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from loompa.factory_kind import KIND_LABEL, profile
-from loompa.lifecycle import EPIC_LANE, Lifecycle
+from loompa.lifecycle import BOUNDED_PHASES, EPIC_LANE, PHASE_METRIC_HINT, Lifecycle
 
 
 class PhaseBody(BaseModel):
@@ -16,6 +17,20 @@ class PhaseBody(BaseModel):
     exit_criterion: str | None = None
     facts: str | None = None
     measure: str | None = None
+    metric: str | None = None
+    target: float | str | None = None  # "" clears it
+    unit: str | None = None
+    deadline: str | None = None  # bounded phases only (ADR-0069 §5)
+    budget_usd: float | None = None
+
+
+class ReadingBody(BaseModel):
+    value: float
+    note: str = ""
+
+
+class GateBody(BaseModel):
+    note: str = ""
 
 
 class EpicBody(BaseModel):
@@ -27,6 +42,7 @@ class EpicBody(BaseModel):
     done_when: str | None = None
     reach: str | None = None
     budget_usd: float | None = None
+    deadline: str | None = None
     objective_id: str | None = None
 
 
@@ -44,6 +60,9 @@ class SettingsBody(BaseModel):
     epic_wip: int | None = None
     portfolio_review_sprints: int | None = None
     epic_budget_alert: float | None = None
+    epic_share: float | None = None
+    facts_reminder_sprints: int | None = None
+    phase_budget_alert: float | None = None
 
 
 def product_view(ctx: Any) -> dict[str, Any]:
@@ -51,8 +70,20 @@ def product_view(ctx: Any) -> dict[str, Any]:
     phases = []
     for p in lc.phases():
         prog = lc.progress(p["key"])
+        lived = p["status"] != "planned" or bool(p.get("started_at"))
         phases.append(
-            {**p, "percent": prog.percent if prog else 0, "cards": prog.total if prog else 0}
+            {
+                **p,
+                "history": json.loads(p.get("history") or "[]"),
+                "percent": prog.percent if prog else 0,
+                "cards": prog.total if prog else 0,
+                "bounded": p["key"] in BOUNDED_PHASES,
+                "spent_usd": lc.phase_spent(p["key"]) if lived else 0.0,
+                "allocated_usd": lc.allocated(p["key"]),
+                "readings": lc.readings(p["key"]),
+                "metric_hint": PHASE_METRIC_HINT.get(p["key"], ""),
+                "reached": lc.reached(p),
+            }
         )
     stories = ctx.store.list_stories(ctx.slug)
     epics = []
@@ -108,7 +139,10 @@ def register(app: FastAPI, hub: Any) -> None:
         if before is None:
             raise HTTPException(404, key)
         fields = {k: v for k, v in body.model_dump().items() if v is not None}
-        lc.set_phase(key, **fields)
+        try:
+            lc.set_phase(key, **fields)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
         crit = fields.get("exit_criterion")
         if crit and crit.strip() != before["exit_criterion"] and "measure" not in fields:
             try:  # the Metrics Loompa proposes how to measure it (16.3)
@@ -212,6 +246,34 @@ def register(app: FastAPI, hub: Any) -> None:
             else None
         )
         return {**review, "asked": bool(asked)}
+
+    @app.post("/api/factories/{slug}/product/readings")
+    def add_reading(slug: str, body: ReadingBody) -> dict[str, Any]:
+        """The founder's value of the phase's exit metric today (ADR-0069 §4)."""
+        ctx = hub.get(slug).ctx
+        try:
+            Lifecycle(ctx).add_reading(body.value, body.note)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return product_view(ctx)
+
+    @app.post("/api/factories/{slug}/product/pivot")
+    def pivot(slug: str, body: GateBody) -> dict[str, Any]:
+        ctx = hub.get(slug).ctx
+        try:
+            Lifecycle(ctx).pivot(body.note)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return product_view(ctx)
+
+    @app.post("/api/factories/{slug}/product/end")
+    def end_product(slug: str, body: GateBody) -> dict[str, Any]:
+        ctx = hub.get(slug).ctx
+        try:
+            Lifecycle(ctx).end_product(body.note)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return product_view(ctx)
 
     @app.post("/api/factories/{slug}/product/phases/{key}/start")
     def start_phase(slug: str, key: str) -> dict[str, Any]:

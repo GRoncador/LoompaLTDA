@@ -1,7 +1,7 @@
 import type { FactoryKind } from "../types";
 
 export const KIND_OPTIONS: { key: FactoryKind; title: string; note: string }[] = [
-  { key: "personal", title: "Pessoal", note: "Para você e quem está por perto: sem pesquisa de mercado nem growth, uma fase só (em uso) e telas aprovadas no modo leve." },
+  { key: "personal", title: "Pessoal", note: "Para você e quem está por perto: sem pesquisa de mercado, growth nem fases, e telas aprovadas no modo leve." },
   { key: "commercial", title: "Comercial", note: "Para vender a um mercado: descoberta com concorrentes e hipóteses, fases com critério de saída, peças de marketing e telas aprovadas no modo completo." },
 ];
 

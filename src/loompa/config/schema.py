@@ -75,6 +75,11 @@ class ProductConfig(BaseModel):
     # the share of a sprint's cards the Product Owner gives the epics in progress when enough of
     # their cards are ready; the rest goes to bugs, upkeep and small improvements (ADR-0068 §6)
     epic_share: float = Field(0.7, ge=0, le=1)
+    # ask the founder for the phase metric's value when none came in this many closed sprints;
+    # 0 = never (ADR-0069 §8)
+    facts_reminder_sprints: int = Field(2, ge=0, le=20)
+    # the share of a phase's budget that sends the founder a note (once per budget)
+    phase_budget_alert: float = Field(0.8, ge=0.1, le=1)
 
 
 class PromptAB(BaseModel):

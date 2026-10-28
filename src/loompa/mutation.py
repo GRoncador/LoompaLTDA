@@ -191,9 +191,11 @@ async def run_sample(
 async def sprint_sample(ctx: Any, sprint_id: str) -> Sample | None:
     """The close's sample on the main branch, recorded as `quality.mutation_sample`. None when
     it is off (`quality.mutation_sample: 0`) or in the dry-run."""
+    from loompa.lifecycle import Lifecycle
+
     size = int(getattr(ctx.config.quality, "mutation_sample", 0) or 0)
-    if ctx.dry_run or size <= 0:
-        return None
+    if ctx.dry_run or size <= 0 or not Lifecycle(ctx).mutation_on():
+        return None  # off, or a phase that buys speed with less rigor (ADR-0069 §3)
     from loompa.onboarding.greenfield import test_command_for
     from loompa.run_contract import ensure_installed
 

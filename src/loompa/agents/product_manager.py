@@ -26,13 +26,15 @@ from loompa.lifecycle import Lifecycle
 
 EPICS_SYSTEM = """<!-- role:product_manager -->
 You are the Product Manager Loompa of an autonomous software factory. Propose the product epics
-of the current phase below: each epic groups the stories of one outcome for the product's users,
-with a success metric, and the founder decides which ones to create.
+of the current phase below (or of the product, when the material shows no phase): each epic
+groups the stories of one outcome for the product's users, with a success metric, and the
+founder decides which ones to create.
 Rules:
 - An epic is an outcome a user notices ("pay a bill in two taps"), not a layer of the code or a
   task ("database", "refactor"). Why: the phase is judged by outcomes, and an epic that is a layer
   cannot be measured by its users.
-- Serve the phase's goal and exit criterion; leave out what belongs to a later phase.
+- Serve the phase's goal and exit criterion, and its exit metric when there is one; leave out
+  what belongs to a later phase. Follow the phase's rigor line.
 - Do not repeat an epic that exists, and do not restate what is already delivered.
 - A metric is something that can be counted from the product or from what the founder reports
   ("10 people use it for 2 weeks", "a bill registered in under a minute"). Never invent market
@@ -287,6 +289,8 @@ class ProductManagerAgent(LoompaAgent):
 
     async def propose_epics(self) -> list[dict[str, str]]:
         lc = Lifecycle(self.ctx)
+        if (lc.current() or {}).get("key") == "sunset":
+            return []  # an ending product gets no new epics (ADR-0069 §6)
         self.set_state("WORKING", detail="propondo épicos da fase")
         try:
             data = await self.ask_json(
@@ -370,6 +374,13 @@ class ProductManagerAgent(LoompaAgent):
 
     async def review_phase(self) -> dict[str, Any]:
         lc = Lifecycle(self.ctx)
+        cur = lc.current()
+        if cur is not None and lc.reached(cur):  # measured, not judged (ADR-0069 §4)
+            return {
+                "exit_met": "yes",
+                "evidence": f"A métrica de saída chegou à meta: {lc.metric_line(cur)}.",
+                "missing": [],
+            }
         self.set_state("WORKING", detail="revisando a fase do produto")
         try:
             data = await self.ask_json(
