@@ -850,7 +850,9 @@ class ACI:
             names = "; ".join(sorted(self.expected_red)[:6])
             note += "\n\n" + EXPECTED_RED_NOTE.format(names=names)
         if not selector:
-            if summary.ok and not created:
+            # a run that skipped tests is not one to reuse: the judge read SF-038B's page tests
+            # as never run from such a run, and failed nine criteria for it (SP-032)
+            if summary.ok and not created and "skipped (not verified" not in text:
                 # the review takes this run instead of repeating it on the same files
                 from loompa import suite_cache
 
