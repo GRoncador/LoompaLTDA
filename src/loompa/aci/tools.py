@@ -79,7 +79,9 @@ LATER_TASK_NOTE = (
     "[later task] Every failure is in tests a later task of this story writes or adapts "
     "({owners}). A failure that comes from the new behaviour that task plans is its own: leave "
     "it. One your change broke by mistake (a rule duplicated, an element lost, a message now "
-    "empty) is yours: fix it now, the later task will not."
+    "empty) is yours: fix it now, the later task will not. When the rest of your task is done "
+    "and only those failures are left, call `done` and name them in the summary: never stop or "
+    "call `blocked` over them (SP-032: SF-038B stopped four times over such tests)."
 )
 
 REGRESSION_NOTE = (

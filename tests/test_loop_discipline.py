@@ -217,3 +217,25 @@ async def test_a_read_the_compaction_took_away_is_granted_even_with_lookups_clos
     assert guard.before("read_file", args) is None  # granted
     guard.after("read_file", args, await aci.call("read_file", args), None)
     assert guard.since_write == before  # not a lookup of the budget
+
+
+def test_checking_without_changing_is_noted_then_stops_the_pass():
+    """SP-032: SF-038B's task 5 read, diffed and ran tests 38 times with no edit; each test run
+    started the explore count over, so nothing stopped it before the call limit."""
+    from loompa.agents.loopguard import STALL_NOTE_AT, STALL_STOP_AT
+
+    guard = LoopGuard(None, explore_nudge=10)
+    for i in range(20):  # reading and editing before any test run is not checking
+        guard.after("read_file", {"path": f"a{i}"}, ToolResult(True, "x"), None)
+    assert guard.unchanged == 0
+    notes = []
+    for i in range(STALL_STOP_AT):
+        name, args = ("run_tests", {"selector": str(i)}) if i % 3 == 0 else ("read_file", {"path": f"b{i}"})
+        notes.append(guard.after(name, args, ToolResult(True, "x"), None))
+        if i < STALL_STOP_AT - 1:
+            assert not guard.stalled
+    assert sum("calls since your last change" in n for n in notes) == 1
+    assert notes[STALL_NOTE_AT - 1].count("`done`") == 1
+    assert guard.stalled and guard.stuck
+    guard.after("edit_file", {"path": "a"}, ToolResult(True, "ok"), None)
+    assert not guard.stalled

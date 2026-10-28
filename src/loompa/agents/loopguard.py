@@ -50,6 +50,19 @@ EXPLORE_NUDGE = (
     "make the change now; if you lack information only a person can give, call `blocked`."
 )
 
+# Checking without changing: reads, diffs and test runs that never lead to an edit. The explore
+# count above starts over at every test run, so SF-038B's task 5 (SP-032) read, diffed and ran
+# tests 38 times in a pass with no edit, and the call limit ended it. Counted once a pass has run
+# the tests, since every call that is not a write.
+STALL_NOTE_AT = 12
+STALL_STOP_AT = 24
+STALL_NOTE = (
+    "[guidance] {n} calls since your last change, checking and running tests without editing. "
+    "If the task is complete, call `done` now; failures left only in tests a later task writes "
+    "or adapts are not a reason to wait: name them in the summary. If something is wrong, make "
+    "the change now. If you cannot go on, call `blocked` and say why."
+)
+
 WRITE_NOW = (
     "[guidance] {n} lookups in this task and no change written yet. Write the change now with "
     "what you have read: edit the smallest part you are sure of. If something is missing, call "
@@ -139,6 +152,8 @@ class LoopGuard:
         self.repeats = 0
         self.nudges = 0
         self.reads_in_a_row = 0
+        self.checked = False  # the pass ran the tests: from then on, calls without an edit count
+        self.unchanged = 0  # calls since the last write, once `checked`
         self.streak = 0  # lookups answered from memory since the tree last changed
         self.repeated: Counter[str] = Counter()
         self._fails: dict[str, int] = {}
@@ -327,7 +342,11 @@ class LoopGuard:
         no write in 40 rounds; the nudges had no consequence and the round limit ended it 12
         minutes later)."""
         repeated = bool(self.repeat_limit) and self.streak >= self.repeat_limit
-        return repeated or self.exploring
+        return repeated or self.exploring or self.stalled
+
+    @property
+    def stalled(self) -> bool:
+        return self.unchanged >= STALL_STOP_AT
 
     @property
     def exploring(self) -> bool:
@@ -383,6 +402,15 @@ class LoopGuard:
                 notes.append(EXPLORE_NUDGE.format(n=self.reads_in_a_row))
         elif name in WRITE_TOOLS or name in RUN_TOOLS:
             self.reads_in_a_row = 0
+        if name in RUN_TOOLS:
+            self.checked = True
+        if name in WRITE_TOOLS and result.ok:
+            self.unchanged = 0
+        elif self.checked and not free:
+            self.unchanged += 1
+            if self.unchanged == STALL_NOTE_AT:
+                self.nudges += 1
+                notes.append(STALL_NOTE.format(n=self.unchanged))
         if name in WRITE_TOOLS:
             if result.ok:
                 self.writes += 1

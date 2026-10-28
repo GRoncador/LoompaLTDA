@@ -1556,7 +1556,8 @@ def _later_task_stop(ctx: EngineContext, state: StoryState, res: AgentResult) ->
         + f". A failure that comes from the new behaviour those tasks plan is theirs: leave it. "
         f"One T{task.number}'s change broke by mistake (a rule duplicated, an element lost, a "
         "message now empty) is T{task.number}'s: fix it now, the later task will not (SP-031: "
-        "SF-038's task 1 closed with such regressions left to the task that adapts the file)."
+        "SF-038's task 1 closed with such regressions left to the task that adapts the file). When "
+        "only the later tasks' failures are left, call `done` naming them: do not stop again."
     )
     ctx.emit("story.later_task_stop", story_id=state.story_id, task=task.number, files=sorted(hit))
     return True
