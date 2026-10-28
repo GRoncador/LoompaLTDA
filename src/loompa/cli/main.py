@@ -339,6 +339,7 @@ for _mod_name in (
     "schedule",
     "setup",
     "trace",
+    "triage",
     "worker",
 ):
     try:
