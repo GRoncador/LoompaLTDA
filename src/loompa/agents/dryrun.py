@@ -147,6 +147,22 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
         return _growth(messages)
     if role == "metrics" and "how to measure" in messages[0].content:
         return json.dumps({"measure": "Simulação: contar no produto quem usou na semana."})
+    if role == "master" and "Founder's own instruction" in messages[0].content:
+        # ADR-0073: the recommended option (or the first) with the founder's words
+        user = messages[-1].content
+        said = user.split("## Founder's own instruction\n", 1)[-1].strip()
+        opts = re.findall(r"^- (\S+): (.+)$", user.split("## Options\n", 1)[-1].split("\n\n", 1)[0], re.M)
+        if "## Options\n" not in user or not opts:
+            return json.dumps({"understood": "", "actions": [], "refused": [], "question": "Simulação: o que faço com esta nota?"})
+        key = next((k for k, label in opts if label.endswith("(recommended)")), opts[0][0])
+        return json.dumps(
+            {
+                "understood": f"• Simulação: seguir a opção {key} com as suas palavras.",
+                "actions": [{"do": "option", "key": key, "note": said}],
+                "refused": [],
+                "question": "",
+            }
+        )
     if role == "master":
         if "Classify the story" in messages[0].content:
             user_content = messages[-1].content

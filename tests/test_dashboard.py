@@ -178,6 +178,22 @@ def test_meeting_run_inbox_flow(client: TestClient):
     assert client.post("/api/factories/demo-hq/inbox/unknown/reply", json={}).status_code == 404
     wrong = client.post("/api/factories/demo-hq/inbox/unknown/reply", json={"option": "approve"})
     assert wrong.status_code == 422  # finding 183: an unknown field is refused, not ignored
+    # ADR-0073: the other delivery answered with the founder's own words, read then confirmed
+    other = next(m for m in inbox if m["story_id"] and m["story_id"] != "SF-001")
+    read = client.post(
+        f"/api/factories/demo-hq/inbox/{other['id']}/instruct", json={"text": "pode seguir"}
+    ).json()
+    assert read["status"] == "pending" and read["instruction"]["status"] == "proposed"
+    assert read["instruction"]["lines"]
+    empty = client.post(f"/api/factories/demo-hq/inbox/{other['id']}/instruct", json={"text": " "})
+    assert empty.status_code == 422 and "Escreva" in empty.json()["detail"]
+    done = client.post(
+        f"/api/factories/demo-hq/inbox/{other['id']}/instruct/confirm",
+        json={"proposal": read["instruction"]["proposal"]},
+    ).json()
+    assert done["message"]["status"] == "answered" and done["stage"]
+    assert client.post(f"/api/factories/demo-hq/inbox/{other['id']}/instruct/discard").status_code == 409
+    assert client.post("/api/factories/demo-hq/inbox/unknown/instruct", json={"text": "x"}).status_code == 404
     events = client.get("/api/factories/demo-hq/events?after=0").json()
     assert {"story.created", "story.stage", "inbox.new", "story.merged"} <= {
         e["type"] for e in events

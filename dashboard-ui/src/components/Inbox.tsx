@@ -6,6 +6,7 @@ import { api } from "../api";
 import { DesignScreens } from "./DesignScreens";
 import { Icon } from "./Icon";
 import { ChatText } from "./Markdown";
+import type { Instruction } from "../types";
 import { loompaName } from "../names";
 import { kindOfCard } from "./Kanban";
 
@@ -304,6 +305,17 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
   // what to adjust in each screen of a design approval, joined into the answer's text
   const [notes, setNotes] = useState<Record<string, string>>({});
   const adjustText = () => [text, ...Object.entries(notes).filter(([, v]) => v.trim()).map(([k, v]) => `${k}: ${v.trim()}`)].filter(Boolean).join("\n");
+  // the founder's own instruction (ADR-0073): the server's copy, or the one a call just returned
+  const [mine, setMine] = useState<{ ins: Instruction | null | undefined; status?: Message["status"] } | null>(null);
+  const ins = mine ? mine.ins : m.instruction;
+  const [insError, setInsError] = useState("");
+  const instruct = async (fn: () => Promise<Message>) => {
+    setBusy(true); setInsError("");
+    try { const r = await fn(); setMine({ ins: r.instruction, status: r.status }); if (r.status === "pending") setText(""); }
+    catch (e) { setInsError(String(e).replace(/^Error: \d+ /, "").replace(/^\{"detail":"(.*)"\}$/, "$1")); }
+    finally { setBusy(false); }
+  };
+  const readings = ins?.readings ?? 0;
   const k = KIND[m.kind];
   const send = async (opt: string | null) => {
     setBusy(true);
@@ -429,10 +441,21 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
               ))}
             </ul>
           )}
+          {!closed && ins && <InstructionPanel ins={ins} busy={busy} error={insError}
+            onConfirm={() => instruct(async () => (await api.instructConfirm(m.factory, m.id, ins.proposal ?? "")).message)}
+            onDiscard={() => instruct(() => api.instructDiscard(m.factory, m.id))} />}
+          {!closed && !ins && insError && <p className="mt-2 text-xs text-amber-300">{insError}</p>}
           {!closed && m.allow_free_text && (
             <div className="mt-2 flex gap-2">
               <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Orientação livre (opcional)…" className="flex-1 rounded-md border border-line bg-panel px-2 py-1 text-sm" />
               {m.options.length === 0 && <button className="btn-primary" disabled={busy || !text} onClick={() => send(null)}>Enviar</button>}
+              {m.options.length > 0 && !m.guide?.step && (
+                <button className="btn-ghost whitespace-nowrap" disabled={busy || !text.trim() || readings >= 3 || ins?.status === "reading"}
+                  title={readings >= 3 ? "Já li três instruções nesta nota: escolha uma opção ou abra uma reunião" : "Nenhuma das opções: o Master lê o que você escreveu e mostra o que vai fazer antes de fazer"}
+                  onClick={() => instruct(() => api.instruct(m.factory, m.id, text))}>
+                  <Icon name="edit" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Enviar como instrução
+                </button>
+              )}
             </div>
           )}
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
@@ -458,12 +481,63 @@ function Closed({ m, when }: { m: Message; when: (iso: string) => string }) {
     return <p className="mt-2 rounded-md border border-line bg-panel/60 px-2 py-1 text-xs text-slate-400"><Icon name="ban" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Esta pergunta não vale mais: a fábrica seguiu sem ela.</p>;
   }
   const a = m.answer;
-  const label = a?.option_key ? m.options.find((o) => o.key === a.option_key)?.label ?? a.option_key : null;
+  const label = m.instruction?.status === "done" ? null : a?.option_key ? m.options.find((o) => o.key === a.option_key)?.label ?? a.option_key : null;
   return (
     <div className="mt-2 rounded-md border border-emerald-900/60 bg-emerald-950/30 px-2 py-1 text-xs text-slate-300">
       <Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-emerald-400" />
       Respondida{a && <> em {when(a.answered_at)}</>}{label && <>: <span className="font-semibold text-slate-100">{label}</span></>}
-      {a?.text && <p className="mt-1 whitespace-pre-line text-slate-400">“{a.text}”</p>}
+      {m.instruction?.status === "done" ? (
+        <>
+          <span>: <span className="font-semibold text-slate-100">sua instrução</span></span>
+          <p className="mt-1 whitespace-pre-line text-slate-400">“{m.instruction.literal ?? m.instruction.text}”</p>
+          {(m.instruction.done ?? []).length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-slate-300">{m.instruction.done!.map((d) => <li key={d}>• {d}</li>)}</ul>
+          )}
+        </>
+      ) : a?.text && <p className="mt-1 whitespace-pre-line text-slate-400">“{a.text}”</p>}
+    </div>
+  );
+}
+
+/** The founder's own instruction on a note (ADR-0073): the Master's reading, what will happen
+ * (written by the factory from the checked actions), what will not and why, then Confirmar. */
+function InstructionPanel({ ins, busy, error, onConfirm, onDiscard }: { ins: Instruction; busy: boolean; error: string; onConfirm: () => void; onDiscard: () => void }) {
+  if (ins.status === "discarded" || ins.status === "done") return error ? <p className="mt-2 text-xs text-amber-300">{error}</p> : null;
+  return (
+    <div className="mt-3 space-y-2 rounded-md border border-amber-700/50 bg-amber-950/20 p-2 text-xs">
+      <p className="font-semibold text-amber-200"><Icon name="edit" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Sua instrução</p>
+      {ins.text && <p className="whitespace-pre-line text-slate-400">“{ins.text}”</p>}
+      {ins.status === "reading" && <p className="text-slate-300">O Master está lendo a sua instrução…</p>}
+      {ins.status === "failed" && <p className="text-amber-300">{ins.error}</p>}
+      {ins.status === "asked" && (
+        <div>
+          <p className="text-slate-300">O Master precisa entender melhor antes de fazer qualquer coisa:</p>
+          <p className="mt-1 text-slate-100">{ins.question}</p>
+          <p className="mt-1 text-slate-500">Responda no campo abaixo e envie como instrução de novo.</p>
+        </div>
+      )}
+      {ins.status === "proposed" && (
+        <>
+          {ins.understood && <div><p className="text-slate-400">Entendi assim:</p><ChatText text={ins.understood} className="text-slate-200" /></div>}
+          <div>
+            <p className="text-slate-400">Ao confirmar, a fábrica vai:</p>
+            <ul className="mt-0.5 space-y-0.5 text-slate-100">{(ins.lines ?? []).map((l) => <li key={l}>• {l}</li>)}</ul>
+          </div>
+          {(ins.dropped ?? []).length > 0 && (
+            <div>
+              <p className="text-slate-400">Não vai acontecer por aqui:</p>
+              <ul className="mt-0.5 space-y-0.5 text-slate-300">{ins.dropped!.map((l) => <li key={l}>• {l}</li>)}</ul>
+            </div>
+          )}
+          {ins.warn && <p className="text-amber-300">{ins.warn}</p>}
+          <p className="text-slate-500">Se não for isso, escreva de novo abaixo e envie como instrução: o Master lê as duas.</p>
+        </>
+      )}
+      {error && <p className="text-amber-300">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        {ins.status === "proposed" && <button className="btn-primary" disabled={busy} onClick={onConfirm}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Confirmar</button>}
+        {ins.status !== "reading" && <button className="btn-ghost" disabled={busy} onClick={onDiscard}>Desistir (voltar às opções)</button>}
+      </div>
     </div>
   );
 }

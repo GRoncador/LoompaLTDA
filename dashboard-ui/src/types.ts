@@ -113,6 +113,21 @@ export interface SprintSummary {
   progress: { total: number; done: number; cancelled: number; waiting: number };
 }
 
+export interface Instruction {
+  status: "reading" | "proposed" | "asked" | "failed" | "discarded" | "done";
+  proposal?: string;
+  text?: string;
+  readings?: number;
+  understood?: string;
+  question?: string;
+  lines?: string[]; // what will happen, written by the factory from the checked actions
+  dropped?: string[]; // what will not happen there, and why
+  warn?: string;
+  error?: string;
+  done?: string[];
+  literal?: string;
+}
+
 export interface Message {
   id: string;
   read_at?: string | null;
@@ -134,6 +149,8 @@ export interface Message {
   settings_tab?: SettingsTab | null; // a note about settings opens that tab
   images?: string[]; // screenshots of the page with a delivery (ADR-0030)
   questions?: Question[]; // answered together (plan 15.4)
+  /** the founder's own instruction (ADR-0073): read by the Master, confirmed before it runs */
+  instruction?: Instruction | null;
   screens?: DesignScreen[]; // a design approval (ADR-0039): paths under .loompa/design/
   guide?: Guide | null; // a guided founder step (ADR-0044 §4)
 }

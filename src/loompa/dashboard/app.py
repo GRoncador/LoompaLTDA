@@ -993,6 +993,53 @@ def create_app(
             "stage": state.stage.value if state else None,
         }
 
+    # the founder's own instruction (ADR-0073): read → confirm or discard
+    @app.post("/api/factories/{slug}/inbox/{message_id}/instruct")
+    async def instruct(slug: str, message_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from loompa.instructions import InstructionError, Instructions
+
+        ctx = hub.get(slug).ctx
+        try:
+            msg = await Instructions(ctx).read(message_id, str(body.get("text") or ""))
+        except KeyError:
+            raise HTTPException(404, message_id) from None
+        except MessageClosed:
+            raise HTTPException(409, "Esta nota já foi respondida.") from None
+        except InstructionError as e:
+            raise HTTPException(422, str(e)) from None
+        return msg.model_dump(mode="json")
+
+    @app.post("/api/factories/{slug}/inbox/{message_id}/instruct/confirm")
+    async def instruct_confirm(slug: str, message_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from loompa.instructions import InstructionError, Instructions
+
+        ctx = hub.get(slug).ctx
+        try:
+            msg, state = await Instructions(ctx).confirm(message_id, str(body.get("proposal") or ""))
+        except KeyError:
+            raise HTTPException(404, message_id) from None
+        except MessageClosed:
+            raise HTTPException(409, "Esta nota já foi respondida.") from None
+        except InstructionError as e:
+            raise HTTPException(409, str(e)) from None
+        return {
+            "message": msg.model_dump(mode="json"),
+            "story_id": state.story_id if state else None,
+            "stage": state.stage.value if state else None,
+        }
+
+    @app.post("/api/factories/{slug}/inbox/{message_id}/instruct/discard")
+    def instruct_discard(slug: str, message_id: str) -> dict[str, Any]:
+        from loompa.instructions import Instructions
+
+        ctx = hub.get(slug).ctx
+        try:
+            return Instructions(ctx).discard(message_id).model_dump(mode="json")
+        except KeyError:
+            raise HTTPException(404, message_id) from None
+        except MessageClosed:
+            raise HTTPException(409, "Esta nota já foi respondida.") from None
+
     @app.get("/api/factories/{slug}/stories/{story_id}/shots/{name}")
     def story_shot(slug: str, story_id: str, name: str) -> FileResponse:
         """A screenshot the smoke took of the story's page (ADR-0030). Only the file names the

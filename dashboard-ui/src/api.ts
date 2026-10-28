@@ -58,6 +58,12 @@ export const api = {
     req<{ stage: string | null }>(`/api/factories/${slug}/inbox/${id}/reply`, { method: "POST", body: JSON.stringify(body) }),
   markRead: (slug: string, ids: string[]) =>
     req(`/api/factories/${slug}/inbox/read`, { method: "POST", body: JSON.stringify({ ids }) }),
+  instruct: (slug: string, id: string, text: string) =>
+    req<Message>(`/api/factories/${slug}/inbox/${id}/instruct`, { method: "POST", body: JSON.stringify({ text }) }),
+  instructConfirm: (slug: string, id: string, proposal: string) =>
+    req<{ message: Message; stage: string | null }>(`/api/factories/${slug}/inbox/${id}/instruct/confirm`, { method: "POST", body: JSON.stringify({ proposal }) }),
+  instructDiscard: (slug: string, id: string) =>
+    req<Message>(`/api/factories/${slug}/inbox/${id}/instruct/discard`, { method: "POST" }),
   archive: (slug: string, id: string) => req(`/api/factories/${slug}/inbox/${id}/archive`, { method: "POST" }),
   meeting: (slug: string, goals: string) =>
     req<{ stories: { id: string; title: string }[]; clarifications: string[] }>(`/api/factories/${slug}/meeting`, { method: "POST", body: JSON.stringify({ goals }) }),
