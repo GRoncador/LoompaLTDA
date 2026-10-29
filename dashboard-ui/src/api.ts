@@ -1,7 +1,7 @@
 import type { AASuggestion, PhoenixStatus, TrialStatus, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
 import type { Defect, LiveCall, Symptom, TraceDetail, TraceOutline, WonkaModel, WonkaOverview } from "./types";
 import type { DesignOverview, DesignReference, EpicDetail, GrowthView, ImageSuggestion, PhaseDetail, PreviewView, ProductSettings, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
-import type { ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
+import type { WonkaActivity, ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
 
 /** The backend did not answer at all (terminal closed, server stopped, network down). */
 export class BackendOfflineError extends Error {}
@@ -18,6 +18,7 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  wonkaActivity: (slug: string) => req<WonkaActivity>(`/api/factories/${slug}/wonka/activity`),
   factories: () => req<{ active: string | null; factories: FactoryRef[]; dry_run: boolean }>("/api/factories"),
   activate: (slug: string) => req(`/api/factories/${slug}/activate`, { method: "POST" }),
   hub: () => req<{ projects_dir: string | null; suggested_projects_dir: string }>("/api/hub"),

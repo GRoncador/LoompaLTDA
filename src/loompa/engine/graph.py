@@ -309,6 +309,7 @@ def triage_stop(
     return verdict
 
 
+WONKA_STARTED, WONKA_FAILED, WONKA_FINISHED = "wonka.started", "wonka.failed", "wonka.finished"
 WONKA_KEY = "wonka_reading"  # Wonka's last reading of this story (ADR-0074 §4)
 CHANGE_KEY = "suggested_change"  # the change a note's opinion named, for its "change" option
 CHANGE_OPTION = "change"
@@ -340,7 +341,25 @@ async def wonka_reads(
 ) -> dict[str, Any] | None:
     """One Wonka reading of a story (ADR-0074 §4): its spend the story's outside its cap, the
     reading kept on the story and counted in the sprint's ledger, a factory fault recorded in
-    factory health. `asked`: the founder asked for it from a note."""
+    factory health. `asked`: the founder asked for it from a note. The panel's bar follows the
+    `wonka.started` / `wonka.finished` / `wonka.failed` events."""
+    ctx.emit(WONKA_STARTED, story_id=state.story_id, why=why[:200], asked=asked or None)
+    try:
+        return await _wonka_reads(ctx, state, why=why, technical=technical, note=note, asked=asked)
+    except Exception as exc:
+        ctx.emit(WONKA_FAILED, story_id=state.story_id, error=f"{type(exc).__name__}: {exc}"[:300])
+        raise
+
+
+async def _wonka_reads(
+    ctx: EngineContext,
+    state: StoryState,
+    *,
+    why: str,
+    technical: str,
+    note: Any = None,
+    asked: bool = False,
+) -> dict[str, Any] | None:
     from loompa.agents.wonka import WonkaAgent, evidence
     from loompa.factory_health import Finding, hub_book
 
@@ -353,10 +372,11 @@ async def wonka_reads(
             note = None
     sid = state.story_id
     before = ctx.store.review_costs(ctx.slug, sid).get(sid, 0.0)
+    agent = WonkaAgent(ctx)
     with cost_source_scope(REVIEW_SOURCE):
-        reading = await WonkaAgent(ctx).review(
-            state, why, evidence(ctx, state, note, technical, why)
-        )
+        reading = await agent.review(state, why, evidence(ctx, state, note, technical, why))
+    if reading is None:  # the model did not answer: said at once, not after the ledger
+        ctx.emit(WONKA_FAILED, story_id=sid, error=agent.last_error or "no answer")
     cost = ctx.store.review_costs(ctx.slug, sid).get(sid, 0.0) - before
     sprint = (note.sprint_id if note is not None else None) or sprint_of_story(ctx, sid)
     book = hub_book()
@@ -403,6 +423,10 @@ async def wonka_reads(
         asked=asked or None,
     )
     state.extra[WONKA_KEY] = reading
+    if reading is not None:
+        ctx.emit(
+            WONKA_FINISHED, story_id=sid, verdict=reading.get("verdict"), recommend=reading.get("recommend")
+        )
     return reading
 
 
@@ -549,16 +573,20 @@ async def founder_review(ctx: EngineContext, message_id: str) -> dict[str, Any] 
     ctx.emit("inbox.review_asked", story_id=state.story_id, message_id=message_id)
     sections = _tech_records(ctx, state.story_id)
     technical = sections[-1] if sections else msg.context
-    reading = await wonka_reads(
-        ctx,
-        state,
-        why=(
-            "the founder suspects a loop or a problem of the factory and asked for this review "
-            f"from the note «{msg.title}»"
-        ),
-        technical=technical,
-        asked=True,
-    )
+    try:
+        reading = await wonka_reads(
+            ctx,
+            state,
+            why=(
+                "the founder suspects a loop or a problem of the factory and asked for this review "
+                f"from the note «{msg.title}»"
+            ),
+            technical=technical,
+            asked=True,
+        )
+    except Exception:  # noqa: BLE001 - the note says it did not run; wonka.failed is on the record
+        log.exception("the founder's factory review of %s failed", state.story_id)
+        reading = None
     msg = ctx.store.get_message(message_id) or msg
     if msg.answer is not None:  # answered meanwhile: the reading stays on the story only
         save_state(ctx, state, "founder_review")

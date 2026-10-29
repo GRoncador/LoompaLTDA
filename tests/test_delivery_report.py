@@ -77,3 +77,25 @@ def test_hold_advice_recommends_the_request_for_changes():
     assert options("hold") == {"approve": False, "changes": True}
     assert options("accept") == {"approve": True, "changes": False}
     assert options("") == {"approve": True, "changes": False}
+
+
+def test_wonka_activity_follows_the_latest_event_of_each_story():
+    from datetime import UTC, datetime
+
+    from loompa.store import Store
+    from loompa.wonka_activity import activity_of
+
+    store = Store(":memory:")
+
+    def emit(type_: str, sid: str, **p):
+        store.emit("f", type_, story_id=sid, **p)
+
+    emit("wonka.started", "A", why="x", asked=True)
+    emit("wonka.started", "B", why="y")
+    emit("wonka.failed", "B", error="ConnectionError: down")
+    emit("wonka.started", "C", why="z")
+    emit("wonka.finished", "C", verdict="story", recommend="continue")
+    got = activity_of(store, "f", datetime.now(UTC))
+    assert [e["story_id"] for e in got["running"]] == ["A"] and got["running"][0]["asked"]
+    assert got["failed"][0]["error"].startswith("ConnectionError")
+    assert got["finished"][0]["verdict"] == "story"

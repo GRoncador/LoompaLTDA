@@ -12,6 +12,7 @@ import AgentDrawer from "./components/AgentDrawer";
 import StoryDrawer from "./components/StoryDrawer";
 import NewFactoryModal from "./components/NewFactoryModal";
 import EventTicker from "./components/EventTicker";
+import WonkaBar from "./components/WonkaBar";
 import SettingsModal from "./components/SettingsModal";
 import FinanceModal from "./components/FinanceModal";
 import DeliveriesModal, { type DeliveriesAt } from "./components/DeliveriesModal";
@@ -142,6 +143,7 @@ export default function App() {
         onSwitch={switchFactory} onNewFactory={() => setNewFactoryOpen(true)} onEngine={engineAction} onSettings={() => setSettingsOpen("providers")} onFinance={() => setFinanceOpen(true)} onSprints={() => setDeliveries({ tab: "sprints" })} onFactory={() => setFactoryOpen(true)} onDesign={() => setDesign({})} onDocuments={() => setVaultOpen(true)} onPhoenix={() => setPhoenixOpen(true)} onGrowth={overview?.factory.kind === "commercial" ? () => setGrowthOpen(true) : undefined} onPublish={() => setPublishOpen(true)}
         designPending={(overview?.inbox ?? []).filter((m) => m.status === "pending" && ((m.screens?.length ?? 0) > 0 || (m.questions?.length ?? 0) > 0)).length}
       />
+      {slug && <WonkaBar slug={slug} onOpenStory={setStoryId} />}
       {ready && (
         <div className="flex items-center gap-3 bg-sky-900/60 px-4 py-2 text-sm text-sky-100">
           <span>

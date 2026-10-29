@@ -99,11 +99,13 @@ def loompa_source() -> Path:
 class WonkaAgent(LoompaAgent):
     role = "wonka"
     display = "Wonka"
+    last_error = ""  # why the last `review` returned None, for the factory's log
 
     async def review(self, state: StoryState, trigger: str, evidence: str) -> dict[str, Any] | None:
         """One reading of a story's stop. None when the model is down: the note goes on as the
         layers below it left it, and says the review did not run."""
         self.set_state("WORKING", state, detail="revisando a fábrica nesta história")
+        self.last_error = ""
         try:
             data = await self.ask_json_with_tools(
                 WONKA_SYSTEM.format(trigger=trigger, language=self.language) + EXPLORE_HINT,
@@ -113,13 +115,15 @@ class WonkaAgent(LoompaAgent):
                 task="wonka.review",
                 max_tokens=4000,
             )
-        except Exception:  # noqa: BLE001 - the note goes on without the review, and says so
+        except Exception as exc:  # noqa: BLE001 - the note goes on without the review, and says so
+            self.last_error = f"{type(exc).__name__}: {exc}"[:300]
             return None
         finally:
             self.set_state("IDLE", state)
         verdict = str(data.get("verdict") or "").strip()
         recommend = str(data.get("recommend") or "").strip()
         if verdict not in VERDICTS or recommend not in RECOMMENDS:
+            self.last_error = f"the answer had no usable verdict ({verdict!r}) or recommendation"
             return None
         finding = data.get("finding") if verdict == "factory" else None
         if isinstance(finding, dict) and str(finding.get("title") or "").strip():

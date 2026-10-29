@@ -1033,6 +1033,7 @@ def create_app(
             raise HTTPException(404, message_id)
         if msg.answer is not None or not msg.story_id:
             raise HTTPException(409, "Esta nota já foi respondida ou não é de uma história.")
+        was_running = hub.engine_state(slug) == "running"
         hub.pause_engine(slug)
 
         async def run() -> None:
@@ -1040,6 +1041,13 @@ def create_app(
                 await founder_review(rt.ctx, message_id)
             except (KeyError, ReviewRefused):
                 pass
+            except Exception:  # noqa: BLE001 - the panel's bar says it failed (wonka.failed)
+                log.exception("review %s failed", message_id)
+            finally:
+                # the click paused the line to read in peace; the review is over, whatever came of it
+                if was_running:  # a line the founder had paused or stopped stays as it was
+                    with contextlib.suppress(Exception):
+                        await hub.start_engine(slug)
 
         task = asyncio.create_task(run(), name=f"review:{message_id}")
         rt.background.add(task)
@@ -2168,6 +2176,14 @@ def create_app(
             }
             for h in ctx.memory.search(q, top_k=k)
         ]
+
+    @app.get("/api/factories/{slug}/wonka/activity")
+    def wonka_activity(slug: str) -> dict[str, Any]:
+        """What Wonka is doing now, for the bar under the header: readings started and not yet
+        finished, and the ones that failed or finished lately (the bar keeps them until closed)."""
+        from loompa.wonka_activity import activity_of
+
+        return activity_of(hub.get(slug).ctx.store, slug)
 
     @app.get("/api/factories/{slug}/events")
     def events(slug: str, after: int = 0, limit: int = 200) -> list[dict[str, Any]]:
