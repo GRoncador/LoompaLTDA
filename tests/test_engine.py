@@ -1081,7 +1081,7 @@ async def test_ops_loompa_escalates_in_plain_language_after_max_recoveries(facto
 
 def _simple(model: str, messages: list[Message], tools: Any) -> Any:
     """The dry run, with every story classified SIMPLE (its planning runs on tier 2)."""
-    if role_of(messages) == "master" and "Classify the story" in messages[0].content:
+    if role_of(messages) == "product_owner" and "Classify the story" in messages[0].content:
         return json.dumps(
             {"kind": "feature", "complexity": "SIMPLE", "children": [], "reason": "pequena"}
         )

@@ -29,28 +29,36 @@ review to the end.
 
 ## Decisions
 
-### 1. The Product Owner classifies, when the sprint is assembled
+### 1. The Product Owner classifies, once per sprint
 
-When the Product Owner proposes a sprint (`propose_sprint`), he classifies every card in it in
-**one batched call**: complexity, markers and `screen`, with a one-sentence reason each. The kind
-stays the triage's or the id's (ADR-0049, ADR-0017). The prompt is today's `CLASSIFY_SYSTEM` rules,
-moved to the Product Owner, the marker phrase `Classify the story` kept for the dry-run. The
-result is stored on the card (`extra["classification"]`), with the date and who wrote it.
+When the first story of a running sprint reaches intake, the Product Owner classifies **every
+story of that sprint still waiting at intake in one batched call** (`classify_sprint`): kind,
+complexity, markers and `screen`, with a one-sentence reason each. The others read its answer
+(an asyncio lock per sprint; the answers are kept in memory, so after a restart the stories
+still waiting are classified in a new batch). The kind the card was triaged or filed with still
+wins over the answer (ADR-0049, ADR-0017). Why at the first intake and not in `start_sprint`:
+the sprint's cards are final there, the code is that day's, and `start_sprint` stays synchronous
+for its callers. The prompt is `CLASSIFY_SPRINT_SYSTEM`; the single-story `CLASSIFY_SYSTEM`
+keeps the marker phrase `Classify the story` for the dry-run, and both share `CLASSIFY_RULES`.
+The result is stored on the card (`extra["classification"]`): the sprint, who classified
+(`sprint`, `joined`, `single`) and the reading.
 
-A card that joins a running sprint (a finding, a prerequisite, a deferred part) is classified by
-the Product Owner alone, with the same rules, when it joins.
+A story that joins a running sprint after its batch (a finding, a prerequisite, a deferred part)
+is classified alone when it reaches intake (`by: joined`): expected, not counted.
 
 ### 2. Intake reads the classification; when it is missing, it asks the Product Owner
 
 `node_intake` no longer calls the Master. It reads the stored classification and builds the
-route. A card that reaches intake without one, which should not happen, gets a single
+route. A story the batch left out, or one outside any sprint, which should not happen, gets a single
 classification call by the Product Owner (tier 2, small output) before its route is built, and a
-`story.unclassified` event is emitted with the card's origin, for Wonka to count as a symptom.
+`story.unclassified` event is emitted with the card's origin and why (`left_out`, `no_sprint`),
+for Wonka to count as a symptom.
 Why: a missed COMPLEX or a missed `security`/`schema` marker costs far more than one cheap call.
 STANDARD with no markers is left only as the fallback when that call itself fails, as it is today.
 
-`MasterAgent.classify` and the `master.classify` task are removed; `po.classify` replaces it in
-the models screen with the same default tier (tier 2). The self-heal retry with feedback (intake's
+`MasterAgent.classify` and the `master.classify` task are removed; `product_owner.classify`
+replaces it in the models screen with the same default tier (tier 2), and a tier set for the old
+key moves to the new one when the config is read. The self-heal retry with feedback (intake's
 reclassification on a bad answer) moves with it.
 
 ### 3. The Architect states the story's complexity and markers in the plan
@@ -68,8 +76,10 @@ story:
   word is the expensive mistake.
 - **On a re-plan after a failure:** up only. A story that failed does not go down.
 
-A change is emitted as today's `story.complexity`, with `from`, `to`, `why` and who decided
-(`architect`, `plan_check`, or both). It changes only what comes after the plan: plan review's
+A change is emitted as today's `story.complexity`, with `from`, the new complexity, `why`, the
+markers he added and who decided (`architect`, `plan_check`, or both). The Architect's markers
+are only `schema` and `security`: `infra` comes from the plan's paths (tamagotchi SB-001), and
+`personal` or `study` would come after the steps they change. It changes only what comes after the plan: plan review's
 tier, the pre-flight, test and review. The spec was already paid at the Product Owner's tier.
 
 Manual autonomy (`schedule.autonomy != "auto"`) keeps blocking every change, as today.
@@ -77,8 +87,7 @@ Manual autonomy (`schedule.autonomy != "auto"`) keeps blocking every change, as 
 ## Consequences
 
 - One owner for the card's content and classification (the Product Owner), one model call per
-  sprint instead of one per story, and a classification made close to the run, against the code
-  and backlog of that day.
+  sprint instead of one per story, and a classification made close to the run.
 - Stories over-classified at assembly come down at the plan, so plan review, test and review stop
   paying the higher tier for them.
 - `story.unclassified` measures the entries that still skip assembly; each one is a door to close.

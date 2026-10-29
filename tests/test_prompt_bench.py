@@ -20,7 +20,7 @@ def test_every_agent_prompt_is_found_with_its_json_contract():
     table = registry.prompts()
     assert "deployer.SUMMARY_SYSTEM" in table and "worker.SYSTEM" in table
     assert table["deployer.SUMMARY_SYSTEM"].contract == {"summary": "str"}
-    classify = registry.get("CLASSIFY")  # a unique part of the name is enough
+    classify = registry.get("CLASSIFY_SYSTEM")  # a unique part of the name is enough
     assert classify.contract["complexity"] == "enum:SIMPLE|STANDARD|COMPLEX"
     assert classify.contract["screen"] == "bool"
     assert registry.get("product_owner.REVIEW_SYSTEM").contract["approved"] == "bool"
@@ -51,7 +51,7 @@ def test_checks_catch_what_reached_the_founder_in_sp009():
     bad_enum = json.dumps(
         {"kind": "epic", "complexity": "SIMPLE", "markers": [], "screen": False, "reason": "x"}
     )
-    assert checks.check(registry.get("CLASSIFY"), "one_shot", bad_enum, []).contract_errors == [
+    assert checks.check(registry.get("CLASSIFY_SYSTEM"), "one_shot", bad_enum, []).contract_errors == [
         "enum:kind=epic"
     ]
 

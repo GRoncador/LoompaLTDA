@@ -139,6 +139,7 @@ ignore = ["E501", "B008", "SIM102", "SIM105"]
 "tests/test_sp025_costs.py" = ["F811"]
 "tests/test_fix_rounds.py" = ["F811"]
 "tests/test_consolidate.py" = ["F811"]
+"tests/test_classification_adr_0076.py" = ["F811"]
 
 [tool.mypy]
 python_version = "3.11"

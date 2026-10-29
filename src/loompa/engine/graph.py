@@ -11,6 +11,7 @@ runner checkpoints after each one. Which phases a story visits is its `route`, b
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -41,6 +42,7 @@ from loompa.agents.architect import (
     FULL_PLAN_KEY,
     GRANTED_KEY,
     LEAN_KEY,
+    PLAN_SIZE_KEY,
     PREREQ_KEY,
     REPLANNED_KEY,
     TASKS_WITHDRAWN_KEY,
@@ -51,7 +53,12 @@ from loompa.agents.architect import (
 from loompa.agents.base import AgentResult
 from loompa.agents.inspector import test_origin
 from loompa.agents.product import DEFERRED_KEY, SPEC_FEEDBACK
-from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY, CRITERIA_REVIEW_KEY
+from loompa.agents.product_owner import (
+    CLASSIFICATION_KEY,
+    CRITERIA_ALIGNED_KEY,
+    CRITERIA_REVIEW_KEY,
+    Classification,
+)
 from loompa.agents.worker import (
     CLIMB_ATTEMPT,
     FIX_ROUND,
@@ -894,11 +901,81 @@ async def _integrate_dependencies(
     )
 
 
+
+
+def _waiting_intake(ctx: EngineContext, story_ids: list[str], sprint_id: str) -> list[StoryState]:
+    out = []
+    for sid in story_ids:
+        row = ctx.store.get_story(sid)
+        if row is None or row["stage"] in TERMINAL:
+            continue
+        st = StoryState.from_row(row)
+        if st.phase not in ("", "intake"):
+            continue
+        if (st.extra.get(CLASSIFICATION_KEY) or {}).get("sprint") == sprint_id:
+            continue
+        out.append(st)
+    return out
+
+
+async def _classify(
+    ctx: EngineContext, state: StoryState, po: ProductOwnerAgent
+) -> tuple[Classification, str]:
+    """The Product Owner's reading of the story, and the sprint it was made for (ADR-0076 §1-2).
+    Read from the card when this sprint already classified it (a resume after a question), from
+    the sprint's batch, or by one call of its own: a story that joined after the batch is
+    expected; one the batch left out, or outside any sprint, is counted for Wonka."""
+    sprint = SprintBoard(ctx.store, ctx.slug).sprint_of(state.story_id)
+    sprint_id = sprint.id if sprint else ""
+    rec = state.extra.get(CLASSIFICATION_KEY) or {}
+    if sprint_id and rec.get("sprint") == sprint_id:
+        return Classification.from_record(rec), sprint_id
+    why = "no_sprint"
+    if sprint is not None:
+        # one call per sprint: the first story to reach intake classifies every one still waiting
+        # there and the others read its answer. In memory (`ctx.classify_batches`): after a
+        # restart the stories still waiting are classified in a new batch.
+        batches = ctx.classify_batches.setdefault(sprint.id, {"lock": asyncio.Lock()})
+        async with batches["lock"]:
+            sent, answers = batches.get("sent", set()), batches.get("answers", {})
+            if state.story_id.upper() not in sent:
+                waiting = _waiting_intake(ctx, sprint.story_ids, sprint.id)
+                if not any(w.story_id == state.story_id for w in waiting):
+                    waiting.append(state)
+                batch = {w.story_id.upper() for w in waiting} - sent
+                if len(batch) > 1 or not sent:
+                    found = await po.classify_sprint(
+                        [w for w in waiting if w.story_id.upper() in batch]
+                    )
+                    sent, answers = sent | batch, {**answers, **found}
+                    batches.update(sent=sent, answers=answers)
+                    why = "left_out"
+                else:
+                    why = "joined"  # alone, after the batch: classified when it joins
+            else:
+                why = "left_out"
+            found_one = answers.get(state.story_id.upper())
+        if found_one is not None:
+            found_one.by = "sprint"
+            return found_one, sprint_id
+    verdict = await po.classify(state)
+    verdict.by = "joined" if why == "joined" else "single"
+    if why != "joined":
+        # should not happen: every story of a sprint is in its batch (ADR-0076 §2)
+        ctx.emit(
+            "story.unclassified",
+            story_id=state.story_id,
+            origin=(ctx.store.get_story(state.story_id) or {}).get("origin", ""),
+            why=why,
+        )
+    return verdict, sprint_id
+
+
 async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
     """Classify the request (kind, complexity, markers) and build its route. Requests too big for one
     story are judged by the Product Owner before intake (ADR-0051). Kinds are validated in code (ADR-0052 §4)."""
-    master = MasterAgent(ctx)
-    verdict = await master.classify(state)
+    po = ProductOwnerAgent(ctx)
+    verdict, sprint_id = await _classify(ctx, state, po)
     # the kind the Product Owner gave the card when it entered the backlog is the card's (the
     # founder already sees it on the board); intake still decides complexity
     triaged = (state.extra.get(TRIAGE_KEY) or {}).get("kind")
@@ -955,7 +1032,8 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
             markers=list(state.markers),
             feedback=feedback,
         )
-        retry_verdict = await master.classify(state, feedback=feedback)
+        retry_verdict = await po.classify(state, feedback=feedback)
+        retry_verdict.by = verdict.by  # the same reading, fixed: not a miss of the batch
         if not (triaged and triaged in {k.value for k in StoryKind}):
             state.kind = retry_verdict.kind
         state.markers = list(initial_markers)
@@ -994,6 +1072,10 @@ async def node_intake(ctx: EngineContext, state: StoryState) -> StoryState:
                 message=msg,
             )
 
+    state.extra[CLASSIFICATION_KEY] = {
+        **verdict.record(sprint=sprint_id),
+        "kind": state.kind.value,
+    }
     state.complexity = verdict.complexity
     state.autonomy = autonomy_for(state.complexity, ctx.config.schedule.autonomy)
     mode = gated(ctx, verdict.screen) if state.kind == StoryKind.CODE else ""
@@ -1616,7 +1698,7 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
                 phase="plan_review",
             )
             return goto(state, "plan")
-    _promote_from_plan(ctx, state, report.signals)
+    _resize_from_plan(ctx, state, report, tasks)
     state.handoff.pop("plan_review", None)  # consumed by the re-plan that just passed
     if not _plan_needs_review(state, report):
         calls = ctx.take_calls(state.story_id, role="architect")
@@ -1646,25 +1728,79 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
     return advance(state)
 
 
-def _promote_from_plan(ctx: EngineContext, state: StoryState, signals: list[str]) -> None:
-    """The plan is better evidence of size than the guess intake made before anyone had read the
-    code (`master.classify` falls back to STANDARD whenever it is unsure). A plan that comes back
-    too big promotes the story to COMPLEX and earns the pre-flight, the same lift `node_plan`
-    already does from the plan's own risky paths."""
-    if not signals or state.complexity == Complexity.COMPLEX:
-        return
+RISK_MARKERS = ("schema", "security", "infra", "personal")
+_SIZES = (Complexity.SIMPLE, Complexity.STANDARD, Complexity.COMPLEX)
+
+
+def _resize_from_plan(
+    ctx: EngineContext, state: StoryState, report: PlanReport, tasks: list[str]
+) -> None:
+    """The plan is better evidence of size than the reading made before anyone had read the
+    code (ADR-0076 §3, after ADR-0026). Up on the Architect's word, a marker he found or a
+    signal of `check_plan`; down only when he says smaller and the plan agrees: no problem or
+    signal, no COMPLEX task, no risk marker, no re-plan or failure, and for SIMPLE at most two
+    product files and three tasks. Why: one optimistic answer must not lower the tier, and a
+    story over-read at intake paid the higher tier on plan review, test and review to the end."""
     if ctx.config.schedule.autonomy != "auto":  # the founder set the ceremony by hand
         return
-    state.complexity = Complexity.COMPLEX
-    state.autonomy = Autonomy.PREFLIGHT
-    state.route = with_preflight(state.route)
+    claim = state.extra.get(PLAN_SIZE_KEY) or {}
+    before = state.complexity
+    found = [m for m in claim.get("markers") or [] if m not in state.markers]
+    for m in found:
+        state.add_marker(m)
+    said = Complexity(claim["complexity"]) if claim.get("complexity") else before
+    if report.signals or found or said == Complexity.COMPLEX:
+        after = Complexity.COMPLEX
+    elif _SIZES.index(said) > _SIZES.index(before) or _plan_agrees_smaller(
+        state, report, tasks, said
+    ):
+        after = said  # up on his word; down (or the same) only with the plan's agreement
+    else:
+        after = before
+    if after == before and not found:
+        return
+    state.complexity = after
+    if after == Complexity.COMPLEX:
+        state.autonomy = Autonomy.PREFLIGHT
+        state.route = with_preflight(state.route)
+    elif after != before:
+        state.autonomy = autonomy_for(after, ctx.config.schedule.autonomy)
+        if _SIZES.index(after) < _SIZES.index(before):
+            state.route = [p for p in state.route if p != "preflight"]
+    who = [
+        w
+        for w, hit in (
+            ("architect", bool(claim) and (said != before or bool(found))),
+            ("plan_check", bool(report.signals)),
+        )
+        if hit
+    ]
     ctx.emit(
         "story.complexity",
         story_id=state.story_id,
         complexity=state.complexity.value,
         autonomy=state.autonomy.value,
-        why=signals,
+        **{"from": before.value},
+        why=report.signals or [claim.get("reason") or ""],
+        by=who,
+        markers=found,
     )
+
+
+def _plan_agrees_smaller(
+    state: StoryState, report: PlanReport, tasks: list[str], said: Complexity
+) -> bool:
+    """The plan's own evidence that the story is as small as the Architect says."""
+    if report.problems or report.signals or state.failure_history or state.extra.get(REPLANNED_KEY):
+        return False
+    if any(m in state.markers for m in RISK_MARKERS) or needs_preflight(state.allowed_paths):
+        return False
+    if any(t.startswith("[COMPLEX]") for t in tasks):
+        return False
+    if said == Complexity.SIMPLE:
+        product = [f for f in state.allowed_paths if not is_test_path(f)]
+        return len(product) <= 2 and len(tasks) <= 3
+    return True
 
 
 def _plan_needs_review(state: StoryState, report: PlanReport) -> bool:

@@ -17,6 +17,7 @@ from loompa.factory import Factory
 from loompa.llm import Message
 from loompa.risk import assess, declared_dependencies, kind_of, needs_preflight
 from test_engine import factory, make_ctx, seed_story  # noqa: F401
+from test_pipeline import per_story
 
 PLAN = {
     "approach": "x",
@@ -52,6 +53,10 @@ SPEC = {
 def _script(overrides: dict[str, Any]):
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         role = role_of(messages)
+        if role == "product_owner" and "Classify the" in messages[0].content:
+            role = "classify"  # apart from his reviews (ADR-0076)
+            if role in overrides:
+                return per_story(lambda _m, msgs: overrides[role](msgs))(model, messages)
         fn = overrides.get(role)
         out = fn(messages) if fn else None
         return out if out is not None else dry_run_script(model, messages, tools)
@@ -154,7 +159,7 @@ async def test_a_yolo_story_skips_the_models_self_check(factory: Factory):
         dod["n"] += 1
         return None
 
-    ctx = make_ctx(factory, _script({"master": master, "dod": count}))
+    ctx = make_ctx(factory, _script({"classify": master, "dod": count}))
     sid = seed_story(ctx, "Trocar um texto")
     await Scheduler(ctx).run()
     state = load_state(ctx, sid)

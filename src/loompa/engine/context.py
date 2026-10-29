@@ -58,6 +58,9 @@ class EngineContext:
     # A conversation's finished calls (`conv:<id>`, the last 30), so its window shows every step
     # of a turn, not only the call still running
     live_done: dict[str, list[dict[str, Any]]] = field(default_factory=dict, repr=False)
+    # The Product Owner's classification batch per sprint (ADR-0076 §1): its lock, the stories
+    # sent and the answers, read by `node_intake`; kept here, so it lives as long as the engine
+    classify_batches: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @property
     def mcp(self) -> McpHub:

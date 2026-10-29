@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from loompa.aci import tools as aci_tools
 from loompa.aci.tools import ACI
-from loompa.agents.master import CLASSIFY_SYSTEM
+from loompa.agents.product_owner import CLASSIFY_SYSTEM
 from loompa.engine.state import KIND_RULE
 from loompa.run_contract import ensure_installed
 

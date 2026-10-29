@@ -148,7 +148,7 @@ async def test_draft_sprint_is_built_then_started(factory: Factory):
 
 async def test_sprint_story_runs_without_splitting(factory: Factory):
     def script(model: str, messages: list[Message], tools: Any) -> Any:
-        if role_of(messages) == "master" and "Classify the story" in messages[0].content:
+        if role_of(messages) == "product_owner" and "Classify the story" in messages[0].content:
             return json.dumps(
                 {
                     "kind": "feature",

@@ -59,7 +59,7 @@ def _script(complexity: str, plan: dict[str, Any] | None = None, plans: list[dic
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         role = role_of(messages)
-        if role == "master" and "Classify the story" in messages[0].content:
+        if role == "product_owner" and "Classify the story" in messages[0].content:
             return json.dumps({"kind": "feature", "complexity": complexity, "children": []})
         if role == "product":
             return json.dumps(SPEC)

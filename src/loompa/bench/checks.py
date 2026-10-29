@@ -32,7 +32,7 @@ FOUNDER_TEXT: dict[str, tuple[tuple[str, ...], int | None]] = {
 
 # Fields that carry the decision, compared with the recorded answer.
 DECISIONS: dict[str, tuple[str, ...]] = {
-    "master.CLASSIFY_SYSTEM": ("kind", "complexity"),
+    "product_owner.CLASSIFY_SYSTEM": ("kind", "complexity"),
     "product_owner.REVIEW_SYSTEM": ("approved",),
     "product_owner.PLAN_REVIEW_SYSTEM": ("approved",),
     "product_owner.RESEARCH_REVIEW_SYSTEM": ("approved",),

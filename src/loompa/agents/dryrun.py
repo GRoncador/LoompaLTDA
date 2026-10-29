@@ -163,48 +163,59 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
                 "question": "",
             }
         )
+    if role == "product_owner" and "Classify the sprint's stories" in messages[0].content:
+        # each story answered as if it were classified alone, below
+        from loompa.agents.product_owner import CLASSIFY_SYSTEM
+
+        stories = []
+        for chunk in re.split(r"(?m)^(?=# Story )", messages[-1].content):
+            if m := re.match(r"# Story ([A-Z]{1,3}-\d+[A-Z]?):", chunk):
+                alone = [Message(role="system", content=CLASSIFY_SYSTEM), Message(role="user", content=chunk)]
+                one = json.loads(dry_run_script(model, alone, tools))
+                stories.append({**one, "id": m.group(1)})
+        return json.dumps({"stories": stories})
+    if role == "product_owner" and "Classify the story" in messages[0].content:
+        user_content = messages[-1].content
+        researching = re.search(
+            r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (pesquis|research)", user_content, re.I | re.M
+        )
+        designing = re.search(
+            r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (?:design\b|layout\b)",
+            user_content,
+            re.I | re.M,
+        )
+        docsing = re.search(
+            r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (?:docs\b|document[oa]\b)",
+            user_content,
+            re.I | re.M,
+        )
+        bugfixing = re.search(
+            r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (?:bugfix\b|\[bugfix\])", user_content, re.I | re.M
+        )
+        screen = re.search(
+            r"^# Story [A-Z]{1,3}-\d+[A-Z]?: .*\b(tela|página|pagina|screen|page)\b",
+            user_content,
+            re.I | re.M,
+        )
+        kind = "feature"
+        if researching:
+            kind = "research"
+        elif designing:
+            kind = "design"
+        elif docsing:
+            kind = "docs"
+        elif bugfixing:
+            kind = "bugfix"
+        return json.dumps(
+            {
+                "kind": kind,
+                "complexity": "STANDARD",
+                "markers": [],
+                "screen": bool(screen) and kind == "feature",
+                "reason": "simulação",
+            }
+        )
     if role == "master":
-        if "Classify the story" in messages[0].content:
-            user_content = messages[-1].content
-            researching = re.search(
-                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (pesquis|research)", user_content, re.I | re.M
-            )
-            designing = re.search(
-                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (?:design\b|layout\b)",
-                user_content,
-                re.I | re.M,
-            )
-            docsing = re.search(
-                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (?:docs\b|document[oa]\b)",
-                user_content,
-                re.I | re.M,
-            )
-            bugfixing = re.search(
-                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: (?:bugfix\b|\[bugfix\])", user_content, re.I | re.M
-            )
-            screen = re.search(
-                r"^# Story [A-Z]{1,3}-\d+[A-Z]?: .*\b(tela|página|pagina|screen|page)\b",
-                user_content,
-                re.I | re.M,
-            )
-            kind = "feature"
-            if researching:
-                kind = "research"
-            elif designing:
-                kind = "design"
-            elif docsing:
-                kind = "docs"
-            elif bugfixing:
-                kind = "bugfix"
-            return json.dumps(
-                {
-                    "kind": kind,
-                    "complexity": "STANDARD",
-                    "markers": [],
-                    "screen": bool(screen) and kind == "feature",
-                    "reason": "simulação",
-                }
-            )
         user = messages[-1].content
         problem = user.split("Problem:\n", 1)[-1].split("\n\nOptions:", 1)[0].strip()
         first = problem.splitlines()[0] if problem else "precisamos de uma decisão"

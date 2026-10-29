@@ -144,7 +144,7 @@ def test_dry_run_answers_both_new_roles():
 async def test_personal_story_runs_compliance_and_delivers(factory: Factory):  # noqa: F811
     def script(model: str, messages: list[Message], tools: Any) -> Any:  # noqa: ANN401
         role = role_of(messages)
-        if role == "master" and "Classify the story" in messages[0].content:
+        if role == "product_owner" and "Classify the story" in messages[0].content:
             return json.dumps(
                 {
                     "kind": "code",
@@ -168,7 +168,7 @@ async def test_personal_story_runs_compliance_and_delivers(factory: Factory):  #
 async def test_study_story_writes_research_before_the_spec(factory: Factory):  # noqa: F811
     def script(model: str, messages: list[Message], tools: Any) -> Any:  # noqa: ANN401
         role = role_of(messages)
-        if role == "master" and "Classify the story" in messages[0].content:
+        if role == "product_owner" and "Classify the story" in messages[0].content:
             return json.dumps(
                 {
                     "kind": "code",
@@ -191,7 +191,7 @@ async def test_study_story_writes_research_before_the_spec(factory: Factory):  #
 async def test_analytics_story_is_researched_by_metrics_without_the_web(factory: Factory):  # noqa: F811
     def script(model: str, messages: list[Message], tools: Any) -> Any:  # noqa: ANN401
         role = role_of(messages)
-        if role == "master" and "Classify the story" in messages[0].content:
+        if role == "product_owner" and "Classify the story" in messages[0].content:
             return json.dumps(
                 {
                     "kind": "research",

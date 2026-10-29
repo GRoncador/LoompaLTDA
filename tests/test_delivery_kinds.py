@@ -222,7 +222,7 @@ async def test_docs_story_pipeline_execution(factory: Factory):  # noqa: F811
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         role = role_of(messages)
-        if role == "master" and "Classify the story" in messages[0].content:
+        if role == "product_owner" and "Classify the story" in messages[0].content:
             return json.dumps(
                 {
                     "kind": "docs",
@@ -259,7 +259,7 @@ async def test_design_story_pipeline_execution(factory: Factory):  # noqa: F811
 
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         role = role_of(messages)
-        if role == "master" and "Classify the story" in messages[0].content:
+        if role == "product_owner" and "Classify the story" in messages[0].content:
             return json.dumps(
                 {
                     "kind": "design",
@@ -289,7 +289,7 @@ async def test_intake_self_heal_retry_success(factory: Factory):  # noqa: F811
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         nonlocal call_count
         role = role_of(messages)
-        if role == "master" and "Classify the story" in messages[0].content:
+        if role == "product_owner" and "Classify the story" in messages[0].content:
             call_count += 1
             # First call: invalid combination (research + schema)
             if call_count == 1:
@@ -336,7 +336,7 @@ async def test_intake_self_heal_retry_failure_escalates(factory: Factory):  # no
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         nonlocal call_count
         role = role_of(messages)
-        if role == "master" and "Classify the story" in messages[0].content:
+        if role == "product_owner" and "Classify the story" in messages[0].content:
             call_count += 1
             # Always return incompatible combination
             return json.dumps(
@@ -390,8 +390,8 @@ async def test_a_document_that_ships_in_the_product_is_built_as_code(factory: Fa
 def test_every_prompt_that_decides_a_kind_quotes_the_same_rule():
     """tamagotchi C-050 (14/10): the card-filing prompts said "otherwise feature", so a design
     card and three report cards were born SF- and changed kind only at intake."""
-    from loompa.agents.master import CLASSIFY_SYSTEM
     from loompa.agents.product_owner import (
+        CLASSIFY_SYSTEM,
         SPLIT_SYSTEM,
         TRIAGE_FINDINGS_SYSTEM,
         TRIAGE_REQUEST_SYSTEM,

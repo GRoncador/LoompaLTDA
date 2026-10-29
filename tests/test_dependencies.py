@@ -41,6 +41,7 @@ from loompa.llm import Message
 from loompa.sprints import SprintError
 from loompa.store import Store
 from test_engine import factory, make_ctx  # noqa: F401
+from test_pipeline import scripted
 
 
 def events(ctx, type_: str) -> list[dict]:
@@ -396,16 +397,10 @@ async def test_intake_does_not_split_and_preserves_dependencies(
     """ADR-0051: The Master does not split at intake; only the Product Owner splits. Dependencies
     are preserved as the Product Owner set them."""
 
-    def script(model: str, messages: list[Message], tools: Any) -> Any:
-        if "Classify the story" in messages[0].content:
-            return json.dumps(
-                {
-                    "kind": "feature",
-                    "complexity": "COMPLEX",
-                    "reason": "grande",
-                }
-            )
-        return dry_run_script(model, messages, tools)
+    def classify(model: str, messages: list[Message]) -> Any:
+        return json.dumps({"kind": "feature", "complexity": "COMPLEX", "reason": "grande"})
+
+    script = scripted({"classify": classify})
 
     ctx = make_ctx(factory, script)
     po = ProductOwnerAgent(ctx)

@@ -100,7 +100,7 @@ def test_research_route_has_no_code_phases():
 async def test_research_story_ends_in_a_report_for_the_founder(factory: Factory):
     prompts: list[str] = []
     script = scripted(
-        {"master": classify_as_research, "analyst": searching_analyst(report(), prompts)}
+        {"classify": classify_as_research, "analyst": searching_analyst(report(), prompts)}
     )
     ctx = with_web(make_ctx(factory, script))
     sid = await story_of(ctx)
@@ -148,7 +148,7 @@ async def test_the_report_is_findable_by_later_stories(factory: Factory):
     ctx = with_web(
         make_ctx(
             factory,
-            scripted({"master": classify_as_research, "analyst": searching_analyst(report())}),
+            scripted({"classify": classify_as_research, "analyst": searching_analyst(report())}),
         )
     )
     sid = await story_of(ctx)
@@ -168,7 +168,7 @@ async def test_without_a_key_the_analyst_declares_the_limitation(factory: Factor
         return report(findings=[{"text": "O projeto não trata pagamentos.", "sources": ["app/"]}])
 
     ctx = with_web(
-        make_ctx(factory, scripted({"master": classify_as_research, "analyst": analyst})),
+        make_ctx(factory, scripted({"classify": classify_as_research, "analyst": analyst})),
         key=False,
     )
     sid = await story_of(ctx)
@@ -196,7 +196,7 @@ async def test_the_model_cannot_hide_that_it_skipped_the_web(factory: Factory):
             factory,
             scripted(
                 {
-                    "master": classify_as_research,
+                    "classify": classify_as_research,
                     "analyst": lambda m, msgs: report(limitations=[], findings=[]),
                 }
             ),
@@ -236,7 +236,7 @@ async def test_product_owner_sends_the_report_back_once(factory: Factory):
             factory,
             scripted(
                 {
-                    "master": classify_as_research,
+                    "classify": classify_as_research,
                     "analyst": searching_analyst(report(), prompts),
                     "product_owner": po,
                 }
@@ -265,7 +265,7 @@ async def test_a_web_report_with_no_verified_source_cannot_pass_however_kind_the
             factory,
             scripted(
                 {
-                    "master": classify_as_research,
+                    "classify": classify_as_research,
                     "analyst": searching_analyst(only_invented),
                     # the model reviewer approves everything: the code gate must not
                 }
@@ -290,7 +290,7 @@ async def test_founder_can_ask_for_more_depth(factory: Factory):
         make_ctx(
             factory,
             scripted(
-                {"master": classify_as_research, "analyst": searching_analyst(report(), prompts)}
+                {"classify": classify_as_research, "analyst": searching_analyst(report(), prompts)}
             ),
         )
     )
@@ -320,7 +320,7 @@ async def test_more_depth_keeps_the_sources_the_first_round_verified(factory: Fa
         return first(model, messages)
 
     ctx = with_web(
-        make_ctx(factory, scripted({"master": classify_as_research, "analyst": analyst}))
+        make_ctx(factory, scripted({"classify": classify_as_research, "analyst": analyst}))
     )
     sid = await story_of(ctx)
     msg = ctx.store.get_message(load_state(ctx, sid).blocked_message_id)
@@ -357,7 +357,7 @@ async def test_more_depth_drops_the_last_reviews_critique(factory: Factory):
             factory,
             scripted(
                 {
-                    "master": classify_as_research,
+                    "classify": classify_as_research,
                     "analyst": searching_analyst(report(), prompts),
                     "product_owner": po,
                 }
@@ -391,7 +391,7 @@ async def test_an_ambiguous_request_asks_the_founder_first(factory: Factory):
         return report(findings=[{"text": "Achado.", "sources": ["app/calc.py"]}])
 
     ctx = with_web(
-        make_ctx(factory, scripted({"master": classify_as_research, "analyst": analyst}))
+        make_ctx(factory, scripted({"classify": classify_as_research, "analyst": analyst}))
     )
     sid = await story_of(ctx)
     state = load_state(ctx, sid)
@@ -506,7 +506,7 @@ async def test_a_rewrite_keeps_the_sources_the_first_round_verified(factory: Fac
     ctx = with_web(
         make_ctx(
             factory,
-            scripted({"master": classify_as_research, "analyst": analyst, "product_owner": po}),
+            scripted({"classify": classify_as_research, "analyst": analyst, "product_owner": po}),
         )
     )
     sid = await story_of(ctx)

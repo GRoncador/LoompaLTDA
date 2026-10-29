@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from loompa import sprint_report
-from loompa.agents.base import LoompaAgent, founder_notes_block
+from loompa.agents.base import LoompaAgent
 from loompa.agents.conversation import (
     MAX_REPLY_CHARS,
     Conversations,
@@ -51,7 +50,7 @@ from loompa.conversations import (
     to_scale,
 )
 from loompa.dependencies import QUESTION_HOLD, missing_from, rows_by_id
-from loompa.engine.state import KIND_RULE, TERMINAL, Complexity, Stage, StoryKind, StoryState
+from loompa.engine.state import TERMINAL, Stage, StoryState
 from loompa.llm import EnginePaused
 from loompa.sprints import Sprint, SprintBoard, SprintError, SprintStatus, running_message
 from loompa.store import now_iso
@@ -172,36 +171,6 @@ Respond with JSON only: {{"title": str, "context": str, "impact": str,
 """
 
 
-CLASSIFY_SYSTEM = """<!-- role:master -->
-You are the Master Loompa. Classify the story below for the factory pipeline: the classification
-decides which phases it goes through and how strong the models working on it are.
-- kind: what the story delivers, one of """ + KIND_RULE + """. Answer `code` for `feature`.
-- markers: list of risk/nature flags that apply: "schema" (touches database schema, tables, migrations),
-  "security" (touches authentication, authorization, payment, personal data, credentials, or
-  protects the product against injected or third-party code: a content security policy, input
-  sanitizing, sandboxing),
-  "infra" (touches deployment, CI/CD, build tools, server environment; not the product's own code
-  that runs in the browser or the app, such as a cache or a service worker),
-  "debt" (technical cleanup, refactoring without behavioural change),
-  "personal" (stores or shows personal data of people: name, contact, documents, location, behaviour;
-  a compliance review of the spec follows), "study" (needs facts from outside the repository before
-  the spec can be written: a law, a provider's terms, a market or a competitor),
-  "analytics" (measures how the product's users behave: a research story, not code).
-  An empty list [] if none apply.
-- complexity: SIMPLE = one obvious change, one or two files, no design decision; COMPLEX = touches
-  several modules, needs architecture or product judgement, or has security or data-migration
-  risk; otherwise STANDARD. When unsure between two levels, choose STANDARD.
-- screen: true when the story changes what a person sees or does on a screen of the product (a
-  page, a form, a layout, a visual element, the words shown); false for logic, data, setup and
-  fixes with no visible change. Why: a story with a screen gets its screens drawn and approved
-  before code.
-Respond with JSON only:
-{{"kind": "code"|"bugfix"|"design"|"docs"|"research", "markers": ["schema"|"security"|"infra"|"debt"|"personal"|"study"|"analytics"],
-  "complexity": "SIMPLE"|"STANDARD"|"COMPLEX", "screen": bool, "reason": str}}
-Write reason in {language}; `reason` is one sentence.
-"""
-
-
 INSTRUCTION_SYSTEM = """<!-- role:master -->
 You are the Master Loompa, the factory's COO. The founder answered an inbox note with their own
 instruction instead of one of its options (Founder's own instruction). Turn it into actions from
@@ -258,15 +227,6 @@ Write `understood` (one to three lines starting with "• "), `refused`, `questi
 """
 
 
-@dataclass
-class Classification:
-    kind: StoryKind = StoryKind.CODE
-    complexity: Complexity = Complexity.STANDARD
-    reason: str = ""
-    screen: bool = False  # changes what a person sees: the design gate's question (ADR-0039)
-    markers: list[str] = field(default_factory=list)
-
-
 def analyst_note(asked: list[tuple[list[str], bool]]) -> str:
     """The line a meeting reply ends with when the Master asked the Analyst during the turn."""
     if not asked:
@@ -286,46 +246,6 @@ def with_note(reply: str, note: str) -> str:
 class MasterAgent(LoompaAgent):
     role = "master"
     display = "Master Loompa"
-
-    # ------------------------------------------------------------------- intake
-    async def classify(self, state: StoryState, *, feedback: str = "") -> Classification:
-        """Kind, complexity and screen flag (ADR-0051: the Master does not split). Deterministic
-        fallback keeps the line moving when the model is unavailable: STANDARD feature."""
-        self.set_state("WORKING", state, detail="classificando a história")
-        user = (
-            (f"## Previous classification error (fix this):\n{feedback}\n\n" if feedback else "")
-            + f"# Story {state.story_id}: {state.title}\n\n{state.description or '(no description)'}\n\n"
-            + founder_notes_block(state)
-            + f"{self.grounding(1500)}"
-        )
-        out = Classification()
-        try:
-            data = await self.ask_json(
-                CLASSIFY_SYSTEM.format(language=self.language),
-                user,
-                story=state,
-                task="master.classify",
-                max_tokens=800,
-            )
-        except Exception:  # noqa: BLE001
-            self.set_state("IDLE")
-            return out
-        try:
-            out.kind = StoryKind(str(data.get("kind") or "code").lower())
-        except ValueError:
-            pass
-        try:
-            out.complexity = Complexity(str(data.get("complexity") or "STANDARD").upper())
-        except ValueError:
-            pass
-        valid_markers = {"schema", "security", "infra", "debt", "personal", "study", "analytics"}
-        raw_markers = data.get("markers") or []
-        if isinstance(raw_markers, list):
-            out.markers = [str(m).lower() for m in raw_markers if str(m).lower() in valid_markers]
-        out.reason = str(data.get("reason") or "")[:300]
-        out.screen = data.get("screen") is True
-        self.set_state("IDLE")
-        return out
 
     # ------------------------------------------------------------------- sprint
     def start_sprint(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -10,6 +11,7 @@ import pytest
 
 from loompa.agents.dryrun import dry_run_script, role_of
 from loompa.agents.inspector import grade
+from loompa.agents.product_owner import CLASSIFY_SYSTEM
 from loompa.comms import FounderAnswer
 from loompa.config import default_config
 from loompa.engine import PHASES, Complexity, Scheduler, Stage, StoryKind, build_route, load_state
@@ -22,11 +24,39 @@ from test_engine import factory, make_ctx, seed_story, tool_results  # noqa: F40
 Script = Callable[[str, list[Message], list[dict[str, Any]] | None], Any]
 
 
+def per_story(fn: Callable[[str, list[Message]], Any]) -> Callable[[str, list[Message]], Any]:
+    """A test's answer for one story's classification also answers the sprint's batch
+    (ADR-0076): each story of the batch is asked to `fn` as if alone. `None` = the dry-run's."""
+
+    def answer(model: str, messages: list[Message]) -> Any:
+        if "Classify the sprint's stories" not in messages[0].content:
+            out = fn(model, messages)
+            return out if out is not None else dry_run_script(model, messages, None)
+        stories = []
+        for chunk in re.split(r"(?m)^(?=# Story )", messages[-1].content):
+            m = re.match(r"# Story ([A-Z]{1,3}-\d+[A-Z]?):", chunk)
+            if not m:
+                continue
+            alone = [Message(role="system", content=CLASSIFY_SYSTEM), Message(role="user", content=chunk)]
+            out = fn(model, alone)
+            if out is None:
+                out = dry_run_script(model, alone, None)
+            stories.append({**json.loads(out), "id": m.group(1)})
+        return json.dumps({"stories": stories})
+
+    return answer
+
+
 def scripted(overrides: dict[str, Callable[[str, list[Message]], Any]]) -> Script:
-    """Dry-run behaviour for every role except the ones overridden (keyed by role marker)."""
+    """Dry-run behaviour for every role except the ones overridden (keyed by role marker). The
+    Product Owner's classification is keyed `classify`, apart from his reviews."""
 
     def script(model: str, messages: list[Message], tools: list[dict[str, Any]] | None) -> Any:
-        fn = overrides.get(role_of(messages))
+        role = role_of(messages)
+        if role == "product_owner" and "Classify the" in messages[0].content:
+            fn = overrides.get("classify")
+            return per_story(fn)(model, messages) if fn else dry_run_script(model, messages, tools)
+        fn = overrides.get(role)
         return fn(model, messages) if fn else dry_run_script(model, messages, tools)
 
     return script
@@ -102,7 +132,7 @@ async def test_intake_classifies_and_does_not_split(factory: Factory):
             )
         return dry_run_script(model, messages, None)
 
-    ctx = make_ctx(factory, scripted({"master": master}), dry_run=True)
+    ctx = make_ctx(factory, scripted({"classify": master}), dry_run=True)
     epic = seed_story(ctx, "Plataforma completa", "cadastro, cobrança e relatórios")
     small = seed_story(ctx, "Corrigir acento no título")
     done = await Scheduler(ctx).run()

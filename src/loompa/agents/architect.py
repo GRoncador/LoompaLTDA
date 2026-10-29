@@ -112,6 +112,15 @@ Plan in this order:
    libraries the constitution allows; an unavoidable new one goes in `adr_proposal`, and the plan
    should work without it if possible.
 Use the precedents from organizational memory: do not repeat a past mistake.
+`story_size` is your reading of the whole story now that you read its code: {{"complexity":
+"SIMPLE"|"STANDARD"|"COMPLEX", "markers": [str], "reason": str}}. SIMPLE = one obvious change,
+one or two files, no design decision; COMPLEX = several modules, a design decision, or a schema,
+security or data-migration risk; otherwise STANDARD. `markers` names only what you found in the
+code: "schema" (a stored data format, a table, a migration) and "security" (authentication,
+authorization, credentials, personal data, protection against injected code); [] if neither.
+`reason` is one sentence naming what you saw. Why: the size was guessed before anyone read the
+code, and it sets how strong the models that review and test this story are; the factory checks
+your reading against the plan before it changes anything. When unsure, repeat the story's size.
 `blocker` stays empty unless the spec cannot be built as one story as written (it needs a library
 the constitution does not allow, it bundles several deliverables, it contradicts the code, or it
 removes or changes behaviour that a story it builds on delivered and the founder approved); then it
@@ -134,7 +143,8 @@ Respond with JSON only:
 "constitution_check": [{{"rule": str, "ok": bool, "note": str}}],
 "reuse": [{{"symbol": str, "path": str, "use": str}}],
 "tasks": [{{"task": str, "verify": str, "complexity": str}}], "adr_proposal": str, "blocker": str,
-"prerequisite": null}}
+"prerequisite": null,
+"story_size": {{"complexity": str, "markers": [str], "reason": str}}}}
 Write the text values in {language}; keep keys, paths, test names and code as they are.
 """
 
@@ -190,6 +200,15 @@ migration or a public contract; it needs a library the constitution does not all
 a rule of the constitution; it needs more than three tasks; or existing behaviour changes and what
 else uses it must be described. Then the other fields may stay as they are — the factory plans
 again, in full, and nothing you wrote here is used.
+`story_size` is your reading of the whole story now that you read its code: {{"complexity":
+"SIMPLE"|"STANDARD"|"COMPLEX", "markers": [str], "reason": str}}. SIMPLE = one obvious change,
+one or two files, no design decision; COMPLEX = several modules, a design decision, or a schema,
+security or data-migration risk; otherwise STANDARD. `markers` names only what you found in the
+code: "schema" (a stored data format, a table, a migration) and "security" (authentication,
+authorization, credentials, personal data, protection against injected code); [] if neither.
+`reason` is one sentence naming what you saw. Why: the size was guessed before anyone read the
+code, and it sets how strong the models that review and test this story are; the factory checks
+your reading against the plan before it changes anything. When unsure, repeat the story's size.
 `blocker` stays empty unless the spec cannot be built as one story as written (it bundles several
 deliverables, it contradicts the code, or it removes or changes behaviour that a story it builds on
 delivered and the founder approved); then it says what the spec must change, and the other fields
@@ -207,7 +226,8 @@ Respond with JSON only:
 {{"approach": str, "files": [str], "risks": [str],
 "traceability": [{{"criterion": int, "test": str}}],
 "tasks": [{{"task": str, "verify": str, "complexity": str}}], "not_simple": bool, "blocker": str,
-"prerequisite": null}}
+"prerequisite": null,
+"story_size": {{"complexity": str, "markers": [str], "reason": str}}}}
 Write the text values in {language}; keep keys, paths, test names and code as they are.
 """
 
@@ -471,6 +491,25 @@ WITHDRAWN_MARK = " — (retirada pelo ajuste do plano)"
 
 
 COMPLEXITY_TAG = re.compile(r"^\s*\[(SIMPLE|STANDARD|COMPLEX)\]\s*", re.I)
+
+
+PLAN_SIZE_KEY = "plan_size"  # state.extra: the Architect's reading of the story's size (ADR-0076 §3)
+SIZE_MARKERS = ("schema", "security")  # the ones he may add; nothing he says removes one
+
+
+def story_size(value: object) -> dict[str, object]:
+    """The plan's `story_size`, kept only when it is valid: an empty dict changes nothing."""
+    if not isinstance(value, dict):
+        return {}
+    c = str(value.get("complexity") or "").strip().upper()
+    if c not in ("SIMPLE", "STANDARD", "COMPLEX"):
+        return {}
+    raw = value.get("markers") if isinstance(value.get("markers"), list) else []
+    return {
+        "complexity": c,
+        "markers": [m for m in (str(x).lower() for x in raw) if m in SIZE_MARKERS],
+        "reason": str(value.get("reason") or "")[:300],
+    }
 
 
 def task_line(task: TaskItem) -> str:
@@ -1014,6 +1053,7 @@ class ArchitectAgent(LoompaAgent):
         elif state.kind == StoryKind.BUGFIX:
             tasks, files = ensure_reproducer(tasks, files)
             state.extra[REPRO_KEY] = {"task": 1, "status": "pending"}
+        state.extra[PLAN_SIZE_KEY] = story_size(data.get("story_size"))
         reuse = reuse_entries(data.get("reuse"))
         state.extra[REUSE_KEY] = reuse  # the plan gate checks each name in the repository
         precedent_titles = [

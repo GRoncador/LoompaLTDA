@@ -278,13 +278,6 @@ class RoleTask(BaseModel):
 
 ROLE_TASKS: tuple[RoleTask, ...] = (
     RoleTask(
-        key="master.classify",
-        role="master",
-        label="Classificar histórias",
-        hint="lê a história e diz o tipo e o tamanho; não precisa do tier de decisão",
-        default_tier="tier2",
-    ),
-    RoleTask(
         key="master.exec_options",
         role="master",
         label="Opções para um bloqueio",
@@ -379,6 +372,13 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         default_tier="tier2",
     ),
     RoleTask(
+        key="product_owner.classify",
+        role="product_owner",
+        label="Classificar histórias",
+        hint="uma leitura por sprint: tamanho, riscos e se muda uma tela; não precisa do tier de decisão",
+        default_tier="tier2",
+    ),
+    RoleTask(
         key="product_owner.plan_review",
         role="product_owner",
         label="Revisar plano e tarefas",
@@ -460,6 +460,16 @@ class ModelsConfig(BaseModel):
     # `<role>.<task>` -> tier, for the calls in ROLE_TASKS whose profile differs from the role's
     # default. A key that is absent uses the task's `default_tier`.
     role_tasks: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("role_tasks", mode="before")
+    @classmethod
+    def _moved_tasks(cls, value: Any) -> Any:
+        """A task that changed owner keeps the tier the founder set (ADR-0076: the Master's
+        classification is the Product Owner's)."""
+        if isinstance(value, dict) and "master.classify" in value:
+            value = dict(value)
+            value.setdefault("product_owner.classify", value.pop("master.classify"))
+        return value
     # The models a call goes to when it carries pictures (plan 15.1: the UX Loompa looks at the
     # screens it drew, and compares the built page with the approved one). Most text models refuse
     # an image, so these are tried first, in order, whatever the role; empty = the role's models.

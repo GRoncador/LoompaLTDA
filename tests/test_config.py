@@ -355,6 +355,6 @@ def test_a_saved_task_tier_equal_to_the_default_keeps_the_complexity_rule(tmp_pa
 
     cfg = load_config(tmp_path)
     apply_settings(
-        tmp_path, cfg, SettingsPatch(role_tasks={"architect.plan": "tier2", "master.classify": "tier1"})
+        tmp_path, cfg, SettingsPatch(role_tasks={"architect.plan": "tier2", "product_owner.classify": "tier1"})
     )
-    assert cfg.models.role_tasks == {"deployer.summary": "tier3", "master.classify": "tier1"}
+    assert cfg.models.role_tasks == {"deployer.summary": "tier3", "product_owner.classify": "tier1"}

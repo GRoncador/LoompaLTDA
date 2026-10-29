@@ -35,7 +35,7 @@ def _bug_in_base(root: Path) -> None:
 def _script(worker, *, alternatives: list[Any] | None = None):
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         role = role_of(messages)
-        if role == "master" and "Classify the story" in messages[0].content:
+        if role == "product_owner" and "Classify the story" in messages[0].content:
             return json.dumps({"kind": "bugfix", "complexity": "STANDARD", "children": []})
         if role == "architect" and "## Founder's guidance" not in messages[-1].content:
             if "## Failure (filtered)" in messages[-1].content:
