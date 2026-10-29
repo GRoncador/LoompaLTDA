@@ -110,3 +110,18 @@ and when the right move is to stop and investigate.
   or on the button.
 - The thresholds are provisional. After three live sprints, the replay is run again and compared
   with what Wonka actually found.
+
+## Amendment (29/10): the spec's gaps are settled before the founder
+
+tamagotchi SF-045: the spec review left "which domain" missing, and the founder got "redo the spec
+with this part" recommended, about a domain they had already decided ("a free one from that
+provider"). Layer 0 routed it to the founder with no signal: a stop whose options the code writes
+was never read by anyone. Now, once a story, the Product Owner settles each gap first
+(`settle_gaps`, task `product_owner.settle_gaps`), reading the request, the founder's notes and
+the product's decisions, documents and earlier answers from memory (kinds `adr`, `decision`,
+`doc`, `business`, `customer`):
+- answered there, or the team's technical choice: the spec is rewritten with it, nobody asked;
+- a real product decision: the founder gets it as a question with options, one recommended, and
+  "redo" is no longer an option.
+Without a model (dry-run, provider down) the note goes as before. Not done yet: the other stops
+whose code-written options recommend doing the same again (screens, plan, prerequisites).

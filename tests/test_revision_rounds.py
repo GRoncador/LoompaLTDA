@@ -399,3 +399,63 @@ async def test_a_step_paused_after_an_answer_gets_it_back_but_a_retry_asks_again
     revision.step_done(ctx.root, "S-1")
     assert await agent.ask_json("classify", "the card", story=story) == {"v": 3}
     await ctx.aclose()
+
+
+def _gaps_script(settle: dict):
+    import json as _json
+
+    def script(model, messages, tools):  # noqa: ANN001
+        if "Settle the spec's gaps" in messages[0].content:
+            return _json.dumps(settle)
+        return _json.dumps(
+            {"approved": False, "unsupported": [], "missing": [], "request_gaps": ["qual domínio usar"], "notes": ""}
+        )
+
+    return script
+
+
+def _spec_story(fac: Factory) -> StoryState:
+    state = StoryState(
+        story_id="SF-045",
+        title="Aceitar o domínio real",
+        founder_notes=["quero usar um dominio gratis da cloudflare ou equivalente"],
+    )
+    folder = fac.root / ".loompa" / "specs" / "SF-045"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "spec.md").write_text("# Spec\n## Acceptance criteria\n1. Dado X, quando Y, então Z.\n")
+    state.spec_review_rounds = 1
+    return state
+
+
+async def test_a_gap_the_founder_already_answered_goes_back_to_the_spec_unasked(factory: Factory):  # noqa: F811
+    """tamagotchi SF-045 (29/10): "redo the spec?" about a domain the founder had decided."""
+    from loompa.engine.graph import node_spec_review
+
+    settle = {"gaps": [{"gap": "qual domínio usar", "kind": "answered", "source": "founder note 1",
+                        "answer": "a free subdomain of the free host; no paid domain", "question": "", "options": [], "why": ""}]}
+    ctx = make_ctx(factory, _gaps_script(settle))
+    state = await node_spec_review(ctx, _spec_story(factory))
+    assert state.blocked_reason is None and state.phase == "spec"
+    assert "a free subdomain" in state.handoff["spec_review"] and "founder note 1" in state.handoff["spec_review"]
+    await ctx.aclose()
+
+
+async def test_a_real_product_gap_is_a_question_with_options_not_a_retry(factory: Factory):  # noqa: F811
+    from loompa.comms import FounderAnswer, audit_executive_text
+    from loompa.engine.graph import apply_founder_answer, node_spec_review
+    from loompa.engine.state import BlockedReason
+
+    settle = {"gaps": [{"gap": "qual domínio usar", "kind": "product", "answer": "", "source": "",
+                        "question": "Qual endereço o jogo vai ter?", "why": "Aparece para os jogadores.",
+                        "options": [{"label": "Um endereço grátis com o nome do jogo", "recommended": True},
+                                    {"label": "Um domínio que eu já tenho", "recommended": False}]}]}
+    ctx = make_ctx(factory, _gaps_script(settle))
+    state = await node_spec_review(ctx, _spec_story(factory))
+    assert state.blocked_reason == BlockedReason.SPEC_GAPS
+    msg = ctx.store.get_message(state.blocked_message_id)
+    assert [o.key for o in msg.options] == ["answer", "accept", "skip"]
+    assert "rewrite" not in [o.key for o in msg.options] and not audit_executive_text(msg.context)
+    assert msg.questions[0].options[0].recommended
+    on = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="answer", answers={"g0": "1"}))
+    assert on.phase == "spec" and "Um domínio que eu já tenho" in on.handoff["spec_review"]
+    await ctx.aclose()

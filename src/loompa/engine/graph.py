@@ -72,6 +72,7 @@ from loompa.comms import (
     FounderMessage,
     MessageKind,
     Option,
+    Question,
     compose_blocked_message,
     compose_delivery_message,
     compose_research_message,
@@ -1240,6 +1241,34 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
     # held questions of sources, splits and wording, and stopped SF-033 and SF-030B for them
     # (SP-027, finding 116)
     missing = [str(m) for m in (review.data or {}).get("request_gaps") or [] if str(m).strip()]
+    if not review.ok and missing and accepted_gaps is None and not state.extra.get(GAPS_SETTLED_KEY):
+        # the Product Owner settles the gaps before the founder is asked (Founder, 29/10): SF-045
+        # asked "redo the spec?" about a domain the founder had already decided ("a free one")
+        state.extra[GAPS_SETTLED_KEY] = True
+        settled = await ProductOwnerAgent(ctx).settle_gaps(state, missing)
+        if settled:
+            ours = [g for g in settled if g["kind"] != "product"]
+            theirs = [g for g in settled if g["kind"] == "product"]
+            state.extra[SETTLED_KEY] = [f"{g['gap'][:300]} -> {g['answer'][:400]} ({g['source'][:200]})" for g in ours]
+            ctx.emit(
+                "spec.gaps_settled",
+                story_id=state.story_id,
+                answered=sum(g["kind"] == "answered" for g in settled),
+                technical=sum(g["kind"] == "technical" for g in settled),
+                product=len(theirs),
+            )
+            if not theirs:
+                state.spec_review_rounds = 1
+                state.hand_off(SETTLED_HANDOFF + "; ".join(state.extra.pop(SETTLED_KEY)), phase="spec_review")
+                return goto(state, "spec")
+            return await block(
+                ctx,
+                state,
+                BlockedReason.SPEC_GAPS,
+                "spec gaps that are the founder's to decide: " + "; ".join(g["gap"] for g in theirs)[:800],
+                resume="spec_review",
+                message=spec_questions_message(ctx, state, theirs, len(ours)),
+            )
     if not review.ok and missing and accepted_gaps is None:
         # a spec still missing part of the request after its rounds does not go on with concerns:
         # tamagotchi SF-030 (SP-026) left out the freeze and the welcome the card is about, the
@@ -4066,6 +4095,58 @@ def prerequisite_message(
 
 OVERLAP_KEY = "overlap_waits"  # dependencies added only to wait for shared files (ADR-0061)
 SPEC_GAPS_KEY = "spec_gaps_accepted"  # what the founder accepted the spec goes on without
+GAPS_SETTLED_KEY = "spec_gaps_settled"  # the Product Owner already settled this spec's gaps once
+SETTLED_KEY = "spec_gaps_settled_answers"  # the gaps the team answered, waiting for the founder's
+SETTLED_HANDOFF = (
+    "These parts of the request were missing from the spec; each is settled below (gap -> what "
+    "the spec says, and where it was decided). Add them and change nothing else: "
+)
+
+
+def spec_questions_message(
+    ctx: EngineContext, state: StoryState, gaps: list[dict[str, Any]], settled: int
+) -> FounderMessage:
+    """The spec's gaps only the founder can decide, as questions with options (Founder, 29/10):
+    "redo the spec" with nothing new to say brought the same gap back."""
+    ours = (
+        f" Os outros {settled} ponto(s) que faltavam a equipe já resolveu pelo seu pedido e pelas decisões do produto."
+        if settled
+        else ""
+    )
+    return FounderMessage(
+        factory=ctx.slug,
+        story_id=state.story_id,
+        kind=MessageKind.BLOCKED,
+        sender="Product Owner Loompa",
+        title=f"{len(gaps)} decisão(ões) de produto antes da especificação",
+        context=with_subject(
+            state.title,
+            "Para fechar a especificação, falta uma escolha que só você pode fazer. Marquei a "
+            f"opção que eu escolheria, e você pode escrever outra resposta.{ours}",
+        ),
+        impact="Só esta história espera; as demais seguem normalmente.",
+        options=[
+            Option(key="answer", label="Enviar as respostas", recommended=True),
+            Option(key="accept", label="Seguir sem essa parte"),
+            Option(key="skip", label="Deixar para depois (volta ao backlog)"),
+        ],
+        questions=[
+            Question(
+                id=f"g{i}",
+                text=sanitize_for_founder(str(g["question"]), max_chars=400),
+                why=sanitize_for_founder(str(g.get("why") or ""), max_chars=400),
+                options=[
+                    Option(
+                        key=str(k),
+                        label=sanitize_for_founder(str(o["label"]), max_chars=200),
+                        recommended=bool(o.get("recommended")),
+                    )
+                    for k, o in enumerate(g["options"][:4])
+                ],
+            )
+            for i, g in enumerate(gaps)
+        ],
+    )
 
 
 def _readable(text: str, limit: int = 320) -> str:
@@ -4475,6 +4556,20 @@ def apply_founder_answer(
             )
         state.extra[PREREQ_KEY] = prereq
         goto(state, "plan")
+    elif reason == BlockedReason.SPEC_GAPS and msg is not None and msg.questions:
+        # the product questions the Product Owner left for the founder (Founder, 29/10)
+        from loompa.engine.design_gate import _answers
+
+        settled = list(state.extra.pop(SETTLED_KEY, None) or [])
+        decided = [] if key == "accept" else _answers(msg, answer, use_defaults=key != "answer")
+        state.spec_review_rounds = 1
+        state.hand_off(
+            SETTLED_HANDOFF
+            + "; ".join(settled + [f"{d} (the founder decided)" for d in decided])
+            + ("" if decided else " The founder chose to go on without the parts they were asked about."),
+            phase="spec_review",
+        )
+        goto(state, "spec")
     elif reason == BlockedReason.SPEC_GAPS:  # finding 108
         missing = list(state.extra.pop("spec_gaps", None) or [])
         if answer.text and answer.text.strip():

@@ -270,10 +270,12 @@ export function StoryTag({ sid, onOpenStory }: { sid: string; onOpenStory: (id: 
   );
 }
 
-/** The title without the story's id, which the tag beside it already says. */
+/** The title without the story's id, which the tag beside it already says, and without the
+ *  preposition that led to it: "A especificação de SF-045 ainda…" read "A especificação de ainda…". */
 function withoutId(title: string, sid?: string | null): string {
   if (!sid || !title.includes(sid)) return title;
-  const out = title.replace(sid, "").replace(/\s{2,}/g, " ").replace(/^[\s:·—-]+|[\s:·—-]+$/g, "").trim();
+  const id = sid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const out = title.replace(new RegExp(`(?:\\s+(?:de|da|do|em|na|no))?\\s*${id}`), "").replace(/\s{2,}/g, " ").replace(/^[\s:·—-]+|[\s:·—-]+$/g, "").trim();
   return out ? out.charAt(0).toUpperCase() + out.slice(1) : title;
 }
 
