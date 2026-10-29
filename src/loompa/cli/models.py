@@ -350,17 +350,22 @@ def models_vision_bench(
         if not dry_run:
             console.print(f"Relatório: {vision.save(report)}")
         table = Table(title=f"Refazer a tela pela descrição (redator: {report['writer']})")
-        for col in ("modelo", "semelhança", "telas", "erros", "US$ por tela"):
+        for col in ("modelo", "estrutura", "pixels", "telas", "erros", "US$ por tela"):
             table.add_column(col)
         for spec, r in report["results"].items():
             table.add_row(
                 spec,
+                f"{r['structure']:.2f}",
                 f"{r['similarity']:.0%}",
                 str(r["pictures"]),
                 str(r["errors"]),
                 f"{r['cost_per_picture_usd']:.4f}",
             )
         console.print(table)
+        console.print(
+            "[dim]Estrutura: bordas que batem (0 = tela lisa, ~0,3 = outra tela do produto, "
+            "~0,6 = a mesma tela feita à mão). Pixels: só para comparar com rodadas antigas.[/dim]"
+        )
         return
     with tempfile.TemporaryDirectory() as tmp:
         report = asyncio.run(

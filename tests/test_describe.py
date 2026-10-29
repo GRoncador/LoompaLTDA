@@ -91,9 +91,7 @@ async def test_the_bench_rebuilds_a_screen_from_the_description_alone(tmp_path: 
         seen.append((model, len(messages[-1].images)))
         if "You describe pictures" in system:
             return json.dumps({"pictures": [{"n": 1, "goal": "The whole look.", "layout": "page"}]})
-        return json.dumps(
-            {"html": "<html><body style='margin:0;background:#102030'></body></html>"}
-        )
+        return "```html\n<html><body style='margin:0;background:#102030'></body></html>\n```"
 
     pic = _picture(tmp_path / "ref.png", (390, 844))
     report = await vision.run_reproduce(
@@ -107,5 +105,23 @@ async def test_the_bench_rebuilds_a_screen_from_the_description_alone(tmp_path: 
     )
     result = report["results"]["openrouter/acme/seer"]
     assert result["errors"] == 0 and 0 < result["similarity"] < 1
+    assert result["structure"] < 0.1  # a flat page has none of the reference's structure
     assert seen == [("acme/seer", 1), ("acme/coder", 0)]  # the writer never sees the picture
     assert vision.save(report, tmp_path).name.startswith(vision.REPRODUCE_PREFIX)
+
+
+def test_structure_tells_a_flat_page_from_another_screen_from_the_same_one(tmp_path: Path):
+    from loompa.design.compare import structure
+
+    ref = _picture(tmp_path / "ref.png")
+    flat = tmp_path / "flat.png"
+    Image.new("RGB", (400, 200), (16, 32, 48)).save(flat)
+    moved = tmp_path / "moved.png"
+    img = Image.new("RGB", (400, 200), (16, 32, 48))
+    for x in range(100, 300):  # the reference's edge at 300 and one more at 100
+        for y in range(200):
+            img.putpixel((x, y), (250, 200, 0))
+    img.save(moved)
+    assert structure(ref, ref) == 1.0
+    assert structure(ref, flat) == 0.0
+    assert 0 < structure(ref, moved) < 1

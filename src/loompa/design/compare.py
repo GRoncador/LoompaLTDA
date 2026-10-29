@@ -52,3 +52,41 @@ def side_by_side(approved: Path, built: Path, out: Path, gap: int = 16) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out)
     return out
+
+
+STRUCTURE_WIDTH = 320
+EDGE_LEVEL = 40  # grey levels an edge must jump to count
+
+
+def _edges(path: Path, width: int = STRUCTURE_WIDTH):  # type: ignore[no-untyped-def]
+    from PIL import ImageFilter
+
+    img = _small(path, width).filter(ImageFilter.FIND_EDGES)
+    img = img.point(lambda v: 255 if v > EDGE_LEVEL else 0)
+    # the filter sees the picture's own border as an edge: blank it, or a flat page scores
+    w, h = img.size
+    frame = img.crop((2, 2, w - 2, h - 2))
+    img.paste(0, (0, 0, w, h))
+    img.paste(frame, (2, 2))
+    return img
+
+
+def structure(reference: Path, built: Path) -> float:
+    """How much of the two pictures' structure matches (0-1): the F1 of their edges (blocks,
+    text, outlines), each edge allowed a couple of pixels of slack. A page of one flat colour
+    scores near 0, where `difference` still calls most of a mostly-background screen equal."""
+    from PIL import ImageChops, ImageFilter
+
+    a, b = _edges(reference), _edges(built)
+    height = min(a.size[1], b.size[1])
+    a, b = a.crop((0, 0, STRUCTURE_WIDTH, height)), b.crop((0, 0, STRUCTURE_WIDTH, height))
+    count = lambda img: sum(img.histogram()[255:])  # noqa: E731
+    na, nb = count(a), count(b)
+    if not na or not nb:
+        return 0.0
+    near_b, near_a = b.filter(ImageFilter.MaxFilter(5)), a.filter(ImageFilter.MaxFilter(5))
+    recall = count(ImageChops.multiply(a, near_b)) / na  # the reference's edges the page has
+    precision = count(ImageChops.multiply(b, near_a)) / nb  # the page's edges the reference has
+    # a part one picture has below the other's end is missing structure, not matching
+    recall *= height / max(1, _edges(reference).size[1])
+    return round(2 * precision * recall / (precision + recall), 3) if precision + recall else 0.0
