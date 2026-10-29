@@ -176,7 +176,7 @@ const KIND_LABEL: Record<string, string> = {
 };
 const COMPLEXITY_LABEL: Record<string, string> = { SIMPLE: "simples", STANDARD: "padrão", COMPLEX: "complexa" };
 /** Opens this delivery on localhost, from its own folder, before the founder decides. */
-function TestThis({ slug, id }: { slug: string; id: string }) {
+export function TestThis({ slug, id }: { slug: string; id: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [url, setUrl] = useState("");

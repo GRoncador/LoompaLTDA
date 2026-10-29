@@ -96,7 +96,7 @@ and when the right move is to stop and investigate.
      tier 1 when none is set;
    - never changes code. A future ADR may give it that power once its findings have earned trust.
 8. **"Pedir revisão da fábrica"** on any inbox note: the founder suspects a loop or a factory
-   problem. The line pauses, Wonka reads that story, and his opinion comes back as a note. It
+   problem. Wonka reads that story (ADR-0078 §4: the line is no longer paused), and his opinion comes back as a note. It
    runs even past the sprint's limit, because the founder asked.
 
 ## Consequences

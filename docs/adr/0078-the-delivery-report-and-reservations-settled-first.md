@@ -34,3 +34,15 @@ suspect of the factory's own fault (the page the smoke opened) was not looked at
 - Tests that count the Worker's passes for other reasons spend that round with
   `reservations_settled`.
 - Not done: a `hold` does not yet send the story back by itself; the founder still chooses.
+
+## Amendment (29/10): what pauses when Wonka reads
+
+4. **Wonka's review does not pause the line.** ADR-0074 §4 pauses the story, not the line; §8's
+   "the line pauses" was written for the button, and it cost the others their time for nothing:
+   a note waiting for the founder belongs to a story that is parked, so nothing of it moves
+   while Wonka reads. If the founder answers the note meanwhile, the reading stays on the story
+   only (`founder_review`). Wonka's own model call is still let through a pause the founder made
+   (the router), because he asked. The bar under the header shows the reading (`wonka.started`,
+   `.finished`, `.failed`), and the card of the story shows a purple "Revisão Wonka" tag.
+5. **A delivery note carries "Testar esta entrega" and a checklist** of what to look at while
+   trying it (the Deployer's, from the facts; the acceptance criteria when it cannot be asked).

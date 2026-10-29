@@ -18,18 +18,27 @@ const clock = (since: string, now: number) => {
 /** The bar under the header while Wonka reads a story, and after: it shows the reading in progress
  * with its clock, and keeps a failure or a result until it is closed (the founder asked for a
  * review and saw nothing happen, 29/10). */
-export default function WonkaBar({ slug, onOpenStory }: { slug: string; onOpenStory: (id: string) => void }) {
+/** What Wonka is doing, polled every few seconds: the bar and the cards' purple tag read it. */
+export function useWonka(slug: string | null): WonkaActivity | null {
   const [act, setAct] = useState<WonkaActivity | null>(null);
-  const [closed, setClosed] = useState<Set<number>>(new Set());
-  const [now, setNow] = useState(Date.now());
   useEffect(() => {
+    if (!slug) return;
     let live = true;
     const load = () => api.wonkaActivity(slug).then((a) => live && setAct(a)).catch(() => {});
     load();
     const poll = setInterval(load, 3000);
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => { live = false; clearInterval(poll); clearInterval(tick); };
+    return () => { live = false; clearInterval(poll); };
   }, [slug]);
+  return act;
+}
+
+export default function WonkaBar({ act, onOpenStory }: { act: WonkaActivity | null; onOpenStory: (id: string) => void }) {
+  const [closed, setClosed] = useState<Set<number>>(new Set());
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
   if (!act) return null;
   const close = (id: number) => setClosed((c) => new Set(c).add(id));
   const link = (sid: string) => <button className="font-semibold underline" onClick={() => onOpenStory(sid)}>{sid}</button>;

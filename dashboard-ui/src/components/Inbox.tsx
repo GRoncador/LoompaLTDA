@@ -9,6 +9,7 @@ import { ChatText } from "./Markdown";
 import type { Instruction } from "../types";
 import { loompaName } from "../names";
 import { kindOfCard } from "./Kanban";
+import { TestThis } from "./StoryDrawer";
 
 const KIND: Record<Message["kind"], { label: string; cls: string }> = {
   decision: { label: "Decisão", cls: "bg-violet-900/60 text-violet-200" },
@@ -428,6 +429,10 @@ export function MessageCard({ m, unread = false, expanded, onExpand, onOpen, onC
             </div>
           )}
           {closed && <Closed m={m} when={when} />}
+          {/* a code delivery is tried before it is accepted (ADR-0047); the checklist is in the report above */}
+          {!closed && m.kind === "delivery" && m.story_id && m.factory && !/^(Pesquisa|Telas)/.test(m.title) && !m.screens?.length && (
+            <div className="mt-2 text-xs"><TestThis slug={m.factory} id={m.story_id} /></div>
+          )}
           {!closed && m.options.length > 0 && !m.guide?.step && (
             <div className="mt-2 flex flex-wrap gap-2">
               {m.options.map((o) => (

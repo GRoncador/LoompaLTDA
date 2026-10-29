@@ -128,6 +128,14 @@ def render(
         from loompa.engine.graph import reading_text
 
         blocks.append(reading_text(wonka))
+    checks = [str(c) for c in (w.get("checklist") or []) if str(c).strip()] or [
+        f"Confira: {c}" for c in state.acceptance[:5]
+    ]
+    if checks:
+        blocks.append(
+            "O que conferir ao testar:\n"
+            + _bullets([sanitize_for_founder(c, max_chars=250) for c in checks[:6]])
+        )
     advice = str(w.get("advice") or "")
     if advice in ADVICE:
         label = {

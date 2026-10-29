@@ -12,7 +12,7 @@ import AgentDrawer from "./components/AgentDrawer";
 import StoryDrawer from "./components/StoryDrawer";
 import NewFactoryModal from "./components/NewFactoryModal";
 import EventTicker from "./components/EventTicker";
-import WonkaBar from "./components/WonkaBar";
+import WonkaBar, { useWonka } from "./components/WonkaBar";
 import SettingsModal from "./components/SettingsModal";
 import FinanceModal from "./components/FinanceModal";
 import DeliveriesModal, { type DeliveriesAt } from "./components/DeliveriesModal";
@@ -98,6 +98,7 @@ export default function App() {
   const connected = useSocket(slug, onEvent);
   const panels = usePanels();
   // every card by id, for the story drawer to tell which dependencies are already released
+  const wonka = useWonka(slug);
   const storiesById = useMemo(() => new Map((overview?.columns ?? []).flatMap((c) => c.stories).map((s) => [s.id, s] as const)), [overview]);
 
   const switchFactory = async (s: string) => { setSlug(s); await api.activate(s).catch(() => {}); };
@@ -143,7 +144,7 @@ export default function App() {
         onSwitch={switchFactory} onNewFactory={() => setNewFactoryOpen(true)} onEngine={engineAction} onSettings={() => setSettingsOpen("providers")} onFinance={() => setFinanceOpen(true)} onSprints={() => setDeliveries({ tab: "sprints" })} onFactory={() => setFactoryOpen(true)} onDesign={() => setDesign({})} onDocuments={() => setVaultOpen(true)} onPhoenix={() => setPhoenixOpen(true)} onGrowth={overview?.factory.kind === "commercial" ? () => setGrowthOpen(true) : undefined} onPublish={() => setPublishOpen(true)}
         designPending={(overview?.inbox ?? []).filter((m) => m.status === "pending" && ((m.screens?.length ?? 0) > 0 || (m.questions?.length ?? 0) > 0)).length}
       />
-      {slug && <WonkaBar slug={slug} onOpenStory={setStoryId} />}
+      <WonkaBar act={wonka} onOpenStory={setStoryId} />
       {ready && (
         <div className="flex items-center gap-3 bg-sky-900/60 px-4 py-2 text-sm text-sky-100">
           <span>
@@ -177,7 +178,7 @@ export default function App() {
             onOpenSprint={setSprintsAt}
             columns={overview?.columns ?? []} slots={overview?.factory.slots ?? 0} busy={(overview?.factory.in_flight ?? []).length} agents={overview?.factory.engine ? overview.agents : []} sprint={overview?.sprint ?? null} nextSprint={overview?.next_sprint ?? null} conversations={overview?.conversations ?? []} live={live} now={now} storyCap={overview?.finance.story_cap_usd ?? 0} engine={overview?.factory.engine_state ? overview.factory.engine_state === "running" : !!overview?.factory.engine}
             pausing={overview?.factory.engine_state === "pausing" ? (overview.factory.in_flight ?? []).map((f) => f.story) : []}
-            kickoff={!!overview?.factory.kickoff}
+            kickoff={!!overview?.factory.kickoff} wonkaStories={(wonka?.running ?? []).map((r) => r.story_id)}
             epics={overview?.epics ?? {}} runningEpics={overview?.epics_running ?? []} phase={overview?.phase ?? null} onProduct={(tab, id) => setDeliveries({ tab, id })}
             onChat={(kind, resumeId, text) => setChat({ kind, resumeId, text })} onOpen={setStoryId}
             onCreate={createStory}

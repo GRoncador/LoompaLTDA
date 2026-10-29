@@ -32,8 +32,8 @@ const KIND_LABEL: Record<string, string> = {
   upkeep: "manutenção",
 };
 
-export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, epics = {}, runningEpics = [], phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
-  onOpenSprint: (id: string) => void; kickoff?: boolean;
+export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, wonkaStories = [], epics = {}, runningEpics = [], phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
+  onOpenSprint: (id: string) => void; kickoff?: boolean; wonkaStories?: string[];
   epics?: Record<string, string>; // product epics by id (plan 16.7)
   runningEpics?: { id: string; name: string }[]; // the epics in progress, for the header
   phase?: { name: string; percent: number; cards: number } | null; onProduct?: (tab: "epics" | "phases", id?: string) => void;
@@ -247,11 +247,11 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
                     onDrop={(e) => { e.preventDefault(); drop(); }}
                     onDragEnd={() => { if (!dropped.current) { setDragId(null); setPreview(null); } }}
                   >
-                    <Card s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} onOpen={onOpen} onUnpin={onUnpin} />
+                    <Card wonka={wonkaStories.includes(s.id)} s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} onOpen={onOpen} onUnpin={onUnpin} />
                   </div>
                 ) : (
                   <div key={s.id} className={s.archived ? "opacity-60" : undefined}>
-                    <Card s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, now, engine, pausing)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
+                    <Card wonka={wonkaStories.includes(s.id)} s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, now, engine, pausing)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
                   </div>
                 ),
               )}
@@ -368,7 +368,7 @@ function timeTip(ms: number, s: StoryCard, running: boolean): string {
   return `Tempo rodando: ${hm(ms)} de modelo e ferramentas trabalhando nesta história, sem contar pausas, esperas, perguntas a você ou o computador dormindo${running ? "" : ". Parado agora"}${typical}${limit}`;
 }
 
-function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, epicsOn = false, deps }: { deps?: Map<string, StoryCard>; epicName?: string; epicsOn?: boolean; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
+function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, epicsOn = false, deps }: { wonka?: boolean; deps?: Map<string, StoryCard>; epicName?: string; epicsOn?: boolean; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
   const pinned = s.priority_pinned && s.stage === "BACKLOG";
   const kind = kindOfCard(s);
   const open = !["DONE", "CANCELLED"].includes(s.stage);
@@ -525,7 +525,7 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
             <div className="flex min-w-0 flex-col items-start gap-1">
               {epicTag}
               {footer && s.stage === "CANCELLED" && <EndTag s={s} onHl={onHl} />}
-              {footer && <Stage stage={s.stage} phase={s.phase} parked={parked} ready={!!s.waiting?.ready} />}
+              {footer && <Stage stage={s.stage} phase={s.phase} parked={parked} ready={!!s.waiting?.ready} wonka={wonka} />}
             </div>
             <span className="flex-1" />
             {stalled ? (
@@ -692,7 +692,9 @@ function EndTag({ s, onHl }: { s: StoryCard; onHl?: (h: { ids?: string[] }) => v
   );
 }
 
-function Stage({ stage, phase, parked = false, ready = false }: { stage: string; phase?: string | null; parked?: boolean; ready?: boolean }) {
+function Stage({ stage, phase, parked = false, ready = false, wonka = false }: { stage: string; phase?: string | null; parked?: boolean; ready?: boolean; wonka?: boolean }) {
+  // while Wonka reads the story the tag says so, in the colour of the bar under the header
+  if (wonka) return <span className="chip cursor-help bg-violet-700 px-1.5 py-0 text-[9px] text-white" title="O Wonka está revisando esta história: a esteira segue com as outras">Revisão Wonka</span>;
   const tag = (phase && PHASE_TAG[phase]) || STAGE_TAG[stage];
   if (!tag) return null;
   // while the card waits, the tag says that and nothing else: the colour of the etapa would

@@ -1023,8 +1023,9 @@ def create_app(
 
     @app.post("/api/factories/{slug}/inbox/{message_id}/review")
     async def review(slug: str, message_id: str) -> dict[str, Any]:
-        """"Pedir revisão da fábrica" (ADR-0074 §8): the line pauses, Wonka reads the note's story
-        in the background, and the note comes back with its reading."""
+        """"Pedir revisão da fábrica" (ADR-0074 §8, amended by ADR-0078 §4): Wonka reads the note's
+        story in the background and the note comes back with its reading. The line goes on: the
+        story of a pending note is parked waiting for the founder, so nothing of it moves."""
         from loompa.engine.graph import ReviewRefused, founder_review
 
         rt = hub.get(slug)
@@ -1033,9 +1034,6 @@ def create_app(
             raise HTTPException(404, message_id)
         if msg.answer is not None or not msg.story_id:
             raise HTTPException(409, "Esta nota já foi respondida ou não é de uma história.")
-        was_running = hub.engine_state(slug) == "running"
-        hub.pause_engine(slug)
-
         async def run() -> None:
             try:
                 await founder_review(rt.ctx, message_id)
@@ -1043,11 +1041,6 @@ def create_app(
                 pass
             except Exception:  # noqa: BLE001 - the panel's bar says it failed (wonka.failed)
                 log.exception("review %s failed", message_id)
-            finally:
-                # the click paused the line to read in peace; the review is over, whatever came of it
-                if was_running:  # a line the founder had paused or stopped stays as it was
-                    with contextlib.suppress(Exception):
-                        await hub.start_engine(slug)
 
         task = asyncio.create_task(run(), name=f"review:{message_id}")
         rt.background.add(task)
