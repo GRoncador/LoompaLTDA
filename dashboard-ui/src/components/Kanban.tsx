@@ -733,7 +733,9 @@ export function lifeSteps(s: Pick<StoryCard, "route" | "phase" | "stage" | "task
   if (at < 0) at = route.indexOf(STAGE_PHASE[s.stage] ?? "");
   if (at < 0) return { steps, done: 0 };
   let done = steps.findIndex((x) => x.phase === route[at]);
-  if (route[at] === "dev" && s.tasks_total > 0) done += Math.min(s.tasks_done, s.tasks_total);
+  // a correction pass (the Inspector or the founder sent it back) runs in dev with every task
+  // already done: the bar goes back to the last task, never sits on the review it came from
+  if (route[at] === "dev" && s.tasks_total > 0) done += Math.min(s.tasks_done, s.tasks_total - 1);
   return { steps, done: Math.min(done, steps.length) };
 }
 
