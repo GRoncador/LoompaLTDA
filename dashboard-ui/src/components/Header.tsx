@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import type { EngineState, FactoryRef, InFlight, Overview } from "../types";
 import logo from "../assets/loompa-logo.png";
 import { Icon } from "./Icon";
@@ -11,10 +12,42 @@ export default function Header(props: {
 }) {
   const { factories, slug, overview, connected } = props;
   const fin = overview?.finance;
+  // One line while the three groups fit; the middle one is centred in the room between the
+  // other two, not on the page. Only when they do not fit does the middle drop to a line of its
+  // own, centred below, with the factory's and the line's buttons above it (Founder, 29/10).
+  const bar = useRef<HTMLElement>(null);
+  const left = useRef<HTMLDivElement>(null);
+  const mid = useRef<HTMLDivElement>(null);
+  const right = useRef<HTMLDivElement>(null);
+  const [stacked, setStacked] = useState(false);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const measure = () => {
+      const cs = getComputedStyle(el);
+      const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const gap = parseFloat(cs.columnGap) || 0;
+      // each group's own width laid out on one line, whatever room it has now (a stacked middle
+      // spans the whole bar and would never fit back otherwise)
+      const natural = (g: HTMLElement | null) => {
+        if (!g) return 0;
+        const kids = [...g.children].filter((c) => (c as HTMLElement).offsetWidth > 0) as HTMLElement[];
+        const inner = parseFloat(getComputedStyle(g).columnGap) || 0;
+        return kids.reduce((w, c) => w + c.offsetWidth, 0) + inner * Math.max(0, kids.length - 1);
+      };
+      const need = natural(left.current) + natural(mid.current) + natural(right.current) + 2 * gap;
+      setStacked(need > room);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    for (const r of [left, mid, right]) if (r.current) ro.observe(r.current);
+    return () => ro.disconnect();
+  }, [overview !== null]);
   return (
-    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel px-4 py-2">
+    <header ref={bar} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel px-4 py-2">
       {/* left: factory (logo, company, settings, traces, cost); middle: product work; right: only the line's actions */}
-      <div className="flex flex-1 flex-wrap items-center justify-start gap-3">
+      <div ref={left} className="flex flex-none flex-wrap items-center justify-start gap-3">
       {/* the logo opens what the Loompa found about itself: it is the Loompa's, not a factory's */}
       <button className="flex items-center gap-2 rounded-md px-1 hover:bg-line disabled:hover:bg-transparent" disabled={!slug} title="O que o Loompa achou sobre si mesmo: ajustes e correções do próprio Loompa" onClick={props.onFactory}>
         <img src={logo} alt="" className="h-7 w-7" />
@@ -48,7 +81,7 @@ export default function Header(props: {
         </>
       )}
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-3">
+      <div ref={mid} className={`flex items-center justify-center gap-3 ${stacked ? "order-last w-full flex-wrap" : "min-w-0 flex-1 flex-nowrap"}`}>
         {overview && (
           <>
             <button className="btn-ghost" title="Documentos: empresa, decisões, constituição, especificações, lições, design, crescimento e relatórios" onClick={props.onDocuments}><Icon name="bookOpen" className="mr-1 h-3.5 w-3.5" />Documentos</button>
@@ -60,7 +93,7 @@ export default function Header(props: {
           </>
         )}
       </div>
-      <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
+      <div ref={right} className="ml-auto flex flex-none flex-wrap items-center justify-end gap-3">
         {overview && <>
             <EngineButtons state={overview.factory.engine_state ?? (overview.factory.engine ? "running" : "stopped")} inFlight={overview.factory.in_flight ?? []} onEngine={props.onEngine} />
         </>}
@@ -90,8 +123,8 @@ function BudgetRing({ used, warn }: { used: number; warn: boolean }) {
   );
 }
 
-/** Play and pause take turns; stop sits beside them, enabled only while something is in flight
- *  (running, or pausing while the calls in flight finish) and always confirmed first. */
+/** Play and pause take turns; stop sits beside them while the line runs or is pausing, enabled
+ *  only while something is in flight and always confirmed first. Paused or off, it is hidden. */
 function EngineButtons({ state, inFlight, onEngine }: { state: EngineState; inFlight: InFlight[]; onEngine: (a: "start" | "pause" | "stop") => void }) {
   const playing = state === "running";
   const busy = (state === "running" || state === "pausing") && inFlight.length > 0;
@@ -118,7 +151,8 @@ function EngineButtons({ state, inFlight, onEngine }: { state: EngineState; inFl
     <span className="flex items-center gap-1">
       {state === "pausing" && <span className="chip bg-amber-900/60 text-amber-200" title={title}>pausando…</span>}
       {state === "paused" && <span className="chip bg-slate-800 text-slate-300">pausada</span>}
-      <button className="btn-ghost disabled:opacity-40" disabled={!busy} title={busy ? "Interrompe tudo agora (pede confirmação)" : "Nada em andamento"} onClick={stop}><Icon name="stop" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Parar</button>
+      {/* parked, there is nothing to stop: the "pausada" tag takes its place */}
+      {(state === "running" || state === "pausing") && <button className="btn-ghost disabled:opacity-40" disabled={!busy} title={busy ? "Interrompe tudo agora (pede confirmação)" : "Nada em andamento"} onClick={stop}><Icon name="stop" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Parar</button>}
       <button className={playing ? "btn-ghost" : "btn-primary"} title={title} onClick={() => onEngine(playing ? "pause" : "start")}>{label}</button>
     </span>
   );
