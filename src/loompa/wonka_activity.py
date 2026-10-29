@@ -33,7 +33,14 @@ def activity_of(store: Store, slug: str, now: datetime | None = None) -> dict[st
         p = r["payload"]
         entry = {"story_id": sid, "at": r["created_at"], "id": r["id"]}
         if r["type"] == "wonka.started" and age <= RUNNING_MAX:
-            out["running"].append({**entry, "why": p.get("why", ""), "asked": bool(p.get("asked"))})
+            out["running"].append(
+                {
+                    **entry,
+                    "why": p.get("why", ""),
+                    "asked": bool(p.get("asked")),
+                    "cost_usd": store.review_cost_since(slug, sid, r["created_at"]),
+                }
+            )
         elif r["type"] == "wonka.failed" and age <= RECENT:
             out["failed"].append({**entry, "error": p.get("error", "")})
         elif r["type"] == "wonka.finished" and age <= RECENT:

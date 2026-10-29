@@ -816,7 +816,7 @@ export interface LiveCall {
 
 /** GET /api/factories/{slug}/wonka/activity: what Wonka is doing and what became of his last readings */
 export interface WonkaActivity {
-  running: { id: number; story_id: string; at: string; why: string; asked: boolean }[];
+  running: { id: number; story_id: string; at: string; why: string; asked: boolean; cost_usd: number }[];
   failed: { id: number; story_id: string; at: string; error: string }[];
   finished: { id: number; story_id: string; at: string; verdict: string | null; recommend: string | null }[];
 }

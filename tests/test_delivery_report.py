@@ -115,3 +115,18 @@ async def test_a_paused_line_does_not_refuse_wonkas_review(factory):  # noqa: F8
         await ctx.router.complete("worker", [Message(role="user", content="x")])
     await ctx.router.complete("wonka", [Message(role="user", content="x")], json_mode=True)
     await ctx.aclose()
+
+
+def test_a_running_reading_shows_what_it_has_spent_so_far():
+    from loompa.store import Store
+    from loompa.wonka_activity import activity_of
+
+    store = Store(":memory:")
+    store.emit("f", "wonka.started", story_id="A", why="x")
+    since = store.events_of_type("f", "wonka.started")[0]["created_at"]
+    store._x(
+        "INSERT INTO usage (factory, story_id, agent, role, provider, model, tier, cost_usd, created_at, source)"
+        " VALUES ('f','A','wonka','wonka','p','m','t',0.37,?, 'review')",
+        (since,),
+    )
+    assert activity_of(store, "f")["running"][0]["cost_usd"] == 0.37

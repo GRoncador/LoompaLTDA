@@ -47,7 +47,7 @@ export default function WonkaBar({ act, onOpenStory }: { act: WonkaActivity | nu
       {act.running.map((r) => (
         <div key={r.id} role="status" className="flex items-center gap-3 bg-violet-900/60 px-4 py-2 text-sm text-violet-100">
           <Icon name="search" className="h-4 w-4 shrink-0 animate-pulse" />
-          <span>Wonka está revisando {link(r.story_id)}{r.asked ? " a seu pedido" : ""} · {clock(r.at, now)}. A esteira segue com as outras histórias.</span>
+          <span>Wonka está revisando {link(r.story_id)}{r.asked ? " a seu pedido" : ""} · {clock(r.at, now)} · US$ {r.cost_usd.toFixed(2).replace(".", ",")}. A esteira segue com as outras histórias.</span>
         </div>
       ))}
       {act.failed.filter((f) => !closed.has(f.id)).map((f) => (

@@ -1004,6 +1004,16 @@ class Store:
         )
         return {r["story_id"]: round(float(r["c"] or 0), 6) for r in rows}
 
+    def review_cost_since(self, factory: str, story_id: str, since: str) -> float:
+        """What the `review` calls on one story spent from `since` (an ISO time) on: one Wonka
+        reading, live, for the panel's bar."""
+        rows = self._q(
+            "SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage WHERE factory = ? AND source = 'review' "
+            "AND story_id = ? AND created_at >= ?",
+            (factory, story_id, since),
+        )
+        return round(float(rows[0]["c"] or 0), 6)
+
     def factory_review_cost(self, factory: str) -> float:
         """What Wonka's investigations of the factory itself cost here, outside any story
         (ADR-0075 §4): source `review` with no story."""
