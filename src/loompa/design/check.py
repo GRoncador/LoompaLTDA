@@ -8,8 +8,8 @@ Two checks, both run on every story once the factory has a visual base:
 2. **The built page against the approved screen.** For each approved screen with a route, the
    product is started (the smoke's command), the route is photographed at both widths and each
    picture is compared in code with the approved one (`design.compare`). Past the factory's
-   threshold, the UX Loompa looks at both side by side with the diff and says whether the page
-   deviates from what was approved, or bends layout or data only to pass a check (15.7). A
+   threshold, the Inspector looks at both side by side with the diff (the picture sends the call
+   to the vision slot) and says whether the page deviates from what was approved, or bends layout or data only to pass a check (15.7). A
    deviation or a workaround fails the story with the two pictures as evidence; a difference
    nobody could judge (no vision model) is a finding for the founder. The accessibility faults
    axe-core reports on those pages are findings too.
@@ -36,7 +36,7 @@ from loompa.hygiene import _files, is_test_path
 from loompa.smoke import served
 
 if TYPE_CHECKING:
-    from loompa.agents.ux import UXAgent
+    from loompa.agents.inspector import InspectorAgent
     from loompa.engine.state import StoryState
 
 STYLE_SUFFIXES = (".css", ".scss", ".sass", ".less", ".html", ".htm", ".vue", ".svelte")
@@ -213,7 +213,7 @@ async def check_design(
     smoke_cmd: str | list[str],
     shots_dir: Path,
     threshold: float,
-    ux: UXAgent | None,
+    viewer: InspectorAgent | None,
     blocks: bool = True,
 ) -> DesignCheck:
     out = DesignCheck()
@@ -295,7 +295,9 @@ async def check_design(
             out.shots.append(name)
             width = "computer" if v == "desktop" else "phone"
             label = f"{f['title']} at {width} width: approved on the left, built on the right"
-            seen = await ux.compare(state, picture, label, _front_diff(diff)) if ux else None
+            seen = (
+                await viewer.compare(state, picture, label, _front_diff(diff)) if viewer else None
+            )
             where = f"“{f['title']}” ({f['route']}, {width})"
             if seen is None:
                 keys = ", ".join(sorted((f.get("setup") or {}).get("storage") or {}))

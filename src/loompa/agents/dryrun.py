@@ -474,6 +474,8 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
         return json.dumps({"criteria": [], "summary": "simulação: critérios mantidos"})
     if role == "product_owner":
         return json.dumps({"approved": True, "unsupported": [], "missing": [], "notes": "ok"})
+    if role == "inspector" and "screen the founder approved" in messages[0].content:
+        return json.dumps({"deviation": False, "workaround": False, "changes": []})
     if role == "inspector":
         return json.dumps({"criteria": [], "findings": [], "summary": "ok"})
     if role == "dod":
@@ -578,9 +580,9 @@ def _ux(messages: list[Message], title: str) -> str:
                 "assumptions": ["Simulação: tela de exemplo."],
             }
         )
-    if "Look at the pictures" in system:
-        return json.dumps({"ok": True, "issues": []})
-    return json.dumps({"deviation": False, "workaround": False, "changes": []})
+    if "You describe pictures" in system:
+        return json.dumps({"pictures": []})
+    return json.dumps({"ok": True, "issues": []})  # Look at the pictures
 
 
 def _designer(messages: list[Message]) -> str:

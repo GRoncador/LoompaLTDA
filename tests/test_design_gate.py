@@ -487,7 +487,7 @@ async def test_the_built_page_is_compared_with_the_approved_screen(web: Factory,
     """15.6: past the threshold a model with vision judges; a deviation fails with the pictures."""
     import sys
 
-    from loompa.agents.ux import UXAgent
+    from loompa.agents.inspector import InspectorAgent
     from loompa.config.schema import ModelCandidate
     from loompa.design import write_json
     from loompa.design.check import check_design
@@ -532,7 +532,7 @@ async def test_the_built_page_is_compared_with_the_approved_screen(web: Factory,
         smoke_cmd=serve,
         shots_dir=tmp_path / "shots",
         threshold=0.1,
-        ux=UXAgent(ctx),
+        viewer=InspectorAgent(ctx),
     )
     assert out.problems and "deviates: the page is blue" in out.problems[0]
     assert "compare-home-desktop.png" in out.shots
@@ -854,6 +854,43 @@ async def test_an_adjustment_asking_for_more_screens_can_get_them(web: Factory):
     first = await UXAgent(ctx).draw(state, 1, mode="light", answers=[])
     again = await UXAgent(ctx).draw(state, 2, mode="light", answers=[], adjusted=True)
     assert len(first["screens"]) == 1 and len(again["screens"]) == 3
+    await ctx.aclose()
+
+
+async def test_the_ux_writes_screens_from_a_description_of_the_references(web: Factory):
+    """Founder, 29/10: the vision slot describes the reference pictures in a call of its own and
+    the screens are written on the UX's tier, without pictures; the next round reuses the text."""
+    import base64
+
+    from loompa.agents.ux import UXAgent
+    from loompa.config.schema import ModelCandidate
+    from loompa.design.references import add_reference
+    from loompa.engine.state import StoryState
+
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    add_reference(web.root, kind="image", title="tela antiga", data=png, media_type="image/png")
+    calls: list[tuple[str, bool, str]] = []
+
+    def script(model, messages, tools):  # noqa: ANN001
+        system, user = messages[0].content, messages[-1]
+        calls.append((model, bool(user.images), user.content))
+        if "You describe pictures" in system:
+            return json.dumps({"pictures": [{"n": 1, "description": "A beige egg-shaped LCD."}]})
+        return json.dumps({"screens": [], "assumptions": []})
+
+    web.config.models.vision = [ModelCandidate(provider="openrouter", model="seer")]
+    ctx = make_ctx(web, script)
+    state = StoryState(story_id="SF-040", title="Tela nova")
+    await UXAgent(ctx).draw(state, 1, mode="light", answers=[])
+    await UXAgent(ctx).draw(state, 2, mode="light", answers=[])
+    described, *written = calls
+    assert described[0] == "seer" and described[1]
+    assert len(written) == 2  # the second round reused the description
+    for model, pictures, prompt in written:
+        assert model != "seer" and not pictures
+        assert "A beige egg-shaped LCD." in prompt
     await ctx.aclose()
 
 

@@ -133,7 +133,7 @@ async def test_a_large_deviation_from_the_storys_own_screen_blocks_even_when_vis
             smoke_cmd="serve",
             shots_dir=tmp_path,
             threshold=0.12,
-            ux=UX(),
+            viewer=UX(),
             blocks=False,
         )
 

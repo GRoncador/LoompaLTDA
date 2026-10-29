@@ -170,7 +170,7 @@ async def test_a_deviation_the_vision_model_sees_is_a_finding_until_the_founder_
             return {"deviation": True, "workaround": False, "changes": ["the field has no border"]}
 
     state = SimpleNamespace(story_id="SF-1")
-    kw = dict(smoke_cmd="npm start", shots_dir=tmp_path, threshold=0.12, ux=SeeingUX())
+    kw = dict(smoke_cmd="npm start", shots_dir=tmp_path, threshold=0.12, viewer=SeeingUX())
     advisory = await check.check_design(root, tmp_path, state, "", blocks=False, **kw)
     assert not advisory.problems and any("not blocking" in f["text"] for f in advisory.findings)
     blocking = await check.check_design(root, tmp_path, state, "", blocks=True, **kw)

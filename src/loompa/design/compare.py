@@ -4,7 +4,7 @@ The approved screen uses example data, the built page real data, so the two neve
 for pixel. Both are shrunk to a small grey picture before comparing: text that differs moves a
 few grey levels, a block moved, resized, recoloured or missing moves many. The share of pixels
 that moved far is the difference; above the factory's threshold, a model with vision says what
-changed (`UXAgent.compare`), and only a change it calls a deviation fails the story.
+changed (`InspectorAgent.compare`), and only a change it calls a deviation fails the story.
 """
 
 from __future__ import annotations

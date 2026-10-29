@@ -74,7 +74,8 @@ def _picture(case: VisionCase, folder: Path, out: Path) -> Path:
 
 
 def messages_for(case: VisionCase, picture: Path) -> list[Message]:
-    from loompa.agents.ux import COMPARE_SYSTEM, LOOK_SYSTEM, _numbered, _png
+    from loompa.agents.inspector import COMPARE_SYSTEM
+    from loompa.agents.ux import LOOK_SYSTEM, _numbered, _png
 
     if case.kind == "look":
         system = LOOK_SYSTEM

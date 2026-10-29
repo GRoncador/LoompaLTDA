@@ -142,7 +142,7 @@ def reference_block(root: Path, story_id: str | None = None) -> str:
         if r.get("note"):
             line += f" — the founder said: “{r['note']}”"
         if r.get("file"):
-            line += " [picture attached]"
+            line += f" [picture {r['file']}]"
         if r.get("outline"):
             line += "\n  Its layers:\n" + "\n".join(
                 "  " + ln for ln in str(r["outline"]).splitlines()[:30]
