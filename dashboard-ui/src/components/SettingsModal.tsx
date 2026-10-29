@@ -266,6 +266,157 @@ function TrialCard({ slug }: { slug: string }) {
 }
 
 /** One slot of a cluster card (tier, image slot or reading slot): the same frame everywhere. */
+/** One model of a slot, the same in every cluster's tier and in Wonka's list (ADR-0075): the
+ *  provider, the model (OpenRouter's catalogue, or the provider's own id), test, order, effort,
+ *  route, and what the factory knows of it. */
+export function CandidateRow({ c, i, last, providers, provider, info, cluster, mode, overCeiling, ceilingTip, probe,
+  availList, maker, defaultRoute, onChange, onPick, onTest, onMove, onRemove }: {
+  c: Candidate; i: number; last: boolean; providers: ProviderInfo[]; provider?: ProviderInfo; info?: ModelPick;
+  cluster: ClusterName; mode: "score" | "value"; overCeiling: boolean; ceilingTip: string; probe?: ProbeResult | "…";
+  availList: boolean; maker?: ProviderInfo; defaultRoute: "auto" | "openrouter";
+  onChange: (patch: Partial<Candidate>) => void; onPick: () => void; onTest: () => void; onMove: (d: number) => void; onRemove: () => void;
+}) {
+  return (
+    <div className="space-y-1 rounded border border-line/60 bg-panel p-1.5">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="w-3 flex-shrink-0 font-mono text-[10px] text-slate-500">{i + 1}</span>
+        <ProviderSelect
+          value={c.provider}
+          providers={providers}
+          onChange={(name) => onChange({ provider: name, model: "" })}
+        />
+        {c.provider === "openrouter" ? (
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center justify-between rounded border border-line bg-ink px-1.5 py-0.5 text-left text-[11px] text-slate-200 transition-colors hover:border-brand/70"
+            onClick={() => onPick()}
+            title={info ? info.name : c.model || "Escolher um modelo"}
+          >
+            <span className="truncate font-mono font-medium text-cyan-300">
+              {c.model
+                ? info?.name ? cleanModelName(info.name) : cleanModelId(c.model)
+                : <span className="italic text-slate-500">Escolher…</span>}
+            </span>
+            <span className="ml-1 flex-shrink-0 text-[9px] text-slate-400">▾</span>
+          </button>
+        ) : (
+          <input
+            className="min-w-0 flex-1 rounded border border-line bg-ink px-1.5 py-0.5 font-mono text-[11px] text-slate-200"
+            value={c.model}
+            list={availList ? `avail-${c.provider}` : undefined}
+            placeholder="id do modelo neste provedor"
+            title={c.model}
+            onChange={(e) => onChange({ model: e.target.value })}
+          />
+        )}
+        <div className="flex flex-shrink-0 items-center gap-0.5">
+          <button type="button" className="btn-ghost px-1 py-0 text-[10px]" title="Testar conexão com este modelo"
+            disabled={!c.model || probe === "…"} onClick={() => onTest()}>
+            {probe === "…" ? <Icon name="refresh" className="h-3 w-3" /> : <Icon name="play" className="h-3 w-3" />}
+          </button>
+          <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={i === 0}
+            title="Subir (prioridade maior)" onClick={() => onMove(-1)}>↑</button>
+          <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={last}
+            title="Descer (usado como reserva)" onClick={() => onMove(1)}>↓</button>
+          <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-rose-400 hover:text-rose-200"
+            title="Remover" onClick={() => onRemove()}><Icon name="x" className="h-3 w-3" /></button>
+        </div>
+      </div>
+
+      <div className="ml-4 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+        <span>esforço</span>
+        <select
+          className="rounded border border-line bg-ink px-1 py-0 text-[10px] text-slate-200"
+          value={c.effort_mode === "fixed" ? `fixed:${c.reasoning_effort ?? ""}` : "auto"}
+          title="Automático: cada tarefa escolhe o esforço (tarefas leves pensam menos). Fixo: toda chamada vai no esforço da vaga, o mesmo em que a nota do modelo foi medida."
+          onChange={(e) => {
+            const v = e.target.value;
+            onChange(v === "auto"
+              ? { effort_mode: "auto", reasoning_effort: "" }
+              : { effort_mode: "fixed", reasoning_effort: v.slice(6) });
+          }}
+        >
+          <option value="auto">automático (por tarefa)</option>
+          {["", "none", "minimal", "low", "medium", "high", "max"].map((e) => (
+            <option key={e} value={`fixed:${e}`}>fixo: {e === "" ? "padrão do provedor" : e === "none" ? "sem raciocínio" : e}</option>
+          ))}
+        </select>
+      </div>
+
+      {c.provider === "openrouter" && c.model && maker && (() => {
+        const route = c.route || "";
+        const effective = route || defaultRoute;
+        // only where the maker's key is set, or a direct slot that needs it
+        if (!maker.key.configured && effective !== "direct") return null;
+        return (
+          <div className="ml-4 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+            <span>rota</span>
+            <select
+              className="rounded border border-line bg-ink px-1 py-0 text-[10px] text-slate-200"
+              value={route}
+              title="Por onde esta vaga chama o modelo"
+              onChange={(e) => onChange({ route: e.target.value as Candidate["route"] })}
+            >
+              <option value="">Padrão da fábrica ({defaultRoute === "auto" ? "automático" : "só OpenRouter"})</option>
+              <option value="auto">Automático ({maker.label} primeiro)</option>
+              <option value="openrouter">Só OpenRouter</option>
+              <option value="direct">Só {maker.label}</option>
+            </select>
+            {!maker.key.configured && effective === "direct" && (
+              <span className="text-amber-300">sem a chave da {maker.label}: esta vaga será pulada</span>
+            )}
+          </div>
+        );
+      })()}
+
+      {c.provider !== "openrouter" && provider?.models_url && (
+        <a className="ml-4 block text-[10px] text-slate-500 hover:text-brand hover:underline" href={provider.models_url} target="_blank" rel="noreferrer">
+          modelos disponíveis em {provider.label} ↗
+        </a>
+      )}
+
+      {info && (
+        <div className="ml-4 flex flex-wrap items-center gap-1.5 text-[10px]">
+          <ClusterScore cluster={cluster} m={info} mode={mode} />
+          {info.ranked && info.task?.[cluster]?.task_usd != null ? (
+            <RankedCost m={info} cluster={cluster} />
+          ) : (
+            <span className={`font-mono ${info.price === 0 ? "font-semibold text-emerald-400" : "text-slate-300"}`}>
+              {priceLabel(info.price)}
+            </span>
+          )}
+          {info.house && info.house.tasks > 0 && (
+            <span
+              className={`rounded border px-1 ${info.house.flagged ? "border-amber-700/60 bg-amber-950/40 text-amber-300" : "border-line text-slate-300"}`}
+              title={info.house.flagged ? "Medido nesta fábrica: termina bem menos etapas que o melhor modelo deste papel. Cada etapa que não termina é refeita num modelo mais caro ou vira pergunta a você." : info.house.enough ? "Medido nesta fábrica; pesa na sugestão" : "Medido nesta fábrica; amostra pequena, ainda não pesa na sugestão"}
+            >
+              {info.house.flagged ? "⚠ rende pouco aqui: " : "na casa: "}
+              {Math.round((info.house.done_rate ?? 0) * 100)}% de {steps(info.house.tasks)} tarefas
+            </span>
+          )}
+          {info.alias && (
+            <span className="rounded border border-violet-700/60 bg-violet-950/50 px-1 text-violet-300" title="Apelido: troca de modelo sozinho quando o fabricante lança uma versão nova">
+              apelido
+            </span>
+          )}
+          {overCeiling && (
+            <span className="rounded border border-amber-800 bg-amber-950/80 px-1 font-semibold text-amber-300"
+              title={ceilingTip}>
+              acima do teto
+            </span>
+          )}
+        </div>
+      )}
+
+      {probe && probe !== "…" && (
+        <div className={`ml-4 text-[10px] ${probe.ok ? "text-emerald-300" : "text-red-300"}`}>
+          <Icon name={probe.ok ? "check" : "x"} className="mr-1 inline h-3 w-3 align-[-1px]" />{probe.detail}{probe.latency_ms ? ` · ${probe.latency_ms} ms` : ""}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SlotBox({ label, sublabel, badge, count, onSuggest, onAdd, empty, children }: {
   label: string; sublabel: string; badge: string; count: number;
   onSuggest?: () => void; onAdd?: () => void; empty: ReactNode; children: ReactNode;
@@ -1672,144 +1823,17 @@ function ModelsPanel({
                           const probeKey = `${col.key}:${t.key}:${i}`;
                           const probe = probes[probeKey];
                           return (
-                            <div key={i} className="space-y-1 rounded border border-line/60 bg-panel p-1.5">
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                <span className="w-3 flex-shrink-0 font-mono text-[10px] text-slate-500">{i + 1}</span>
-                                <ProviderSelect
-                                  value={c.provider}
-                                  providers={withKeys}
-                                  onChange={(name) => setCandidate(col.key, t.key, i, { provider: name, model: "" })}
-                                />
-                                {c.provider === "openrouter" ? (
-                                  <button
-                                    type="button"
-                                    className="flex min-w-0 flex-1 items-center justify-between rounded border border-line bg-ink px-1.5 py-0.5 text-left text-[11px] text-slate-200 transition-colors hover:border-brand/70"
-                                    onClick={() => setPickerTarget({ cluster: col.key as ClusterName, tier: t.key, index: i })}
-                                    title={info ? info.name : c.model || "Escolher um modelo"}
-                                  >
-                                    <span className="truncate font-mono font-medium text-cyan-300">
-                                      {c.model
-                                        ? info?.name ? cleanModelName(info.name) : cleanModelId(c.model)
-                                        : <span className="italic text-slate-500">Escolher…</span>}
-                                    </span>
-                                    <span className="ml-1 flex-shrink-0 text-[9px] text-slate-400">▾</span>
-                                  </button>
-                                ) : (
-                                  <input
-                                    className="min-w-0 flex-1 rounded border border-line bg-ink px-1.5 py-0.5 font-mono text-[11px] text-slate-200"
-                                    value={c.model}
-                                    list={availOf(c.provider) ? `avail-${c.provider}` : undefined}
-                                    placeholder="id do modelo neste provedor"
-                                    title={c.model}
-                                    onChange={(e) => setCandidate(col.key, t.key, i, { model: e.target.value })}
-                                  />
-                                )}
-                                <div className="flex flex-shrink-0 items-center gap-0.5">
-                                  <button type="button" className="btn-ghost px-1 py-0 text-[10px]" title="Testar conexão com este modelo"
-                                    disabled={!c.model || probe === "…"} onClick={() => testCell(col.key, t.key, i, c)}>
-                                    {probe === "…" ? <Icon name="refresh" className="h-3 w-3" /> : <Icon name="play" className="h-3 w-3" />}
-                                  </button>
-                                  <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={i === 0}
-                                    title="Subir (prioridade maior)" onClick={() => moveCandidate(col.key, t.key, i, -1)}>↑</button>
-                                  <button type="button" className="btn-ghost px-1 py-0 text-[10px] disabled:opacity-30" disabled={i === candidates.length - 1}
-                                    title="Descer (usado como reserva)" onClick={() => moveCandidate(col.key, t.key, i, 1)}>↓</button>
-                                  <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-rose-400 hover:text-rose-200"
-                                    title="Remover" onClick={() => removeCandidate(col.key, t.key, i)}><Icon name="x" className="h-3 w-3" /></button>
-                                </div>
-                              </div>
-
-                              <div className="ml-4 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
-                                <span>esforço</span>
-                                <select
-                                  className="rounded border border-line bg-ink px-1 py-0 text-[10px] text-slate-200"
-                                  value={c.effort_mode === "fixed" ? `fixed:${c.reasoning_effort ?? ""}` : "auto"}
-                                  title="Automático: cada tarefa escolhe o esforço (tarefas leves pensam menos). Fixo: toda chamada vai no esforço da vaga, o mesmo em que a nota do modelo foi medida."
-                                  onChange={(e) => {
-                                    const v = e.target.value;
-                                    setCandidate(col.key, t.key, i, v === "auto"
-                                      ? { effort_mode: "auto", reasoning_effort: "" }
-                                      : { effort_mode: "fixed", reasoning_effort: v.slice(6) });
-                                  }}
-                                >
-                                  <option value="auto">automático (por tarefa)</option>
-                                  {["", "none", "minimal", "low", "medium", "high", "max"].map((e) => (
-                                    <option key={e} value={`fixed:${e}`}>fixo: {e === "" ? "padrão do provedor" : e === "none" ? "sem raciocínio" : e}</option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              {c.provider === "openrouter" && c.model && makerOf(c.model) && (() => {
-                                const maker = makerOf(c.model)!;
-                                const route = c.route || "";
-                                const effective = route || defaultRoute;
-                                // only where the maker's key is set, or a direct slot that needs it
-                                if (!maker.key.configured && effective !== "direct") return null;
-                                return (
-                                  <div className="ml-4 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
-                                    <span>rota</span>
-                                    <select
-                                      className="rounded border border-line bg-ink px-1 py-0 text-[10px] text-slate-200"
-                                      value={route}
-                                      title="Por onde esta vaga chama o modelo"
-                                      onChange={(e) => setCandidate(col.key, t.key, i, { route: e.target.value as Candidate["route"] })}
-                                    >
-                                      <option value="">Padrão da fábrica ({defaultRoute === "auto" ? "automático" : "só OpenRouter"})</option>
-                                      <option value="auto">Automático ({maker.label} primeiro)</option>
-                                      <option value="openrouter">Só OpenRouter</option>
-                                      <option value="direct">Só {maker.label}</option>
-                                    </select>
-                                    {!maker.key.configured && effective === "direct" && (
-                                      <span className="text-amber-300">sem a chave da {maker.label}: esta vaga será pulada</span>
-                                    )}
-                                  </div>
-                                );
-                              })()}
-
-                              {c.provider !== "openrouter" && provider?.models_url && (
-                                <a className="ml-4 block text-[10px] text-slate-500 hover:text-brand hover:underline" href={provider.models_url} target="_blank" rel="noreferrer">
-                                  modelos disponíveis em {provider.label} ↗
-                                </a>
-                              )}
-
-                              {info && (
-                                <div className="ml-4 flex flex-wrap items-center gap-1.5 text-[10px]">
-                                  <ClusterScore cluster={col.key as ClusterName} m={info} mode={t.key === "tier2" ? "value" : "score"} />
-                                  {info.ranked && info.task?.[col.key as ClusterName]?.task_usd != null ? (
-                                    <RankedCost m={info} cluster={col.key as ClusterName} />
-                                  ) : (
-                                    <span className={`font-mono ${info.price === 0 ? "font-semibold text-emerald-400" : "text-slate-300"}`}>
-                                      {priceLabel(info.price)}
-                                    </span>
-                                  )}
-                                  {info.house && info.house.tasks > 0 && (
-                                    <span
-                                      className={`rounded border px-1 ${info.house.flagged ? "border-amber-700/60 bg-amber-950/40 text-amber-300" : "border-line text-slate-300"}`}
-                                      title={info.house.flagged ? "Medido nesta fábrica: termina bem menos etapas que o melhor modelo deste papel. Cada etapa que não termina é refeita num modelo mais caro ou vira pergunta a você." : info.house.enough ? "Medido nesta fábrica; pesa na sugestão" : "Medido nesta fábrica; amostra pequena, ainda não pesa na sugestão"}
-                                    >
-                                      {info.house.flagged ? "⚠ rende pouco aqui: " : "na casa: "}
-                                      {Math.round((info.house.done_rate ?? 0) * 100)}% de {steps(info.house.tasks)} tarefas
-                                    </span>
-                                  )}
-                                  {info.alias && (
-                                    <span className="rounded border border-violet-700/60 bg-violet-950/50 px-1 text-violet-300" title="Apelido: troca de modelo sozinho quando o fabricante lança uma versão nova">
-                                      apelido
-                                    </span>
-                                  )}
-                                  {overCeiling && (
-                                    <span className="rounded border border-amber-800 bg-amber-950/80 px-1 font-semibold text-amber-300"
-                                      title={ceilingText(col.key, ceiling, unitCeiling, info)}>
-                                      acima do teto
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-
-                              {probe && probe !== "…" && (
-                                <div className={`ml-4 text-[10px] ${probe.ok ? "text-emerald-300" : "text-red-300"}`}>
-                                  <Icon name={probe.ok ? "check" : "x"} className="mr-1 inline h-3 w-3 align-[-1px]" />{probe.detail}{probe.latency_ms ? ` · ${probe.latency_ms} ms` : ""}
-                                </div>
-                              )}
-                            </div>
+                            <CandidateRow
+                              key={i} c={c} i={i} last={i === candidates.length - 1} providers={withKeys} provider={provider} info={info}
+                              cluster={col.key as ClusterName} mode={t.key === "tier2" ? "value" : "score"} overCeiling={overCeiling}
+                              ceilingTip={ceilingText(col.key, ceiling, unitCeiling, info)} probe={probe}
+                              availList={Boolean(availOf(c.provider))} maker={c.model ? makerOf(c.model) : undefined} defaultRoute={defaultRoute}
+                              onChange={(patch) => setCandidate(col.key, t.key, i, patch)}
+                              onPick={() => setPickerTarget({ cluster: col.key as ClusterName, tier: t.key, index: i })}
+                              onTest={() => testCell(col.key, t.key, i, c)}
+                              onMove={(d) => moveCandidate(col.key, t.key, i, d)}
+                              onRemove={() => removeCandidate(col.key, t.key, i)}
+                            />
                           );
                         })}
                       </div>
@@ -2478,6 +2502,130 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
         {img && <p className="text-[11px] text-slate-500">{img.attribution}</p>}
       </div>
       <AALegend />
+    </div>
+  );
+}
+
+/** Wonka's models (ADR-0075): one list for every factory, in the layout of a cluster's tier with
+ *  its fallbacks, tried in order. The catalogue, the keys, the test and the suggestions (the
+ *  engineering cluster's tier 1, where Wonka falls back to) are this factory's. */
+export function WonkaModelsEditor({ slug, value, onChange }: { slug: string; value: Candidate[]; onChange: (v: Candidate[]) => void }) {
+  const [s, setS] = useState<Settings | null>(null);
+  const [catalog, setCatalog] = useState<ModelProposalDTO | null>(null);
+  const [avail, setAvail] = useState<AvailableDTO | null>(null);
+  const [aa, setAA] = useState<AASuggestion | null>(null);
+  const [picker, setPicker] = useState<number | "new" | null>(null);
+  const [suggest, setSuggest] = useState(false);
+  const [probes, setProbes] = useState<Record<string, ProbeResult | "…">>({});
+  useEffect(() => {
+    api.settings(slug).then(setS).catch(() => {});
+    api.modelsAvailable(slug).then(setAvail).catch(() => {});
+    api.modelsAA(slug).then(setAA).catch(() => {});
+  }, [slug]);
+  const openrouterReady = Boolean(s?.providers.find((p) => p.name === "openrouter")?.key.configured);
+  useEffect(() => {
+    if (!openrouterReady) return;
+    api.modelsCatalog(slug).then((c) => { if (c && (c.clusters || c.all_models)) setCatalog(c); }).catch(() => {});
+  }, [slug, openrouterReady]);
+  const modelsMap = useMemo(() => {
+    const map: Record<string, ModelPick> = {};
+    if (!catalog) return map;
+    const lists: ModelPick[][] = [catalog.all_models ?? [], ...Object.values(catalog.summary ?? {})];
+    for (const cluster of Object.values(catalog.clusters ?? {})) if (cluster) lists.push(...Object.values(cluster));
+    for (const list of lists) for (const m of list ?? []) map[m.id] = m;
+    return map;
+  }, [catalog]);
+  if (!s) return <p className="text-[10px] text-slate-500">carregando os provedores…</p>;
+
+  const withKeys = s.providers.filter((p) => p.key.configured);
+  const defaultRoute = s.models?.default_route ?? "auto";
+  const ceiling = s.models?.tier1_ceiling ?? 1.25;
+  const unitCeiling = aa?.profiles.find((p) => p.profile === "engineering")?.ceiling_unit;
+  const makerOf = (model: string) => s.providers.find((p) => p.name !== "openrouter" && p.byok_models?.includes(model));
+  const availOf = (provider: string) => avail?.providers.find((p) => p.name === provider && p.ok)?.models;
+  const set = (i: number, patch: Partial<Candidate>) => onChange(value.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  const move = (i: number, d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= value.length) return;
+    const list = [...value]; [list[i], list[j]] = [list[j], list[i]]; onChange(list);
+  };
+  const add = (provider: string, model = "") => { if (value.length < MAX_MODELS_PER_TIER) onChange([...value, { provider, model }]); };
+  const test = async (i: number, c: Candidate) => {
+    const key = `${i}:${c.provider}/${c.model}`;
+    setProbes((p) => ({ ...p, [key]: "…" }));
+    try { const r = await api.testModel(slug, c.provider, c.model); setProbes((p) => ({ ...p, [key]: r })); }
+    catch (e) { setProbes((p) => ({ ...p, [key]: { name: c.provider, ok: false, detail: String(e), model: c.model, latency_ms: 0 } })); }
+  };
+  const firstProvider = withKeys.find((p) => p.name === "openrouter")?.name ?? withKeys[0]?.name ?? "openrouter";
+
+  return (
+    <div className="space-y-1.5 rounded-md border border-line/60 bg-raised-hover p-2 text-xs">
+      <div className="flex items-center justify-between">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="rounded border border-amber-800/60 bg-amber-950/40 px-1.5 text-[10px] font-semibold text-amber-300">Wonka</span>
+          <span className="truncate text-[10px] text-slate-400">Revisão da própria fábrica · o 1º e, se falhar, os seguintes</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {aa && aa.entries > 0 && (
+            <button type="button" className="btn-ghost px-1 py-0 text-[11px]" title="Sugestões da Artificial Analysis (engenharia, tier 1)" onClick={() => setSuggest(true)}><Icon name="lightbulb" className="h-3.5 w-3.5" /></button>
+          )}
+          <span className="font-mono text-[9px] text-slate-500">{value.length}/{MAX_MODELS_PER_TIER}</span>
+          {value.length < MAX_MODELS_PER_TIER && (
+            <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-brand hover:text-white" onClick={() => add(firstProvider)}>+ modelo</button>
+          )}
+        </div>
+      </div>
+      {value.length === 0 ? (
+        <div className="py-2 text-center text-[10px] italic text-slate-500">
+          Nenhum modelo próprio: o Wonka usa o tier 1 de engenharia de cada fábrica.{" "}
+          <button type="button" className="text-brand hover:underline" onClick={() => add(firstProvider)}>+ adicionar</button>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          {value.map((c, i) => {
+            const info = modelsMap[c.model];
+            return (
+              <CandidateRow
+                key={i} c={c} i={i} last={i === value.length - 1} providers={withKeys} provider={s.providers.find((p) => p.name === c.provider)} info={info}
+                cluster="engineering" mode="score" overCeiling={overCeilingOf(info, "engineering", ceiling, unitCeiling)}
+                ceilingTip={ceilingText("engineering", ceiling, unitCeiling, info)} probe={probes[`${i}:${c.provider}/${c.model}`]}
+                availList={Boolean(availOf(c.provider))} maker={c.model ? makerOf(c.model) : undefined} defaultRoute={defaultRoute}
+                onChange={(patch) => set(i, patch)} onPick={() => setPicker(i)} onTest={() => test(i, c)}
+                onMove={(d) => move(i, d)} onRemove={() => onChange(value.filter((_, j) => j !== i))}
+              />
+            );
+          })}
+        </div>
+      )}
+      {avail?.providers.filter((p) => p.ok && p.name !== "openrouter").map((p) => (
+        <datalist key={p.name} id={`avail-${p.name}`}>{p.models.map((m) => <option key={m} value={m} />)}</datalist>
+      ))}
+      {picker !== null && (
+        <ModelPickerModal
+          onClose={() => setPicker(null)}
+          onSelect={(modelId) => {
+            if (picker === "new") add("openrouter", modelId);
+            else set(picker, { provider: "openrouter", model: modelId });
+            setPicker(null);
+          }}
+          clusterTarget="engineering"
+          tierTarget="tier1"
+          tier1Ceiling={ceiling}
+          tier2Floor={s.models?.tier2_floor ?? 0.75}
+          ceilingUnit={unitCeiling}
+          catalog={catalog}
+          clusters={[...CLUSTERS_CONFIG]}
+        />
+      )}
+      {suggest && aa && (
+        <SuggestPopup data={aa} cluster="engineering" tier="tier1" onClose={() => setSuggest(false)}
+          onUse={(_cluster, _tier, p) => {
+            if (!p.openrouter_id) return;
+            const slot: Candidate = { provider: "openrouter", model: p.openrouter_id, reasoning_effort: p.effort, effort_mode: "fixed" };
+            onChange([slot, ...value.filter((c) => c.model !== p.openrouter_id)].slice(0, MAX_MODELS_PER_TIER));
+            setSuggest(false);
+          }} />
+      )}
     </div>
   );
 }

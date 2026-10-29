@@ -1266,7 +1266,15 @@ def create_app(
             model = str((m or {}).get("model") or "").strip()
             if not provider or not model:
                 raise HTTPException(422, "Cada modelo precisa de provedor e modelo.")
-            picked.append(ModelCandidate(provider=provider, model=model))
+            extra = {
+                k: str(m.get(k) or "")
+                for k in ("reasoning_effort", "effort_mode", "route")
+                if m.get(k)
+            }
+            try:
+                picked.append(ModelCandidate(provider=provider, model=model, **extra))
+            except ValueError:
+                raise HTTPException(422, f"Esforço ou rota inválidos em {model}.") from None
         hub.store.set_wonka_models(picked[:6])
         return overview()
 

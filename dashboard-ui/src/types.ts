@@ -617,7 +617,7 @@ export interface Defect {
 }
 
 /** Wonka, one for every factory of the hub (ADR-0075). */
-export interface WonkaModel { provider: string; model: string }
+export type WonkaModel = Candidate;
 export interface WonkaOverview {
   budget: { usd: number; period: "weekly" | "monthly" };
   spent: number; left: number; renews: string;

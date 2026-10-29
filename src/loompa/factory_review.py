@@ -294,7 +294,7 @@ def overview(slug: str | None = None) -> dict[str, Any]:
         "queue": [{**q, "name": names.get(q["factory"], q["factory"])} for q in book.queued()],
         "upcoming": upcoming,
         "causes_open": len(book.causes()),
-        "models": [{"provider": c.provider, "model": c.model} for c in registry.wonka_models],
+        "models": [_slot(c) for c in registry.wonka_models],
         "estimates": {"stop": _stop_usd(), "investigation": INVESTIGATE_USD},
         "rules": {"recur_scans": RECUR_SCANS, "per_session": INVESTIGATE_MAX},
     }
@@ -455,6 +455,16 @@ def symptoms(which: str = "open") -> list[dict[str, Any]]:
         out,
         key=lambda s: (rank.get(s["stage"], 4), SEVERITY_RANK.get(s["severity"], 3), -s["streak"]),
     )
+
+
+def _slot(c: Any) -> dict[str, str]:
+    """A model of Wonka's list as the panel edits it: provider and model, and its effort and
+    route only when set (the same slot a cluster's tier has)."""
+    out = {"provider": c.provider, "model": c.model}
+    for key in ("reasoning_effort", "effort_mode", "route"):
+        if getattr(c, key, ""):
+            out[key] = getattr(c, key)
+    return out
 
 
 def _stop_usd() -> float:

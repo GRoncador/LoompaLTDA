@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import type { Defect, DemotedGate, FactoryScan, ProbeResult, Symptom, WonkaModel, WonkaOverview } from "../types";
+import type { Candidate, Defect, DemotedGate, FactoryScan, Symptom, WonkaOverview } from "../types";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
+import { WonkaModelsEditor } from "./SettingsModal";
 
 const SEVERITY: Record<string, { label: string; cls: string }> = {
   high: { label: "alta", cls: "bg-red-900/60 text-red-200" },
@@ -237,10 +238,7 @@ function WonkaTab({ slug }: { slug: string }) {
   const [note, setNote] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [period, setPeriod] = useState<"weekly" | "monthly">("weekly");
-  const [models, setModels] = useState<WonkaModel[]>([]);
-  const [adding, setAdding] = useState("");
-  const [known, setKnown] = useState<string[]>([]);
-  const [probes, setProbes] = useState<Record<string, ProbeResult | "…">>({});
+  const [models, setModels] = useState<Candidate[]>([]);
   const [busy, setBusy] = useState(false);
 
   const show = (o: WonkaOverview) => {
@@ -250,10 +248,6 @@ function WonkaTab({ slug }: { slug: string }) {
     try { show(await api.wonka(slug)); } catch (e) { setErr(String(e)); }
   }, [slug]);
   useEffect(() => { load(); }, [load]);
-  // what this factory's keys can call: the suggestions in the field (any provider/model is accepted)
-  useEffect(() => {
-    api.modelsAvailable(slug).then((a) => setKnown(a.providers.filter((p) => p.ok).flatMap((p) => p.models.map((m) => `${p.name}/${m}`)))).catch(() => {});
-  }, [slug]);
 
   if (!w) return <p className="mt-3 text-xs text-slate-500">{err ?? "carregando…"}</p>;
   const budgetDirty = Number(amount.replace(",", ".")) !== w.budget.usd || period !== w.budget.period;
@@ -266,25 +260,8 @@ function WonkaTab({ slug }: { slug: string }) {
     try { show(await api.setWonkaBudget(v, period)); setNote("Saldo salvo para todas as fábricas."); } catch (e) { setErr(String(e)); }
   };
   const saveModels = async () => {
+    if (models.some((m) => !m.model.trim())) return setErr("Escolha o modelo de cada vaga, ou tire a vaga vazia.");
     try { show(await api.setWonkaModels(models)); setNote("Modelos do Wonka salvos para todas as fábricas."); } catch (e) { setErr(String(e)); }
-  };
-  const add = () => {
-    const [provider, ...rest] = adding.trim().split("/");
-    const model = rest.join("/");
-    if (!provider || !model) return setErr("Escreva provedor/modelo, por exemplo openrouter/anthropic/claude-sonnet-5.5.");
-    if (models.some((m) => m.provider === provider && m.model === model)) return setErr("Esse modelo já está na lista.");
-    setModels([...models, { provider, model }]); setAdding(""); setErr(null);
-  };
-  const move = (i: number, d: number) => {
-    const j = i + d;
-    if (j < 0 || j >= models.length) return;
-    const list = [...models]; [list[i], list[j]] = [list[j], list[i]]; setModels(list);
-  };
-  const test = async (m: WonkaModel) => {
-    const key = `${m.provider}/${m.model}`;
-    setProbes((p) => ({ ...p, [key]: "…" }));
-    try { const r = await api.testModel(slug, m.provider, m.model); setProbes((p) => ({ ...p, [key]: r })); }
-    catch (e) { setProbes((p) => ({ ...p, [key]: { name: m.provider, ok: false, detail: String(e), model: m.model, latency_ms: 0 } })); }
   };
   const runQueue = async () => {
     setBusy(true);
@@ -369,34 +346,12 @@ function WonkaTab({ slug }: { slug: string }) {
       </section>
 
       <section className="rounded-md border border-line/60 bg-raised p-3">
-        <h3 className="font-medium text-slate-100">Modelos</h3>
-        <p className="mt-0.5 text-slate-500">Os mesmos para todas as fábricas, tentados em ordem. Cada fábrica usa as próprias chaves: sem a chave de um provedor, ela passa ao próximo. Sem nenhum aqui, o Wonka usa o tier 1 de engenharia de cada fábrica.</p>
-        <ul className="mt-2 space-y-1">
-          {models.map((m, i) => {
-            const key = `${m.provider}/${m.model}`;
-            const probe = probes[key];
-            return (
-              <li key={key} className="flex flex-wrap items-center gap-2">
-                <span className="w-4 text-slate-500">{i + 1}.</span>
-                <code className="text-slate-200">{key}</code>
-                <button className="btn-ghost px-1" disabled={i === 0} title="Subir" onClick={() => move(i, -1)}>↑</button>
-                <button className="btn-ghost px-1" disabled={i === models.length - 1} title="Descer" onClick={() => move(i, 1)}>↓</button>
-                <button className="btn-ghost px-1" title="Testar com as chaves desta fábrica" onClick={() => test(m)}>testar</button>
-                <button className="btn-ghost px-1" title="Tirar da lista" onClick={() => setModels(models.filter((_, j) => j !== i))}><Icon name="x" className="h-3 w-3" /></button>
-                {probe === "…" && <span className="text-slate-500">testando…</span>}
-                {probe && probe !== "…" && <span className={probe.ok ? "text-emerald-300" : "text-red-300"}>{probe.ok ? `ok, ${probe.latency_ms} ms` : probe.detail}</span>}
-              </li>
-            );
-          })}
-          {models.length === 0 && <li className="text-slate-500">Nenhum modelo próprio.</li>}
-        </ul>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input list="wonka-models" value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }}
-            placeholder="provedor/modelo" className="w-80 rounded border border-line bg-ink px-2 py-0.5" />
-          <datalist id="wonka-models">{known.slice(0, 400).map((k) => <option key={k} value={k} />)}</datalist>
-          <button className="btn-ghost" onClick={add}>Adicionar</button>
-          <button className="btn-primary" disabled={!modelsDirty} onClick={saveModels}>Salvar modelos</button>
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h3 className="font-medium text-slate-100">Modelos</h3>
+          <button className="btn-primary ml-auto" disabled={!modelsDirty} onClick={saveModels}>Salvar modelos</button>
         </div>
+        <p className="mb-2 mt-0.5 text-slate-500">Os mesmos para todas as fábricas: o 1º e, se ele falhar, os seguintes, em ordem. Cada fábrica chama com as próprias chaves; sem a chave de um provedor, passa ao próximo. Depois deles, ou sem nenhum, o Wonka usa o tier 1 de engenharia de cada fábrica.</p>
+        <WonkaModelsEditor slug={slug} value={models} onChange={setModels} />
         {w.fallback.length > 0 && (
           <p className="mt-2 text-slate-500">Depois deles, nesta fábrica: {w.fallback.map((f) => `${f.provider}/${f.model}`).join(", ")}.</p>
         )}

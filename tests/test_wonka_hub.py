@@ -136,3 +136,19 @@ async def test_a_fault_found_on_a_stop_or_by_request_is_a_defect_with_its_origin
     assert [(o["origin"], o["story"]) for o in d["origins"]] == [("stop", sid), ("asked", other)]
     assert d["state"] == "open"
     await ctx.aclose()
+
+
+def test_wonka_s_models_keep_their_effort_and_route_like_a_cluster_s_slot(client):  # noqa: F811
+    slots = [
+        {
+            "provider": "openrouter",
+            "model": "x/strong",
+            "reasoning_effort": "high",
+            "effort_mode": "fixed",
+        },
+        {"provider": "openrouter", "model": "y/backup", "route": "openrouter"},
+    ]
+    w = client.put("/api/wonka/models", json={"models": slots}).json()
+    assert w["models"] == slots
+    (first, second) = ConfigStore().wonka_models()
+    assert first.effort_mode == "fixed" and second.route == "openrouter"
