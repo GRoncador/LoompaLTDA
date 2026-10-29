@@ -19,6 +19,8 @@ export interface StoryCard {
   cost_capped?: boolean; // it passed its cost limit once (stays true after more budget)
   /** finance/story_cap.py: what stories like it cost, and where it pauses for the founder */
   cost_typical?: number; cost_limit?: number; cost_review_usd?: number; cost_basis?: { stories: number; basis: string };
+  /** the same for the time it ran (ms): what similar stories take, and past which they are dearer */
+  time_typical?: number; time_limit?: number; time_basis?: { stories: number; basis: string };
   id: string;
   title: string;
   epic: string;

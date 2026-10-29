@@ -351,6 +351,23 @@ function costTone(s: StoryCard, over: boolean): string {
   return "text-slate-500";
 }
 
+/** The time's colour, the same rule as the cost (finance/story_cap.py): grey-ish within what
+ * similar stories take, amber past their typical time, red past the limit of the percentile. */
+function timeTone(ms: number, s: StoryCard, running: boolean): string {
+  const basis = s.time_basis?.stories ?? 0;
+  if (s.time_limit && basis > 0 && ms >= s.time_limit) return "font-semibold text-red-400";
+  if (s.time_typical && basis > 0 && ms > s.time_typical) return "text-amber-400";
+  return running ? "text-slate-300" : "text-slate-600";
+}
+
+/** The time's hover: what it ran, what similar stories take, where it turns red. */
+function timeTip(ms: number, s: StoryCard, running: boolean): string {
+  const basis = s.time_basis?.stories ?? 0;
+  const typical = s.time_typical && basis > 0 ? `; histórias parecidas levam em geral ${hm(s.time_typical)}` : "";
+  const limit = s.time_limit && basis > 0 ? `; acima de ${hm(s.time_limit)} fica vermelho` : "";
+  return `Tempo rodando: ${hm(ms)} de modelo e ferramentas trabalhando nesta história, sem contar pausas, esperas, perguntas a você ou o computador dormindo${running ? "" : ". Parado agora"}${typical}${limit}`;
+}
+
 function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, epicsOn = false, deps }: { deps?: Map<string, StoryCard>; epicName?: string; epicsOn?: boolean; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
   const pinned = s.priority_pinned && s.stage === "BACKLOG";
   const kind = kindOfCard(s);
@@ -415,30 +432,32 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
   // the others wait for a dependency that is not in the base yet.
   const parked = open && (s.waiting?.gate === "wait" || behindInQueue(s));
   const size = COMPLEXITY[s.complexity] ?? COMPLEXITY.STANDARD;
+  const busyTime = busyNow(s.busy_ms, activity, now ?? Date.now(), running);
+  // the epic by id, at the foot of the card; "avulso" when it was decided outside any, or when it
+  // went into a sprint with no decision; an undecided card waiting in the backlog has no tag
+  const epicTag = s.epic_id ? (
+    <span className="cursor-default rounded bg-fuchsia-950/70 px-1 text-fuchsia-300/90" title={`Épico ${s.epic_id}${epicName ? ` · ${epicName}` : ""}`}>{s.epic_id}</span>
+  ) : epicsOn && (s.epic_fit === "outside" || !!s.sprint_id) ? (
+    <span className="cursor-default rounded bg-slate-800 px-1 text-slate-400" title="Fora de épico">avulso</span>
+  ) : null;
+  const footer = AT_WORK.has(s.stage) || !!agent || stalled || ((s.busy_ms ?? 0) > 0 && (s.stage === "DONE" || s.stage === "AWAITING_FOUNDER")) || s.stage === "CANCELLED" || s.stage === "DONE";
   // the pointer answers by lifting the card a little, never by changing a title's weight: this
   // card under the mouse, or a story someone's sprint tag / blocker chip is pointing at
   const pointed = !!hl.sprint && hl.sprint === s.sprint_id ? "sprint" : hl.ids?.includes(s.id) ? "block" : "";
   return (
     <div className={`group relative rounded-md border p-2 text-xs transition-transform duration-200 ease-out hover:scale-[1.03] ${pointed ? "scale-[1.03]" : ""} ${running ? "border-brand bg-brand/[0.07] ring-1 ring-brand running-glow" : "border-transparent bg-raised hover:border-slate-500 hover:bg-raised-hover"}`}>
-      <div className="flex items-center gap-1 text-[10px] text-slate-500">
-        <span className={`inline-flex items-center justify-center ${kind.color}`} title={kind.label}><Icon name={kind.icon} className="h-3.5 w-3.5" /></span>
-        <button className="hover:text-slate-300 font-mono font-medium" onClick={() => onOpen(s.id)}>{s.id}</button>
+      {/* the header in three columns: type, id and markers on the left, the complexity centred,
+          the cost and the time it ran on the right (Founder, 29/10) */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1 text-[10px] text-slate-500">
+        <div className="flex min-w-0 items-center gap-1">
+          <span className={`inline-flex items-center justify-center ${kind.color}`} title={kind.label}><Icon name={kind.icon} className="h-3.5 w-3.5" /></span>
+          <button className="hover:text-slate-300 font-mono font-bold" onClick={() => onOpen(s.id)}>{s.id}</button>
+          {s.markers && s.markers.length > 0 && (
+            <span className="inline-flex items-center gap-0.5">{s.markers.map((m) => <MarkerBadge key={m} marker={m} />)}</span>
+          )}
+        </div>
         <span className={`chip px-1.5 py-0 text-[9px] ${size.cls}`} title={size.title}>{size.text}</span>
-        {s.markers && s.markers.length > 0 && (
-          <span className="inline-flex items-center gap-0.5">{s.markers.map((m) => <MarkerBadge key={m} marker={m} />)}</span>
-        )}
-        {s.sprint_id && (
-          // one sprint runs at a time: the tag says which, with no highlighting (Founder, 27/10)
-          <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-500/80" title={`Sprint ${s.sprint_id}`}>{s.sprint_id}</span>
-        )}
-        {/* the card's epic by id; "avulso" when it was decided outside any, or when it went into a
-            sprint with no decision; an undecided card waiting in the backlog has no tag (Founder, 28/10) */}
-        {s.epic_id ? (
-          <span className="cursor-default rounded bg-fuchsia-950/70 px-1 text-fuchsia-300/90" title={`Épico ${s.epic_id}${epicName ? ` · ${epicName}` : ""}`}>{s.epic_id}</span>
-        ) : epicsOn && (s.epic_fit === "outside" || !!s.sprint_id) && (
-          <span className="cursor-default rounded bg-slate-800 px-1 text-slate-400" title="Fora de épico">avulso</span>
-        )}
-        <span className="ml-auto flex items-center gap-1">
+        <div className="flex min-w-0 items-center justify-end gap-1">
           {pinned && onUnpin && (
             <button className="text-[11px] opacity-80 hover:opacity-100" title="Posição fixada por você: o Product Owner não move este card. Clique para devolver a ordem a ele." onClick={() => onUnpin(s.id)}><Icon name="pin" className="h-3 w-3" /></button>
           )}
@@ -448,7 +467,12 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
               ${s.cost_usd.toFixed(2)}
             </span>
           )}
-        </span>
+          {busyTime > 0 && (
+            <span className={`tabular-nums ${timeTone(busyTime, s, running)}`} title={timeTip(busyTime, s, running)}>
+              {hm(busyTime)}
+            </span>
+          )}
+        </div>
       </div>
       <button className="w-full text-left" onClick={() => onOpen(s.id)}>
         <div className={`mt-0.5 font-normal leading-snug transition-colors ${pointed === "block" ? "text-red-300" : pointed === "sprint" ? "text-sky-300" : "text-slate-100"}`}>{s.title}</div>
@@ -496,11 +520,13 @@ function Card({ s, agent, activity, now, running = false, cap = 0, hl = {}, onHl
           );
         })()}
         {/* the stage/phase tag in the bottom-left corner, the Loompa in the bottom-right one */}
-        {(AT_WORK.has(s.stage) || agent || stalled || ((s.busy_ms ?? 0) > 0 && (s.stage === "DONE" || s.stage === "AWAITING_FOUNDER")) || s.stage === "CANCELLED" || s.stage === "DONE") && (
+        {(epicTag || footer) && (
           <div className="mt-1.5 flex items-end gap-1 text-[10px]">
-            {/* the clock is the present: it goes with the card's work, and stops showing with it */}
-            {s.stage === "CANCELLED" && <EndTag s={s} onHl={onHl} />}
-            <Stage stage={s.stage} phase={s.phase} busy={busyNow(s.busy_ms, activity, now ?? Date.now(), running)} running={running} parked={parked} ready={!!s.waiting?.ready} />
+            <div className="flex min-w-0 flex-col items-start gap-1">
+              {epicTag}
+              {footer && s.stage === "CANCELLED" && <EndTag s={s} onHl={onHl} />}
+              {footer && <Stage stage={s.stage} phase={s.phase} parked={parked} ready={!!s.waiting?.ready} />}
+            </div>
             <span className="flex-1" />
             {stalled ? (
               <span className="shrink-0 rounded bg-red-900/60 px-1 text-red-200" title="Nenhum sinal da fábrica há muito tempo: o Ops foi avisado"><Icon name="pause" className="h-3 w-3" /></span>
@@ -666,7 +692,7 @@ function EndTag({ s, onHl }: { s: StoryCard; onHl?: (h: { ids?: string[] }) => v
   );
 }
 
-function Stage({ stage, phase, busy, running = false, parked = false, ready = false }: { stage: string; phase?: string | null; busy?: number; running?: boolean; parked?: boolean; ready?: boolean }) {
+function Stage({ stage, phase, parked = false, ready = false }: { stage: string; phase?: string | null; parked?: boolean; ready?: boolean }) {
   const tag = (phase && PHASE_TAG[phase]) || STAGE_TAG[stage];
   if (!tag) return null;
   // while the card waits, the tag says that and nothing else: the colour of the etapa would
@@ -676,19 +702,7 @@ function Stage({ stage, phase, busy, running = false, parked = false, ready = fa
     : ready
       ? { text: "pronta", cls: "bg-emerald-500/15 text-emerald-300/80 ring-1 ring-emerald-500/30", title: "Pronta e verde: nenhum Loompa trabalha nela, só falta o seu aceite da entrega anterior" }
       : { text: tag.text, cls: "bg-slate-800 text-slate-400", title: "Parada nesta etapa: nenhum Loompa trabalha nela enquanto espera o que a segura" };
-  return (
-    <span className="flex shrink-0 items-center gap-1">
-      <span className={`chip px-1.5 py-0 text-[9px] cursor-help ${shown.cls}`} title={shown.title}>{shown.text}</span>
-      {/* the time a model or a tool really ran on this story, its whole life: no pause, wait,
-          question or sleep in it. It ticks only while someone works on it, darker otherwise */}
-      {busy != null && busy > 0 && (
-        <span className={`tabular-nums ${running ? "text-slate-300" : "text-slate-600"}`}
-          title={`Tempo rodando: ${hm(busy)} de modelo e ferramentas trabalhando nesta história, desde o começo, sem contar pausas, esperas, perguntas a você ou o computador dormindo${running ? "" : ". Parado agora."}`}>
-          {hm(busy)}
-        </span>
-      )}
-    </span>
-  );
+  return <span className={`chip cursor-help px-1.5 py-0 text-[9px] ${shown.cls}`} title={shown.title}>{shown.text}</span>;
 }
 
 /** What the Loompa is doing right now, in its own words whenever it said them ("alinhando

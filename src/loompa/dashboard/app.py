@@ -659,10 +659,13 @@ def create_app(
         running = {f["story"] for f in hub.in_flight(slug)}
         done = [s for s in stories if s["stage"] == "DONE"]
         reviews = ctx.store.review_costs(slug)
+        # the time each delivered story really ran: the forecast of the time a similar one takes
+        busy_done = {s["id"]: busy_ms(trace_dir(ctx.factory.root) / f"{s['id']}.jsonl") for s in done}
         for s in stories:
             card = _story_card(s)
             b = ctx.config.budget
             _cost_forecast(card, s, done, b.story_cap_usd, b.story_percentile, reviews)
+            _time_forecast(card, s, done, busy_done, b.story_percentile)
             card["sprint_id"] = sprint_of.get(s["id"])
             card["merge_queue"] = _queue_place(queue, s["id"])
             if (s.get("state") or {}).get("extra", {}).get(WAIT_KEY):  # computed now (ADR-0021)
@@ -2333,6 +2336,24 @@ def _cost_forecast(
     grants = int((st.get("extra") or {}).get(CAP_GRANTS_KEY) or 0)
     card["cost_limit"] = round(base + review + f.limit * (1 + grants), 4) if f.limit > 0 else 0.0
     card["cost_basis"] = {"stories": f.stories, "basis": f.basis}
+
+
+def _time_forecast(
+    card: dict[str, Any],
+    row: dict[str, Any],
+    done: list[dict[str, Any]],
+    busy: dict[str, float],
+    q: float,
+) -> None:
+    """What a similar story takes to run (ms) and past which it is dearer than most (the same
+    percentile as the cost's limit, finance/story_cap.py). The card's time turns amber and red."""
+    from loompa.finance.story_cap import predict_time
+
+    st = row.get("state") or {}
+    f = predict_time(done, busy, str(st.get("kind") or ""), str(st.get("complexity") or ""), row["id"], q)
+    card["time_typical"] = round(f.typical)
+    card["time_limit"] = round(f.limit)
+    card["time_basis"] = {"stories": f.stories, "basis": f.basis}
 
 
 def _story_card(s: dict[str, Any]) -> dict[str, Any]:

@@ -71,3 +71,14 @@ async def test_back_to_the_backlog_the_spend_so_far_becomes_the_cap_base(factory
     # SP-032: what got a run going leaves with the run; the product decisions stay
     assert [n[:11] for n in state.founder_notes] == ["Antes das t", "Faça também"]
     await ctx.aclose()
+
+
+def test_the_time_a_story_runs_is_forecast_like_its_cost_and_has_no_limit_without_history():
+    from loompa.finance.story_cap import predict_time
+
+    rows = [done(f"S-{i:02d}", 0.0) for i in range(12)]
+    busy = {f"S-{i:02d}": 60_000.0 * (i + 1) for i in range(12)}  # 1 .. 12 minutes
+    f = predict_time(rows, busy, "code", "SIMPLE", skip="S-11")
+    assert f.basis == "kind" and f.stories == 11
+    assert f.limit > f.typical > 0  # past the 90th percentile is dearer than the typical run
+    assert predict_time(rows[:5], busy, "code", "SIMPLE").limit == 0  # too few: nothing to measure

@@ -111,29 +111,51 @@ def predict(
     """`forecast` from already-read delivered rows (the board reads them once for every card).
     `reviews`: what was spent judging each story, left out like the cap leaves it out."""
     reviews = reviews or {}
-    rows = [
-        {**r, "cost_usd": float(r.get("cost_usd") or 0) - reviews.get(r["id"], 0.0)}
-        for r in done
-        if r["id"] != skip
-    ]
-    rows = [r for r in rows if r["cost_usd"] > 0]
-    rows.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
+    spent = {r["id"]: float(r.get("cost_usd") or 0) - reviews.get(r["id"], 0.0) for r in done}
+    return _predict(done, spent, kind, complexity, Forecast(cap, cap, 0, "cap"), skip, q)
+
+
+def predict_time(
+    done: list[dict[str, Any]],
+    busy: dict[str, float],
+    kind: str,
+    complexity: str,
+    skip: str = "",
+    q: float = 0.9,
+) -> Forecast:
+    """The same forecast for the time a story really ran (`busy`: ms by story id, the board's
+    `busy_ms`). Nothing pauses on time, so with too few deliveries there is no limit at all."""
+    return _predict(done, busy, kind, complexity, Forecast(0.0, 0.0, 0, "cap"), skip, q)
+
+
+def _predict(
+    done: list[dict[str, Any]],
+    amount: dict[str, float],
+    kind: str,
+    complexity: str,
+    fallback: Forecast,
+    skip: str,
+    q: float,
+) -> Forecast:
+    rows = [(r, amount.get(r["id"], 0.0)) for r in done if r["id"] != skip]
+    rows = [(r, a) for r, a in rows if a > 0]
+    rows.sort(key=lambda p: p[0].get("updated_at") or "", reverse=True)
     groups = (
         ("kind", lambda r: _shape(r) == (kind, complexity)),
         ("complexity", lambda r: _shape(r)[1] == complexity),
         ("all", lambda r: True),
     )
     for basis, keep in groups:
-        costs = [float(r["cost_usd"]) for r in rows if keep(r)][:WINDOW]
-        if len(costs) >= MIN_STORIES:
-            logs = [math.log(c) for c in costs]
+        values = [a for r, a in rows if keep(r)][:WINDOW]
+        if len(values) >= MIN_STORIES:
+            logs = [math.log(v) for v in values]
             return Forecast(
                 round(math.exp(sum(logs) / len(logs)), 4),
-                round(percentile(costs, q), 4),
-                len(costs),
+                round(percentile(values, q), 4),
+                len(values),
                 basis,
             )
-    return Forecast(cap, cap, 0, "cap")
+    return fallback
 
 
 def over_cap(ctx: EngineContext, state: StoryState) -> float | None:
