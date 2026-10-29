@@ -409,14 +409,21 @@ async def run_reproduce(
     pictures: list[Path] | None = None,
     providers: dict[str, Any] | None = None,
     work: Path,
+    effort: str = "",
 ) -> dict[str, Any]:
+    """`effort`: the reasoning effort the vision models describe at, sent on every call
+    ("fixed"); empty keeps the provider's default."""
     pictures = pictures or [CASES_DIR / p for p in REPRODUCE_PICTURES]
     write = ModelRouter(pinned_vision(config, writer), secrets=secrets, providers=providers)
     write.config.models.vision = []  # the writer never sees: it gets the text only
     runs: list[ReproRun] = []
     for spec in models:
-        seer = ModelRouter(pinned_vision(config, spec), secrets=secrets, providers=providers)
-        key = spec_key(config, spec)
+        pinned = pinned_vision(config, spec)
+        if effort:
+            for c in pinned.models.vision:
+                c.reasoning_effort, c.effort_mode = effort, "fixed"
+        seer = ModelRouter(pinned, secrets=secrets, providers=providers)
+        key = spec_key(config, spec) + (f"@{effort}" if effort else "")
         for p in pictures:  # one at a time: a page is photographed in one browser
             runs.append(await reproduce_one(seer, write, p, key, work))
     results: dict[str, dict[str, Any]] = {}
@@ -429,10 +436,12 @@ async def run_reproduce(
             "pictures": len(mine),
             "errors": len(mine) - len(done),
             "cost_per_picture_usd": round(sum(r.cost_usd for r in mine) / max(len(mine), 1), 5),
+            "seconds_per_picture": round(sum(r.ms for r in mine) / 1000 / max(len(mine), 1), 1),
         }
     return {
         "started": datetime.now(UTC).isoformat(timespec="seconds"),
         "kind": "reproduce",
+        "effort": effort,
         "writer": spec_key(config, writer),
         "pictures": [p.name for p in pictures],
         "results": results,

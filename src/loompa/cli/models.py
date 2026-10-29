@@ -313,6 +313,9 @@ def models_vision_bench(
     writer: str = typer.Option(
         "", "--writer", help="Com --reproduce: o modelo que refaz a tela (o mesmo para todos)."
     ),
+    effort: str = typer.Option(
+        "", "--effort", help="Com --reproduce: esforço de raciocínio da descrição (none, low...)."
+    ),
 ) -> None:
     """Bancada de visão: cada modelo lê as telas reais da fábrica com resposta conhecida (telas
     quebradas e certas da tamagotchi) e o acerto é contado em código. O resultado passa a
@@ -345,12 +348,13 @@ def models_vision_bench(
                     writer,
                     providers=providers,
                     work=Path(tmp),
+                    effort=effort,
                 )
             )
         if not dry_run:
             console.print(f"Relatório: {vision.save(report)}")
         table = Table(title=f"Refazer a tela pela descrição (redator: {report['writer']})")
-        for col in ("modelo", "estrutura", "pixels", "telas", "erros", "US$ por tela"):
+        for col in ("modelo", "estrutura", "pixels", "telas", "erros", "US$ por tela", "s por tela"):
             table.add_column(col)
         for spec, r in report["results"].items():
             table.add_row(
@@ -360,6 +364,7 @@ def models_vision_bench(
                 str(r["pictures"]),
                 str(r["errors"]),
                 f"{r['cost_per_picture_usd']:.4f}",
+                f"{r['seconds_per_picture']:.0f}",
             )
         console.print(table)
         console.print(
