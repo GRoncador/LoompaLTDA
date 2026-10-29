@@ -295,6 +295,7 @@ def overview(slug: str | None = None) -> dict[str, Any]:
         "upcoming": upcoming,
         "causes_open": len(book.causes()),
         "models": [_slot(c) for c in registry.wonka_models],
+        "fallback": [],  # the panel fills it with one factory's engineering tier 1
         "estimates": {"stop": _stop_usd(), "investigation": INVESTIGATE_USD},
         "rules": {"recur_scans": RECUR_SCANS, "per_session": INVESTIGATE_MAX},
     }

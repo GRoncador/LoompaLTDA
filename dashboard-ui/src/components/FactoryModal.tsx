@@ -257,11 +257,11 @@ function WonkaTab({ slug }: { slug: string }) {
   const saveBudget = async () => {
     const v = Number(amount.replace(",", "."));
     if (!Number.isFinite(v) || v < 0) return setErr("Use um valor em US$, zero ou mais.");
-    try { show(await api.setWonkaBudget(v, period)); setNote("Saldo salvo para todas as fábricas."); } catch (e) { setErr(String(e)); }
+    try { show(await api.setWonkaBudget(v, period, slug)); setNote("Saldo salvo para todas as fábricas."); } catch (e) { setErr(String(e)); }
   };
   const saveModels = async () => {
     if (models.some((m) => !m.model.trim())) return setErr("Escolha o modelo de cada vaga, ou tire a vaga vazia.");
-    try { show(await api.setWonkaModels(models)); setNote("Modelos do Wonka salvos para todas as fábricas."); } catch (e) { setErr(String(e)); }
+    try { show(await api.setWonkaModels(models, slug)); setNote("Modelos do Wonka salvos para todas as fábricas."); } catch (e) { setErr(String(e)); }
   };
   const runQueue = async () => {
     setBusy(true);
@@ -352,7 +352,7 @@ function WonkaTab({ slug }: { slug: string }) {
         </div>
         <p className="mb-2 mt-0.5 text-slate-500">Os mesmos para todas as fábricas: o 1º e, se ele falhar, os seguintes, em ordem. Cada fábrica chama com as próprias chaves; sem a chave de um provedor, passa ao próximo. Depois deles, ou sem nenhum, o Wonka usa o tier 1 de engenharia de cada fábrica.</p>
         <WonkaModelsEditor slug={slug} value={models} onChange={setModels} />
-        {w.fallback.length > 0 && (
+        {(w.fallback ?? []).length > 0 && (
           <p className="mt-2 text-slate-500">Depois deles, nesta fábrica: {w.fallback.map((f) => `${f.provider}/${f.model}`).join(", ")}.</p>
         )}
       </section>

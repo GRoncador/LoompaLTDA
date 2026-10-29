@@ -1219,14 +1219,12 @@ def create_app(
         return {"signature": signature, "status": "dismissed"}
 
     # ------------------------------------------------- Wonka, one for every factory (ADR-0075)
-    @app.get("/api/wonka")
-    def wonka_overview(factory: str | None = None) -> dict[str, Any]:
+    def wonka_view(factory: str | None) -> dict[str, Any]:
         """Wonka's budget, spend, queue, next readings and models. `factory`: the one whose
         engineering tier 1 Wonka falls back to, shown beside the hub's models."""
         from loompa.factory_review import overview
 
         out = overview()
-        out["fallback"] = []
         if factory:
             with contextlib.suppress(HTTPException, Exception):
                 ctx = hub.get(factory).ctx
@@ -1239,10 +1237,12 @@ def create_app(
                 ]
         return out
 
-    @app.put("/api/wonka/budget")
-    def wonka_budget_put(body: dict[str, Any]) -> dict[str, Any]:
-        from loompa.factory_review import overview
+    @app.get("/api/wonka")
+    def wonka_overview(factory: str | None = None) -> dict[str, Any]:
+        return wonka_view(factory)
 
+    @app.put("/api/wonka/budget")
+    def wonka_budget_put(body: dict[str, Any], factory: str | None = None) -> dict[str, Any]:
         try:
             usd = float(body["usd"]) if body.get("usd") is not None else None
             period = body.get("period")
@@ -1253,12 +1253,11 @@ def create_app(
         except (TypeError, ValueError):
             raise HTTPException(422, "Saldo em US$ (zero ou mais) e período semana ou mês.") from None
         hub.store.set_wonka_budget(usd=usd, period=period)
-        return overview()
+        return wonka_view(factory)
 
     @app.put("/api/wonka/models")
-    def wonka_models_put(body: dict[str, Any]) -> dict[str, Any]:
+    def wonka_models_put(body: dict[str, Any], factory: str | None = None) -> dict[str, Any]:
         from loompa.config.schema import ModelCandidate
-        from loompa.factory_review import overview
 
         picked = []
         for m in body.get("models") or []:
@@ -1276,7 +1275,7 @@ def create_app(
             except ValueError:
                 raise HTTPException(422, f"Esforço ou rota inválidos em {model}.") from None
         hub.store.set_wonka_models(picked[:6])
-        return overview()
+        return wonka_view(factory)
 
     @app.post("/api/wonka/run-waiting")
     async def wonka_run_waiting() -> dict[str, Any]:

@@ -104,7 +104,10 @@ def test_the_panel_shows_and_sets_wonka_once_for_every_factory(client):  # noqa:
     w = client.get("/api/wonka?factory=demo-hq").json()
     assert w["budget"] == {"usd": 2.0, "period": "weekly"} and w["spent"] == 0
     assert w["models"] == [] and w["fallback"]  # the factory's engineering tier 1
-    w = client.put("/api/wonka/budget", json={"usd": 5, "period": "monthly"}).json()
+    # a save answers with the whole view the tab draws, the factory's fallback included (it
+    # crashed on `fallback` missing, 29/10)
+    w = client.put("/api/wonka/budget?factory=demo-hq", json={"usd": 5, "period": "monthly"}).json()
+    assert w["fallback"]
     assert w["budget"] == {"usd": 5.0, "period": "monthly"}
     assert ConfigStore().wonka_budget().usd == 5.0  # the hub's, not the factory's
     assert client.put("/api/wonka/budget", json={"usd": -1}).status_code == 422

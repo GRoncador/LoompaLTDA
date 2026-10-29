@@ -117,10 +117,10 @@ export const api = {
     req<{ status: string }>(`/api/factory-health/${encodeURIComponent(signature)}/dismiss`, { method: "POST", body: JSON.stringify({ why }) }),
   /** Wonka, one for every factory (ADR-0075): budget, spend, queue, models. */
   wonka: (factory?: string) => req<WonkaOverview>(`/api/wonka${factory ? `?factory=${encodeURIComponent(factory)}` : ""}`),
-  setWonkaBudget: (usd: number, period: "weekly" | "monthly") =>
-    req<WonkaOverview>(`/api/wonka/budget`, { method: "PUT", body: JSON.stringify({ usd, period }) }),
-  setWonkaModels: (models: WonkaModel[]) =>
-    req<WonkaOverview>(`/api/wonka/models`, { method: "PUT", body: JSON.stringify({ models }) }),
+  setWonkaBudget: (usd: number, period: "weekly" | "monthly", factory?: string) =>
+    req<WonkaOverview>(`/api/wonka/budget${factory ? `?factory=${encodeURIComponent(factory)}` : ""}`, { method: "PUT", body: JSON.stringify({ usd, period }) }),
+  setWonkaModels: (models: WonkaModel[], factory?: string) =>
+    req<WonkaOverview>(`/api/wonka/models${factory ? `?factory=${encodeURIComponent(factory)}` : ""}`, { method: "PUT", body: JSON.stringify({ models }) }),
   runWonkaQueue: () => req<{ started: boolean; waiting: number }>(`/api/wonka/run-waiting`, { method: "POST" }),
   reopenFinding: (signature: string) => req<{ status: string }>(`/api/factory-health/${encodeURIComponent(signature)}/reopen`, { method: "POST" }),
   scanFactory: (slug: string, sprint_id: string | null = null) =>
