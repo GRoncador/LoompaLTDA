@@ -28,6 +28,13 @@ from loompa.llm.providers import ToolCall
 log = logging.getLogger(__name__)
 
 ROUNDS = 2  # corrections that continue the saved conversation before a fresh one
+# The founder's pause stops a step between two of its model calls; its conversation is kept
+# under a `paused-` key and the step goes on from it on Play, with nothing read or written again
+# (the Worker's tasks since 27/10, every step with tools since 29/10)
+PAUSE_RESUME = """## Resumed after a pause
+
+The run was paused between two of your rounds and has resumed now. The conversation above is
+intact: nothing you did is lost. {changed}Go on from where you stopped.{note}"""
 ITERATIONS = 4  # tool rounds a correction may still use: it has read what it needed already
 READS = ("read_file",)
 
@@ -188,3 +195,58 @@ def continue_with(saved: dict[str, Any], note: str, template: str = REVISE) -> l
     )
     messages.append(Message("user", template.format(note=note.strip(), changed=changed_line)))
     return messages
+
+
+# A step whose calls have no tools (a review, a classification, the UX's questions) loses
+# nothing inside a call, but a step makes several in a row: paused at the second, it ran the
+# first again on Play. Each answer of a story's step is kept until the step's checkpoint; after a
+# pause the same call (same prompt, same pictures) gets its answer back instead of a new call.
+# Only after a pause: a step retried after a failure must ask again (Founder, 29/10).
+def _answers(root: Path, story_id: str) -> Path:
+    return Path(root) / ".loompa" / "logs" / "rounds" / story_id / "answers"
+
+
+def answer_key(task: str, system: str, user: str, images: list[str]) -> str:
+    h = hashlib.sha1(f"{task}\n{system}\n{user}".encode())
+    for url in images:
+        h.update(url.encode())
+    return h.hexdigest()[:20]
+
+
+def keep_answer(root: Path, story_id: str, key: str, data: dict[str, Any]) -> None:
+    folder = _answers(root, story_id)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{key}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except OSError:  # a lost answer only costs the call again
+        log.warning("could not keep an answer of %s", story_id)
+
+
+def kept_answer(root: Path, story_id: str, key: str) -> dict[str, Any] | None:
+    folder = _answers(root, story_id)
+    if not (folder / PAUSED_MARK).is_file():
+        return None
+    try:
+        data = json.loads((folder / f"{key}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+PAUSED_MARK = "paused"
+
+
+def mark_paused(root: Path, story_id: str) -> None:
+    folder = _answers(root, story_id)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / PAUSED_MARK).touch()
+    except OSError:
+        log.warning("could not mark %s paused", story_id)
+
+
+def step_done(root: Path, story_id: str) -> None:
+    """The step reached its checkpoint: its answers are spent."""
+    import shutil
+
+    shutil.rmtree(_answers(root, story_id), ignore_errors=True)

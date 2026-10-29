@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from loompa.adoption import Adopter
+from loompa.agents import revision
 from loompa.agents.deployer import DeployerAgent
 from loompa.agents.ops import INCIDENT_KEY, OpsAgent, StoryStalled, triage
 from loompa.comms import (
@@ -130,6 +131,7 @@ def save_state(ctx: EngineContext, state: StoryState, node: str) -> None:
         blocked_message_id=state.blocked_message_id,
     )
     ctx.store.checkpoint(state.story_id, node, state.stage.value, state.model_dump(mode="json"))
+    revision.step_done(ctx.root, state.story_id)  # what a pause kept of this step is spent
     ctx.emit("story.stage", story_id=state.story_id, stage=state.stage.value, node=node)
     # a story that left the founder's decision loses its test server first (ADR-0047)
     on_story_saved(ctx, state)
@@ -418,6 +420,7 @@ class Scheduler:
             self.started.pop(sid, None)
             exc = task.exception()
             if isinstance(exc, EnginePaused):
+                revision.mark_paused(self.ctx.root, sid)  # Play reuses the step's answers
                 # paused between two model calls: nothing failed. It resumes at its last
                 # checkpoint; what it wrote is in its worktree and its finished tasks are marked
                 self.ctx.emit("story.paused", story_id=sid, after=last)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -36,7 +37,7 @@ from loompa.decider import (
 from loompa.engine.context import EngineContext
 from loompa.engine.state import Stage, StoryState
 from loompa.lessons import touch_precedents
-from loompa.llm import ContextOverflow, LLMError, LLMResponse, Message
+from loompa.llm import ContextOverflow, EnginePaused, LLMError, LLMResponse, Message
 from loompa.llm.providers import ToolCall, extract_json, llm_session
 from loompa.reuse import signature_map
 from loompa.worktrees import WorktreeManager
@@ -739,14 +740,33 @@ class LoompaAgent:
                 images=images,
             )
         keep = revision is not None and story is not None and toolbox.aci is not None
+        # the founder's pause keeps this conversation, and the same call goes on from it on Play;
+        # the key is the call itself, so a changed brief (another round, a new note) starts fresh
+        note = revision.note if revision else ""
+        paused_key = (
+            "paused-"
+            + hashlib.sha1(f"{task or self.role}\n{system}\n{user}\n{note}".encode()).hexdigest()[:16]
+            if story is not None and not images
+            else ""
+        )
+        paused = (
+            revision_mod.resumable(self.ctx.root, story.story_id, paused_key, system)
+            if paused_key
+            else None
+        )
         saved = (
             revision_mod.resumable(
                 self.ctx.root, story.story_id, revision.key, system, has_images=bool(images)
             )
-            if keep and revision.note.strip()
+            if keep and revision.note.strip() and paused is None
             else None
         )
-        if saved is not None:
+        if paused is not None:
+            messages = revision_mod.continue_with(paused, "", revision_mod.PAUSE_RESUME)
+            self.ctx.emit(
+                "round.pause_resumed", story_id=story.story_id, agent=self.name, task=task
+            )
+        elif saved is not None:
             messages = revision_mod.continue_with(saved, revision.note)
             rounds = min(rounds, revision_mod.ITERATIONS)
             self.ctx.emit(
@@ -758,18 +778,32 @@ class LoompaAgent:
             )
         else:
             messages = [Message("system", system), Message("user", user, images=list(images or []))]
-        loop = await self.tool_loop(
-            messages,
-            toolbox,
-            story=story,
-            max_iterations=rounds,
-            final_prompt=FINAL_JSON,
-            keep_tool_results=self.ctx.config.schedule.worker_keep_tool_results,
-            max_tokens=max_tokens,
-            reasoning_effort=reasoning_effort,
-            task=task,
-            tier_override=tier_override,
-        )
+        try:
+            loop = await self.tool_loop(
+                messages,
+                toolbox,
+                story=story,
+                max_iterations=rounds,
+                final_prompt=FINAL_JSON,
+                keep_tool_results=self.ctx.config.schedule.worker_keep_tool_results,
+                max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort,
+                task=task,
+                tier_override=tier_override,
+            )
+        except EnginePaused:
+            if paused_key:
+                revision_mod.save(
+                    self.ctx.root,
+                    story.story_id,
+                    paused_key,
+                    revision_mod.close_calls(messages),
+                    rounds=0,
+                    files_root=toolbox.aci.root if toolbox.aci is not None else self.ctx.root,
+                )
+            raise
+        if paused_key:
+            revision_mod.forget(self.ctx.root, story.story_id, paused_key)
         if keep and loop.text:
             revision_mod.save(
                 self.ctx.root,
@@ -821,6 +855,15 @@ class LoompaAgent:
         `task` names one of `ROLE_TASKS`, so the founder can give that call its own tier without
         it being hard-coded here (a summary does not need the tier a decision does)."""
         messages = [Message("system", system), Message("user", user, images=list(images or []))]
+        kept = (
+            revision_mod.answer_key(task or self.role, system, user, list(images or []))
+            if story is not None
+            else ""
+        )
+        if kept and (data := revision_mod.kept_answer(self.ctx.root, story.story_id, kept)):
+            # the same call answered before the pause: Play goes on from its answer
+            self.ctx.emit("answer.reused", story_id=story.story_id, agent=self.name, task=task)
+            return data
         for attempt in range(2):
             routed = await self.ctx.router.complete(
                 self.role,
@@ -836,11 +879,15 @@ class LoompaAgent:
                 lift=lifted(story),
             )
             try:
-                return _as_dict(extract_json(routed.response.text))
+                data = _as_dict(extract_json(routed.response.text))
             except ValueError:
                 if attempt == 1:
                     raise _no_json(routed.response) from None
                 messages += [Message("assistant", routed.response.text), Message("user", JSON_ONLY)]
+                continue
+            if kept:
+                revision_mod.keep_answer(self.ctx.root, story.story_id, kept, data)
+            return data
         raise LLMError("modelo não devolveu JSON válido")
 
     @staticmethod

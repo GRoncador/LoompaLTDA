@@ -258,10 +258,7 @@ in this same conversation. Finish the task: write what is left, run its tests, a
 (or `blocked` if only a person can decide). Do not read again what is above unless you need one
 exact line."""
 PAUSED_KEY = "paused-T{number}"
-PAUSE_RESUME = """## Resumed after a pause
-
-The run was paused between two of your rounds and has resumed now. The conversation above is
-intact: nothing you did is lost. {changed}Go on from where you stopped.{note}"""
+PAUSE_RESUME = revision_mod.PAUSE_RESUME
 FIX_AGAIN = """## Your fix did not clear it
 After your change above, the checks report this (filtered):
 {note}

@@ -346,3 +346,56 @@ async def test_a_task_stopped_by_the_pause_goes_on_from_its_conversation(factory
     assert PAUSE_RESUME.splitlines()[0] in resumed[-1].content
     assert "worker.pause_resumed" in [e["type"] for e in ctx.store.events_between(ctx.slug, "2000", "2999")]
     await ctx.aclose()
+
+
+async def test_any_step_stopped_by_the_pause_goes_on_from_its_conversation(factory: Factory):  # noqa: F811
+    """Founder, 29/10: a pause must cost no rework. A spec (any step with tools) stopped between
+    two rounds goes on from its conversation on Play, with what it read, and starts fresh once
+    the step ended."""
+    import pytest
+
+    from loompa.llm import EnginePaused
+
+    read = [ToolCall("c1", "read_file", {"path": "app/calc.py"})]
+    replies: list[Any] = [read, EnginePaused("product"), '{"v": 1}', '{"v": 2}']
+    seen: list[list[Message]] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        seen.append(list(messages))
+        reply = replies[len(seen) - 1]
+        if isinstance(reply, BaseException):
+            raise reply  # the founder paused between two rounds
+        return reply
+
+    ctx = make_ctx(factory, script)
+    agent, story = _Writer(ctx), StoryState(story_id="S-1", title="t")
+    with pytest.raises(EnginePaused):
+        await _ask(agent, story, "")
+    assert await _ask(agent, story, "") == {"v": 1}
+    resumed = seen[-1]
+    assert any(m.role == "tool" for m in resumed)  # what it read before the pause
+    assert resumed[-1].content.startswith(revision.PAUSE_RESUME.split("\n", 1)[0])
+    kinds = [e["type"] for e in ctx.store.events_since(0, limit=1000)]
+    assert "round.pause_resumed" in kinds
+    assert await _ask(agent, story, "") == {"v": 2}
+    assert len(seen[-1]) == 2  # the step ended: the next call is a first round again
+    await ctx.aclose()
+
+
+async def test_a_step_paused_after_an_answer_gets_it_back_but_a_retry_asks_again(
+    factory: Factory,  # noqa: F811
+):
+    """Founder, 29/10: a step that makes several calls in a row ran the first again when the
+    pause caught the second. Its answer comes back after a pause, until the step's checkpoint;
+    a step run again for any other reason asks again."""
+    script, seen = scripted_loop(['{"v": 1}', '{"v": 2}', '{"v": 3}'])
+    ctx = make_ctx(factory, script)
+    agent, story = _Writer(ctx), StoryState(story_id="S-1", title="t")
+    assert await agent.ask_json("classify", "the card", story=story) == {"v": 1}
+    assert await agent.ask_json("classify", "the card", story=story) == {"v": 2}  # no pause
+    revision.mark_paused(ctx.root, "S-1")
+    assert await agent.ask_json("classify", "the card", story=story) == {"v": 2}
+    assert len(seen) == 2
+    revision.step_done(ctx.root, "S-1")
+    assert await agent.ask_json("classify", "the card", story=story) == {"v": 3}
+    await ctx.aclose()
