@@ -31,7 +31,8 @@ LINE_KEY = "line"
 # pipeline; their next node is `resolve` (ADR-0037 §4)
 RESOLVED_KEY = "line_resolved"
 SENDER = "Inspector Loompa"
-_STORY_IN_SUBJECT = re.compile(r"^\w+\((s-\d+\w*)\)", re.I)
+# `feat(sf-036b): …`: every kind of id (S-, SF-, SB-, SD-, …); S- alone left `merged` empty
+_STORY_IN_SUBJECT = re.compile(r"^\w+\((s[a-z]?-\d+\w*)\)", re.I)
 MIN_NAME = 12  # a failing test's name shorter than this ("CA1") says nothing in another card
 
 

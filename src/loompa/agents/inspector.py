@@ -44,7 +44,7 @@ from loompa.hygiene import (
     weakened_tests,
 )
 from loompa.llm import image_data_url
-from loompa.onboarding.greenfield import test_command_for
+from loompa.onboarding.greenfield import hardened, test_command_for
 from loompa.origin import request_block
 from loompa.prompt_ab import finding_prefixes
 from loompa.quality import CODE_QUALITY_PROMPT
@@ -353,7 +353,9 @@ class InspectorAgent(LoompaAgent):
         residue: list[str] = []
         tests = test_command_for(q.test_command, wt.path)
         suite_slower = ""
-        reused = suite_cache.recall(wt.path, tests) if tests else None
+        # the Worker keeps its run under the command it ran (`hardened`), and only that one is
+        # the same run: SF-036B's review took a run made with other flags as its own (29/10)
+        reused = suite_cache.recall(wt.path, hardened(tests, wt.path)) if tests else None
         if reused:
             # the Worker's last full run was green on exactly these files: the same run again
             # would only cost its time (tamagotchi SF-008: 19 + 3 runs of a 100 s suite)

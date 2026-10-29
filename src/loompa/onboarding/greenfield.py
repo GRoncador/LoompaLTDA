@@ -286,10 +286,13 @@ def with_selector(command: str, selector: str, root: Path) -> str:
         return f"{command} {selector}"
 
 
-# Node's own runner, made to end (SP-031: suites sat silent until the factory's 900 s limit):
-# a test that hangs fails alone with its name, and the runner exits when the tests are done
-# instead of waiting for a server or a browser a test left open
-NODE_TEST_FLAGS = ("--test-timeout=120000", "--test-force-exit")
+# Node's own runner, made to end (SP-031: suites sat silent until the factory's 900 s limit): a
+# test that hangs fails alone with its name. Not `--test-force-exit`: it ends a file once the
+# tests known so far are done, and a file that awaits before declaring the rest (a browser
+# loaded at the top) lost them, neither run nor counted: tamagotchi's base went red three
+# sprints in a row (SB-014..016) on browser tests every story's check had silently left out.
+# A run kept alive by an open server is cut by the runner's idle limit and isolated per file.
+NODE_TEST_FLAGS = ("--test-timeout=120000",)
 _node_flags_ok: dict[str, bool] = {}
 
 

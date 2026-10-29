@@ -856,7 +856,8 @@ class ACI:
                 # the review takes this run instead of repeating it on the same files
                 from loompa import suite_cache
 
-                suite_cache.remember(self.root, command, text)
+                # under the command that ran: the review recalls it by the same one
+                suite_cache.remember(self.root, cmd, text)
                 _green_ms[key] = res.duration_ms
             if res.duration_ms >= SLOW_SUITE_MS:
                 note += "\n\n" + SLOW_SUITE_NOTE.format(s=res.duration_ms // 1000)

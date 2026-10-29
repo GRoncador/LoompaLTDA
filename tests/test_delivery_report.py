@@ -139,3 +139,12 @@ def test_wonka_sees_the_loompa_commits_after_the_stops():
     assert loompa_commits("") == ""
     listed = loompa_commits("2026-10-28T00:00:00")
     assert "05ed022" in listed or listed == ""  # "" when Loompa is not a git checkout
+
+
+def test_the_red_base_names_every_kind_of_story_merged():
+    """29/10: `merged` came out empty after SF-036B's merge: only S- ids were read."""
+    from loompa.engine.line import _STORY_IN_SUBJECT
+
+    for subject, sid in (("feat(sf-036b): x", "SF-036B"), ("fix(sb-014): y", "SB-014"), ("feat(s-091): z", "S-091")):
+        assert _STORY_IN_SUBJECT.match(subject).group(1).upper() == sid
+    assert _STORY_IN_SUBJECT.match("merge: main na história") is None

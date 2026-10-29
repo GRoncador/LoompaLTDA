@@ -4,8 +4,11 @@ aloud, and a new protection classified as a feature with the security marker. No
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from loompa.aci import tools as aci_tools
 from loompa.aci.tools import ACI
@@ -97,14 +100,14 @@ def test_a_hung_run_tells_where_it_stopped():
     assert "Started and never finished: cobre o ovo em 390 px" in tail and "abre a escolha" in tail
 
 
-def test_node_runner_gets_a_per_test_timeout_and_force_exit(tmp_path: Path, monkeypatch):
+def test_node_runner_gets_a_per_test_timeout_and_no_force_exit(tmp_path: Path, monkeypatch):
     from loompa.onboarding import greenfield
 
     monkeypatch.setattr(greenfield, "_node_supports", lambda flags: True)
     (tmp_path / "package.json").write_text('{"scripts": {"test": "node --test tests/"}}')
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "a.test.js").write_text("")
-    assert greenfield.hardened("npm test", tmp_path) == "node --test --test-timeout=120000 --test-force-exit tests/"
+    assert greenfield.hardened("npm test", tmp_path) == "node --test --test-timeout=120000 tests/"
     assert greenfield.hardened("uv run pytest -q", tmp_path) == "uv run pytest -q"  # another runner: as is
     assert greenfield.node_test_files("npm test", tmp_path) == ["tests/a.test.js"]
     monkeypatch.setattr(greenfield, "_node_supports", lambda flags: False)
@@ -176,3 +179,25 @@ async def test_failures_in_a_later_tasks_file_say_which_passed_before_the_story(
     assert "[later task]" in text and "passed before this story began" in text
     assert "botões com a classe botao-fisico" in text.split("passed before this story began")[1]
     assert "recomeçar abre a escolha" not in text.split("passed before this story began")[1]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+async def test_the_tests_a_file_declares_after_an_await_run_and_fail(tmp_path: Path):
+    """tamagotchi SB-014..016: a browser loaded with a top-level await, its suite declared after
+    it; with `--test-force-exit` the factory's run left that suite out, green, and the base
+    (run without the flag) went red after each merge."""
+    from loompa.aci import run_command, summarize_tests
+    from loompa.onboarding.greenfield import hardened
+
+    (tmp_path / "package.json").write_text('{"type": "module", "scripts": {"test": "node --test tests/"}}')
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "a.test.js").write_text(
+        "import { test } from 'node:test';\n"
+        "import assert from 'node:assert';\n"
+        "test('antes', () => {});\n"
+        "await new Promise((r) => setTimeout(r, 300));\n"
+        "test('depois do await', () => assert.fail('quebra'));\n"
+    )
+    res = await run_command(hardened("npm test", tmp_path), tmp_path, timeout=120)
+    summary = summarize_tests(res.output, res.returncode)
+    assert not summary.ok and [f.name for f in summary.failures] == ["depois do await"]
