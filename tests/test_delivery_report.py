@@ -3,9 +3,12 @@ reservations settled by one Worker round before the founder is asked."""
 
 from __future__ import annotations
 
+import pytest
+
 from loompa.comms import compose_delivery_message
 from loompa.delivery_report import facts, fixable, is_vision, open_findings, render
 from loompa.engine.state import QAVerdict, StoryState
+from test_engine import factory  # noqa: F401
 
 VISION = {
     "id": "UX-1",
@@ -99,3 +102,16 @@ def test_wonka_activity_follows_the_latest_event_of_each_story():
     assert [e["story_id"] for e in got["running"]] == ["A"] and got["running"][0]["asked"]
     assert got["failed"][0]["error"].startswith("ConnectionError")
     assert got["finished"][0]["verdict"] == "story"
+
+
+async def test_a_paused_line_does_not_refuse_wonkas_review(factory):  # noqa: F811
+    """29/10: "Pedir revisão da fábrica" pauses the line, and the pause refused Wonka's own call."""
+    from loompa.llm import EnginePaused, Message
+    from test_engine import make_ctx
+
+    ctx = make_ctx(factory, dry_run=True)
+    ctx.router.holding = True
+    with pytest.raises(EnginePaused):
+        await ctx.router.complete("worker", [Message(role="user", content="x")])
+    await ctx.router.complete("wonka", [Message(role="user", content="x")], json_mode=True)
+    await ctx.aclose()

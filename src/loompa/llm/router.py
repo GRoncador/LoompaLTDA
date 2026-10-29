@@ -522,7 +522,9 @@ class ModelRouter:
         task: str | None = None,
         lift: bool = False,
     ) -> RoutedCall:
-        if self.holding and not (self.founder_calls and story_id is None):
+        # Wonka's review runs while the line is paused: the founder's "Pedir revisão da fábrica"
+        # pauses it to read in peace, and the pause used to refuse the review's own call (29/10)
+        if self.holding and role != "wonka" and not (self.founder_calls and story_id is None):
             raise EnginePaused(role)
         tier, cands = self.candidates(role, tier_override, complexity, task, lift)
         if (trial := self.trial_for(role, tier, complexity, story_id)) is not None:
