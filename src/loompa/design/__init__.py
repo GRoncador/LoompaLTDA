@@ -352,10 +352,17 @@ def screen_files(folder: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 CUT_MARK = "cut here by the factory's room"
-PLAN_SCREENS_ROOM = 30_000  # the Architect's room for the approved screens, in characters
+# The rooms are measured on tamagotchi SF-036B (SP-033): three LCD screens of 16 700 characters
+# that barely compress (each pet is its own drawing) are 50 000. The drawing is the contract the
+# Worker copies, so a room that cuts it makes the story impossible; the price of a roomier one is
+# prompt tokens that the provider's prefix cache reads, not a cut story.
+PLAN_SCREENS_ROOM = 60_000  # the Architect's room for the approved screens, in characters
+WORKER_SCREENS_ROOM = 90_000  # the Worker's, who builds from them
 
 
-def approved_html(factory_root: Path, story_id: str, max_chars: int = 40_000) -> str:
+def approved_html(
+    factory_root: Path, story_id: str, max_chars: int = WORKER_SCREENS_ROOM
+) -> str:
     """The approved screens' HTML, for the Architect and the Worker (15.5 §8): the contract the
     story is built and checked against. Empty when the story has none.
 
@@ -393,8 +400,10 @@ def approved_html(factory_root: Path, story_id: str, max_chars: int = 40_000) ->
         if len(text) > room:
             text = text[:room] + (
                 f"\n<!-- {CUT_MARK}: {len(text) - room} more characters of "
-                "this screen exist and are not shown. Do not guess what they hold, and do not ask "
-                "the founder for them: name this screen as cut and the team sends it -->"
+                "this screen exist and are not shown, and the product's checkout does not hold the "
+                "file (it is the factory's). Do not guess what they hold, and do not ask the "
+                "founder for them: stop with `blocked`, naming this screen as cut; the Architect "
+                "reads it whole and answers -->"
             )
         route = f" (route `{f['route']}`)" if f["route"] else ""
         setup = ""
