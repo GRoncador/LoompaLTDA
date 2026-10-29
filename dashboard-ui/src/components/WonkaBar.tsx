@@ -47,13 +47,13 @@ export default function WonkaBar({ act, onOpenStory }: { act: WonkaActivity | nu
       {act.running.map((r) => (
         <div key={r.id} role="status" className="flex items-center gap-3 bg-violet-900/60 px-4 py-2 text-sm text-violet-100">
           <Icon name="search" className="h-4 w-4 shrink-0 animate-pulse" />
-          <span>Wonka está revisando {link(r.story_id)}{r.asked ? " a seu pedido" : ""} · {clock(r.at, now)}. A esteira segue pausada só até ele terminar.</span>
+          <span>Wonka está revisando {link(r.story_id)}{r.asked ? " a seu pedido" : ""} · {clock(r.at, now)}. A esteira segue com as outras histórias.</span>
         </div>
       ))}
       {act.failed.filter((f) => !closed.has(f.id)).map((f) => (
         <div key={f.id} role="alert" className="flex items-center gap-3 bg-red-900/60 px-4 py-2 text-sm text-red-100">
           <Icon name="radio" className="h-4 w-4 shrink-0" />
-          <span>A revisão do Wonka em {link(f.story_id)} não respondeu. Nada foi decidido e a esteira foi retomada; peça de novo na nota ou confira o modelo do Wonka nas Configurações.</span>
+          <span>A revisão do Wonka em {link(f.story_id)} não respondeu. Nada foi decidido; peça de novo na nota ou confira o modelo do Wonka nas Configurações.</span>
           <button className="ml-auto text-xs text-red-300 hover:text-white" onClick={() => close(f.id)} aria-label="Fechar"><Icon name="x" /></button>
         </div>
       ))}
