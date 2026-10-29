@@ -24,16 +24,16 @@ TERMINAL = {Stage.DONE, Stage.CANCELLED}
 PAUSED = {Stage.AWAITING_FOUNDER}
 KANBAN_COLUMNS = [
     ("BACKLOG", "Backlog"),
+    ("TODO", "A fazer"),  # in the sprint, waiting for a slot: computed by the board, never a stage
     ("SPEC", "Planejamento"),
-    ("DEV", "Execução"),
-    ("TEST", "Revisão"),
+    ("DEV", "Execução"),  # development, tests and the final review (Founder, 29/10)
     ("AWAITING_FOUNDER", "Aprovação"),
     ("DONE", "Concluído"),
 ]
 
 
 def kanban_column(stage: str) -> str:
-    return {"PLAN": "SPEC", "REVIEW": "TEST", "CANCELLED": "DONE"}.get(stage, stage)
+    return {"PLAN": "SPEC", "TEST": "DEV", "REVIEW": "DEV", "CANCELLED": "DONE"}.get(stage, stage)
 
 
 class BlockedReason(StrEnum):

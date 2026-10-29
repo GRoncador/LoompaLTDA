@@ -209,7 +209,7 @@ function burnSeries(report: SprintReport) {
     at: p.at,
     done: p.DONE,
     waiting: p.AWAITING_FOUNDER,
-    working: p.SPEC + p.DEV + p.TEST,
+    working: p.SPEC + p.DEV,
     todo: p.BACKLOG,
   }));
 }

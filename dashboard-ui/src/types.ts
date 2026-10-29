@@ -360,7 +360,7 @@ export interface ChatReply {
 }
 
 export interface Overview {
-  factory: { slug: string; name: string; mode: string; language: string; engine: boolean; dry_run: boolean; kickoff?: boolean; kind?: string;
+  factory: { slug: string; name: string; mode: string; language: string; engine: boolean; dry_run: boolean; kickoff?: boolean; slots?: number; kind?: string;
     engine_state?: EngineState; in_flight?: InFlight[] };
   columns: Column[];
   agents: Agent[];
@@ -571,7 +571,7 @@ export interface SprintReport {
   unplanned: { joined: { id: string; title: string; how: string }[]; tasks_added: Record<string, number> | null; extra_review_rounds: number; spec_rejections: number; replans: number; restarts: number };
   later: { cards: { id: string; title: string; origin: string; stage: string }[]; findings: Record<string, number>; withdrawn: { id: string; title: string }[]; duplicates: number };
   stage_time: Record<string, number>;
-  timeline: { at: string; BACKLOG: number; SPEC: number; DEV: number; TEST: number; AWAITING_FOUNDER: number; DONE: number }[];
+  timeline: { at: string; BACKLOG: number; TODO?: number; SPEC: number; DEV: number; AWAITING_FOUNDER: number; DONE: number }[];
   previous: { id: string; goal: string; totals: SprintTotals } | null;
   summary: string; saved: boolean; markdown: string;
 }

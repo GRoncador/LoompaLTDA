@@ -12,6 +12,7 @@ import contextlib
 import json
 import logging
 import re
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -650,6 +651,7 @@ def create_app(
         kept = set(latest.story_ids) if latest else None
         rows = {s["id"]: s for s in stories}
         queue = merge_queue(rows)
+        running = {f["story"] for f in hub.in_flight(slug)}
         done = [s for s in stories if s["stage"] == "DONE"]
         reviews = ctx.store.review_costs(slug)
         for s in stories:
@@ -669,7 +671,7 @@ def create_app(
                 card["waiting"] = merge_parked_note(
                     note.get("unmerged") or [], str(note.get("label") or "")
                 ) | {"ready": True}
-            column = board_column(s)
+            column = board_column(s, running)
             card["archived"] = (
                 column == Stage.DONE.value and kept is not None and s["id"] not in kept
             )
@@ -728,6 +730,7 @@ def create_app(
                 "dry_run": hub.dry_run,
                 "kind": ctx.config.factory.kind,  # plan 16.1
                 "kickoff": needs_kickoff(ctx),  # plan 10.10: only the opening brainstorm
+                "slots": ctx.config.schedule.max_parallel,  # the WIP limit on the board's headers
             },
             "columns": [
                 {"key": k, "label": label, "stories": columns[k]} for k, label in KANBAN_COLUMNS
@@ -2293,13 +2296,18 @@ def _queue_place(queue: list[str], story_id: str) -> dict[str, int] | None:
     return {"position": queue.index(story_id) + 1, "total": len(queue)}
 
 
-def board_column(row: dict[str, Any]) -> str:
+def board_column(row: dict[str, Any], running: Iterable[str] = ()) -> str:
     """The kanban column of a story. A story that is finished and green, held only because a
     delivery before it in the chain waits for the founder, is shown under "Decisão":
     nothing else is holding it, and that is where the founder looks for what their answer
     unblocks (11.5). The engine's stage stays `REVIEW`."""
     if parked_before_review(row):
         return Stage.AWAITING_FOUNDER.value
+    if row["stage"] == Stage.SPEC and row["id"] not in set(running):
+        # admitted to the sprint and still waiting for a slot: nobody has worked on it yet
+        st = row.get("state") or {}
+        if str(st.get("phase") or "intake") == "intake" and not st.get("spec_ready"):
+            return "TODO"
     return kanban_column(row["stage"])
 
 

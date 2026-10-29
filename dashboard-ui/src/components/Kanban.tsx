@@ -7,7 +7,7 @@ import { loompaName } from "../names";
 import { PASS_NAME, busyNow, currentRound, hm, loopsTip, nowState } from "../live";
 
 const TONE_BAR: Record<string, string> = {
-  BACKLOG: "bg-slate-600", SPEC: "bg-violet-500", DEV: "bg-emerald-500", TEST: "bg-sky-500", AWAITING_FOUNDER: "bg-amber-500", DONE: "bg-slate-500",
+  BACKLOG: "bg-slate-600", TODO: "bg-slate-400", SPEC: "bg-violet-500", DEV: "bg-emerald-500", TEST: "bg-sky-500", AWAITING_FOUNDER: "bg-amber-500", DONE: "bg-slate-500",
 };
 
 // a dependency releases the card for work once it is delivered, or once the Inspector passed its
@@ -32,12 +32,12 @@ const KIND_LABEL: Record<string, string> = {
   upkeep: "manutenção",
 };
 
-export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, epics = {}, runningEpics = [], phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
+export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, epics = {}, runningEpics = [], phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
   onOpenSprint: (id: string) => void; kickoff?: boolean;
   epics?: Record<string, string>; // product epics by id (plan 16.7)
   runningEpics?: { id: string; name: string }[]; // the epics in progress, for the header
   phase?: { name: string; percent: number; cards: number } | null; onProduct?: (tab: "epics" | "phases", id?: string) => void;
-  columns: Column[]; agents?: Agent[]; sprint: SprintSummary | null; nextSprint: { id: string; goal: string; story_ids: string[] } | null;
+  columns: Column[]; slots?: number; busy?: number; agents?: Agent[]; sprint: SprintSummary | null; nextSprint: { id: string; goal: string; story_ids: string[] } | null;
   conversations: ConversationSummary[]; live: Record<string, StoryActivity>; now: number;
   storyCap?: number; // o teto por história da aba Orçamento (0 = sem teto)
   engine?: boolean; // a esteira está rodando: só então um card pode estar em execução
@@ -67,8 +67,13 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
   // to look at the cards and a click on its header folds it back
   const running = sprint?.status === "running";
   const [backlogOpen, setBacklogOpen] = useState(false);
-  useEffect(() => { if (!running) setBacklogOpen(false); }, [running]);
-  const folded = (c: Column) => c.key === "BACKLOG" ? running && !backlogOpen : idle && c.key !== "DONE";
+  // Concluído folds to the right the same way while the sprint runs (Founder, 29/10)
+  const [doneOpen, setDoneOpen] = useState(false);
+  useEffect(() => { if (!running) { setBacklogOpen(false); setDoneOpen(false); } }, [running]);
+  const folded = (c: Column) => c.key === "BACKLOG" ? running && !backlogOpen : c.key === "DONE" ? running && !doneOpen : idle;
+  // a work column with no card takes half the width while the sprint runs, so the cards get the room
+  const width = (c: Column) => folded(c) ? "1.75rem" : running && c.stories.length === 0 ? "minmax(75px, 0.5fr)" : "minmax(150px, 1fr)";
+  const foldable = (c: Column) => running && (c.key === "BACKLOG" || c.key === "DONE");
   const ordered = (c: Column) => {
     if (c.key === "BACKLOG") {
       if (!preview) return c.stories;
@@ -194,11 +199,11 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
         </div>
       </div>
       <div className="scroll-thin grid flex-1 gap-2 overflow-x-auto px-3 pb-3 transition-[grid-template-columns] duration-300"
-        style={{ gridTemplateColumns: columns.map((c) => (folded(c) ? "1.75rem" : "minmax(150px, 1fr)")).join(" ") }}>
+        style={{ gridTemplateColumns: columns.map(width).join(" ") }}>
         {columns.map((c) => folded(c) ? (
-          c.key === "BACKLOG" ? (
+          foldable(c) ? (
             <button key={c.key} type="button" className="mt-3 flex flex-col items-center rounded-md bg-ink/50 pb-1 text-xs font-semibold text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-              title="Sprint em andamento: clique para ver o Backlog" onClick={() => setBacklogOpen(true)}>
+              title={`Sprint em andamento: clique para ver ${c.key === "BACKLOG" ? "o Backlog" : "os concluídos"}`} onClick={() => (c.key === "BACKLOG" ? setBacklogOpen(true) : setDoneOpen(true))}>
               <span className={`sticky top-0 z-20 block h-1 w-full shrink-0 rounded-t-md ${TONE_BAR[c.key] ?? "bg-slate-600"}`} />
               <span className="pt-1">{c.stories.length}</span>
               <span className="mt-2 [writing-mode:vertical-rl]">{c.label}</span>
@@ -212,13 +217,22 @@ export default function Kanban({ onOpenSprint, columns, agents = [], sprint, nex
           </div>
           )
         ) : (
-          <div key={c.key} className="mt-3 flex min-w-[150px] flex-col rounded-md bg-ink/50">
+          <div key={c.key} className={`mt-3 flex flex-col rounded-md bg-ink/50 ${running && c.stories.length === 0 ? "min-w-[75px]" : "min-w-[150px]"}`}>
             <div className={`sticky top-0 z-20 h-1 w-full shrink-0 rounded-t-md ${TONE_BAR[c.key] ?? "bg-slate-600"}`} />
             <div className="flex items-center justify-between px-2 py-1 text-xs font-semibold text-slate-300">
               {c.key === "BACKLOG" && running
                 ? <button type="button" className="flex items-center gap-1 hover:text-slate-100" title="Encolher o Backlog enquanto o sprint roda" onClick={() => setBacklogOpen(false)}><span aria-hidden>‹</span>{c.label}</button>
-                : <span>{c.label}</span>}
-              <span className="text-slate-500">{c.stories.filter((s) => showArchived || !s.archived).length}</span>
+                : c.key === "DONE" && running
+                ? <button type="button" className="flex items-center gap-1 hover:text-slate-100" title="Encolher o Concluído enquanto o sprint roda" onClick={() => setDoneOpen(false)}>{c.label}<span aria-hidden>›</span></button>
+                : <span className="truncate">{c.label}</span>}
+              <span className="flex items-center gap-1.5 text-slate-500">
+                {/* the WIP limit (Kanban): the sprint's queue waits for these slots */}
+                {c.key === "TODO" && running && slots > 0 && (
+                  <span className={`rounded px-1 text-[10px] ${busy >= slots ? "bg-amber-500/20 text-amber-300" : "bg-slate-700/60 text-slate-300"}`}
+                    title={`Vagas em uso: ${busy} de ${slots} histórias rodando ao mesmo tempo. Os cards de "A fazer" esperam uma vaga.`}>{busy}/{slots} vagas</span>
+                )}
+                {c.stories.filter((s) => showArchived || !s.archived).length}
+              </span>
             </div>
             <div className="scroll-thin flex-1 space-y-1.5 overflow-y-auto px-2 pb-2 pt-1">
               {ordered(c).filter((s) => showArchived || !s.archived).map((s) =>

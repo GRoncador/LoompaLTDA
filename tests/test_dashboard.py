@@ -68,9 +68,9 @@ def test_factories_and_overview(client: TestClient):
     assert ov["factory"]["name"] == "Demo HQ" and ov["factory"]["engine"] is False
     assert [c["key"] for c in ov["columns"]] == [
         "BACKLOG",
+        "TODO",
         "SPEC",
         "DEV",
-        "TEST",
         "AWAITING_FOUNDER",
         "DONE",
     ]
@@ -690,3 +690,18 @@ async def test_a_panel_restart_keeps_the_founders_pause(git_repo: Path, hub):
     await third.start_engine("demo-hq", keep_pause=True)
     assert not third.runtimes["demo-hq"].scheduler.pausing
     await third.shutdown()
+
+
+def test_the_board_shows_the_sprint_queue_and_runs_tests_under_execution():
+    """Founder, 29/10: an admitted story nobody picked up yet waits in "A fazer"; once it runs or
+    has a phase past triage it is in Planejamento; tests and the final review are Execução."""
+    from loompa.dashboard.app import board_column
+
+    def row(stage: str, phase: str = "intake") -> dict:
+        return {"id": "S-1", "stage": stage, "state": {"phase": phase}}
+
+    assert board_column(row("SPEC")) == "TODO"
+    assert board_column(row("SPEC"), running={"S-1"}) == "SPEC"
+    assert board_column(row("SPEC", "spec")) == "SPEC"
+    assert board_column(row("TEST", "test")) == "DEV"
+    assert board_column(row("REVIEW", "review")) == "DEV"
