@@ -894,6 +894,44 @@ async def test_the_ux_writes_screens_from_a_description_of_the_references(web: F
     await ctx.aclose()
 
 
+async def test_the_ux_looks_at_its_screens_next_to_the_references(web: Factory, tmp_path: Path):
+    """Founder, 29/10: the screens are written from a description, so the look that follows puts
+    the reference pictures after the screens and reports where a screen departs from them."""
+    import base64
+
+    from loompa.agents.ux import UXAgent
+    from loompa.config.schema import ModelCandidate
+    from loompa.design.references import add_reference
+    from loompa.engine.state import StoryState
+
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    shot = tmp_path / "home.png"
+    shot.write_bytes(png)
+    seen: list[tuple[str, int, str]] = []
+
+    def script(model, messages, tools):  # noqa: ANN001
+        seen.append((messages[0].content, len(messages[-1].images), messages[-1].content))
+        return json.dumps(
+            {"ok": False, "issues": [{"screen": "home", "state": "main", "problem": "egg is round"}]}
+        )
+
+    web.config.models.vision = [ModelCandidate(provider="openrouter", model="seer")]
+    ctx = make_ctx(web, script)
+    state = StoryState(story_id="SF-040", title="Tela nova")
+    ux = UXAgent(ctx)
+    await ux.look(state, [("home at computer width", shot)])
+    add_reference(web.root, kind="image", title="ovo", note="siga o formato", data=png, media_type="image/png")
+    issues = await ux.look(state, [("home at computer width", shot)])
+    (alone, n_alone, _), (system, n, user) = seen
+    assert n_alone == 1 and "departs from a reference" not in alone
+    assert n == 2 and "departs from a reference" in system
+    assert "siga o formato" in user and "2. the founder's reference picture" in user
+    assert issues and issues[0]["problem"] == "egg is round"
+    await ctx.aclose()
+
+
 def test_an_adjustment_drops_the_decisions_the_founder_just_answered(web: Factory):
     from loompa.comms import FounderMessage, MessageKind
     from loompa.engine.design_gate import apply_design_answer

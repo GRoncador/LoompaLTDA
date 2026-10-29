@@ -196,6 +196,16 @@ Respond with JSON only:
 Write every value in English: it is read by a model, never by the founder.
 """
 
+# Added to LOOK_SYSTEM when the founder gave reference pictures: the screens were written from a
+# description of them (`_described`), so the model that sees closes the loop (Founder, 29/10).
+LOOK_REFERENCES = """
+After your screens come the founder's reference pictures, named in the message with what the
+founder said of each. Also report, as a problem, where a screen departs from a reference in what
+that reference is for: layout, colours, type, the style of the art. Name the reference and say
+what to change, specific enough to fix without the picture. What the spec or the founder's answers
+change on purpose is not a departure, and neither is example data.
+"""
+
 LOOK_SYSTEM = """<!-- role:ux -->
 You are the UX Loompa of an autonomous software factory. Look at the pictures of the screens you
 drew, as the founder will see them, before they are sent for approval. Each picture is named in
@@ -542,16 +552,19 @@ class UXAgent(LoompaAgent):
         if not self.sees or not shots:
             return None
         self.set_state("WORKING", state, detail="olhando as próprias telas")
-        names = "\n".join(f"{i}. {label}" for i, (label, _) in enumerate(shots, 1))
+        refs = reference_pictures(self.ctx.root, state.story_id)
+        pictures = [*shots, *((f"the founder's reference picture {f.name}", f) for f in refs)]
+        names = "\n".join(f"{i}. {label}" for i, (label, _) in enumerate(pictures, 1))
         try:
             data = await self.ask_json(
-                LOOK_SYSTEM,
+                LOOK_SYSTEM + (LOOK_REFERENCES if refs else ""),
                 f"# Story {state.story_id}: {state.title}\n\n"
                 f"## Acceptance criteria\n{_numbered(state.acceptance)}\n\n"
-                f"## The pictures, in order\n{names}\n",
+                + (reference_block(self.ctx.root, state.story_id) if refs else "")
+                + f"## The pictures, in order\n{names}\n",
                 story=state,
                 max_tokens=3000,
-                images=[_png(p) for _, p in shots],
+                images=[_png(p) for _, p in pictures],
             )
         except Exception:  # noqa: BLE001 - looking is a second pair of eyes, never a blocker
             self.ctx.emit("ux.look_skipped", story_id=state.story_id)
