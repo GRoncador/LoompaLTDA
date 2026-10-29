@@ -243,6 +243,10 @@ async def block(
             msg.context = f"{REPEAT_NOTE} {msg.context}"
     verdict = triage_stop(ctx, state, reason, technical, msg, parked=braked)
     await _reviewed(ctx, state, msg, verdict, technical, braked=braked)
+    # every stop reaches the founder explained: what happened, why them, what each option does
+    # and risks, why the recommended one (Founder, 29/10); a note that cannot be goes as it was
+    with cost_source_scope(REVIEW_SOURCE):  # outside the story's cap, as opinions (ADR-0074 §6)
+        await master.explain(state, msg, technical)
     msg = ctx.inbox(msg)
     state.blocked_reason = reason
     state.blocked_message_id = msg.id

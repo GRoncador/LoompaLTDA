@@ -52,7 +52,7 @@ from loompa.conversations import (
     to_scale,
 )
 from loompa.dependencies import delivered_brief
-from loompa.design import approved_on_file
+from loompa.design import PLAN_SCREENS_ROOM, approved_html, approved_on_file
 from loompa.design.approved import cited_screens_brief, story_text
 from loompa.engine.state import KIND_RULE, TERMINAL, Complexity, Stage, StoryKind, StoryState
 from loompa.lifecycle import EPIC_FIELDS, EPIC_RULE, Lifecycle
@@ -252,8 +252,9 @@ You are the Product Owner Loompa. Settle the spec's gaps before the founder is a
 of the spec says the parts of the request below are still missing after its rounds. A founder
 asked to "redo the spec" with nothing new to say gets the same gap back, so each gap gets one of
 three kinds:
-- "answered": the founder's request, the founder's notes, or a decision or document of the product
-  below already answers it. Read the founder's words for what they decide, not for whether they
+- "answered": the founder's request, the founder's notes, the screens the founder approved, or a
+  decision or document of the product below already answers it. An approved screen is the
+  founder's decision on what a page shows: what it draws (a list, a single item) answers it. Read the founder's words for what they decide, not for whether they
   name every detail ("use a free one from that provider" decides that no paid one is used). Write
   in `answer` what the spec should say, and in `source` where it was decided.
 - "technical": what is left is the team's choice (a name, a format, a library, a default) inside
@@ -2060,6 +2061,9 @@ class ProductOwnerAgent(LoompaAgent):
             + "\n".join(f"{i}. {g[:600]}" for i, g in enumerate(gaps[:5], 1))
             + "\n\n## The product's decisions, documents and the founder's earlier answers\n"
             + (records or "- none found")
+            + "\n\n"
+            + approved_html(self.ctx.root, state.story_id, PLAN_SCREENS_ROOM)
+            + cited_screens_brief(self.ctx.root, state.story_id, story_text(state))
         )
         try:
             data = await self.ask_json(

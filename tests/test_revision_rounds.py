@@ -459,3 +459,57 @@ async def test_a_real_product_gap_is_a_question_with_options_not_a_retry(factory
     on = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="answer", answers={"g0": "1"}))
     assert on.phase == "spec" and "Um domínio que eu já tenho" in on.handoff["spec_review"]
     await ctx.aclose()
+
+
+async def test_a_stop_reaches_the_founder_explained_option_by_option(factory: Factory):  # noqa: F811
+    """29/10: "redo / go on without it / later" with nothing said of what each would do."""
+    import json as _json
+
+    from loompa.agents.master import MasterAgent
+    from loompa.comms import FounderMessage, MessageKind, Option, audit_executive_text
+
+    def script(model, messages, tools):  # noqa: ANN001
+        assert "Explain a note to the founder" in messages[0].content
+        return _json.dumps({
+            "what_happened": "A ficha do álbum parou antes do plano: faltou dizer se a seção mostra uma lista.",
+            "why_you": "É uma escolha do que o jogador vê.",
+            "options": [{"key": "rewrite", "effect": "A especificação é refeita com a lista.", "risk": "nenhum"},
+                        {"key": "accept", "effect": "Segue sem a seção.", "risk": "A ficha fica sem as curiosidades."}],
+            "recommend_why": "O desenho aprovado já mostra a lista.",
+        })
+
+    ctx = make_ctx(factory, script)
+    msg = FounderMessage(
+        kind=MessageKind.BLOCKED, title="t", context="História: “Ficha”\n\nA especificação ainda não cobre…",
+        options=[Option(key="rewrite", label="Refazer", recommended=True), Option(key="accept", label="Seguir sem")],
+    )
+    state = StoryState(story_id="SF-048", title="Ficha")
+    assert await MasterAgent(ctx).explain(state, msg, "spec gaps")
+    assert msg.context.startswith("História: “Ficha”\n\nO que está acontecendo:")
+    assert "Recomendação: O desenho aprovado" in msg.context and "Detalhes:" in msg.context
+    assert msg.options[1].description == "Segue sem a seção. Risco: A ficha fica sem as curiosidades."
+    assert not audit_executive_text(msg.context)
+    await ctx.aclose()
+
+
+async def test_the_gaps_are_settled_against_the_approved_screens(factory: Factory):  # noqa: F811
+    """tamagotchi SF-048: "a list or only the tapped item?" — the approved drawing shows both."""
+    import json as _json
+
+    from loompa.agents.product_owner import ProductOwnerAgent
+    from loompa.design import DesignPaths
+
+    folder = DesignPaths.of(factory.root).approved("SF-048")
+    (folder / "ficha").mkdir(parents=True)
+    (folder / "ficha" / "main.html").write_text("<ul class='lista-curiosidades'><li>Dragão</li></ul>")
+    (folder / "manifest.json").write_text(_json.dumps({"screens": [{"id": "ficha", "dir": "ficha", "states": ["main"]}]}))
+    seen = []
+
+    def script(model, messages, tools):  # noqa: ANN001
+        seen.append(messages[-1].content)
+        return _json.dumps({"gaps": [{"gap": "lista ou item", "kind": "answered", "answer": "a list", "source": "approved screen"}]})
+
+    ctx = make_ctx(factory, script)
+    out = await ProductOwnerAgent(ctx).settle_gaps(StoryState(story_id="SF-048", title="Ficha"), ["lista ou item"])
+    assert out and out[0]["kind"] == "answered" and "lista-curiosidades" in seen[0]
+    await ctx.aclose()
