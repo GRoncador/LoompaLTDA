@@ -702,7 +702,11 @@ function doing(a: StoryActivity, total = 0): { text: string; title: string } {
  * when it ends; the counter says the step in progress (it starts at 1). The step being done
  * shimmers while someone works on it and goes still when the card pauses, stops or waits. */
 export function lifeSteps(s: Pick<StoryCard, "route" | "phase" | "stage" | "tasks_done" | "tasks_total">): { steps: { phase: string; task?: number }[]; done: number } | null {
-  const route = s.route ?? [];
+  // triage and the final review are not steps (Founder, 29/10): the bar appears with the first
+  // phase after triage and is full once the last review before the final one ends
+  const full = s.route ?? [];
+  if (s.phase === "intake") return null;
+  const route = full.filter((p) => !UNCOUNTED_PHASES.has(p));
   if (route.length === 0) return null;
   const steps: { phase: string; task?: number }[] = [];
   for (const phase of route) {
@@ -710,7 +714,7 @@ export function lifeSteps(s: Pick<StoryCard, "route" | "phase" | "stage" | "task
       for (let t = 1; t <= s.tasks_total; t++) steps.push({ phase, task: t });
     } else steps.push({ phase });
   }
-  if (s.stage === "DONE") return { steps, done: steps.length };
+  if (s.stage === "DONE" || s.stage === "AWAITING_FOUNDER" || s.phase === "review" || (!s.phase && s.stage === "REVIEW")) return { steps, done: steps.length };
   let at = route.indexOf(s.phase);
   if (at < 0) at = route.indexOf(STAGE_PHASE[s.stage] ?? "");
   if (at < 0) return { steps, done: 0 };
@@ -729,6 +733,8 @@ const PHASE_BAR: Record<string, [string, string]> = {
   report: ["bg-teal-500", "bg-teal-300"], research_review: ["bg-orange-500", "bg-orange-300"], resolve: ["bg-emerald-500", "bg-emerald-300"],
 };
 
+const UNCOUNTED_PHASES = new Set(["intake", "review"]);
+
 const STAGE_PHASE: Record<string, string> = { SPEC: "spec", PLAN: "plan", DEV: "dev", TEST: "test", REVIEW: "review" };
 
 function stepName(x: { phase: string; task?: number }, total: number): string {
@@ -744,10 +750,10 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
   const total = steps.length;
   const current = Math.min(done + 1, total);
   const now = steps[done];
-  const tip = s.stage === "DONE"
+  const tip = done >= total
     ? `Entregue: os ${total} passos concluídos`
     : `Passo ${current} de ${total}${now ? `: ${stepName(now, s.tasks_total)}` : ""}${running ? " (em andamento)" : " (parado)"}\n${done} ${done === 1 ? "passo concluído" : "passos concluídos"}`;
-  const state = (i: number) => (i < done ? "entregue" : i === done ? (s.stage === "DONE" ? "entregue" : running ? "em andamento" : "parado aqui") : "a fazer");
+  const state = (i: number) => (i < done ? "entregue" : i === done ? (done >= total ? "entregue" : running ? "em andamento" : "parado aqui") : "a fazer");
   return (
     <div className="mt-1.5 flex items-center gap-1.5">
       {/* one bar (Founder, 27/10): what was delivered is one rounded block, each
@@ -765,7 +771,7 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
         )}
         {steps.slice(done).map((x, j) => {
           const i = done + j;
-          const live = j === 0 && running && s.stage !== "DONE";
+          const live = j === 0 && running && done < total;
           return (
             <div key={`${x.phase}-${x.task ?? 0}`} title={`Passo ${i + 1} de ${total}: ${stepName(x, s.tasks_total)} · ${state(i)}`}
               style={{ width: `${100 / total}%` }}
