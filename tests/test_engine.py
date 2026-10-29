@@ -17,6 +17,7 @@ from loompa.agents import KaizenAgent, MasterAgent, ProductOwnerAgent
 from loompa.agents.dryrun import dry_run_script, role_of
 from loompa.comms import FounderAnswer, MessageStatus
 from loompa.engine import EngineContext, Scheduler, Stage, StoryState, load_state
+from loompa.engine.scheduler import save_state
 from loompa.factory import Factory, bootstrap_factory
 from loompa.llm import LLMError, Message, MockProvider, ModelRouter, ToolCall
 from loompa.store import Store
@@ -87,6 +88,14 @@ def seed_story(ctx: EngineContext, title: str, description: str = "") -> str:
     sid = po.add_item(title, description).story_id
     po.admit(sid)
     return sid
+
+
+def reservations_settled(ctx: EngineContext, sid: str) -> None:
+    """For a test about something else: the story's Worker round on the Inspector's reservations
+    (Founder, 29/10) is already spent, so it runs the passes the test counts and no more."""
+    state = load_state(ctx, sid)
+    state.extra["concerns_fixed"] = True
+    save_state(ctx, state, "test")
 
 
 def tool_results(messages: list[Message]) -> list[str]:
@@ -727,6 +736,7 @@ async def test_a_conflict_found_at_delivery_is_reintegrated_before_asking(factor
 
     ctx = make_ctx(factory, script)
     sid = seed_story(ctx, "Registrar")
+    reservations_settled(ctx, sid)
     await Scheduler(ctx).run()
     state = load_state(ctx, sid)
     assert state.blocked_reason == "delivery", state.failure_history
@@ -786,6 +796,7 @@ async def test_a_base_that_moved_without_conflict_is_checked_again_before_delive
 
     ctx = make_ctx(factory, script)
     sid = seed_story(ctx, "Acrescentar a subtração")
+    reservations_settled(ctx, sid)
     await Scheduler(ctx).run()
     types = [
         (e["type"], e["payload"].get("after"))

@@ -1,0 +1,79 @@
+"""The delivery report (Founder, 29/10): measured facts, the reservations explained, and the
+reservations settled by one Worker round before the founder is asked."""
+
+from __future__ import annotations
+
+from loompa.comms import compose_delivery_message
+from loompa.delivery_report import facts, fixable, is_vision, open_findings, render
+from loompa.engine.state import QAVerdict, StoryState
+
+VISION = {
+    "id": "UX-1",
+    "severity": "medium",
+    "text": "a page deviates (seen by the vision model, not blocking): the screen is missing",
+}
+CODE = {"id": "TEST-1", "severity": "medium", "text": "helper defined twice"}
+NIT = {"id": "TEST-2", "severity": "low", "text": "vague name"}
+
+
+def _state() -> StoryState:
+    return StoryState(
+        story_id="SF-1",
+        title="Desenhar sprites",
+        tasks_total=3,
+        tasks_done=[1, 2, 3],
+        qa_verdict=QAVerdict.CONCERNS,
+        qa_findings=[CODE, VISION, NIT],
+        failure_history=["the first check failed on a missing import"],
+    )
+
+
+def test_vision_findings_are_checked_not_fixed():
+    assert is_vision(VISION) and not is_vision(CODE)
+    state = _state()
+    assert [f["id"] for f in open_findings(state)] == ["TEST-1", "UX-1"]  # no nits
+    assert fixable(open_findings(state)) == [CODE]
+
+
+def test_facts_carry_what_was_measured():
+    text = "\n".join(facts(_state(), cost_usd=2.2))
+    assert "3 of 3 done" in text and "vision model only" in text
+    assert "missing import" in text and "US$ 2.20" in text
+
+
+def test_report_without_the_model_still_names_verdict_and_tasks():
+    out = render(_state(), None)
+    assert "aprovada com ressalvas" in out and "3 de 3 tarefas" in out
+
+
+def test_report_explains_each_reservation_and_the_advice():
+    written = {
+        "done": "Os três bichinhos agora têm desenho.",
+        "problems": ["Uma checagem falhou e foi corrigida."],
+        "caveats": [
+            {
+                "what": "Um auxiliar de teste está repetido.",
+                "implication": "Os testes ficam mais difíceis de manter.",
+                "risk": "Nenhum para o jogo.",
+                "if_accepted": "Unificar depois.",
+            }
+        ],
+        "advice": "check",
+        "advice_why": "Abra a página e veja se o gatinho aparece.",
+    }
+    out = render(_state(), written)
+    for expected in ("O que foi feito", "Problemas no caminho", "Risco de aceitar", "Se aceitar"):
+        assert expected in out
+    assert "Confira antes de aceitar." in out
+
+
+def test_hold_advice_recommends_the_request_for_changes():
+    def options(advice: str):
+        msg = compose_delivery_message(
+            factory="f", story_id="SF-1", story_title="t", summary="ok", advice=advice, report="r"
+        )
+        return {o.key: o.recommended for o in msg.options}
+
+    assert options("hold") == {"approve": False, "changes": True}
+    assert options("accept") == {"approve": True, "changes": False}
+    assert options("") == {"approve": True, "changes": False}

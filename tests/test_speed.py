@@ -16,6 +16,7 @@ from loompa.agents.dryrun import dry_run_script, role_of
 from loompa.agents.loopguard import LoopGuard
 from loompa.agents.toolbox import PROFILES, Toolbox
 from loompa.engine import EngineContext, Scheduler, Stage, load_state
+from loompa.engine.scheduler import save_state
 from loompa.factory import Factory, bootstrap_factory
 from loompa.llm import Message, MockProvider, ModelRouter, ToolCall
 from loompa.speckit import story_dir, tasks_from_markdown
@@ -322,6 +323,9 @@ async def test_a_task_that_loops_climbs_alone_and_keeps_the_work_done(factory: F
     po = ProductOwnerAgent(ctx)
     sid = po.add_item("Duas funções", "Criar um() e dois().").story_id
     po.admit(sid)
+    state = load_state(ctx, sid)
+    state.extra["concerns_fixed"] = True  # this test counts the Worker's passes on the loop
+    save_state(ctx, state, "test")
     await Scheduler(ctx).run(until_idle=True)
     state = load_state(ctx, sid)
     seen = types(ctx, sid)

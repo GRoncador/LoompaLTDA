@@ -557,23 +557,30 @@ def compose_delivery_message(
     pr_url: str | None = None,
     cost_usd: float = 0.0,
     cards: list[dict] | None = None,
+    report: str = "",
+    advice: str = "",
 ) -> FounderMessage:
-    """The delivery plus, as independent decisions, every card the work suggested."""
+    """The delivery plus, as independent decisions, every card the work suggested. `report` is
+    the full account (`delivery_report.render`); with `advice` "hold" the recommended option is
+    the request for changes, not the approval."""
     where = (
         f"Pedido de revisão: {pr_url}"
         if pr_url
         else "A entrega está guardada à parte, sem mexer no produto, pronta para inspeção."
     )
+    body = sanitize_for_founder(summary)
+    if report:
+        body = f"{body}\n\n{report}"
     return FounderMessage(
         factory=factory,
         story_id=story_id,
         kind=MessageKind.DELIVERY,
         title="Entrega pronta para revisão",
-        context=with_subject(story_title, sanitize_for_founder(summary)),
+        context=with_subject(story_title, body),
         impact=f"{where} Custo desta entrega: US$ {cost_usd:.2f}.",
         options=[
-            Option(key="approve", label="Aprovar e liberar", recommended=True),
-            Option(key="changes", label="Pedir ajustes"),
+            Option(key="approve", label="Aprovar e liberar", recommended=advice != "hold"),
+            Option(key="changes", label="Pedir ajustes", recommended=advice == "hold"),
         ],
         decisions=[card_decision(c) for c in cards or []],
     )

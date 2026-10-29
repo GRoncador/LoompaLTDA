@@ -291,6 +291,8 @@ async def test_concerns_ship_and_feed_kaizen(factory: Factory):
     queued = [r for r in ctx.store.list_learnings() if r["lane"] == "batch"]
     assert len(queued) == 1 and "PERF-1" in queued[0]["title"]
     assert any(r["kind"] == "opportunity" for r in ctx.store.list_learnings())
+    # the reservation got one Worker round before the founder was asked (Founder, 29/10)
+    assert sum("reservations to settle" in h for h in state.failure_history) == 1
     await ctx.aclose()
 
 

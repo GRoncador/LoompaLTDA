@@ -14,7 +14,14 @@ from loompa.callers import callers_of_diff, callers_of_plan, changed_names
 from loompa.engine import Scheduler, load_state
 from loompa.factory import Factory
 from loompa.llm import Message, ToolCall
-from test_engine import factory, git, make_ctx, seed_story, tool_results  # noqa: F401
+from test_engine import (  # noqa: F401
+    factory,
+    git,
+    make_ctx,
+    reservations_settled,
+    seed_story,
+    tool_results,
+)
 
 MODELS = """class Gasto(BaseModel):
     descricao: str
@@ -173,6 +180,7 @@ async def test_a_refused_file_goes_to_the_architect_before_the_founder(factory: 
 
     ctx = make_ctx(factory, script)
     sid = seed_story(ctx, "Ajustar UI")
+    reservations_settled(ctx, sid)
     await Scheduler(ctx).run()
     state = load_state(ctx, sid)
     assert len(amends) == 1 and "app/ui.py" in amends[0]

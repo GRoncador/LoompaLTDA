@@ -80,6 +80,7 @@ from loompa.comms import (
 )
 from loompa.comms.answers import GUIDE, REDESIGN, RESOLVED, RESPEC, action_of, executable_options
 from loompa.comms.executive import Decision
+from loompa.delivery_report import fixable, is_vision, open_findings
 from loompa.dependencies import (
     BUILT_ON_KEY,
     INTEGRATION_KEY,
@@ -674,6 +675,7 @@ FENCE_AMEND_KEY = (
 )
 CONFLICT_RETRIES_KEY = "conflict_retries"
 SELFHEAL_KEY = "self_healed"  # a WAIVED verdict already got its Worker round
+CONCERNS_FIX_KEY = "concerns_fixed"  # the reservations of a CONCERNS verdict got their round
 _VOLATILE = re.compile(r"[0-9a-f]{7,}|\d+")
 
 
@@ -2558,6 +2560,23 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
         # the fix passes are over: a later fix (a founder's change) starts its own conversation
         revision_mod.forget(ctx.root, state.story_id, FIX_ROUND)
         worth_a_card = [f for f in findings if f.get("severity") in ("medium", "high")]
+        to_fix = fixable(worth_a_card)
+        if (
+            verdict == QAVerdict.CONCERNS
+            and to_fix
+            and not state.extra.get(CONCERNS_FIX_KEY)
+            and "dev" in state.route
+        ):
+            # the reservations are the factory's to settle before the founder sees a delivery
+            # (Founder, 29/10): one Worker round on the ones about the code, then the tests run
+            # again; what still stands goes in the report with what accepting it means
+            state.extra[CONCERNS_FIX_KEY] = True
+            state.failure_history.append(
+                "Inspector reservations to settle before delivery: "
+                + "; ".join(f"{f.get('id', 'QA')}: {str(f.get('text', ''))[:200]}" for f in to_fix[:4])
+            )
+            ctx.emit("story.concerns_fix", story_id=state.story_id, findings=len(to_fix))
+            return goto(state, "dev")
         if verdict == QAVerdict.CONCERNS and worth_a_card:
             await KaizenAgent(
                 ctx
@@ -3434,6 +3453,23 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
         # the way the merge queue does it, checks and all (ADR-0036 §3).
         if problem := await _bring_up_to_date(ctx, state, wt):
             return await _approved_back_to_work(ctx, state, problem, after="delivery")
+    # a reservation only the vision model raised (the page is not what was approved) may be the
+    # factory's fault, not the code's: Wonka reads it before the founder is asked to judge it
+    if (
+        state.qa_verdict == QAVerdict.CONCERNS
+        and not state.extra.get(WONKA_KEY)
+        and any(is_vision(f) for f in open_findings(state))
+        and wonka_room(ctx, state)
+    ):
+        vision = "; ".join(
+            str(f.get("text", ""))[:400] for f in open_findings(state) if is_vision(f)
+        )
+        await wonka_reads(
+            ctx,
+            state,
+            why="the final review's vision model says the built page differs from the approved screen",
+            technical=vision,
+        )
     # no rebase: a base that moves after this is caught by the approval (`_merge_now`)
     res = await DeployerAgent(ctx).run(state, wt, rebase=False)
     if not res.ok:
