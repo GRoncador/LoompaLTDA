@@ -582,6 +582,8 @@ def _ux(messages: list[Message], title: str) -> str:
         )
     if "You describe pictures" in system:
         return json.dumps({"pictures": []})
+    if "You rebuild a screen" in system:
+        return json.dumps({"html": _PAGE.format(t="Simulação")})
     return json.dumps({"ok": True, "issues": []})  # Look at the pictures
 
 

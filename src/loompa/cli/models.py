@@ -304,10 +304,20 @@ def models_vision_bench(
     ),
     factory: str | None = typer.Option(None, "--factory", "-f"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Simula as respostas, sem gastar."),
+    reproduce: bool = typer.Option(
+        False,
+        "--reproduce",
+        help="Mede a descrição: o modelo descreve telas reais, outro refaz a tela só pelo texto "
+        "e a fábrica compara as duas imagens.",
+    ),
+    writer: str = typer.Option(
+        "", "--writer", help="Com --reproduce: o modelo que refaz a tela (o mesmo para todos)."
+    ),
 ) -> None:
     """Bancada de visão: cada modelo lê as telas reais da fábrica com resposta conhecida (telas
     quebradas e certas da tamagotchi) e o acerto é contado em código. O resultado passa a
-    ordenar a sugestão de `loompa models vision`. Gasta chamadas de API de cada modelo."""
+    ordenar a sugestão de `loompa models vision`. Gasta chamadas de API de cada modelo.
+    Com --reproduce, mede se a descrição que o UX recebe basta para refazer a tela."""
     import asyncio
     import tempfile
     from pathlib import Path
@@ -322,6 +332,36 @@ def models_vision_bench(
 
         provider = dry_run_provider()
         providers = dict.fromkeys(f.config.providers, provider) | {"dry-run": provider}
+    if reproduce:
+        if not writer:
+            console.print("Diga com --writer qual modelo refaz a tela.")
+            raise typer.Exit(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            report = asyncio.run(
+                vision.run_reproduce(
+                    f.config,
+                    Secrets.load(f.root),
+                    model,
+                    writer,
+                    providers=providers,
+                    work=Path(tmp),
+                )
+            )
+        if not dry_run:
+            console.print(f"Relatório: {vision.save(report)}")
+        table = Table(title=f"Refazer a tela pela descrição (redator: {report['writer']})")
+        for col in ("modelo", "semelhança", "telas", "erros", "US$ por tela"):
+            table.add_column(col)
+        for spec, r in report["results"].items():
+            table.add_row(
+                spec,
+                f"{r['similarity']:.0%}",
+                str(r["pictures"]),
+                str(r["errors"]),
+                f"{r['cost_per_picture_usd']:.4f}",
+            )
+        console.print(table)
+        return
     with tempfile.TemporaryDirectory() as tmp:
         report = asyncio.run(
             vision.run_bench(

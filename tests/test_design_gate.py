@@ -870,14 +870,24 @@ async def test_the_ux_writes_screens_from_a_description_of_the_references(web: F
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
     )
-    add_reference(web.root, kind="image", title="tela antiga", data=png, media_type="image/png")
+    add_reference(
+        web.root, kind="image", title="tela antiga", note="siga a moldura", data=png,
+        media_type="image/png",
+    )
     calls: list[tuple[str, bool, str]] = []
 
     def script(model, messages, tools):  # noqa: ANN001
         system, user = messages[0].content, messages[-1]
         calls.append((model, bool(user.images), user.content))
         if "You describe pictures" in system:
-            return json.dumps({"pictures": [{"n": 1, "description": "A beige egg-shaped LCD."}]})
+            return json.dumps({"pictures": [{
+                "n": 1, "goal": "Copy the frame.", "base_unit_px": 8,
+                "layout": "page: flex column\n  frame: 60% width", "texts": ["Olá"],
+                "style": [{"element": "frame", "css": "border-radius: 50%"}],
+                "focus": [{"what": "the frame's edge", "box": [0, 0, 1, 1]}],
+            }]})
+        if "You describe close-ups" in system:
+            return json.dumps({"details": [{"n": 1, "spec": "A 2 px outline."}]})
         return json.dumps({"screens": [], "assumptions": []})
 
     web.config.models.vision = [ModelCandidate(provider="openrouter", model="seer")]
@@ -885,12 +895,15 @@ async def test_the_ux_writes_screens_from_a_description_of_the_references(web: F
     state = StoryState(story_id="SF-040", title="Tela nova")
     await UXAgent(ctx).draw(state, 1, mode="light", answers=[])
     await UXAgent(ctx).draw(state, 2, mode="light", answers=[])
-    described, *written = calls
-    assert described[0] == "seer" and described[1]
+    described, close, *written = calls
+    assert described[0] == "seer" and described[1] and "siga a moldura" in described[2]
+    assert "Colours measured in code: #" in described[2]
+    assert close[0] == "seer" and close[1]
     assert len(written) == 2  # the second round reused the description
     for model, pictures, prompt in written:
         assert model != "seer" and not pictures
-        assert "A beige egg-shaped LCD." in prompt
+        assert "Goal: Copy the frame." in prompt and "border-radius: 50%" in prompt
+        assert "the frame's edge: A 2 px outline." in prompt and "- Olá" in prompt
     await ctx.aclose()
 
 

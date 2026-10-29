@@ -367,9 +367,11 @@ def _openai_messages(
             out.append(
                 {
                     "role": "user",
+                    # pictures before the text that refers to them, as the providers' vision
+                    # guides recommend (the Anthropic branch below does the same)
                     "content": [
-                        {"type": "text", "text": m.content},
                         *({"type": "image_url", "image_url": {"url": u}} for u in m.images),
+                        {"type": "text", "text": m.content},
                     ],
                 }
             )
