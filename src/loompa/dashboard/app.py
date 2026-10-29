@@ -12,7 +12,6 @@ import contextlib
 import json
 import logging
 import re
-from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -43,7 +42,13 @@ from loompa.conversations import (
     ConversationStatus,
     MeetingMode,
 )
-from loompa.dependencies import WAIT_KEY, merge_parked_note, parked_before_review, plan_gate
+from loompa.dependencies import (
+    WAIT_KEY,
+    board_column,
+    merge_parked_note,
+    parked_before_review,
+    plan_gate,
+)
 from loompa.engine import KANBAN_COLUMNS, EngineContext, Scheduler, Stage, kanban_column, load_state
 from loompa.engine.lock import DryRunOnLiveFactory, EngineBusy, EngineLock
 from loompa.engine.merge_queue import merge_queue
@@ -2294,21 +2299,6 @@ def _queue_place(queue: list[str], story_id: str) -> dict[str, int] | None:
     if story_id not in queue:
         return None
     return {"position": queue.index(story_id) + 1, "total": len(queue)}
-
-
-def board_column(row: dict[str, Any], running: Iterable[str] = ()) -> str:
-    """The kanban column of a story. A story that is finished and green, held only because a
-    delivery before it in the chain waits for the founder, is shown under "Decisão":
-    nothing else is holding it, and that is where the founder looks for what their answer
-    unblocks (11.5). The engine's stage stays `REVIEW`."""
-    if parked_before_review(row):
-        return Stage.AWAITING_FOUNDER.value
-    if row["stage"] == Stage.SPEC and row["id"] not in set(running):
-        # admitted to the sprint and still waiting for a slot: nobody has worked on it yet
-        st = row.get("state") or {}
-        if str(st.get("phase") or "intake") == "intake" and not st.get("spec_ready"):
-            return "TODO"
-    return kanban_column(row["stage"])
 
 
 def _cost_forecast(

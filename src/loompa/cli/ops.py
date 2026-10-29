@@ -16,7 +16,8 @@ from rich.panel import Panel
 from rich.table import Table
 
 from loompa.comms import FounderAnswer, MessageKind
-from loompa.engine import KANBAN_COLUMNS, EngineContext, Scheduler, Stage, kanban_column
+from loompa.dependencies import board_column
+from loompa.engine import KANBAN_COLUMNS, EngineContext, Scheduler, Stage
 from loompa.engine.lock import EngineLock, EngineRefused
 from loompa.factory import Factory
 from loompa.llm import ModelRouter
@@ -52,9 +53,16 @@ def print_runtime_status(f: Factory, out: Console) -> None:
         return
     store = Store(f.paths.state_db)
     stories = store.list_stories(f.slug)
+    # the engine runs in another process: with it on, the stories its Loompas are working on
+    # leave "A fazer" as the panel shows them; with it off, nothing is running
+    running: set[str] = set()
+    if EngineLock(f.paths.loompa / "engine.lock").holder():
+        running = {
+            a["story_id"] for a in store.list_agents() if a["story_id"] and a["state"] != "IDLE"
+        }
     counts: dict[str, int] = {}
     for s in stories:
-        col = kanban_column(s["stage"])
+        col = board_column(s, running)
         counts[col] = counts.get(col, 0) + 1
     table = Table(title="Kanban", show_header=True)
     for _key, label in KANBAN_COLUMNS:
@@ -357,7 +365,9 @@ def sprint_restart(
     async def go() -> None:
         sched = Scheduler(ctx)
         for sid in ids:
-            is_sprint = ctx.store.get_sprint(sid.upper()) is not None or sid.upper().startswith("SP-")
+            is_sprint = ctx.store.get_sprint(sid.upper()) is not None or sid.upper().startswith(
+                "SP-"
+            )
             if is_sprint:
                 try:
                     runs = await sched.restart_sprint(sid.upper(), reason)

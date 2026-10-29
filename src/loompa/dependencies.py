@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from loompa.engine.state import TERMINAL, Stage
+from loompa.engine.state import TERMINAL, Stage, kanban_column
 
 WAIT_KEY = "waiting"  # state.extra: parked at the gate before `plan`, with what it waits for
 BUILT_ON_KEY = "built_on"  # state.extra: the story whose branch this worktree started from (11.5)
@@ -571,3 +571,18 @@ def held_by(store: Any, slug: str, message_id: str) -> list[str]:
         for row in store.list_stories(slug)
         if store.get(f"{QUESTION_HOLD}{row['id']}") == message_id
     ]
+
+
+def board_column(row: dict[str, Any], running: Iterable[str] = ()) -> str:
+    """The kanban column of a story. A story that is finished and green, held only because a
+    delivery before it in the chain waits for the founder, is shown under "Decisão":
+    nothing else is holding it, and that is where the founder looks for what their answer
+    unblocks (11.5). The engine's stage stays `REVIEW`."""
+    if parked_before_review(row):
+        return Stage.AWAITING_FOUNDER.value
+    if row["stage"] == Stage.SPEC and row["id"] not in set(running):
+        # admitted to the sprint and still waiting for a slot: nobody has worked on it yet
+        st = row.get("state") or {}
+        if str(st.get("phase") or "intake") == "intake" and not st.get("spec_ready"):
+            return "TODO"
+    return kanban_column(row["stage"])
