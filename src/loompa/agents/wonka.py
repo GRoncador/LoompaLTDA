@@ -36,7 +36,10 @@ Steps:
    Architect's diagnoses, the technical records.
 2. Form a hypothesis and check it in Loompa's source with your tools (they read Loompa's own
    package): find the part that produced the material, the guard, the limit or the cut. Do not
-   blame the factory without pointing at what in its code or prompts caused it.
+   blame the factory without pointing at what in its code or prompts caused it. The source you
+   read is today's, the evidence may be older: when a Loompa commit listed below came after the
+   stops and changed that part, say the fault may already be fixed and what would show it (did
+   the story stop again after that commit?), and recommend "continue" if it has not.
 3. Choose `verdict`: "factory" (Loompa's code, prompts, tools or limits caused the stop),
    "story" (the product, its spec or a real decision caused it), "normal" (the factory works as
    designed and the stop is right), or "unclear" (the evidence does not settle it; say what would).
@@ -268,7 +271,33 @@ def evidence(ctx: Any, state: StoryState, note: Any, technical: str, why: str) -
     tried = "\n".join(f"- {clip(f, 1200)}" for f in state.failure_history[-4:])
     out.append("## The last attempts\n" + (tried or "- none"))
     out.append(known_faults())
+    since = (events[0]["created_at"] if events else "")[:19]
+    out.append(
+        "## Loompa commits since the story's first recorded step\n" + (loompa_commits(since) or "- none")
+    )
     return "\n\n".join(out)
+
+
+def loompa_commits(since: str, limit: int = 40) -> str:
+    """Loompa's own commits after `since` (an ISO time), newest first, when its source is a git
+    checkout: SF-036B's review (29/10) blamed a cut fixed the evening before (05ed022), reading
+    the stops from before that commit."""
+    import subprocess
+
+    if not since:
+        return ""
+    try:
+        out = subprocess.run(
+            ["git", "log", f"--since={since}", f"-{limit}", "--format=- %ci %h %s"],
+            cwd=loompa_source(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return "\n".join(clip(line, 240) for line in out.stdout.splitlines()) if out.returncode == 0 else ""
 
 
 def known_faults() -> str:

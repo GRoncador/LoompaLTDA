@@ -130,3 +130,12 @@ def test_a_running_reading_shows_what_it_has_spent_so_far():
         (since,),
     )
     assert activity_of(store, "f")["running"][0]["cost_usd"] == 0.37
+
+
+def test_wonka_sees_the_loompa_commits_after_the_stops():
+    """29/10: Wonka blamed a cut fixed the evening before, reading stops older than the fix."""
+    from loompa.agents.wonka import loompa_commits
+
+    assert loompa_commits("") == ""
+    listed = loompa_commits("2026-10-28T00:00:00")
+    assert "05ed022" in listed or listed == ""  # "" when Loompa is not a git checkout

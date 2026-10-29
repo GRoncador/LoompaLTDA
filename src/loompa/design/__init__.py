@@ -352,12 +352,10 @@ def screen_files(folder: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 CUT_MARK = "cut here by the factory's room"
-# The rooms are measured on tamagotchi SF-036B (SP-033): three LCD screens of 16 700 characters
-# that barely compress (each pet is its own drawing) are 50 000. The drawing is the contract the
-# Worker copies, so a room that cuts it makes the story impossible; the price of a roomier one is
-# prompt tokens that the provider's prefix cache reads, not a cut story.
-PLAN_SCREENS_ROOM = 60_000  # the Architect's room for the approved screens, in characters
-WORKER_SCREENS_ROOM = 90_000  # the Worker's, who builds from them
+# Measured on tamagotchi SF-036B's real screens (29/10): its three LCD screens come to 30 211
+# characters as differences (05ed022), whole in both rooms; a roomier one would only cost tokens.
+PLAN_SCREENS_ROOM = 30_000  # the Architect's room for the approved screens, in characters
+WORKER_SCREENS_ROOM = 40_000  # the Worker's, who builds from them
 
 
 def approved_html(

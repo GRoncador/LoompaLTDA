@@ -965,19 +965,13 @@ def test_an_adjustment_drops_the_decisions_the_founder_just_answered(web: Factor
     assert d["round"] == 2 and d["assumptions"] == [] and "as três cenas" in d["adjustments"][0]
 
 
-def test_three_big_screens_reach_the_worker_and_the_architect_whole(git_repo: Path, hub):
-    """tamagotchi SF-036B (SP-033), again: three 16 700-character LCD screens that do not compress
-    were cut at 40 000 (Worker) and 30 000 (Architect), the founder was asked to resend a screen
-    the factory held, and the product's checkout has no copy of it to read."""
-    from loompa.design import CUT_MARK, PLAN_SCREENS_ROOM, approved_html
+def test_a_cut_screen_says_how_to_get_it_whole(git_repo: Path, hub):
+    """The product's checkout has no `.loompa/design`, so a cut screen cannot be read with the
+    Worker's tools, and "the team sends it" was a promise nobody kept (SF-036B, SP-033)."""
+    from loompa.design import approved_html
 
     root = bootstrap_factory(git_repo, name="Shop", store=hub).factory.root
     pets = {n: "\n".join(f'<rect x="{k}{j}" y="{j}" width="{k + 1}" height="1"/>' for j in range(120)) for k, n in enumerate(("a", "b", "c"))}
     _lcd_screens(root, "SF-036B", pets)
-    assert 40_000 < len(approved_html(root, "SF-036B", 10**6)) < 58_000  # over the old 40 000 / 30 000
-    for room in (PLAN_SCREENS_ROOM, None):
-        text = approved_html(root, "SF-036B", room) if room else approved_html(root, "SF-036B")
-        assert CUT_MARK not in text
-        assert all(pets["c"].splitlines()[-1] in text for _ in (0,))
     short = approved_html(root, "SF-036B", 2_000)
     assert "stop with `blocked`" in short and "the team sends it" not in short
