@@ -516,11 +516,20 @@ class MasterAgent(LoompaAgent):
             consult,
             consult_requests,
             known_urls,
+            mentioned_epic,
+            recorded_decisions,
             render_consultants,
         )
         from loompa.lifecycle import Lifecycle
 
         board = ConversationBoard(self.ctx.store, self.ctx.slug)
+        if not conv.draft.focus_epic and conv.draft.kickoff is None:
+            from loompa.agents.conversation import open_epics
+
+            # the epic the founder names is the one this brainstorm is about (ADR-0079)
+            if eid := mentioned_epic(text, set(open_epics(self.ctx))):
+                conv.draft.focus_epic = eid
+                board.save(conv)
         self.set_state("WORKING", detail="brainstorm com o Founder")
         try:
             context = (
@@ -528,6 +537,7 @@ class MasterAgent(LoompaAgent):
                 # the phase and its epics: C-055's host said it could not find them (ADR-0063 §10)
                 + Lifecycle(self.ctx).brief()
                 + f"{self.grounding(2500)}\n\n"
+                + recorded_decisions(self.ctx)
                 + self.precedents(
                     f"{conv.draft.direction}\n{text}",
                     kinds=("constitution", "adr", "learning", "spec", "doc"),
@@ -1014,8 +1024,9 @@ class MasterAgent(LoompaAgent):
                 ignored=len(turn.ignored),
             )
         if convs.board.require(conv.id).draft.items:
-            await convs.approve(conv.id)  # the Product Owner's split; held ideas stay in it
-            result = await convs.commit(conv.id)
+            # nobody at the keyboard: the questions go to the inbox below, they do not hold it
+            await convs.approve(conv.id, force=True)  # the Product Owner's split; held ideas stay
+            result = await convs.commit(conv.id, force=True)
         else:
             convs.discard(conv.id)
             result = CommitResult()

@@ -185,12 +185,18 @@ class PmDecideBody(BaseModel):
     send: bool
 
 
+class ApproveBody(BaseModel):
+    force: bool = False  # a brainstorm: the founder goes on over the open questions (ADR-0079)
+
+
 class CommitBody(BaseModel):
     start_sprint: bool = False
     plan_next: bool = False  # assemble the next sprint to wait for the running one (ADR-0018)
     goal: str = ""
     run: bool = True
-    force: bool = False  # a review: the founder files the card over the Product Owner's objection
+    # a review: the founder files the card over the Product Owner's objection; a brainstorm: the
+    # founder saves over the questions still open (ADR-0079)
+    force: bool = False
 
 
 class StoryBody(BaseModel):
@@ -1375,7 +1381,12 @@ def create_app(
             **extra,
         }
         if conv.kind == ConversationKind.BRAINSTORM:  # who the founder can ask for an opinion
+            from loompa.conversations import commit_preview
+
             out["consultants"] = [{"role": c.role, "label": c.label} for c in CONSULTANTS.values()]
+            # what saving writes, read from the draft by code (ADR-0079); inside the conversation
+            # so every view that holds it shows the same list
+            out["conversation"]["preview"] = commit_preview(conv.draft)
         return out
 
     @contextlib.contextmanager
@@ -1637,15 +1648,20 @@ def create_app(
         return _payload(chats.board.require(conversation_id), turn=asdict(turn))
 
     @app.post("/api/factories/{slug}/conversations/{conversation_id}/approve")
-    async def approve_direction(slug: str, conversation_id: str) -> dict[str, Any]:
-        """A brainstorm's first OK: the Product Owner proposes the cards (ADR-0020)."""
+    async def approve_direction(
+        slug: str, conversation_id: str, body: ApproveBody | None = None
+    ) -> dict[str, Any]:
+        """A brainstorm's first OK: the Product Owner proposes the cards (ADR-0020). `force`
+        goes on over the questions still open (ADR-0079)."""
         rt, chats = _chat(slug)
         turn = None
         failed = False
         async with rt.chat_lock(conversation_id):
             with _chat_errors():
                 try:
-                    turn = await chats.approve(conversation_id)
+                    turn = await chats.approve(
+                        conversation_id, force=bool(body and body.force)
+                    )
                 except Exception:
                     failed = True
                     if conversation_id in rt.detached:

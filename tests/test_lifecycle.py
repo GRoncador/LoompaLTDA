@@ -390,10 +390,11 @@ async def test_a_brainstorm_creates_the_epics_of_its_rumo_and_gathers_their_card
     assert report.ignored and len(conv.draft.epics) == 2  # created: it is the portfolio's now
 
 
-async def test_epics_of_the_rumo_exist_before_the_product_owner_splits_its_ideas(
-    factory: Factory,
-):
-    from loompa.conversations import apply_ops
+async def test_epics_of_the_rumo_are_created_only_when_the_founder_saves(factory: Factory):
+    """ADR-0079 (tamagotchi C-106): created at the first OK, E-007 outlived the PM's "edito o
+    E-004" and the PO's "o E-007 é cancelado". Now the first OK writes nothing; a split card that
+    serves the new epic names it by its key and points at it once it exists."""
+    from loompa.conversations import apply_ops, commit_preview
 
     ctx = make_ctx(factory, dry_run=True)
     chats = Conversations(ctx)
@@ -401,12 +402,21 @@ async def test_epics_of_the_rumo_exist_before_the_product_owner_splits_its_ideas
     await chats.say(conv.id, "Lembretes de vencimento")
     conv = chats.board.require(conv.id)
     apply_ops(conv.draft, [{"op": "epic", "name": "Lembretes", "metric": "% em dia"}], {}, brainstorm=True)
+    conv.draft.questions = []
     chats.board.save(conv)
     await chats.approve(conv.id)
     conv = chats.board.require(conv.id)
+    assert Lifecycle(ctx).epics() == [] and conv.draft.split  # nothing written yet
+    assert "cria o épico “Lembretes”" in commit_preview(conv.draft)
+    conv.draft.split[0].epic_id, conv.draft.split[0].epic_why = "EP1", "lembra no prazo"
+    conv.draft.questions = []
+    chats.board.save(conv)
+    await chats.commit(conv.id)
     (epic,) = Lifecycle(ctx).epics()
-    assert conv.draft.epics[0].epic_id == epic["id"] and conv.draft.split  # the ideas still split
-    assert f"épico criado: {epic['id']} Lembretes" in conv.turns[-1].changes
+    conv = chats.board.require(conv.id, open_only=False)
+    sid = conv.result["created"][0]
+    assert ctx.store.get_story(sid)["epic_id"] == epic["id"]
+    assert epic["id"] in conv.turns[-1].text
 
 
 def test_the_founder_creates_an_epic_from_entregas(factory: Factory, hub):

@@ -334,7 +334,11 @@ export interface Conversation {
     split?: DraftItem[] | null;
     focus_epic?: string; // ADR-0068: a brainstorm about one epic
     epic_choice?: "" | "new" | "existing" | "none"; // ADR-0071: the founder's answer before the first OK
-    epics?: EpicIdea[]; // ADR-0072: epics the brainstorm creates at the first OK
+    epics?: EpicIdea[]; // ADR-0072: epics the brainstorm creates (on save, ADR-0079)
+    /** ADR-0079: open epics the brainstorm changes on save: id -> fields, or {status: "dropped"} */
+    epic_edits?: Record<string, Record<string, string>>;
+    /** ADR-0079: what the host or the Product Owner asked and is still unanswered */
+    questions?: string[];
     /** backlog cards that leave (cancelled) when the meeting is saved: id -> reason */
     retire?: Record<string, string>;
     /** ADR-0038: the Product Owner's grooming of the waiting backlog */
@@ -347,6 +351,8 @@ export interface Conversation {
   };
   limits: string[];
   result: Partial<CommitResult>;
+  /** ADR-0079: a brainstorm — what saving it writes, read from the draft by the server */
+  preview?: string[];
 }
 
 export interface ConversationSummary { id: string; kind: ConversationKind; mode?: MeetingMode | null; status: string; title: string; turns: number; cards: number; in_sprint: number; updated_at: string }

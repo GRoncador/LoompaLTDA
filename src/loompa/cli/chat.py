@@ -105,9 +105,10 @@ HELP = {
         "/descoberta        produto comercial: Lean Canvas, concorrentes e hipóteses\n"
         "/deixar O1         deixa um parecer de lado (e /retomar O1 o traz de volta)\n"
         "/stack 1|2         na abertura: escolhe a stack (sem número: nova proposta)\n"
-        "/aprovar           aprova o rumo (1º OK): o Product Owner propõe os cards\n"
+        "/aprovar [assim]   aprova o rumo (1º OK): o Product Owner propõe os cards\n"
+        "                   (com “assim”, mesmo com perguntas em aberto)\n"
         "/voltar            descarta a proposta de cards e volta à conversa\n"
-        "/backlog           grava a proposta do Product Owner (2º OK)\n"
+        "/backlog [assim]   grava a proposta do Product Owner (2º OK)\n"
         "/rascunho          mostra o rumo, as ideias, os pareceres e a proposta\n"
         "/tirar D1 | C1     tira uma ideia (ou um card da proposta)\n"
         "/descartar         encerra a conversa sem salvar nada\n"
@@ -360,7 +361,7 @@ async def handle(
             await MasterAgent(ctx).kickoff_stack(convs.board.require(conv.id))
             say_aloud(convs, convs.board.require(conv.id))
     elif command == "/aprovar" and brainstorm:
-        await convs.approve(conv.id)
+        await convs.approve(conv.id, force=bool(args) and args[0] == "assim")
         say_aloud(convs, convs.board.require(conv.id))
     elif command == "/voltar" and brainstorm:
         say_aloud(convs, convs.reopen(conv.id))
@@ -430,7 +431,7 @@ async def handle(
             console.print("Para executar: [bold]loompa run[/bold]")
         return True
     elif command == "/backlog" and conv.kind != ConversationKind.REVIEW and not current:
-        result = await convs.commit(conv.id)
+        result = await convs.commit(conv.id, force=bool(args) and args[0] == "assim")
         made = ", ".join(result.created) or "nenhuma nova"
         console.print(f"[green]✔[/green] backlog atualizado ({made})")
         if result.amended:

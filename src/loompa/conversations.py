@@ -248,9 +248,16 @@ class Draft(BaseModel):
     # (ADR-0071): "new" (an epic was created from it and is the focus), "existing" (an open epic
     # became the focus) or "none" (no new epic: a card the PO reads as a new bet stays outside)
     epic_choice: str = ""
-    # epics the brainstorm creates at the first OK, apart from the ideas (ADR-0072)
+    # epics the brainstorm creates when the founder saves it, apart from the ideas (ADR-0072,
+    # ADR-0079: no longer at the first OK, which left tamagotchi's E-007 behind in C-106)
     epics: list[EpicIdea] = Field(default_factory=list)
     next_epic: int = 1
+    # open portfolio epics the brainstorm changes on save (ADR-0079): epic id -> the fields
+    # ("name", "goal", "metric") or {"status": "dropped"}. C-106 said "edito o E-004" and could not
+    epic_edits: dict[str, dict[str, str]] = Field(default_factory=dict)
+    # what the host or the Product Owner asked the founder and is still unanswered (ADR-0079):
+    # an OK over them asks first; C-106 was saved over three open questions
+    questions: list[str] = Field(default_factory=list)
     # backlog cards the founder wants gone (obsolete, unwanted): story id -> reason. The Product
     # Owner cancels them on commit (tamagotchi SP-002: "S-010 is obsolete" had no op at all)
     retire: dict[str, str] = Field(default_factory=dict)
@@ -443,6 +450,7 @@ def apply_ops(
     unfold_only: bool = False,
     delivered: frozenset[str] = frozenset(),
     by_model: bool = False,
+    epics: Mapping[str, str] | None = None,
 ) -> OpsReport:
     """Validate and apply edits to `draft`. Nothing here raises for bad input from a model: a
     malformed or unknown operation is reported in `ignored` and skipped. `current` is a meeting
@@ -452,7 +460,8 @@ def apply_ops(
     card comes in only as the prerequisite of a backlog card, and publishing or adopting a
     technology is a new idea, for the Product Manager. `by_model`: the ops come from a model's
     turn, not from the founder's own edit: a card leaving the backlog becomes a proposal the
-    founder answers, and only the founder answers one (SP-027, finding 120)."""
+    founder answers, and only the founder answers one (SP-027, finding 120). `epics` are the open
+    portfolio epics (id -> name) a brainstorm may change on save (ADR-0079)."""
     report = OpsReport()
     is_docs = docs_chat or origin == "docs_chat"
     by_title = {normalize_title(c.title): c for c in cards.values()}
@@ -474,7 +483,10 @@ def apply_ops(
             _dismiss(draft, raw, op == "dismiss", report)
             continue
         if brainstorm and op == "epic":
-            _epic_idea(draft, raw, cards, report)
+            if _ref(raw).upper() in (epics or {}) or str(raw.get("epic_id") or "").strip():
+                _epic_edit(draft, raw, epics or {}, report)
+            else:
+                _epic_idea(draft, raw, cards, report)
             continue
         if op == "choose_stack":
             _choose_stack(draft, raw, report)
@@ -517,8 +529,10 @@ def apply_ops(
             if draft.cancel_sprint:
                 report.changes.append("o sprint em andamento continua")
             draft.cancel_sprint, draft.cancel_reason = False, ""
-        elif op in ("retire", "unretire") and brainstorm:
-            report.ignored.append("um brainstorm não aposenta cards; isso é na reunião de sprint")
+        elif op == "retire" and brainstorm and by_model:
+            # a proposal the founder answers in the panel (ADR-0079): C-106's Product Owner wrote
+            # "retiro os quatro cards" with no way to, and all four stayed
+            propose_retire(draft, raw, cards, report)
         elif op == "restore":
             ref = _ref(raw).upper()
             if not ref or ref in cards:
@@ -530,8 +544,6 @@ def apply_ops(
             propose_retire(draft, raw, cards, report)
         elif op in ("retire", "unretire"):
             _retire(draft, raw, cards, op == "retire", report)
-        elif op == "groom" and brainstorm:
-            report.ignored.append("a limpeza do backlog é na reunião de sprint")
         elif op == "groom" and by_model:
             report.ignored.append(FOUNDER_ANSWERS_GROOMING)
         elif op == "groom":
@@ -676,6 +688,74 @@ def _epic_idea(
             setattr(found, key, (_text(raw, key, 300) or "").strip())
     if "cards" in raw:
         found.cards = linked
+
+
+EPIC_EDIT_FIELDS = ("name", "goal", "metric")
+
+
+def _epic_edit(
+    draft: Draft, raw: dict[str, Any], epics: Mapping[str, str], report: OpsReport
+) -> None:
+    """A change to an open portfolio epic, applied when the brainstorm is saved (ADR-0079):
+    `{"op": "epic", "epic_id": "E-004", "goal"?, "metric"?, "name"?}` rewrites its words,
+    `"drop": true` ends it, `"undo": true` takes the change back. Only an open epic."""
+    eid = (str(raw.get("epic_id") or "").strip() or _ref(raw)).upper()
+    if eid not in epics:
+        report.ignored.append(f"{eid or 'esse épico'} não é um épico aberto")
+        return
+    if raw.get("undo") is True:
+        if draft.epic_edits.pop(eid, None) is not None:
+            report.changes.append(f"o épico {eid} fica como está")
+        return
+    if raw.get("drop") is True:
+        draft.epic_edits[eid] = {"status": "dropped"}
+        report.changes.append(f"o épico {eid} “{epics[eid]}” será encerrado ao gravar")
+        return
+    edit = {k: v for k, v in draft.epic_edits.get(eid, {}).items() if k != "status"}
+    for key in EPIC_EDIT_FIELDS:
+        limit = 80 if key == "name" else 300
+        if (value := (_text(raw, key, limit) or "").strip()):
+            edit[key] = value
+    if not edit:
+        report.ignored.append(f"diga o que muda no épico {eid}: nome, objetivo ou métrica")
+        return
+    draft.epic_edits[eid] = edit
+    report.changes.append(f"o épico {eid} será atualizado ao gravar ({', '.join(EPIC_WORDS[k] for k in edit)})")
+
+
+EPIC_WORDS = {"name": "nome", "goal": "objetivo", "metric": "métrica"}
+
+
+def commit_preview(draft: Draft) -> list[str]:
+    """What saving this brainstorm writes, read from the draft by code, never from a model's
+    reply (ADR-0079): C-106's agents said "edito o E-004" and "retiro os quatro cards" while the
+    draft held a new epic and no retirement. pt-BR, one line each, for the founder."""
+    lines: list[str] = []
+    cards = draft.split if draft.split is not None else []
+    new = [c for c in cards if not c.story_id]
+    if new:
+        lines.append(f"cria {len(new)} card(s): " + "; ".join(f"“{c.title}”" for c in new))
+    if amended := [c.story_id for c in cards if c.story_id and c.amend]:
+        lines.append("acrescenta a " + ", ".join(amended))
+    for e in draft.epics:
+        if not e.epic_id:
+            lines.append(f"cria o épico “{e.name}”" + (f" com {', '.join(e.cards)}" if e.cards else ""))
+    for eid, edit in draft.epic_edits.items():
+        if edit.get("status") == "dropped":
+            lines.append(f"encerra o épico {eid}")
+        else:
+            lines.append(f"muda {', '.join(EPIC_WORDS[k] for k in edit if k in EPIC_WORDS)} do épico {eid}")
+    if draft.retire:
+        lines.append("tira do backlog: " + ", ".join(draft.retire))
+    waiting = [g.ref for g in draft.grooming if g.accepted is None and g.action == "retire"]
+    if waiting:
+        lines.append("esperam a sua resposta (aceitar ou manter): " + ", ".join(waiting))
+    if draft.publish.get("platform") and not draft.publish.get("applied"):
+        lines.append(PUBLISH_WORDS.get(draft.publish["platform"], f"publicação: {draft.publish['platform']}"))
+    for want in draft.adopt:
+        if not want.get("applied"):
+            lines.append(f"abre o estudo de {want.get('technology', '')}")
+    return lines
 
 
 def _choose_stack(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
@@ -1290,13 +1370,31 @@ def render_brainstorm(draft: Draft) -> str:
     """A brainstorm's draft: the direction, the ideas and the opinions given so far."""
     lines = [f"Direction: {draft.direction or '(not set yet)'}"]
     if draft.epics:
-        lines.append("Epics to create at the first OK (not ideas: never split into cards):")
+        lines.append(
+            "Epics to create when the founder saves (not ideas: never split into cards; a new "
+            "card that serves one takes its key, EP1…, as `epic_id`):"
+        )
         for e in draft.epics:
             made = f" · CREATED as {e.epic_id}" if e.epic_id else ""
             lines.append(
                 f"- {e.key}{made} · {e.name} · goal: {e.goal or '-'} · metric: {e.metric or '-'}"
                 f" · cards: {', '.join(e.cards) or '-'}"
             )
+    if draft.epic_edits:
+        lines.append("Changes to open epics, applied when the founder saves:")
+        for eid, edit in draft.epic_edits.items():
+            lines.append(f"- {eid}: " + "; ".join(f"{k} → {v}" for k, v in edit.items()))
+    if draft.retire or draft.grooming:
+        lines.append("Backlog cards leaving on save (only the founder accepts a proposal):")
+        lines += [f"- {sid}: accepted ({why or '-'})" for sid, why in draft.retire.items()]
+        lines += [
+            f"- {g.ref}: proposed, waiting for the founder ({g.reason or '-'})"
+            for g in draft.grooming
+            if g.accepted is None
+        ]
+    if draft.questions:
+        lines.append("Questions to the founder still unanswered:")
+        lines += [f"- {q}" for q in draft.questions]
     if draft.focus_epic:
         lines.append(
             f"Focused epic: {draft.focus_epic} (its goal and metric are in the product brief). "

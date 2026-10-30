@@ -124,6 +124,13 @@ class TurnResult:
     extra: dict[str, Any] = field(default_factory=dict)  # the rest of the model's answer
 
 
+def open_epics(ctx: Any) -> dict[str, str]:
+    """The open portfolio epics a brainstorm may change on save (ADR-0079), id -> name."""
+    from loompa.lifecycle import Lifecycle
+
+    return {e["id"]: e["name"] for e in Lifecycle(ctx).epics(open_only=True)}
+
+
 def founder_text(text: str, limit: int = MAX_REPLY_CHARS) -> str:
     """A chat reply is founder-facing: hold it to the executive-language rule."""
     text = clip(text, limit)  # at a word, with "…": a cut mid-word read as a typo
@@ -232,7 +239,10 @@ async def run_turn(
         docs_chat=docs_chat,
         unfold_only=unfold_only,
         by_model=not failed,  # the fallback's ops are the founder's own words, split
+        epics=open_epics(agent.ctx) if brainstorm else None,
     )
+    if brainstorm and not failed:  # what the host asked stays open until it asks no more
+        conv.draft.questions = [founder_text(q, 300) for q in questions if q.strip()][:2]
     reply = founder_text(polish(reply) if polish else reply) or (
         "Atualizei o rascunho." if report.changes else "Certo. O que mais você quer ajustar?"
     )
@@ -542,9 +552,13 @@ class Conversations:
         conv.draft.focus_epic = epic_id.upper()
         return self.board.save(conv)
 
-    def _create_epics(self, conv: Conversation) -> list[str]:
-        """The rumo's epics become portfolio epics and gather their backlog cards (ADR-0072).
-        Each id is saved as soon as it exists: a retry never creates an epic twice."""
+    def _settle_portfolio(self, conv: Conversation, result: CommitResult) -> list[str]:
+        """On save (ADR-0079): the rumo's new epics are created and gather their backlog cards
+        (ADR-0072), the open epics it changed are rewritten or ended, a split card that named a
+        new epic by its key (EP1) points at the epic now made, and the cards the founder let go
+        leave the backlog through the Product Owner. Each id and change is saved as soon as it
+        exists: a retry never creates or applies twice."""
+        from loompa.agents.master import MasterAgent
         from loompa.agents.product_owner import ProductOwnerAgent
         from loompa.lifecycle import Lifecycle
 
@@ -563,7 +577,40 @@ class Conversations:
                 except ValueError:
                     continue  # the card left the backlog since: the epic stands without it
             lines.append(f"• {e.epic_id} {e.name}" + (f": {', '.join(linked)}" if linked else ""))
+        made = {e.key: e.epic_id for e in conv.draft.epics if e.epic_id}
+        for item in conv.draft.split or []:
+            if item.epic_id in made:
+                item.epic_id, item.epic_fit = made[item.epic_id], "epic"
+        for eid, edit in list(conv.draft.epic_edits.items()):
+            try:
+                if edit.get("status") == "dropped":
+                    lc.set_epic_status(eid, "dropped")
+                    lines.append(f"• {eid} encerrado")
+                else:  # the founder's OK on the brainstorm is the founder's edit
+                    lc.update_epic(eid, **edit)
+                    lines.append(f"• {eid} atualizado")
+            except (KeyError, ValueError):
+                lines.append(f"• {eid} não mudou: já não está aberto")
+            conv.draft.epic_edits.pop(eid)
+            self.board.save(conv)
+        if conv.draft.retire:
+            MasterAgent(self.ctx)._retire_cards(conv.draft, result)
+            if result.retired:
+                lines.append(f"• saíram do backlog: {', '.join(result.retired)}")
+            conv.draft.retire = {}
+            conv.draft.grooming = [g for g in conv.draft.grooming if g.accepted is None]
+            self.board.save(conv)
         return lines
+
+    def _unanswered(self, conv: Conversation, force: bool) -> None:
+        """An OK over open questions asks first (ADR-0079): C-106 was approved and saved while
+        the metric, the store cards and the delivered pieces were three questions unanswered."""
+        if conv.draft.questions and not force:
+            raise ConversationError(
+                "ainda há perguntas sem resposta: "
+                + " · ".join(conv.draft.questions)
+                + " — responda na conversa ou confirme que segue assim"
+            )
 
     def choose_epic(
         self,
@@ -623,15 +670,18 @@ class Conversations:
         self.board.save(conv)
         return TurnResult(reply, extra={"message_id": msg.id})
 
-    async def approve(self, conversation_id: str) -> TurnResult:
+    async def approve(self, conversation_id: str, *, force: bool = False) -> TurnResult:
         """The founder's first OK: the direction stands, and the Product Owner proposes how it
-        becomes cards. Nothing is written until the second OK (`commit`)."""
+        becomes cards. Nothing is written until the second OK (`commit`), epics included
+        (ADR-0079); a rumo with no idea to split has no second OK, so it is saved here.
+        `force`: the founder goes on over the questions still open."""
         from loompa.agents.product_owner import ProductOwnerAgent
-        from loompa.conversations import Approval
+        from loompa.conversations import Approval, CommitResult
 
         conv = self._brainstorm(conversation_id)
         if not conv.draft.items and not conv.draft.direction:
             raise ConversationError("ainda não há um rumo para aprovar: conte a ideia primeiro")
+        self._unanswered(conv, force)
         lacking = [e.name for e in conv.draft.epics if not e.epic_id and not e.metric.strip()]
         if lacking:  # an epic is a bet with a measured result (ADR-0072)
             raise ConversationError(
@@ -653,22 +703,20 @@ class Conversations:
         )
         self.board.save(conv)
         self.ctx.emit("brainstorm.approved", conversation_id=conv.id, ideas=len(conv.draft.items))
-        made = self._create_epics(conv)  # the founder's OK covers the epics of the rumo (ADR-0072)
-        if made and not conv.draft.items:
-            # only epics: nothing for the Product Owner to split, so the brainstorm ends here
-            from loompa.conversations import CommitResult
-
-            text = "Criei os épicos do rumo; estão em Entregas › Épicos.\n" + "\n".join(made)
-            conv.draft.split = []
+        draft = conv.draft
+        if not draft.items and (draft.epics or draft.epic_edits or draft.retire):
+            # only the portfolio and the backlog change: nothing for the Product Owner to split
+            result = CommitResult()
+            made = self._settle_portfolio(conv, result)
+            text = "Gravei as mudanças do rumo; estão em Entregas › Épicos.\n" + "\n".join(made)
+            draft.split, draft.questions = [], []
             conv.turns.append(Turn(who="agent", name="Product Manager Loompa", text=text))
-            conv.result = CommitResult().as_dict()
+            conv.result = result.as_dict()
             conv.status = ConversationStatus.COMMITTED
             self.board.save(conv)
             self.ctx.emit("conversation.committed", conversation_id=conv.id, kind="brainstorm")
             return TurnResult(text, changes=made)
         turn = await ProductOwnerAgent(self.ctx).propose_split(conv)
-        if made and conv.turns:
-            conv.turns[-1].changes[:0] = [f"épico criado: {m.removeprefix('• ')}" for m in made]
         if kickoff is not None:
             from loompa.kickoff import SKELETON_TITLE, add_skeleton
 
@@ -946,9 +994,12 @@ class Conversations:
                 )
             conv.draft.split = temp.items
         else:
-            report = apply_ops(conv.draft, ops, self.board.cards(), brainstorm=True)
+            report = apply_ops(
+                conv.draft, ops, self.board.cards(), brainstorm=True, epics=open_epics(self.ctx)
+            )
+            # answering a retirement leaves the approved direction and the split standing
             if report.changes and any(
-                str(o.get("op") or "").lower() not in ("dismiss", "restore")
+                str(o.get("op") or "").lower() not in ("dismiss", "restore", "groom")
                 for o in ops
                 if isinstance(o, dict)
             ):
@@ -1041,9 +1092,20 @@ class Conversations:
                 result = await po.apply_docs_draft(conv)
                 closing = po.name, _docs_summary(result, conv)
             else:  # a brainstorm: the second OK files the Product Owner's split
+                from loompa.conversations import CommitResult
+
+                self._unanswered(conv, force)
                 po = ProductOwnerAgent(self.ctx)
+                portfolio = CommitResult()
+                settled = self._settle_portfolio(conv, portfolio)  # first: a card may name EP1
                 result = await po.apply_split(conv)
-                closing = po.name, _split_summary(result, conv)
+                result.retired = portfolio.retired
+                conv.draft.questions = []
+                closing = (
+                    po.name,
+                    _split_summary(result, conv)
+                    + ("\n\nNo portfólio e no backlog:\n" + "\n".join(settled) if settled else ""),
+                )
                 if conv.draft.kickoff is not None and result.created:
                     from loompa.kickoff import DONE_KEY
 

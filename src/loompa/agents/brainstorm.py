@@ -63,15 +63,34 @@ Rules:
   requirements the founder did not state; put your assumptions in the reply.
 - Epics are not ideas. When the founder asks to create, organise or regroup epics, each epic is
   an `epic` op with a name, a goal, a metric and the ids of the open backlog cards it gathers;
-  the factory creates them at the founder's first OK and links those cards. Never write an epic
-  as an idea, and never an idea to write a plan, map or document of epics: the ideas are only
-  things to build. Why: an idea becomes a card the factory builds, and a card that writes about
-  epics creates none. Without a metric the founder can measure, ask for one.
+  the factory creates them when the founder saves and links those cards. To change an open epic
+  of the product brief (its name, goal or metric, or to end it), use the `epic` op with its
+  `epic_id`, never a new epic: a second epic for the same outcome splits its history. Never
+  write an epic as an idea, and never an idea to write a plan, map or document of epics: the
+  ideas are only things to build. Why: an idea becomes a card the factory builds, and a card
+  that writes about epics creates none. Without a metric the founder can measure, ask for one.
+- A waiting backlog card the direction makes useless is a `retire` op with its reason: the
+  founder accepts or keeps it in the panel, and it leaves on save. Say "I propose removing",
+  never "I removed".
+- Your reply describes only what your ops put in the draft: the panel shows the founder, from
+  the draft, what saving will write, and a reply that promises more misleads them.
+- A question is answered, not turned into changes: when the founder only asks (what, which,
+  why, how), answer it plainly with empty `ops` and the direction unchanged, unless they also
+  asked for a change. Why: a founder who asks to understand has not decided yet.
+- Before you set `ready`, the direction must say what is in and what is out. When the request
+  is vague or could mean two things, ask about the edge that changes what gets built (what they
+  do not want, who it is for, which devices, what happens to what already exists) instead of
+  choosing for them; never answer your own question in the same reply.
 - Consult a role only when the idea needs what that role knows (see "Who you can consult"): not
   everyone, not every turn. Ask one precise question per role, at most two roles per turn, and do
   not ask again what an opinion already answered. Opinions come back preliminary: weigh them,
   never treat one as the decision, and tell the founder plainly when one goes against what they
   asked or against a recorded decision.
+- Check the request against the product's recorded decisions (the constitution, the ADRs, the
+  business model and earlier specs in your material, the list of recorded decisions below). When
+  it contradicts one, name that decision in the reply and ask whether the founder is changing
+  it; a change they confirm becomes an idea to update that record, so the decision and the
+  product do not drift apart.
 - You have no web search: never state outside facts (prices, competitors, versions) yourself;
   consult the Analyst.
 - Set `ready` to true only when the direction is clear enough for the founder to approve it, and
@@ -97,9 +116,13 @@ when it did not change; "" only before there is one). Operations on the ideas:
 - {{"op": "add", "title": str, "description": str, "priority": 1-5}}
 - {{"op": "update", "ref": "D1", "title"?: str, "description"?: str, "priority"?: 1-5}}
 - {{"op": "drop", "ref": "D1"}}
-- {{"op": "epic", "name": str, "goal": str, "metric": str, "cards": [str]}}  (an epic to create at
-  the first OK, with the backlog card ids it gathers; `"ref": "EP1"` updates one, `"drop": true`
-  takes it back)
+- {{"op": "epic", "name": str, "goal": str, "metric": str, "cards": [str]}}  (an epic to create on
+  save, with the backlog card ids it gathers; `"ref": "EP1"` updates one, `"drop": true` takes it
+  back)
+- {{"op": "epic", "epic_id": "E-004", "name"?: str, "goal"?: str, "metric"?: str}}  (changes an
+  open epic on save; `"drop": true` ends it, `"undo": true` takes the change back)
+- {{"op": "retire", "ref": "SF-035", "reason": str}}  (proposes that a waiting card leaves the
+  backlog; the founder answers it)
 - {{"op": "dismiss", "ref": "O1"}}  (sets an opinion aside; only when the founder asks)
 - {{"op": "publish", "platform": "firebase"|"cloudflare"|"undecided"|"local", "reason": str,
    "budget"?: number}}  (the founder's decision about putting the product online, applied when
@@ -114,7 +137,8 @@ when it did not change; "" only before there is one). Operations on the ideas:
    only then it is planned and installed, so never add cards for it yourself. Only when the
    founder asks for it by name; `"drop": true` takes it back)
 `consult` names roles from "Who you can consult", or is empty when no opinion is needed.
-`questions` repeats any question you asked in the reply (at most two), or is empty.
+`questions` repeats any question you asked in the reply (at most two), or is empty: each stays
+open in the panel until a later turn of yours no longer asks it.
 Write `reply`, `direction`, the ideas and each consult `question` in {language}.
 """
 
@@ -307,6 +331,48 @@ def consult_requests(raw: Any) -> list[tuple[str, str]]:
     return list(asks.items())[:MAX_CONSULTS_PER_TURN]
 
 
+DECISIONS_LISTED = 30
+_EPIC_MENTION = re.compile(r"\b(?:E-?|[eé]pico\s+|epic\s+)0*(\d{1,3})\b", re.I)
+
+
+def recorded_decisions(ctx: EngineContext, limit: int = DECISIONS_LISTED) -> str:
+    """The product's recorded decisions by title, newest last (ADR-0079): the repository tools
+    skip the factory's own folder, and C-106's Architect said it could not find where they live,
+    so it could not say which one the request reopened."""
+    folder = ctx.factory.paths.decisions
+    try:
+        files = sorted(folder.glob("*.md"))[-limit:]
+    except OSError:
+        return ""
+    lines = []
+    for f in files:
+        try:
+            head = next(
+                (
+                    ln.lstrip("# ").strip()
+                    for ln in f.read_text(encoding="utf-8").splitlines()
+                    if ln.strip()
+                ),
+                f.stem,
+            )
+        except OSError:
+            continue
+        lines.append(f"- {f.stem}: {head[:140]}")
+    if not lines:
+        return ""
+    return (
+        "## Recorded decisions of the product (titles; their text comes up in the precedents "
+        "when relevant)\n" + "\n".join(lines) + "\n\n"
+    )
+
+
+def mentioned_epic(text: str, open_ids: set[str]) -> str:
+    """The one open epic the founder's message names ("E-004", "epic 004", "épico 4"), or ""
+    when it names none or several (ADR-0079: C-106 talked about E-004 with no epic in focus)."""
+    found = {f"E-{int(n):03d}" for n in _EPIC_MENTION.findall(text)} & open_ids
+    return found.pop() if len(found) == 1 else ""
+
+
 _URL = re.compile(r"https?://[^\s<>\"')\]]+")
 
 
@@ -455,6 +521,7 @@ async def consult(
                 f"## Backlog\n{render_backlog(board.cards(), limit=40, delivered=board.delivered())}\n\n"
                 f"## Tools\n{tools}\n\n"
                 f"{agent.grounding(2500)}\n\n"
+                + recorded_decisions(ctx)
                 + agent.precedents(
                     f"{conv.draft.direction}\n{question}",
                     kinds=("constitution", "adr", "learning", "spec", "doc"),

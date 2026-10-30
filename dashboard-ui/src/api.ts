@@ -91,7 +91,7 @@ export const api = {
   /** A brainstorm (ADR-0020): ask a role for a preliminary opinion; approve the direction (1st OK); go back. */
   consult: (slug: string, id: string, role: string, question: string) =>
     req<ChatReply>(`/api/factories/${slug}/conversations/${id}/consult`, { method: "POST", body: JSON.stringify({ role, question }) }),
-  approve: (slug: string, id: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}/approve`, { method: "POST" }),
+  approve: (slug: string, id: string, force = false) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}/approve`, { method: "POST", body: JSON.stringify({ force }) }),
   reopen: (slug: string, id: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}/reopen`, { method: "POST" }),
   commit: (slug: string, id: string, body: { start_sprint?: boolean; plan_next?: boolean; goal?: string; run?: boolean; force?: boolean }) =>
     req<ChatReply>(`/api/factories/${slug}/conversations/${id}/commit`, { method: "POST", body: JSON.stringify(body) }),

@@ -255,7 +255,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
     setPending(null);
     if (!ok) setText(q);
   };
-  const approve = () => conv && run(() => api.approve(slug, conv.id), "O Product Owner está dividindo o rumo em cards");
+  const approve = (force = false) => conv && run(() => api.approve(slug, conv.id, force), "O Product Owner está dividindo o rumo em cards");
   // ADR-0071: the answer to "this direction looks like an epic", then the first OK
   const chooseEpic = async (body: Parameters<typeof api.epicChoice>[2]) => {
     if (!conv || !(await run(() => api.epicChoice(slug, conv.id, body)))) return;
@@ -341,7 +341,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                           disabled={busy}
                           className="chip border border-brand/50 bg-ink hover:border-brand hover:text-white text-left transition-colors"
                           onClick={() => {
-                            const p = `Quero fazer um brainstorm focado no épico ativo '${ep.name}' (${ep.id})${ep.goal ? ` · Meta: ${ep.goal}` : ""}${ep.metric ? ` · Métrica: ${ep.metric}` : ""}. Analise o que já temos no produto e no backlog, e proponha o rumo e as ideias/funcionalidades que ainda faltam para que este épico seja concluído com sucesso.`;
+                            const p = `Quero fazer um brainstorm focado no épico ativo '${ep.name}' (${ep.id})${ep.goal ? ` · Meta: ${ep.goal}` : ""}${ep.metric ? ` · Métrica: ${ep.metric}` : ""}. Antes de propor qualquer coisa, me diga em poucas linhas o que já existe e o que falta, e pergunte o que eu quero mudar, completar ou deixar de fora neste épico.`;
                             focus.current = ep.id;
                             sendText(p);
                           }}
@@ -420,7 +420,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
         {current === "brainstorm" ? (
           <BrainstormPanel conv={conv} consultants={consultants} busy={busy} open={open} question={text.trim()} epics={openEpics}
             onConsult={consult} onEdit={(ops) => edit(ops)} onEditSplit={editSplit} onApprove={approve} onChooseEpic={chooseEpic} onReopen={reopen} onDiscover={commercial ? discover : undefined}
-            onCommit={() => commit(false)} />
+            onCommit={(force) => commit(false, !!force)} />
         ) : isReview ? (
           <ReviewPanel conv={conv} review={review} busy={busy} open={open} founderTurns={founderTurns}
             onForce={() => commit(false, true)} onBrainstorm={onBrainstorm ? toBrainstorm : undefined} />
@@ -590,7 +590,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
   onDiscover?: () => void; epics?: ProductEpic[]; onChooseEpic: (body: Parameters<typeof api.epicChoice>[2]) => void;
   conv: Conversation | null; consultants: Consultant[]; busy: boolean; open: boolean; question: string;
   onConsult: (c: Consultant) => void; onEdit: (ops: Record<string, unknown>[]) => void; onEditSplit: (ops: Record<string, unknown>[]) => void;
-  onApprove: () => void; onReopen: () => void; onCommit: () => void;
+  onApprove: (force?: boolean) => void; onReopen: () => void; onCommit: (force?: boolean) => void;
 }) {
   const draft = conv?.draft;
   const ideas = draft?.items ?? [];
@@ -605,6 +605,16 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
   // not when the rumo already names its epics (ADR-0072): then they are what it creates
   const looksLikeEpic = !draft?.focus_epic && !draft?.kickoff && !draft?.epic_choice && epicIdeas.length === 0 && ideas.length >= LOOKS_LIKE_EPIC;
   const [asking, setAsking] = useState(false);
+  // ADR-0079: an OK over questions still open asks first, then goes on with `force`
+  const [confirming, setConfirming] = useState<"" | "approve" | "commit">("");
+  const openQuestions = draft?.questions ?? [];
+  const proposals = (draft?.grooming ?? []).filter((g) => g.accepted === null && g.action === "retire");
+  const preview = conv?.preview ?? [];
+  const ok = (step: "approve" | "commit", go: (force?: boolean) => void) => () => {
+    if (openQuestions.length && confirming !== step) return setConfirming(step);
+    setConfirming("");
+    go(openQuestions.length > 0);
+  };
   return (
     <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
@@ -658,6 +668,32 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
             )}
           </>
         )}
+        {open && proposals.length > 0 && (
+          <div className="space-y-1.5 rounded-md border border-amber-800/60 bg-amber-950/20 p-2">
+            <div className="text-[10px] uppercase tracking-wide text-amber-300">Sair do backlog: só com a sua resposta</div>
+            {proposals.map((g) => (
+              <div key={g.ref} className="flex items-start justify-between gap-2">
+                <span className="text-slate-300"><span className="font-mono text-slate-400">{g.ref}</span>{g.reason ? ` · ${g.reason}` : ""}</span>
+                <span className="flex flex-shrink-0 gap-1">
+                  <button className="btn-ghost border-emerald-800 px-1.5 py-0 text-[11px] text-emerald-300" disabled={!editable} onClick={() => onEdit([{ op: "groom", ref: g.ref, accept: true }])}>aceitar</button>
+                  <button className="btn-ghost px-1.5 py-0 text-[11px]" disabled={!editable} title="O card fica como está" onClick={() => onEdit([{ op: "groom", ref: g.ref, accept: false }])}>manter</button>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        {open && openQuestions.length > 0 && (
+          <div className="rounded-md border border-sky-800/60 bg-sky-950/20 p-2">
+            <div className="text-[10px] uppercase tracking-wide text-sky-300">Perguntas em aberto</div>
+            {openQuestions.map((q, i) => <div key={i} className="mt-0.5 text-slate-200">• {q}</div>)}
+          </div>
+        )}
+        {open && preview.length > 0 && (
+          <div className="rounded-md border border-line/60 bg-raised p-2">
+            <div className="text-[10px] uppercase tracking-wide text-slate-500">Ao gravar, a fábrica</div>
+            {preview.map((l, i) => <div key={i} className="mt-0.5 text-slate-300">• {l}</div>)}
+          </div>
+        )}
         {done && conv?.result && (conv.result.created?.length || conv.result.amended?.length) ? (
           <p className="flex items-center text-emerald-300"><Icon name="check" className="mr-1 h-3.5 w-3.5" />{[...(conv.result.created ?? []), ...(conv.result.amended ?? [])].join(", ")} no backlog.</p>
         ) : null}
@@ -667,11 +703,11 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
           {split ? (
             <div className="flex gap-2">
               <button className="btn-ghost flex-1" disabled={busy} onClick={onReopen}>↩ Voltar à conversa</button>
-              <button className={`${question ? "btn-ghost" : "btn-primary"} flex-1`} disabled={busy || split.length === 0} title="2º OK: o Product Owner grava os cards no backlog" onClick={onCommit}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Gravar no backlog</button>
+              <button className={`${question ? "btn-ghost" : "btn-primary"} flex-1`} disabled={busy || split.length === 0} title="2º OK: o Product Owner grava os cards no backlog" onClick={ok("commit", onCommit)}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{confirming === "commit" ? "Gravar assim mesmo" : "Gravar no backlog"}</button>
             </div>
           ) : (
             (ideas.length > 0 || !!draft?.direction) && <button className={`w-full ${draft?.ready && !question ? "btn-primary" : "btn-ghost"}`} disabled={busy || !conv}
-              title={ideas.length === 0 && epicIdeas.length > 0 ? "1º OK: os épicos do rumo são criados e os cards listados entram neles" : "1º OK: o rumo fica aprovado e o Product Owner propõe os cards"} onClick={() => (looksLikeEpic ? setAsking(true) : onApprove())}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{ideas.length === 0 && epicIdeas.length > 0 ? `Criar ${epicIdeas.length === 1 ? "o épico" : `os ${epicIdeas.length} épicos`}` : "Aprovar o rumo"}</button>
+              title={ideas.length === 0 && epicIdeas.length > 0 ? "1º OK: os épicos do rumo são criados e os cards listados entram neles" : "1º OK: o rumo fica aprovado e o Product Owner propõe os cards"} onClick={looksLikeEpic ? () => setAsking(true) : ok("approve", onApprove)}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{confirming === "approve" ? "Aprovar assim mesmo" : ideas.length === 0 && epicIdeas.length > 0 ? `Criar ${epicIdeas.length === 1 ? "o épico" : `os ${epicIdeas.length} épicos`}` : "Aprovar o rumo"}</button>
           )}
           {onDiscover && !split && (ideas.length > 0 || !!draft?.direction) && (
             <button className="btn-ghost w-full text-xs" disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}

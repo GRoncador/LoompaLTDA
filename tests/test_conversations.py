@@ -1183,3 +1183,56 @@ async def test_docs_conversation_flow(factory):
 
 
 
+
+
+async def test_a_brainstorm_changes_an_open_epic_and_lets_cards_go_only_on_save(factory: Factory):
+    """ADR-0079, tamagotchi C-106: asked to turn E-004 from the Play Store into a free PWA, the
+    PM said "edito o E-004" and the PO "retiro os quatro cards"; the commit left E-004 as it was,
+    created E-007 and retired nothing. Now an open epic is changed by its id, a card leaves only
+    on the founder's answer to the proposal, and the preview says what saving writes."""
+    from loompa.agents.product_owner import ProductOwnerAgent
+    from loompa.conversations import apply_ops, commit_preview
+    from loompa.lifecycle import Lifecycle
+
+    ctx = make_ctx(factory, dry_run=True)
+    eid = Lifecycle(ctx).create_epic("Publicação", "loja", "AAB na Google Play")
+    store_card = ProductOwnerAgent(ctx).add_item("Empacotar o AAB").story_id
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    conv.draft.direction = "Publicar como PWA num servidor gratuito"
+    model_ops = [
+        {"op": "epic", "epic_id": eid, "goal": "PWA instalável", "metric": "instala no Android"},
+        {"op": "retire", "ref": store_card, "reason": "sem loja não serve"},
+        {"op": "epic", "epic_id": "E-999", "goal": "x"},
+    ]
+    report = apply_ops(
+        conv.draft, model_ops, chats.board.cards(), brainstorm=True, by_model=True,
+        epics={eid: "Publicação"},
+    )  # fmt: skip
+    assert any("E-999" in i for i in report.ignored)
+    assert conv.draft.retire == {}  # the model only proposes it
+    preview = commit_preview(conv.draft)
+    assert f"muda objetivo, métrica do épico {eid}" in preview
+    assert any(store_card in line and "resposta" in line for line in preview)
+    chats.board.save(conv)
+    chats.edit(conv.id, [{"op": "groom", "ref": store_card, "accept": True}])  # the founder
+    conv = chats.board.require(conv.id)
+    conv.draft.questions = ["Só Android?"]
+    chats.board.save(conv)
+    with pytest.raises(ConversationError):  # an open question asks first
+        await chats.approve(conv.id)
+    turn = await chats.approve(conv.id, force=True)  # no idea to split: saved here
+    epic = Lifecycle(ctx).epic_ref(eid)
+    assert (epic["goal"], epic["metric"]) == ("PWA instalável", "instala no Android")
+    assert len(Lifecycle(ctx).epics()) == 1  # no second epic for the same outcome
+    assert ctx.store.get_story(store_card)["stage"] == Stage.CANCELLED
+    assert store_card in turn.reply
+    assert chats.board.require(conv.id, open_only=False).status == ConversationStatus.COMMITTED
+
+
+def test_the_brainstorm_focuses_the_epic_the_founder_names():
+    from loompa.agents.brainstorm import mentioned_epic
+
+    assert mentioned_epic("atualmente, temos o epic 004 sobre publicacao", {"E-004"}) == "E-004"
+    assert mentioned_epic("mude o E-4 e o E-005", {"E-004", "E-005"}) == ""  # two: no guess
+    assert mentioned_epic("SE-004 não é épico", {"E-004"}) == ""
