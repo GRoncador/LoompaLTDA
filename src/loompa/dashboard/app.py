@@ -520,6 +520,21 @@ def _phoenix_autostart(hub: Hub) -> None:
             phoenix.autostart(hub.get(slug).ctx.config.trace.otlp)
 
 
+# Seconds the panel waits for open connections when it stops. Unbounded, a websocket the browser
+# keeps open held uvicorn until a second Ctrl+C forced the exit, which skips the lifespan's
+# shutdown: engines, the founder's test servers and the database were never closed (12/10).
+GRACEFUL_SHUTDOWN_S = 3
+
+
+def server_config(app: FastAPI, host: str, port: int):
+    """How `loompa dashboard` serves the panel."""
+    import uvicorn
+
+    return uvicorn.Config(
+        app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S
+    )
+
+
 def create_app(
     *, dry_run: bool = False, run_engine: bool = True, store: ConfigStore | None = None
 ) -> FastAPI:

@@ -946,7 +946,7 @@ def dashboard(
     """Painel da fábrica em localhost (escritório 2D + inbox + kanban + multi-fábrica)."""
     import uvicorn
 
-    from loompa.dashboard.app import create_app
+    from loompa.dashboard.app import create_app, server_config
 
     ref_host = host or "127.0.0.1"
     ref_port = port or 8765
@@ -962,9 +962,6 @@ def dashboard(
     # the same address in plain text, outside the box: terminals that do not draw OSC 8 links
     # (Terminal.app) still detect it, so Cmd+click works there
     console.print(url, highlight=False)
-    uvicorn.run(
-        create_app(dry_run=dry_run, run_engine=not no_engine),
-        host=ref_host,
-        port=ref_port,
-        log_level="warning",
-    )
+    uvicorn.Server(
+        server_config(create_app(dry_run=dry_run, run_engine=not no_engine), ref_host, ref_port)
+    ).run()
