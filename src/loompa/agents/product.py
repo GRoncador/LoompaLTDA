@@ -203,6 +203,15 @@ def names_the_card(part: str, title: str) -> bool:
     return len(head) == 2 and set(head) <= _words(title)
 
 
+_CARD_PREFIX = re.compile(r"^\s*\(?[A-Z]{1,3}-\d+[A-Z]?\)?\s*[—–:\-]?\s*")
+
+
+def _deferred_key(title: str) -> str:
+    """A part's title as the founder's decision is kept: case, spacing and a leading card id
+    ("SF-052 — …") do not make it another part."""
+    return " ".join(_CARD_PREFIX.sub("", title).lower().split())
+
+
 def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -> list[dict]:
     """Keep what the spec left for later in the story, each part once, as `proposed` until the
     founder decides. Declared parts come first; an out-of-scope line naming a slice of this story
@@ -222,7 +231,10 @@ def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -
                 {"title": line.strip()[:160], "why": "listed out of scope as a later slice"}
             )
     known = state.extra.get(DEFERRED_KEY) or []
-    seen = {" ".join(d["title"].lower().split()) for d in known}
+    seen = {_deferred_key(d["title"]) for d in known}
+    # a part already made a card, named again by it: SF-042 (SP-035) declared "SF-052 — Estender
+    # a troca…" after the founder unfolded it into SF-052, and was asked a second time
+    cards = {str(d["card"]) for d in known if d.get("card")}
     # once the founder said "all of it here", a rewrite that words a cut part differently is not
     # asked again: tamagotchi SF-030 (20/10) got the same question twice, the second time for
     # the card's own core. Only that answer counts: a part the card's title asks for, or one part
@@ -230,7 +242,9 @@ def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -
     # "only what already exists" (SP-032, finding 181)
     inside = any(d.get("status") == "inside" and d.get("all") for d in known)
     for d in found:
-        key = " ".join(d["title"].lower().split())
+        key = _deferred_key(d["title"])
+        if any(re.search(rf"\b{re.escape(c)}\b", d["title"]) for c in cards):
+            continue
         if key not in seen:
             seen.add(key)
             core = names_the_card(d["title"], state.title)

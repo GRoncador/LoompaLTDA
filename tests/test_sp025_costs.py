@@ -219,11 +219,12 @@ def test_the_spec_keeps_what_it_left_for_later_once():
         [{"title": "Finais feliz e triste", "why": "não cabe numa entrega"}],
         ["S-080B: finais feliz e triste", "outros jogos de pet"],
     )
-    assert [d["title"] for d in got] == ["Finais feliz e triste", "S-080B: finais feliz e triste"]
+    # the out-of-scope slice names the same part: one question, not two (SP-035)
+    assert [d["title"] for d in got] == ["Finais feliz e triste"]
     assert all(d["status"] == "proposed" for d in got)
     got[0]["status"] = "unfolded"
     again = record_deferred(st, [{"title": "finais  feliz e TRISTE"}], [])
-    assert len(again) == 2 and again[0]["status"] == "unfolded"  # decided: not asked again
+    assert len(again) == 1 and again[0]["status"] == "unfolded"  # decided: not asked again
     assert record_deferred(StoryState(story_id="S-1", title="t"), [], ["outra coisa"]) == []
 
 
@@ -472,3 +473,16 @@ def test_a_part_inside_by_the_cards_title_does_not_pull_every_later_cut_in():
     st.extra[DEFERRED_KEY][0]["all"] = True  # the founder's "Fazer tudo dentro desta história"
     got = record_deferred(st, [{"title": "Ranking semanal"}], [])
     assert got[-1]["status"] == "inside"
+
+
+def test_a_part_made_a_card_and_named_again_by_it_is_not_asked_again():
+    """SF-042 (SP-035): unfolded into SF-052, the part came back as "SF-052 — Estender a troca…"
+    in the rewrite, was proposed anew, and the same stop went to Wonka."""
+    title = "Estender a troca às demais listas fechadas de dados do produto"
+    st = StoryState(story_id="SF-042", title="Trocar comparações de listas inteiras nos testes")
+    st.extra[DEFERRED_KEY] = [{"title": title, "why": "", "status": "unfolded", "card": "SF-052"}]
+    got = record_deferred(st, [{"title": f"SF-052 — {title}"}, {"title": "Cobrir o SF-052 inteiro"}], [])
+    assert [d["status"] for d in got] == ["unfolded"]
+    # a leading id alone does not make another part either
+    st.extra[DEFERRED_KEY] = [{"title": title, "why": "", "status": "dropped"}]
+    assert len(record_deferred(st, [{"title": f"(SF-099) {title}"}], [])) == 1
