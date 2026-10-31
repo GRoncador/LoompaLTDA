@@ -1446,6 +1446,9 @@ class HealthBook:
             ):
                 sig = same_as
             row = conn.execute("SELECT status FROM findings WHERE signature = ?", (sig,)).fetchone()
+            if row is not None and row["status"] == "dismissed":
+                return sig  # a session read the code and it did not hold: filing it again is not
+                # new evidence, and reopening it would send the next session the same wrong way
             if row is None:
                 conn.execute(
                     "INSERT INTO findings (signature, signal, area, severity, title, detail, "
@@ -1602,7 +1605,7 @@ class HealthBook:
             return [
                 dict(r)
                 for r in conn.execute(
-                    "SELECT signature, area, title, fix, status FROM findings WHERE "
+                    "SELECT signature, area, title, fix, status, effect FROM findings WHERE "
                     f"signal = 'wonka' AND status IN ({','.join('?' for _ in statuses)}) "
                     "ORDER BY last_seen DESC",
                     statuses,
@@ -1839,11 +1842,28 @@ def fix_queue(book: HealthBook) -> list[dict[str, Any]]:
                 }
             )
         elif not r.get("cause"):
+            if r.get("judged") == "normal" and not _grew(book, r):
+                continue  # works as designed, said with the code read: nothing to fix
             usd = float((r.get("impact") or {}).get("usd") or 0)
             out.append({**r, "symptoms": [], "streak": streak(r), "usd": usd, "level": 1})
     return sorted(
         out, key=lambda r: (r["level"], rank.get(r["severity"], 9), -r["streak"], -r["usd"])
     )
+
+
+def current_rate(book: HealthBook, row: dict[str, Any]) -> float:
+    """The symptom's rate in the newest scan of each factory that saw it, the highest."""
+    return max(
+        (book.streak(row["signature"], f)[1] for f in row.get("factories") or []), default=0.0
+    )
+
+
+def _grew(book: HealthBook, row: dict[str, Any]) -> bool:
+    """A symptom judged "normal" counts again once its rate passed half again its rate then,
+    the same rule Wonka's queue follows (factory_review.NORMAL_GROWTH)."""
+    from loompa.factory_review import NORMAL_GROWTH
+
+    return current_rate(book, row) > NORMAL_GROWTH * float(row.get("judged_rate") or 0)
 
 
 def effect_text(row: dict[str, Any]) -> str:

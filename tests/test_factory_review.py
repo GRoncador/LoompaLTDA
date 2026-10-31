@@ -189,3 +189,55 @@ async def test_defects_and_symptoms_are_two_lists(factory, tmp_path):  # noqa: F
     hub_book().resolve(d["signature"], "abc1234")
     assert defects() == [] and defects("done")[0]["state"] == "measuring"
     await ctx.aclose()
+
+
+async def test_a_dismissed_cause_is_shown_to_wonka_and_not_filed_again(
+    factory,  # noqa: F811
+    tmp_path,
+):
+    """A session read the code and the cause did not hold (31/10, the inspector's 'slow
+    router'): Wonka reads why, and the same cause filed again neither reopens nor takes the
+    symptom back."""
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(seen=seen))
+    for sp in ("SP-1", "SP-2", "SP-3"):
+        _scan(ctx, tmp_path, sp)
+    await after_scan(ctx, "SP-3")
+    (cause,) = hub_book().causes()
+    assert hub_book().dismiss(cause["signature"], "O limite já cobre a resposta inteira.")
+    assert hub_book().get(SIG)["cause"] == ""
+    for sp in ("SP-4", "SP-5", "SP-6"):
+        _scan(ctx, tmp_path, sp, after_now=True)
+    await after_scan(ctx, "SP-6")
+    assert "not a defect, read in the code: O limite já cobre a resposta inteira." in seen[-1]
+    assert hub_book().get(cause["signature"])["status"] == "dismissed"
+    assert hub_book().get(SIG)["cause"] == ""
+    await ctx.aclose()
+
+
+async def test_a_session_verdict_is_kept_like_wonkas(factory, tmp_path):  # noqa: F811
+    """`factory-health judge`: a development session that did Wonka's reading leaves the same
+    record, so neither Wonka nor the fix queue reads the symptom again while its rate holds."""
+    from typer.testing import CliRunner
+
+    from loompa.cli.main import app
+    from loompa.factory_health import fix_queue
+
+    ctx = make_ctx(factory, _wonka(seen=[]))
+    for sp in ("SP-1", "SP-2", "SP-3"):
+        _scan(ctx, tmp_path, sp)
+    assert [r["signature"] for r in recurrent(ctx.slug)] == [SIG]
+    out = CliRunner().invoke(
+        app,
+        ["factory-health", "judge", SIG, "--verdict", "normal", "--why", "Cortes esperados."],
+    )
+    assert out.exit_code == 0, out.output
+    row = hub_book().get(SIG)
+    assert row["judged"] == "normal" and row["judged_why"] == "Cortes esperados."
+    assert recurrent(ctx.slug) == []
+    assert SIG not in [r["signature"] for r in fix_queue(hub_book())]
+    bad = CliRunner().invoke(
+        app, ["factory-health", "judge", SIG, "--verdict", "factory", "--why", "x"]
+    )
+    assert bad.exit_code == 1  # a factory verdict names its cause
+    await ctx.aclose()

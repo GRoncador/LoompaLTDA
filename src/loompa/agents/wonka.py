@@ -71,7 +71,10 @@ Steps:
 1. Read each symptom: what was measured, its rate (the share of the sprint's stories it
    touched) over the scans, the stories and the commands that open their traces.
 2. If one of the known factory faults listed below explains a symptom, name its signature in
-   `same_as` instead of describing it again.
+   `same_as` instead of describing it again. A fault marked "dismissed" was checked in the code
+   by a developer and did not hold, for the reason given: do not file it again, and do not
+   repeat its reasoning; look for another cause or say "normal" or "unclear".
+   A symptom with an earlier verdict carries its reason: start from it.
 3. Otherwise form a hypothesis and check it in Loompa's source with your tools: find the
    prompt, guard, limit or step that produces the symptom. Do not blame the code without
    pointing at it.
@@ -273,7 +276,8 @@ def evidence(ctx: Any, state: StoryState, note: Any, technical: str, why: str) -
     out.append(known_faults())
     since = (events[0]["created_at"] if events else "")[:19]
     out.append(
-        "## Loompa commits since the story's first recorded step\n" + (loompa_commits(since) or "- none")
+        "## Loompa commits since the story's first recorded step\n"
+        + (loompa_commits(since) or "- none")
     )
     return "\n\n".join(out)
 
@@ -297,19 +301,29 @@ def loompa_commits(since: str, limit: int = 40) -> str:
         )
     except (OSError, subprocess.SubprocessError):
         return ""
-    return "\n".join(clip(line, 240) for line in out.stdout.splitlines()) if out.returncode == 0 else ""
+    return (
+        "\n".join(clip(line, 240) for line in out.stdout.splitlines())
+        if out.returncode == 0
+        else ""
+    )
 
 
 def known_faults() -> str:
-    """The causes already on file, for `same_as` (ADR-0075 §4): open, and fixed ones that may
-    be back."""
+    """The causes already on file, for `same_as` (ADR-0075 §4): open, fixed ones that may be
+    back, and dismissed ones with why, so a hypothesis a session refuted is not filed again."""
     from loompa.factory_health import hub_book
 
     try:
-        rows = hub_book().causes(("open", "resolved"))[:30]
+        rows = hub_book().causes(("open", "resolved", "dismissed"))[:40]
     except Exception:  # noqa: BLE001 - Wonka reads without the list rather than not at all
         rows = []
     lines = [
-        f"- {r['signature']} ({r['status']}) · {r['area']}: {clip(r['title'], 160)}" for r in rows
+        f"- {r['signature']} ({r['status']}) · {r['area']}: {clip(r['title'], 160)}"
+        + (
+            f" — not a defect, read in the code: {clip(r.get('effect') or '', 300)}"
+            if r["status"] == "dismissed"
+            else ""
+        )
+        for r in rows
     ]
     return "## Known factory faults\n" + ("\n".join(lines) or "- none")

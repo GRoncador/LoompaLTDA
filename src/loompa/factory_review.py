@@ -112,7 +112,10 @@ def evidence(slug: str, rows: list[dict[str, Any]]) -> str:
         if r.get("hypothesis"):
             lines.append(f"- an earlier guess, written without the code: {r['hypothesis']}")
         if r.get("judged"):
-            lines.append(f"- you judged it {r['judged']} on {str(r.get('judged_at'))[:10]}")
+            lines.append(
+                f"- judged {r['judged']} on {str(r.get('judged_at'))[:10]}"
+                + (f": {clip(r['judged_why'], 400)}" if r.get("judged_why") else "")
+            )
         parts.append("\n".join(lines))
     parts.append(known_faults())
     return "\n\n".join(parts)
@@ -139,7 +142,9 @@ async def investigate(
     if result is None:
         ctx.emit("wonka.investigated", sprint_id=sprint_id, symptoms=sigs, failed=True)
         return None
-    known = {r["signature"] for r in book.causes(("open", "resolved", "dismissed", "vanished"))}
+    on_file = book.causes(("open", "resolved", "dismissed", "vanished"))
+    known = {r["signature"] for r in on_file}
+    dismissed = {r["signature"] for r in on_file if r["status"] == "dismissed"}
     by_sig = {r["signature"]: r for r in batch}
     new: dict[str, dict[str, Any]] = {}
     others: list[tuple[dict[str, Any], dict[str, Any]]] = []
@@ -172,6 +177,9 @@ async def investigate(
             fix=cause["fix"],
             same_as=cause["same_as"],
         )
+        if sig in dismissed:
+            others.append((row, {**item, "verdict": "unclear"}))
+            continue  # a cause a session refuted in the code: the symptom stays unexplained
         book.link(row["signature"], sig)
         if sig not in known:
             new.setdefault(sig, {**cause, "signature": sig})

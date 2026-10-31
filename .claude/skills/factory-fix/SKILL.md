@@ -30,6 +30,14 @@ changing anything.
    <signature> --why "<what the code shows>"`, tell Gustavo in two lines, and stop (or go to
    the next one with "all").
 3. If it holds, write down in one sentence the defect and why it produces the symptom.
+4. A bare symptom (no cause on file) is Wonka's job done by you: leave the same record he would,
+   so he does not read it again and reads your reason instead.
+   - not a defect: `uv run loompa factory-health judge <symptom> --verdict normal --why "..."`
+     (it leaves Wonka's queue and this one until its rate grows by half);
+   - not settled: `--verdict unclear --why "<what would settle it>"`;
+   - a defect: fix it (§3) and `resolve` it with the commit.
+5. A dismissed cause frees its symptoms: `dismiss` lists them; judge each one (step 4), or
+   they go back to Wonka with no reason attached.
 
 ## 3. Fix
 

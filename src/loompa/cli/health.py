@@ -18,6 +18,7 @@ from rich.table import Table
 from loompa.cli.main import app, resolve_factory
 from loompa.cli.ops import build_context
 from loompa.factory_health import (
+    current_rate,
     effect_text,
     export_markdown,
     fix_queue,
@@ -233,7 +234,53 @@ def health_dismiss(
 ) -> None:
     """Marca um achado que não era defeito: mede a precisão do Wonka (ADR-0075)."""
     row = hub_book().get(signature)
+    _was_linked = (
+        {
+            r["signature"]
+            for r in hub_book().findings(status="open")
+            if r.get("cause") == row["signature"]
+        }
+        if row is not None
+        else set()
+    )
     if row is None or not hub_book().dismiss(row["signature"], why):
         console.print(f"[red]Nenhum achado começa com {signature}.[/red]")
         raise typer.Exit(1)
     console.print(f"[green]✔[/green] {row['signature']} marcado como não sendo defeito")
+    freed = [
+        r["signature"]
+        for r in hub_book().findings(status="open")
+        if row["signal"] == "wonka" and r["signature"] in _was_linked
+    ]
+    for sig in freed:
+        console.print(
+            f"  sintoma solto: {sig} — registre o seu veredito: loompa factory-health judge "
+            f'{sig} --verdict normal|unclear|factory --why "..."'
+        )
+
+
+@health_app.command("judge")
+def health_judge(
+    signature: str,
+    verdict: str = typer.Option(..., "--verdict", help="normal, unclear ou factory."),
+    why: str = typer.Option(..., "--why", help="O que o código e a evidência mostraram."),
+    cause: str = typer.Option("", "--cause", help="A causa no hub que explica (com factory)."),
+) -> None:
+    """Registra o veredito de uma sessão sobre um sintoma, como o Wonka faria (ADR-0075 §4):
+    o Wonka lê o porquê e não refaz a investigação enquanto a taxa não crescer."""
+    book = hub_book()
+    row = book.get(signature)
+    if row is None or row["signal"] == "wonka":
+        console.print(f"[red]Nenhum sintoma começa com {signature}.[/red]")
+        raise typer.Exit(1)
+    if verdict not in ("normal", "unclear", "factory"):
+        console.print("[red]O veredito é normal, unclear ou factory.[/red]")
+        raise typer.Exit(1)
+    target = book.get(cause) if cause else None
+    if verdict == "factory" and (target is None or target["signal"] != "wonka"):
+        console.print("[red]Um veredito factory nomeia a causa no hub: --cause <assinatura>.[/red]")
+        raise typer.Exit(1)
+    book.judge(row["signature"], verdict, current_rate(book, row), why)
+    if target is not None:
+        book.link(row["signature"], target["signature"])
+    console.print(f"[green]✔[/green] {row['signature']}: {verdict}")
