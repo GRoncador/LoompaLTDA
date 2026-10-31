@@ -729,6 +729,13 @@ class Lifecycle:
             row["started_at"] = now_iso()
         self.store.upsert_epic(row)
         self.ctx.emit("lifecycle.epic_status", epic_id=epic_id, status=status)
+        if status == "dropped":
+            # its waiting cards are undecided again, for the Product Owner's grooming to place:
+            # tamagotchi C-107 (SP-035) ended E-007 and SF-050 stayed in it, counted nowhere
+            for s in self.store.list_stories(self.slug, stage="BACKLOG"):
+                if s.get("epic_id") == epic_id:
+                    self.store.update_story(s["id"], epic_id="", epic_fit="", epic_why="")
+                    self.ctx.emit("lifecycle.card_unlinked", story_id=s["id"], epic_id=epic_id)
         self.rebalance()
 
     def update_epic(self, epic_id: str, **fields: Any) -> None:
@@ -909,11 +916,13 @@ class Lifecycle:
         return self.ctx.inbox(msg)
 
     def orphans(self) -> list[dict[str, Any]]:
-        """Waiting cards with no decision toward the epics."""
+        """Waiting cards with no decision toward the epics, or left in one that ended."""
+        ended = {e["id"] for e in self.epics() if e["status"] in ("done", "dropped")}
         return [
             s
             for s in self.store.list_stories(self.slug, stage="BACKLOG")
-            if not s.get("epic_id") and s.get("epic_fit", "") in ("", "new")
+            if (not s.get("epic_id") and s.get("epic_fit", "") in ("", "new"))
+            or s.get("epic_id") in ended
         ]
 
     def mix(self, story_ids: list[str]) -> dict[str, int]:

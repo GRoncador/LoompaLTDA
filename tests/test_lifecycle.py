@@ -446,6 +446,26 @@ async def test_a_rumo_saved_at_its_single_ok_waits_for_the_cards_to_retire(facto
     assert ctx.store.get_story(sid)["stage"] == Stage.CANCELLED
 
 
+def test_ending_an_epic_leaves_its_waiting_cards_for_the_grooming(factory: Factory):
+    """SP-035 (C-107): E-007 ended and SF-050 stayed in it; the meeting counted no orphan and
+    the Product Owner's grooming never offered to place it."""
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    eid = lc.create_epic("Publicação duplicada", metric="no ar")
+    po = ProductOwnerAgent(ctx)
+    sid = po.add_item("Pasta dist").story_id
+    po.set_card_epic(sid, eid)
+    other = po.add_item("Outro").story_id
+    po.set_card_epic(other, eid)
+    ctx.store.update_story(other, epic_fit="epic")  # a card left in an ended epic by older code
+    lc.set_epic_status(eid, "dropped")
+    row = ctx.store.get_story(sid)
+    assert (row["epic_id"], row["epic_fit"]) == ("", "")
+    assert sid in {s["id"] for s in lc.orphans()}
+    ctx.store.update_story(other, epic_id=eid)
+    assert other in {s["id"] for s in lc.orphans()}
+
+
 def test_the_founder_creates_an_epic_from_entregas(factory: Factory, hub):
     from loompa.dashboard.app import create_app
 
