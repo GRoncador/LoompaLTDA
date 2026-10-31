@@ -129,6 +129,9 @@ LAYOUT_PROBE = """(() => {
   for (const el of document.querySelectorAll('canvas, img, video, svg, button, input, select, textarea')) {
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1 || getComputedStyle(el).position === 'fixed') continue;
+    // a control kept for screen readers only (1 px, moved or clipped away) draws nothing:
+    // tamagotchi SF-051's radios at left:-9999px came back as 18 problems (SP-035)
+    if (r.width <= 1.5 && r.height <= 1.5) continue;
     let box = el.parentElement;
     while (box && box !== document.body && box !== document.documentElement && !draws(box)) box = box.parentElement;
     if (!box || box === document.body || box === document.documentElement) continue;
@@ -155,6 +158,25 @@ LAYOUT_PROBE = """(() => {
     by: beside.map(([e]) => name(e))};
   return JSON.stringify(out);
 })()"""
+
+
+_SCROLLS = re.compile(r"^at (\d+) px wide the page scrolls sideways")
+_SQUEEZED = re.compile(r"^at (\d+) px wide, \S+ is only")
+_STICKS = re.compile(r"^at (\d+) px wide, \S+ sticks out of \S+: (its .* corner|by )")
+
+
+def plain_layout_problem(problem: str) -> str:
+    """A `layout_problems` line in the founder's words (pt-BR, no element names): the screen
+    approval note read "at 1265 px wide, #escolha-especie1 sticks out of #tela-escolha…"
+    (SP-035). Anything else comes back as it was."""
+    if m := _SCROLLS.match(problem):
+        return f"em tela de {m[1]} px de largura, a página rola para o lado"
+    if m := _SQUEEZED.match(problem):
+        return f"em tela de {m[1]} px de largura, o conteúdo principal fica espremido de lado"
+    if m := _STICKS.match(problem):
+        where = "passa da borda arredondada" if m[2].startswith("its") else "sai da caixa em que está"
+        return f"em tela de {m[1]} px de largura, um elemento {where}"
+    return problem
 
 
 def layout_problems(viewport: str, seen: dict) -> dict[str, str]:

@@ -63,7 +63,7 @@ from loompa.engine.phases import Phase, advance, goto, register
 from loompa.engine.state import TERMINAL, BlockedReason, Stage, StoryKind, StoryState
 from loompa.factory_kind import profile
 from loompa.run_contract import ContractError, resolve
-from loompa.smoke import served
+from loompa.smoke import plain_layout_problem, served
 
 DESIGN_KEY = "design"  # state.extra: the story's progress through the gate
 BASE_KEY = "design_base"  # state.extra: "asked" while this story's base proposal waits
@@ -711,7 +711,11 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
         # LCD without being told the review saw them (14-15/10)
         parts.append(
             f"Atenção: a revisão das telas viu {len(left)} problema(s) que não consegui resolver: "
-            + _sentences([sanitize_for_founder(p, max_chars=160) for p in left[:3]])
+            + _sentences(
+                list(dict.fromkeys(
+                    sanitize_for_founder(plain_layout_problem(p), max_chars=160) for p in left
+                ))[:3]
+            )
             + " Recomendo pedir ajuste."
         )
     if assumptions:

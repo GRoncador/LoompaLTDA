@@ -154,6 +154,46 @@ def test_layout_problems_are_keyed_without_their_pixels():
     assert layout_problems("mobile", {"width": 390, "content": 390, "sticking": []}) == {}
 
 
+def test_a_layout_problem_reaches_the_founder_in_plain_words():
+    """SP-035: SF-051's screen note read "at 1265 px wide, #escolha-especie1 sticks out of…"."""
+    from loompa.comms import audit_executive_text
+    from loompa.smoke import layout_problems, plain_layout_problem
+
+    seen = {
+        "width": 390,
+        "content": 825,
+        "squeezed": {"el": "main", "width": 120, "by": ["svg"]},
+        "sticking": [
+            {"el": "#escolha-especie1", "box": "#tela-escolha", "sides": [["left", 10227]]},
+            {"el": "#tela-lcd", "box": "#carca-ovo", "corners": ["top-left"]},
+        ],
+    }
+    plain = [plain_layout_problem(p) for p in layout_problems("mobile", seen).values()]
+    assert plain == [
+        "em tela de 390 px de largura, a página rola para o lado",
+        "em tela de 390 px de largura, o conteúdo principal fica espremido de lado",
+        "em tela de 390 px de largura, um elemento sai da caixa em que está",
+        "em tela de 390 px de largura, um elemento passa da borda arredondada",
+    ]
+    assert not any(audit_executive_text(p) for p in plain) and not any("#" in p for p in plain)
+    assert plain_layout_problem("o LCD está vazio") == "o LCD está vazio"
+
+
+@needs_chrome
+async def test_a_control_kept_for_screen_readers_is_not_a_layout_problem(tmp_path: Path):
+    """SP-035: SF-051's drawing hid its radios at left:-9999px (1 px, the screen-reader pattern)
+    and the probe reported 18 problems the founder was told to fix."""
+    root = tmp_path / "radios"
+    root.mkdir()
+    (root / "index.html").write_text(
+        '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<div id="lista" style="border:2px solid #333;padding:8px">'
+        '<input id="r1" type="radio" name="e" style="position:absolute;left:-9999px;'
+        'width:1px;height:1px;overflow:hidden"><label for="r1">Dragão</label></div>'
+    )
+    assert (await smoke(root, SERVE)).ok
+
+
 @needs_chrome
 async def test_a_screen_crossing_its_rounded_shell_and_a_page_wider_than_a_phone_fail(
     tmp_path: Path, monkeypatch
