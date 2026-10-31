@@ -426,11 +426,13 @@ def runaways(w: Window) -> list[Finding]:
                 stories=sorted({e["story_id"] for e in evs if e["story_id"]}),
             )
         )
-    secs: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    # Compared only inside one tier: a COMPLEX story lifts the role a tier on purpose (ADR-0063),
+    # and its longer answers there are not the slowness of a model (tamagotchi SP-034, inspector).
+    secs: dict[tuple[str, str], dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     for u in w.usage:
         if u.get("duration_ms"):
-            secs[u["role"]][u["model"]].append(u["duration_ms"] / 1000)
-    for role, models in secs.items():
+            secs[(u["role"], u.get("tier") or "")][u["model"]].append(u["duration_ms"] / 1000)
+    for (role, _tier), models in secs.items():
         means = {m: sum(v) / len(v) for m, v in models.items() if len(v) >= SLOW_MIN_CALLS}
         if len(means) < 2:
             continue

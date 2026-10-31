@@ -853,7 +853,7 @@ class Store:
     def usage_between(self, factory: str, start: str, end: str) -> list[dict[str, Any]]:
         """Every model call of a factory in [start, end]: a sprint's window (8.2)."""
         return self._q(
-            "SELECT story_id, role, model, input_tokens, output_tokens, cost_usd, duration_ms, "
+            "SELECT story_id, role, model, tier, input_tokens, output_tokens, cost_usd, duration_ms, "
             "finish_reason, cost_source, span_id, created_at, source FROM usage "
             "WHERE factory = ? AND created_at >= ? AND created_at <= ? ORDER BY id",
             (factory, start, end),

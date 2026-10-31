@@ -279,6 +279,16 @@ def test_a_runaway_and_a_slow_model_in_a_role_are_found(tmp_path: Path):
     assert slow.key == "ds/product_owner" and "contra 70 s de ling" in slow.detail
 
 
+def test_a_model_in_a_lifted_tier_is_not_slow_against_the_tier_below(tmp_path: Path):
+    """tamagotchi SP-034: the inspector ran mimo-pro at tier 1 on COMPLEX stories (~400 s) and
+    mimo-flash at tier 2 on the others (~50 s); a different tier is not the same slot."""
+    usage = [
+        {"story_id": "S-1", "role": "inspector", "model": m, "tier": t, "duration_ms": s * 1000}
+        for m, t, s in [("pro", "tier1", 400)] * 3 + [("flash", "tier2", 50)] * 3
+    ]
+    assert "llm.slow_model" not in by_signal(detect(window(tmp_path, [], usage)))
+
+
 def test_a_salvaged_task_is_not_counted_as_cut(tmp_path: Path):
     """Plan 8.6.1: a run stopped by the limit that was done anyway (2595d1f) is finished. Only
     the run it saved is discounted: an earlier cut run of the same task still counts."""
