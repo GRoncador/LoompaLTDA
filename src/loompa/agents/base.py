@@ -22,6 +22,7 @@ from loompa.agents.toolbox import (
     RESTRICTED_KINDS,
     Toolbox,
     add_progress_note,
+    heaviest,
     history_size,
     profile_for,
     prune_tool_history,
@@ -51,6 +52,8 @@ MAX_TOOL_RESULT_CHARS = 12000
 # Until a loop's first answer says how many tokens its request was: code with line numbers and
 # Portuguese measured 2 to 3 characters per token on tamagotchi (20/10)
 DEFAULT_CHARS_PER_TOKEN = 2.5
+CONTEXT_GROWTH = 3  # a loop's context past this many times its first call's is traced (Fase 21.1)
+CONTEXT_ALARM_KEY = "context_alarm:{story}"  # the founder hears of a capped context once a story
 JSON_ONLY = (
     "Answer again with ONLY the JSON object the instructions ask for: no prose, no code fences."
 )
@@ -370,6 +373,36 @@ class LoompaAgent:
                 )
             yield sess
 
+    def _context_alarm(self, story_id: str | None, tokens: int, first: int) -> None:
+        """A context cut hard (Fase 21.1): the founder hears it once a story, in plain words; the
+        tool and file that made it grow are in the trace (`llm.context_capped`)."""
+        if not story_id:
+            return
+        key = CONTEXT_ALARM_KEY.format(story=story_id)
+        if self.ctx.store.get(key):
+            return
+        self.ctx.store.set(key, str(tokens))
+        from loompa.comms import FounderMessage, MessageKind
+
+        began = f" (começou com {first // 1000} mil)" if first else ""
+        self.ctx.inbox(
+            FounderMessage(
+                kind=MessageKind.INFO,
+                sender="Ops Loompa",
+                story_id=story_id,
+                title="Uma conversa de trabalho cresceu demais e foi enxugada",
+                context=(
+                    f"• O que houve: cada chamada ao modelo passou a carregar {tokens // 1000} mil "
+                    f"tokens{began}, três vezes o limite de resumo da fábrica.\n"
+                    "• O que a fábrica fez: tirou o histórico antigo e deixou um resumo do "
+                    "progresso, para a tarefa seguir sem pagar de novo pelo que já leu.\n"
+                    "• O que fica com você: nada agora. O teto de custo da história continua "
+                    "valendo, e o que fez a conversa crescer está registrado nos bastidores."
+                ),
+                allow_free_text=False,
+            )
+        )
+
     async def tool_loop(self, messages: list[Message], toolbox: Toolbox, **kw: Any) -> LoopResult:
         """`_tool_loop` as one session: a router keeps every round on the provider that served the
         first, whose prompt cache holds the history so far. A role the config lets browse
@@ -453,6 +486,7 @@ class LoompaAgent:
         free = 0
         last_read: set[str] = set()
         chars_per_token = DEFAULT_CHARS_PER_TOKEN
+        first_tokens, grew = 0, False  # the context at the loop's first call, and its alarm (21.1)
         i = -1
         while (i := i + 1) < max_iterations + free:
             with tracer.span(
@@ -501,6 +535,7 @@ class LoompaAgent:
                         keep_files_chars=int(cap * chars_per_token) // 8,
                         budget_chars=int(cap * chars_per_token) // 3,
                     )
+                    top = heaviest(messages)  # before the cut, what made it grow
                     if pruned:
                         add_progress_note(messages, toolbox)
                     self.ctx.emit(
@@ -510,6 +545,27 @@ class LoompaAgent:
                         tokens=resp.input_tokens,
                         cap=cap,
                         pruned=pruned,
+                        first=first_tokens,
+                        heaviest=top,
+                    )
+                    self._context_alarm(story_id, resp.input_tokens, first_tokens)
+                # growing past three times where the loop began is the early sign, long before
+                # the cap or the story's cost cap (Fase 21.1): the trace says what grew, once
+                first_tokens = first_tokens or resp.input_tokens
+                floor = self.ctx.config.schedule.context_compact_tokens // 2
+                if (
+                    not grew
+                    and first_tokens
+                    and resp.input_tokens > max(CONTEXT_GROWTH * first_tokens, floor)
+                ):
+                    grew = True
+                    self.ctx.emit(
+                        "llm.context_grew",
+                        story_id=story_id,
+                        agent=self.name,
+                        tokens=resp.input_tokens,
+                        first=first_tokens,
+                        heaviest=heaviest(messages),
                     )
                 if resp.input_tokens > 1000 and sent:
                     chars_per_token = sent / resp.input_tokens  # measured, model by model

@@ -368,4 +368,40 @@ async def test_a_call_past_three_times_the_compaction_budget_cuts_the_history_ha
     await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
     capped = [e for e in ctx.store.events_since(0, limit=1000) if e["type"] == "llm.context_capped"]
     assert capped and capped[0]["payload"]["tokens"] == 500_000
+    assert capped[0]["payload"]["heaviest"] == []  # nothing in the history yet
+    # the founder hears it once a story, in plain words
+    await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
+    (note,) = [m for m in ctx.store.list_messages(ctx.slug) if m.story_id == "S-1"]
+    assert "500 mil tokens" in note.context and not note.executive_audit()
     await ctx.aclose()
+
+
+async def test_a_context_that_grows_three_times_from_its_start_is_traced_once(factory: Factory):
+    """Fase 21.1: the trace says which tool and file made a task's context grow, long before
+    the cap; SF-036's grew for a day before the cost cap stopped it near US$ 8."""
+    from loompa.agents.toolbox import heaviest
+    from loompa.llm import LLMResponse
+
+    def turn(i: int, tokens: int) -> LLMResponse:
+        return LLMResponse(content="", tool_calls=[ToolCall(f"c{i}", "list_dir", {"path": "app"})],
+                           model="m", provider="mock", input_tokens=tokens, output_tokens=10)
+
+    script, _ = scripted_loop([turn(1, 20_000), turn(2, 40_000), turn(3, 70_000), turn(4, 90_000), "ok"])
+    ctx = make_ctx(factory, script)
+    agent = Prober(ctx)
+    messages = [Message("system", "s"), Message("user", "u")]
+    await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
+    grew = ctx.store.story_events("S-1", ("llm.context_grew",))
+    assert len(grew) == 1 and grew[0]["payload"]["tokens"] == 70_000
+    assert grew[0]["payload"]["first"] == 20_000
+    assert not ctx.store.list_messages(ctx.slug)  # below the cap the founder is not bothered
+    await ctx.aclose()
+
+    written = [
+        Message("assistant", "", tool_calls=[ToolCall("w", "write_file", {"path": "a.js", "content": "x" * 900})]),
+        Message("tool", "ok", tool_call_id="w"),
+        Message("assistant", "", tool_calls=[ToolCall("r", "read_file", {"path": "b.js"})]),
+        Message("tool", "y" * 300, tool_call_id="r"),
+    ]
+    top = heaviest(written, n=2)
+    assert [(t["tool"], t["path"]) for t in top] == [("write_file", "a.js"), ("read_file", "b.js")]

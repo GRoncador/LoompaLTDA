@@ -639,11 +639,10 @@ def prune_tool_history(
 PROGRESS = "[progress so far, kept by the factory]"
 
 
-def add_progress_note(messages: list[Message], toolbox: Toolbox | None = None) -> None:
-    """After a compaction, what the removed results were for, in a few lines the factory writes
-    from the history itself (no model call): the files read and changed, the last test and lint
-    runs, the cause stated. It goes on the newest tool result, so the cached prefix before it is
-    not rewritten, and is left out when there is nothing to say."""
+def progress_lines(messages: list[Message], toolbox: Toolbox | None = None) -> list[str]:
+    """What a task did so far, from its history (no model call): the files read and changed, the
+    last test and lint runs, the cause stated. For the note after a compaction and for the next
+    pass of a task that ran out of calls (SP-032: a new pass read everything again)."""
     calls = _calls_by_id(messages)
     read: list[str] = []
     changed: list[str] = []
@@ -665,10 +664,18 @@ def add_progress_note(messages: list[Message], toolbox: Toolbox | None = None) -
     if changed:
         lines.append(f"- Files you changed: {', '.join(changed[:20])}")
     if read:
-        lines.append(f"- Files you read (results above may be removed): {', '.join(read[:20])}")
+        lines.append(f"- Files you read: {', '.join(read[:20])}")
     lines += [f"- Last {name}: {first}" for name, first in runs.items() if first]
     if toolbox is not None and toolbox.diagnosis:
         lines.append(f"- Cause you stated: {toolbox.diagnosis[:300]}")
+    return lines
+
+
+def add_progress_note(messages: list[Message], toolbox: Toolbox | None = None) -> None:
+    """After a compaction, what the removed results were for (`progress_lines`). It goes on the
+    newest tool result, so the cached prefix before it is not rewritten, and is left out when
+    there is nothing to say."""
+    lines = progress_lines(messages, toolbox)
     last = next((m for m in reversed(messages) if m.role == "tool"), None)
     if last is None or not lines:
         return
@@ -676,6 +683,24 @@ def add_progress_note(messages: list[Message], toolbox: Toolbox | None = None) -
         f"\n\n{PROGRESS} Older tool results were removed to keep the context small. What "
         "this task did so far:\n" + "\n".join(lines)
     )
+
+
+def heaviest(messages: list[Message], n: int = 3) -> list[dict]:
+    """The tool calls and results that weigh most in the history, by tool and file: what made a
+    task's context grow (Fase 21.1; SF-036's sprite edits took it from 126k to 640k tokens and
+    only the cost cap noticed, near US$ 8)."""
+    calls = _calls_by_id(messages)
+    weight: dict[tuple[str, str], int] = {}
+    for m in messages:
+        if m.role == "tool":
+            name, args = calls.get(m.tool_call_id or "", ("", {}))
+            key = (name or "?", str(args.get("path") or ""))
+            weight[key] = weight.get(key, 0) + len(m.content)
+        for c in m.tool_calls or []:  # whole files written go in as arguments
+            key = (c.name or "?", str((c.arguments or {}).get("path") or ""))
+            weight[key] = weight.get(key, 0) + len(json.dumps(c.arguments, ensure_ascii=False))
+    top = sorted(weight.items(), key=lambda kv: -kv[1])[:n]
+    return [{"tool": tool, "path": path, "chars": chars} for (tool, path), chars in top]
 
 
 def history_size(m: Message) -> int:

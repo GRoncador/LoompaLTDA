@@ -270,3 +270,31 @@ def test_failures_reported_with_absolute_or_copied_paths_still_belong_to_a_later
     assert _test_file(f"{root}/tests/a.test.js:27:1", root) == "tests/a.test.js"
     assert _test_file("/private/var/T/copia/tests/b.test.js:153:3", root) == "tests/b.test.js"
     assert _test_file("tests/c.test.js::case", root) == "tests/c.test.js"
+
+
+# --------------------------------------------------------------------- the next pass's summary
+
+
+def test_a_pass_stopped_before_done_tells_the_next_what_it_did(tmp_path: Path):
+    """SP-032 (#11): a new pass started a new conversation and read everything again."""
+    from loompa.agents.worker import pass_summary
+
+    box = Toolbox(ACI(_repo(tmp_path)), PROFILES["worker"])
+    calls = [
+        ToolCall("1", "read_file", {"path": "app/calc.py"}),
+        ToolCall("2", "edit_file", {"path": "app/calc.py"}),
+        ToolCall("3", "run_tests", {}),
+    ]
+    messages = [
+        Message("assistant", "", tool_calls=calls),
+        Message("tool", "def add...", tool_call_id="1"),
+        Message("tool", "ok", tool_call_id="2"),
+        Message("tool", "[pytest] FAIL (1 failed)\n- test_add", tool_call_id="3"),
+    ]
+    got = pass_summary(messages, box, "Next:  fix the  sign in add.", wrote=True)
+    assert "Files it changed: app/calc.py" in got and "Files it read: app/calc.py" in got
+    assert "Last run_tests: [pytest] FAIL (1 failed)" in got
+    assert "Its last words on the plan: Next: fix the sign in add." in got
+    # with nothing written, the caller already lists what it read
+    assert "Files it read" not in pass_summary(messages[:2], box, "", wrote=False)
+    assert pass_summary([], box, "", wrote=False) == ""
