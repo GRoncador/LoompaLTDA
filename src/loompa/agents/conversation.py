@@ -602,14 +602,26 @@ class Conversations:
             self.board.save(conv)
         return lines
 
-    def _unanswered(self, conv: Conversation, force: bool) -> None:
+    def _unanswered(self, conv: Conversation, force: bool, *, saving: bool = True) -> None:
         """An OK over open questions asks first (ADR-0079): C-106 was approved and saved while
-        the metric, the store cards and the delivered pieces were three questions unanswered."""
-        if conv.draft.questions and not force:
+        the metric, the store cards and the delivered pieces were three questions unanswered.
+        An OK that saves asks first over the cards still waiting for "aceitar" or "manter" too:
+        C-107 (SP-035) was saved at its single OK with the four store cards waiting, and they
+        stayed in the backlog as in C-106."""
+        if force:
+            return
+        if conv.draft.questions:
             raise ConversationError(
                 "ainda há perguntas sem resposta: "
                 + " · ".join(conv.draft.questions)
                 + " — responda na conversa ou confirme que segue assim"
+            )
+        waiting = [g.ref for g in conv.draft.grooming if g.founder and g.accepted is None]
+        if saving and waiting:
+            raise ConversationError(
+                "ainda há cards esperando a sua resposta (aceitar ou manter): "
+                + ", ".join(waiting)
+                + " — responda a cada um ou confirme que segue assim"
             )
 
     def choose_epic(
@@ -681,7 +693,8 @@ class Conversations:
         conv = self._brainstorm(conversation_id)
         if not conv.draft.items and not conv.draft.direction:
             raise ConversationError("ainda não há um rumo para aprovar: conte a ideia primeiro")
-        self._unanswered(conv, force)
+        # a rumo with no idea is saved at this OK: its waiting cards are answered first
+        self._unanswered(conv, force, saving=not conv.draft.items)
         lacking = [e.name for e in conv.draft.epics if not e.epic_id and not e.metric.strip()]
         if lacking:  # an epic is a bet with a measured result (ADR-0072)
             raise ConversationError(

@@ -12,7 +12,7 @@ from loompa.agents import Conversations, ProductOwnerAgent
 from loompa.comms import FounderAnswer, audit_executive_text
 from loompa.company import filled
 from loompa.conversations import ConversationError, ConversationKind
-from loompa.engine import Scheduler
+from loompa.engine import Scheduler, Stage
 from loompa.factory import Factory
 from loompa.lifecycle import Lifecycle
 from test_engine import factory, make_ctx  # noqa: F401
@@ -417,6 +417,33 @@ async def test_epics_of_the_rumo_are_created_only_when_the_founder_saves(factory
     sid = conv.result["created"][0]
     assert ctx.store.get_story(sid)["epic_id"] == epic["id"]
     assert epic["id"] in conv.turns[-1].text
+
+
+async def test_a_rumo_saved_at_its_single_ok_waits_for_the_cards_to_retire(factory: Factory):
+    """SP-035 (C-107): the rumo changed E-004 and proposed four store cards to retire; its single
+    OK saved it with the four still waiting, and they stayed in the backlog as in C-106."""
+    from loompa.conversations import apply_ops
+
+    ctx = make_ctx(factory, dry_run=True)
+    eid = Lifecycle(ctx).create_epic("Publicação", metric="no ar")
+    sid = ProductOwnerAgent(ctx).add_item("Empacotar para a loja").story_id
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    cards = chats.board.cards()
+    ops = [
+        {"op": "direction", "text": "sem loja"},
+        {"op": "epic", "epic_id": eid, "goal": "site gratuito e PWA"},
+        {"op": "retire", "ref": sid, "reason": "sem loja"},
+    ]
+    apply_ops(conv.draft, ops, cards, brainstorm=True, by_model=True, epics={eid: "Publicação"})
+    assert conv.draft.epic_edits and conv.draft.grooming
+    chats.board.save(conv)
+    with pytest.raises(ConversationError, match=f"aceitar ou manter\\): {sid}"):
+        await chats.approve(conv.id)
+    chats.edit(conv.id, [{"op": "groom", "ref": sid, "accept": True}])
+    await chats.approve(conv.id)
+    assert chats.board.require(conv.id, open_only=False).status.value == "committed"
+    assert ctx.store.get_story(sid)["stage"] == Stage.CANCELLED
 
 
 def test_the_founder_creates_an_epic_from_entregas(factory: Factory, hub):
