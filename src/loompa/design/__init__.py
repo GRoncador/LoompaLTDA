@@ -292,7 +292,7 @@ SETUP_ACTIONS = ("click", "fill", "select")
 
 def screen_setup(raw: Any) -> dict[str, Any]:
     """A screen's `setup`, kept to what the page loader understands: string storage entries, an
-    ISO clock, an animation's moment and up to 8 actions (click, fill or select an element). Anything else is dropped (the manifest is the model's output)."""
+    ISO clock, an animation's moment, a device's user agent and up to 8 actions (click, fill or select an element). Anything else is dropped (the manifest is the model's output)."""
     if not isinstance(raw, dict):
         return {}
     out: dict[str, Any] = {}
@@ -325,6 +325,12 @@ def screen_setup(raw: Any) -> dict[str, Any]:
             actions.append({"do": a["do"], "selector": selector, "value": value})
     if actions:
         out["actions"] = actions[:8]
+    # the device the screen is drawn for, when the product decides by it: tamagotchi SF-051's
+    # install notice shows on Android and iPhone only, and the Android screen photographed as a
+    # computer could never match (SP-035)
+    agent = " ".join(str(raw.get("user_agent") or "").split())[:300]
+    if agent:
+        out["user_agent"] = agent
     return out
 
 

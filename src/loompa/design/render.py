@@ -153,13 +153,19 @@ FONT_PROBE = """JSON.stringify(Object.fromEntries(['body', 'h1', 'h2', 'p', 'but
 
 def setup_script(setup: dict[str, Any]) -> str:
     """JavaScript run before the page's code: the screen's saved data in localStorage and, when
-    given, a clock fixed at that moment (new Date() and Date.now() start there and move on)."""
+    given, the device's user agent and a clock fixed at that moment (new Date() and Date.now()
+    start there and move on)."""
     storage = setup.get("storage") or {}
     lines = ["try { localStorage.clear();"]
     lines += [
         f"localStorage.setItem({json.dumps(k)}, {json.dumps(v)});" for k, v in storage.items()
     ]
     lines.append("} catch (e) {}")
+    if agent := setup.get("user_agent"):
+        lines.append(
+            "try { Object.defineProperty(Navigator.prototype, 'userAgent',"
+            f" {{get: () => {json.dumps(agent)}, configurable: true}}); }} catch (e) {{}}"
+        )
     if clock := setup.get("clock"):
         lines.append(
             "(() => { const Real = Date; const start = Real.now();"

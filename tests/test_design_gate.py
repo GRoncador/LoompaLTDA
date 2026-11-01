@@ -701,6 +701,32 @@ def test_a_screen_says_how_to_reach_the_state_it_shows():
     assert json.loads(out.stdout) == ['{"fome": 3}', 22, 2020, True]
 
 
+def test_a_screen_for_one_device_is_photographed_as_that_device():
+    """tamagotchi SF-051 (SP-035): the install notice shows on Android only, its approved screen
+    had no way to say so, and the built page photographed as a computer could never match."""
+    import shutil
+    import subprocess
+
+    from loompa.design import screen_setup
+    from loompa.design.render import setup_script
+
+    android = "Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile"
+    setup = screen_setup({"user_agent": f"  {android}\n"})
+    assert setup == {"user_agent": android}
+    assert screen_setup({"user_agent": ""}) == {}
+    if not shutil.which("node"):
+        pytest.skip("no node here")
+    probe = (
+        "class Navigator { get userAgent() { return 'desktop' } }; "
+        "globalThis.Navigator = Navigator; const nav = new Navigator(); "
+        "globalThis.localStorage = {clear: () => {}, setItem: () => {}}; "
+        + setup_script(setup)
+        + "\nconsole.log(nav.userAgent);"
+    )
+    out = subprocess.run(["node", "-e", probe], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == android
+
+
 def test_the_founders_own_words_answer_the_design_questions():
     """tamagotchi SF-003 (14/10): answered in free text, the per-question answers were empty and
     the recommended "visibly disabled buttons" was stored instead, and drawn for three rounds."""
