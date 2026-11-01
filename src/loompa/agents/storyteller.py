@@ -22,6 +22,10 @@ manual requested by the story below according to its spec and acceptance criteri
 Rules:
 - Write in the brand's voice, using facts from the company documents and the repository. Never invent
   features, numbers, prices, testimonials or claims the material does not support.
+- You write this one document and nothing else: never state that other files were changed,
+  searched or checked, and never report work as done. When the story asks for changes in other
+  files, say in `notes` that this document cannot make them. Why: a document that reported "every
+  reference was replaced" and a "search proof" for changes nobody made was approved as true.
 - Organize the document clearly with Markdown headings, sections and lists.
 - target_path: path relative to `.loompa/` where the document should be stored (e.g. `docs/manual.md`,
   `company/culture.md`, `copy/onboarding.md`).
