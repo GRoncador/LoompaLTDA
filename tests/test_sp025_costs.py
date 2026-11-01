@@ -486,3 +486,23 @@ def test_a_part_made_a_card_and_named_again_by_it_is_not_asked_again():
     # a leading id alone does not make another part either
     st.extra[DEFERRED_KEY] = [{"title": title, "why": "", "status": "dropped"}]
     assert len(record_deferred(st, [{"title": f"(SF-099) {title}"}], [])) == 1
+
+
+def test_a_part_the_founder_placed_is_not_asked_again_in_other_words():
+    """SD-004 (SP-035, Wonka): the rewrite worded a dropped part anew and it was asked again."""
+    from loompa.agents.product import DEFERRED_KEY, record_deferred
+    from loompa.engine.state import StoryState
+
+    st = StoryState(story_id="SD-004", title="Alinhar a documentação à publicação sem loja")
+    st.extra[DEFERRED_KEY] = [
+        {"title": "Corrigir a linha 'domínio (R$ 40/ano)' do modelo de negócio", "status": "dropped"}
+    ]
+    known = record_deferred(
+        st,
+        [
+            "Corrigir no modelo de negócio a linha de custo 'domínio (R$ 40/ano)'",
+            "Ajustar as pesquisas antigas à rota sem loja",
+        ],
+        [],
+    )
+    assert [d["status"] for d in known] == ["dropped", "proposed"]

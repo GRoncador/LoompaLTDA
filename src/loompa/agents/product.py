@@ -203,6 +203,14 @@ def names_the_card(part: str, title: str) -> bool:
     return len(head) == 2 and set(head) <= _words(title)
 
 
+def _reworded(words: set[str], decided: list[set[str]]) -> bool:
+    """The same part in other words: most of the shorter title's words are in the other one."""
+    return any(
+        min(len(words), len(o)) >= 3 and len(words & o) >= 0.6 * min(len(words), len(o))
+        for o in decided
+    )
+
+
 _CARD_PREFIX = re.compile(r"^\s*\(?[A-Z]{1,3}-\d+[A-Z]?\)?\s*[—–:\-]?\s*")
 
 
@@ -241,9 +249,15 @@ def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -
     # placed inside, once forced every later out-of-scope line in, over the founder's newer
     # "only what already exists" (SP-032, finding 181)
     inside = any(d.get("status") == "inside" and d.get("all") for d in known)
+    # a part the founder already placed, worded anew by the rewrite: SD-004 (SP-035) asked
+    # "Corrigir no modelo de negócio a linha de custo 'domínio…'" after the founder had dropped
+    # "Corrigir a linha 'domínio…' do modelo de negócio" (Wonka's reading)
+    decided = [_words(d["title"]) for d in known if d.get("status") != "proposed"]
     for d in found:
         key = _deferred_key(d["title"])
         if any(re.search(rf"\b{re.escape(c)}\b", d["title"]) for c in cards):
+            continue
+        if key not in seen and _reworded(_words(d["title"]), decided):
             continue
         if key not in seen:
             seen.add(key)
