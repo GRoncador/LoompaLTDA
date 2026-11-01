@@ -32,6 +32,7 @@ import yaml
 
 CONTRACT = "loompa.run.yaml"
 INTERFACES = ("web", "none")
+KEYS = ("interface", "install", "start", "ready")
 PORT = "{port}"
 # programs a contract may never run: they delete, escalate, download, open a shell or reach git
 # (the Deployer's alone, ADR-0008). Interpreters are allowed: the product is code that runs.
@@ -116,6 +117,14 @@ def parse(text: str) -> RunContract:
     if not isinstance(data, dict):
         raise ContractError(f"{CONTRACT} must be a mapping. Expected {EXAMPLE}")
     problems: list[str] = []
+    # a key the factory does not read is no setting: tamagotchi SF-051 (SP-035) wrote `capture:`
+    # to change how its screens were photographed, nothing read it and the round was lost
+    if extra := sorted(str(k) for k in data if k not in KEYS):
+        problems.append(
+            "the factory reads only " + ", ".join(f"`{k}`" for k in KEYS) + "; "
+            + ", ".join(f"`{k}`" for k in extra)
+            + " would do nothing, remove it"
+        )
     interface = str(data.get("interface") or "").strip().lower()
     if interface not in INTERFACES:
         problems.append("`interface` must be `web` or `none`")

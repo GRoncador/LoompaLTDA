@@ -41,6 +41,7 @@ def test_a_web_contract_and_one_without_screens():
         ("interface: web\nstart: [x]\nready: health\n", "starting with /"),
         ("start: [x\n", "not valid YAML"),
         ("- web\n", "must be a mapping"),
+        ("interface: web\nstart: [x]\ncapture: {user_agent: a}\n", "`capture` would do nothing"),
     ],
 )
 def test_a_broken_contract_says_what_is_wrong(text: str, says: str):
