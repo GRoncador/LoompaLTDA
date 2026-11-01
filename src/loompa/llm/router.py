@@ -84,6 +84,28 @@ REASONING_KEEP_CHARS = 12_000  # the loop detector's window: enough to tell a lo
 
 
 THOUGHT_KEEP_CHARS = 200_000  # a round's reasoning kept in the trace (about 50k tokens)
+# Below this many characters sent, a token count is not checked: a short prompt's fixed wrapping
+# (chat template, tool schema rendering) can outweigh its text.
+OVERCOUNT_MIN_CHARS = 20_000
+
+
+def sent_chars(messages: list[Message], tools: list[dict[str, Any]] | None) -> int:
+    """The characters a request carries: text, tool-call arguments and the tool schemas."""
+    return sum(
+        len(m.content) + sum(len(json.dumps(c.arguments, ensure_ascii=False)) for c in m.tool_calls)
+        for m in messages
+    ) + (len(json.dumps(tools)) if tools else 0)
+
+
+def overcounted(tokens: int, messages: list[Message], tools: list[dict[str, Any]] | None) -> bool:
+    """More input tokens billed than characters sent: no tokenizer does that, it is the upstream
+    counting wrong. On tamagotchi (SF-054, SP-036) Novita billed MiMo Pro 363k tokens for a
+    180k-character prompt that DeepInfra counted as 46k. Pictures are left out: one image is
+    hundreds of tokens and a few characters of the text measured here."""
+    if has_images(messages):
+        return False
+    chars = sent_chars(messages, tools)
+    return chars >= OVERCOUNT_MIN_CHARS and tokens > chars
 
 
 def _reasoning(resp: LLMResponse) -> str:
@@ -1045,6 +1067,20 @@ class ModelRouter:
                     self._live("end", story_id, who)  # answered, failed or cancelled
                 cost = self._record(resp, cand, tier, role, agent, story_id)
                 calls.spent += cost
+                if getattr(prov, "routes_upstreams", False) and overcounted(
+                    resp.input_tokens, messages, tools
+                ):
+                    self._event(
+                        "llm.overcounted",
+                        story_id,
+                        who,
+                        model=key,
+                        role=role,
+                        served_by=resp.served_by or None,
+                        tokens=resp.input_tokens,
+                        chars=sent_chars(messages, tools),
+                    )
+                    self._avoid_upstream(cand.provider, resp.served_by, story_id, who, key)
                 self._refusals.pop(cand.provider, None)  # it answered: the account has credit
                 # The output room ran out even when the provider calls it `tool_calls`: a storm on
                 # tamagotchi ended at exactly 96000 tokens that way (ADR-0036 §2). An answer that

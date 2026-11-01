@@ -1170,6 +1170,40 @@ async def test_a_tool_call_storm_sends_the_same_model_through_another_upstream()
     await router.aclose()
 
 
+@respx.mock
+async def test_an_upstream_that_bills_more_tokens_than_characters_sent_is_left_out():
+    """tamagotchi SF-054 (SP-036): Novita billed MiMo Pro 363k input tokens for a 180k-character
+    prompt that DeepInfra counted as 46k; every call of the task paid about eight times."""
+    cfg = byok_config()
+    cfg.providers["openrouter"].stream = False
+
+    def answer(upstream: str, prompt_tokens: int) -> httpx.Response:
+        usage = {"prompt_tokens": prompt_tokens, "completion_tokens": 5}
+        return httpx.Response(200, json={**OPENAI_OK, "provider": upstream, "usage": usage})
+
+    route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        side_effect=[answer("Novita", 70_000), answer("DeepInfra", 9_000), answer("Novita", 50)]
+    )
+    events: list[tuple[str, dict]] = []
+    router = ModelRouter(
+        cfg,
+        secrets={"OPENROUTER_API_KEY": "k"},
+        on_event=lambda t, **kw: events.append((t, kw)),
+    )
+    prompt = [Message("user", "palavra " * 5000)]  # 40k characters
+    rc = await router.complete("worker", prompt, story_id="SF-054")
+    assert rc.response.served_by == "Novita"  # already paid: the answer is used
+    (over,) = [kw for t, kw in events if t == "llm.overcounted"]
+    assert over["served_by"] == "Novita" and over["tokens"] == 70_000 and over["chars"] == 40_000
+    await router.complete("worker", prompt, story_id="SF-054")
+    assert json.loads(route.calls[1].request.content)["provider"] == {"ignore": ["novita"]}
+    # a short prompt is not judged: its fixed wrapping can outweigh the text
+    events.clear()
+    await router.complete("architect", [Message("user", "oi")])
+    assert not [kw for t, kw in events if t == "llm.overcounted"]
+    await router.aclose()
+
+
 async def test_an_answer_that_fills_the_output_room_on_a_tool_call_is_a_cut():
     """A storm on tamagotchi ended at exactly 96000 tokens reported as `tool_calls`; an answer
     that says it stopped is believed (some providers leave reasoning out of `max_tokens`)."""

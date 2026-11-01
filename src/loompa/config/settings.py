@@ -182,6 +182,7 @@ class ProviderPatch(BaseModel):
     clear_key: bool = False
     scope: Scope = "hub"
     upstream_sort: Literal["", "price", "throughput", "latency"] | None = None  # OpenRouter
+    ignore_upstreams: list[str] | None = None  # OpenRouter slugs, the founder's permanent list
 
 
 class ToolPatch(BaseModel):
@@ -294,6 +295,15 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
                 f"{name}: fornecedor escolhido por "
                 + UPSTREAM_SORT_LABEL.get(pp.upstream_sort, "preço (padrão)")
             )
+        if pp.ignore_upstreams is not None:
+            from loompa.llm.providers import upstream_slug
+
+            skip = sorted({upstream_slug(u) for u in pp.ignore_upstreams if upstream_slug(u)})
+            if skip != sorted(cfg.ignore_upstreams):
+                cfg.ignore_upstreams = skip
+                notes.append(
+                    f"{name}: fornecedores deixados de fora: " + (", ".join(skip) or "nenhum")
+                )
         config.providers[name] = cfg
         if pp.clear_key and cfg.api_key_env:
             for scope in ("hub", "factory"):

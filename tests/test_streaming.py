@@ -411,6 +411,16 @@ async def test_the_founders_upstream_sort_goes_in_every_openrouter_call(monkeypa
         "sort": "throughput",
     }
     await p.aclose()
+    # and a permanent list, given as OpenRouter names them
+    notes = apply_settings(
+        tmp_path,
+        config,
+        SettingsPatch(
+            providers={"openrouter": ProviderPatch(ignore_upstreams=["Novita", "Io Net"])}
+        ),
+    )
+    assert config.providers["openrouter"].ignore_upstreams == ["io-net", "novita"]
+    assert notes == ["openrouter: fornecedores deixados de fora: io-net, novita"]
 
 
 @respx.mock
