@@ -233,14 +233,14 @@ class StorytellerAgent(LoompaAgent):
         )
 
     def _existing(self, target_path: str, doc_file: Any) -> str:
-        """The document the story edits, as committed, else as it is on disk; "" when new."""
+        """The document the story edits, as committed; "" when git has none. A file only on disk
+        is a draft of a story in work (they are not committed as the founder's edits), free to
+        rewrite: guarded, SD-006 (SP-036) could not shorten its own draft as the founder asked."""
         try:
             committed = self.ctx.worktrees.committed_text(f".loompa/{target_path}")
-        except Exception:  # noqa: BLE001 - no git: the file on disk is all there is
+        except Exception:  # noqa: BLE001 - no git: nothing to guard against
             committed = None
-        if committed is not None:
-            return committed.strip()
-        return doc_file.read_text(encoding="utf-8").strip() if doc_file.is_file() else ""
+        return (committed or "").strip()
 
     async def _edit_in_place(
         self, state: StoryState, user: str, existing: str, target_path: str, lost: list[str]

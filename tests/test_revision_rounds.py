@@ -571,3 +571,23 @@ def test_one_section_renamed_is_an_edit_two_dropped_are_a_loss():
     before = "# M\n## Problema\np\n## Canais\nc\n## Custos\nx\n"
     assert lost_sections(before, "# M\n## Dor\np\n## Canais\nc\n## Custos\ny\n") == []
     assert lost_sections(before, "# M\n## Custos\ny\n") == ["problema", "canais"]
+
+
+async def test_a_storys_own_draft_can_be_rewritten_shorter(factory: Factory):  # noqa: F811
+    """tamagotchi SD-006 (SP-036): the founder asked to cut its own uncommitted draft to two
+    sections, and the guard kept the long draft."""
+    import json as _json
+
+    from loompa.agents.storyteller import StorytellerAgent
+
+    doc = factory.root / ".loompa" / "docs" / "publicacao.md"
+    doc.parent.mkdir(parents=True, exist_ok=True)
+    doc.write_text("# D\n## A\n" + "a\n" * 50 + "## B\nb\n## C\nc\n")
+
+    def script(model, messages, tools):  # noqa: ANN001
+        return _json.dumps({"title": "D", "content": "# D\n## Rota\nsite\n", "target_path": "docs/publicacao.md"})
+
+    ctx = make_ctx(factory, script)
+    await StorytellerAgent(ctx).write(StoryState(story_id="SD-6", title="Nota de publicação"))
+    assert doc.read_text() == "# D\n## Rota\nsite"
+    await ctx.aclose()
