@@ -94,7 +94,10 @@ Use the network keys exactly as given. Write `title`, `text`, `hashtags` and `no
 
 
 def lost_sections(before: str, after: str) -> list[str]:
-    """The Markdown headings of `before` that `after` no longer has (case and spacing aside)."""
+    """The Markdown headings of `before` that `after` no longer has (case and spacing aside), when
+    the rewrite lost the document: two sections or more, or half its text. One section renamed or
+    merged is an edit; SD-005's overwrite dropped seven, and the founder's restored text was then
+    refused for not having the one section the overwrite had invented."""
     def heads(text: str) -> list[str]:
         return [
             " ".join(line.lstrip("#").split()).lower()
@@ -103,7 +106,12 @@ def lost_sections(before: str, after: str) -> list[str]:
         ]
 
     kept = set(heads(after))
-    return [h for h in heads(before)[1:] if h not in kept]  # the title may change
+    lost = [h for h in heads(before)[1:] if h not in kept]  # the title may change
+    if len(lost) >= 2:
+        return lost
+    if len(after.strip()) < 0.5 * len(before.strip()):
+        return lost or ["(half of the text)"]
+    return []
 
 
 def doc_target(raw: Any, story_id: str) -> str:
@@ -239,8 +247,9 @@ class StorytellerAgent(LoompaAgent):
                 user
                 + f"## The document as it is now (.loompa/{target_path})\n"
                 "The story edits this document. Return all of it with only the change the story "
-                "asks for; keep every other section and line word for word. Your last answer "
-                f"dropped these sections: {', '.join(lost[:6])}.\n"
+                "asks for; keep every other section and line word for word. Where the founder's "
+                "notes above give the document's text or ask to bring something back, follow them "
+                f"over this version. Your last answer dropped these sections: {', '.join(lost[:6])}.\n"
                 f"{existing[:DOC_ROOM]}\n",
                 story=state,
                 task="storyteller.write",

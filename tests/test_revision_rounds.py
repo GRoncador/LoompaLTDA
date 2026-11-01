@@ -563,3 +563,11 @@ def test_a_document_path_from_the_repository_root_counts_once():
     assert doc_target(".loompa/docs/a.md", "SD-6") == "docs/a.md"
     assert doc_target("/company/b.md", "SD-6") == "company/b.md"
     assert doc_target("", "SD-6") == "docs/sd-6.md"
+
+
+def test_one_section_renamed_is_an_edit_two_dropped_are_a_loss():
+    from loompa.agents.storyteller import lost_sections
+
+    before = "# M\n## Problema\np\n## Canais\nc\n## Custos\nx\n"
+    assert lost_sections(before, "# M\n## Dor\np\n## Canais\nc\n## Custos\ny\n") == []
+    assert lost_sections(before, "# M\n## Custos\ny\n") == ["problema", "canais"]
