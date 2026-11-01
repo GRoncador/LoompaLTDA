@@ -106,6 +106,15 @@ def lost_sections(before: str, after: str) -> list[str]:
     return [h for h in heads(before)[1:] if h not in kept]  # the title may change
 
 
+def doc_target(raw: Any, story_id: str) -> str:
+    """The document's path under `.loompa/`: one the model gave from the repository root counts
+    once (tamagotchi SD-006, SP-036, wrote to `.loompa/.loompa/docs/…`)."""
+    path = str(raw or "").strip().lstrip("/")
+    while path.startswith(".loompa/"):
+        path = path.removeprefix(".loompa/").lstrip("/")
+    return path or f"docs/{story_id.lower()}.md"
+
+
 DOC_TARGET_KEY = "doc_target"  # where the last round wrote its document
 DOC_ROOM = 24_000  # chars of the previous document a rewrite gets back
 
@@ -159,9 +168,7 @@ class StorytellerAgent(LoompaAgent):
 
         title = str(data.get("title") or state.title).strip()
         content = str(data.get("content") or "").strip()
-        target_path = str(
-            data.get("target_path") or f"docs/{state.story_id.lower()}.md"
-        ).strip().lstrip("/")
+        target_path = doc_target(data.get("target_path"), state.story_id)
         state.extra[DOC_TARGET_KEY] = target_path
         doc_file = self.ctx.root / ".loompa" / target_path
         # an existing document is edited, not written again: tamagotchi SD-005 (SP-035) was to

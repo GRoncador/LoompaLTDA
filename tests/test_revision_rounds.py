@@ -555,3 +555,11 @@ async def test_an_existing_document_is_edited_not_written_over(factory: Factory)
     await StorytellerAgent(ctx).write(state)
     assert "## Canais" in doc.read_text() and "dropped sections" in state.review_notes
     await ctx.aclose()
+
+
+def test_a_document_path_from_the_repository_root_counts_once():
+    from loompa.agents.storyteller import doc_target
+
+    assert doc_target(".loompa/docs/a.md", "SD-6") == "docs/a.md"
+    assert doc_target("/company/b.md", "SD-6") == "company/b.md"
+    assert doc_target("", "SD-6") == "docs/sd-6.md"
