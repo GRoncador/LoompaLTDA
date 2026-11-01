@@ -315,6 +315,18 @@ async def check_design(
                         f"picture; nobody with vision compared them{saved}",
                     }
                 )
+            elif seen.get("other_state") and not seen["workaround"]:
+                # the approved state was not reached: the setup's fault, which no change to the
+                # product fixes; sent back, SF-051 (SP-035) went round on it until the founder
+                out.findings.append(
+                    {
+                        "severity": "medium",
+                        "prefix": "UX",
+                        "text": f"{where} was photographed in another state than the approved "
+                        "screen, so it was not compared: "
+                        + ("; ".join(seen["changes"]) or "the setup does not reach it"),
+                    }
+                )
             elif seen["deviation"] or seen["workaround"]:
                 why = "; ".join(seen["changes"]) or "differs from the approved screen"
                 kind = "bends layout or data to pass a check" if seen["workaround"] else "deviates"

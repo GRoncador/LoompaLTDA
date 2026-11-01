@@ -48,6 +48,18 @@ type are pt-BR and about the product, never about factory internals.
 - Fix a defect live only when it blocks the sprint or wastes money; instrument first, never ship
   a guess as "the fix" (memory: verify-before-claiming-fixed). Run the touched tests, commit
   semantic on `dev`, stage by name, restart the panel.
+- **A factory defect that keeps a story from closing: stop, fix, resume — never let it run on the
+  old code** (Gustavo, SP-035: SF-051 spent rounds on a design comparison that could never pass
+  while the fix sat committed and not live). As soon as the cause is known and the story cannot
+  get past it by itself (a gate that can never pass, a decision the Worker cannot carry out, a
+  loop on the same failure), do not wait for it to reach the founder or to correct itself:
+  1. pause the line (below), fix the factory with a test, commit;
+  2. make sure the fix takes *this* story down the right path: if the story's saved state
+     (approved manifest, spec, plan, verdicts) still carries the defect, redo that step through
+     the founder's levers (redo the design round, restart the story so it runs on the new code)
+     instead of resuming into the same failure;
+  3. restart the panel, resume, and watch the next round to confirm it went the right way.
+  Every round left on defective code is money spent on an outcome already known.
 - **Every live fix happens with the line paused** (SP-025 lesson, finding 90: a restart mid-call
   cancelled 17 min of paid dev work). Before restarting the panel:
   1. `POST /api/factories/<slug>/engine/pause` — the calls in flight finish, then each story

@@ -79,7 +79,7 @@ async def test_a_large_deviation_from_the_storys_own_screen_blocks_even_when_vis
     data = {"screens": []}
     seen = {"deviation": True, "workaround": False, "changes": ["bars", "heart", "phrase"]}
 
-    async def run(inherited: bool) -> check.DesignCheck:
+    async def run(inherited: bool, seen: dict = seen) -> check.DesignCheck:
         monkeypatch.setattr(
             check,
             "approved_manifest",
@@ -141,3 +141,11 @@ async def test_a_large_deviation_from_the_storys_own_screen_blocks_even_when_vis
     assert own.problems and not own.findings  # three named changes on its own screen: blocks
     inherited = await run(inherited=True)
     assert not inherited.problems and inherited.findings  # someone else's screen: advice
+    # SF-051 (SP-035): the built page photographed in another state (a computer's first visit
+    # for an Android screen) is the capture's doing: for the founder, never back to the Worker
+    other = {**seen, "other_state": True, "changes": ["shows the first-visit panel"]}
+    for blocks in (True, False):
+        monkeypatch.setattr(check, "LARGE_CHANGES", 1 if blocks else 3)
+        out = await run(inherited=False, seen=other)
+        assert not out.problems
+        assert "another state" in out.findings[0]["text"] and "first-visit" in out.findings[0]["text"]
