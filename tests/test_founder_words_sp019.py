@@ -116,3 +116,30 @@ async def test_screens_with_problems_the_review_saw_say_so_first_and_can_be_canc
     assert options["adjust"].recommended and not options["approve"].recommended
     assert "drop" in options
     await ctx.aclose()
+
+
+def test_screens_approved_against_an_earlier_adjustment_say_so_to_the_criteria(tmp_path):
+    """tamagotchi SF-051 (SP-035): round 1 asked for the notice "in the computer's picture", round
+    2 kept criterion 7 (no notice on a computer) and said so, the founder approved it, and the
+    criteria were rewritten to round 1's words anyway."""
+    from loompa.design import DesignPaths, write_json
+
+    ctx = SimpleNamespace(root=tmp_path, emit=lambda *a, **k: None)
+    msg = FounderMessage(
+        factory="f", story_id="SF-1", kind=MessageKind.DECISION, title="t", context="c"
+    )
+    state = _design_state()
+    state.blocked_reason = BlockedReason.DESIGN
+    apply_design_answer(
+        ctx, state, msg, FounderAnswer(text="no computador o aviso aparece na foto"), "adjust", ""
+    )
+    state.extra["design"]["round"] = 2
+    kept = "Desenhei o computador SEM o aviso (critério 7)"
+    write_json(
+        DesignPaths.of(tmp_path).round("SF-1", 2) / "manifest.json",
+        {"screens": [], "assumptions": [kept]},
+    )
+    state.blocked_reason = BlockedReason.DESIGN
+    apply_design_answer(ctx, state, msg, FounderAnswer(), "approve", "")
+    held = state.extra[ALIGN_KEY]
+    assert held.index("no computador") < held.index("the approved choice stands") < held.index(kept)

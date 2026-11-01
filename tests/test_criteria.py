@@ -285,13 +285,31 @@ def test_overridden_passes_only_a_criterion_the_product_owner_changed():
     from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY
     from loompa.engine.state import StoryState
 
-    st = StoryState(story_id="S-1", title="t")
+    st = StoryState(story_id="S-1", title="t", acceptance=["aceita 10.99"])
     st.extra[CRITERIA_ALIGNED_KEY] = [
         {"action": "rewrite", "criterion": "rejeita 10.99", "new": "aceita 10.99"}
     ]
     revised = _revised_texts(st)
     assert _norm("aceita  10.99") in revised and _norm("rejeita 10.99") in revised
     assert _norm("aceita 12,50") not in revised
+
+
+def test_a_revision_the_spec_rewrote_since_is_not_shown_to_the_judge():
+    """tamagotchi SF-051 (SP-035): a design note inverted "no notice on a computer", the spec
+    written again put it back, and the judge still read "rewritten: … -> appears" and failed it."""
+    from loompa.agents.inspector import _criteria_revision, _revised_texts
+    from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY
+    from loompa.engine.state import StoryState
+
+    st = StoryState(story_id="S-1", title="t", acceptance=["no computador não aparece", "b"])
+    st.extra[CRITERIA_ALIGNED_KEY] = [
+        {"action": "rewrite", "criterion": "o aviso não aparece", "new": "o aviso aparece"},
+        {"action": "withdraw", "criterion": "a"},
+        {"action": "withdraw", "criterion": "b"},  # back in the list: no longer withdrawn
+    ]
+    note = _criteria_revision(st)
+    assert "withdrawn: a" in note and "aparece" not in note and "withdrawn: b" not in note
+    assert not {"o aviso aparece", "b"} & _revised_texts(st)
 
 
 async def test_a_criterion_the_inspector_fails_twice_goes_to_the_product_owner(factory: Factory):

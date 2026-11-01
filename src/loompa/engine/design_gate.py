@@ -826,6 +826,18 @@ def apply_design_answer(
         if text:
             state.note(f"Ao aprovar as telas: {text}")
             _align_later(state, text)
+        if state.extra.get(ALIGN_KEY) and (chosen := read_json(approved / "manifest.json")):
+            # the approved screens answer the earlier adjustments: tamagotchi SF-051 (SP-035) was
+            # asked in round 1 for the notice "in the computer's picture", round 2 kept criterion
+            # 7 (no notice on a computer) and said so, the founder approved it, and the criteria
+            # were still rewritten to round 1's words
+            if said := [str(a) for a in chosen.get("assumptions") or [] if str(a).strip()]:
+                _align_later(
+                    state,
+                    "The founder approved the screens drawn with these choices; where they "
+                    "differ from an earlier adjustment, the approved choice stands:\n"
+                    + "\n".join(f"- {a[:400]}" for a in said[:8]),
+                )
         d["approved"] = n
         d["approved_sprint"] = _sprint_id(ctx)
         d.pop("reconfirm", None)

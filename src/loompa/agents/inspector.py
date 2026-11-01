@@ -1011,7 +1011,21 @@ def _revision_changes(state: StoryState) -> list[dict]:
     review = state.extra.get(CRITERIA_REVIEW_KEY)
     own = review.get("changes") if isinstance(review, dict) else None
     aligned = state.extra.get(CRITERIA_ALIGNED_KEY)
-    return [*(own or []), *(aligned if isinstance(aligned, list) else [])]
+    # only the changes the current list still shows: a spec written again afterwards replaces
+    # them, and a stale "rewritten: X -> Y" sent the judge after Y (tamagotchi SF-051, SP-035:
+    # "the notice appears on a computer", inverted from a design note and dropped by the
+    # rewrite, failed a build that hid it as the criterion asks)
+    current = {_norm(c) for c in state.acceptance}
+    return [
+        c
+        for c in [*(own or []), *(aligned if isinstance(aligned, list) else [])]
+        if isinstance(c, dict)
+        and (
+            _norm(c.get("new")) in current
+            if c.get("action") == "rewrite"
+            else _norm(c.get("criterion")) not in current
+        )
+    ]
 
 
 def _revised_texts(state: StoryState) -> set[str]:
