@@ -125,6 +125,15 @@ async def test_engine_start_commits_the_filled_company_documents(factory: Factor
     tracked = git("ls-files", ".loompa/company", cwd=factory.root).split()
     assert tracked == [".loompa/company/business.md"]
     assert DeployerAgent(ctx).record_company() is None  # nothing new: no empty commit
+    # a document a story in work wrote is its delivery, not the founder's edit (SP-036, SD-005)
+    from loompa.agents.storyteller import DOC_TARGET_KEY
+
+    sid = seed_story(ctx, "Ajustar a linha de Custos")
+    state = load_state(ctx, sid)
+    state.extra[DOC_TARGET_KEY] = "company/business.md"
+    save_state(ctx, state, "test")
+    (factory.paths.company / "business.md").write_text("# Modelo de negócio\n\nreescrito\n")
+    assert DeployerAgent(ctx).record_company() is None
 
 
 async def test_dry_run_pipeline_delivers_and_founder_approves(factory: Factory):

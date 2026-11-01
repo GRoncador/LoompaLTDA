@@ -464,11 +464,27 @@ class DeployerAgent(LoompaAgent):
         """The founder's company documents that say something (not the template), relative to
         the repo. The contracts folder stays out: it is gitignored (LGPD)."""
         loompa = self.ctx.factory.paths.loompa
+        held = self._docs_in_review()
         return [
-            str((company_dir(loompa) / doc.file).relative_to(self.ctx.root))
+            rel
             for doc in COMPANY_DOCS
             if filled(loompa, doc.kind)
+            and (rel := str((company_dir(loompa) / doc.file).relative_to(self.ctx.root))) not in held
         ]
+
+    def _docs_in_review(self) -> set[str]:
+        """Documents a story still in work wrote: they are its delivery, not the founder's edit.
+        tamagotchi SD-005 (SP-036) overwrote business.md, the engine started, and the overwrite
+        was committed as "documentos da empresa" before the founder had seen it."""
+        from loompa.agents.storyteller import DOC_TARGET_KEY
+        from loompa.engine.state import TERMINAL
+
+        held: set[str] = set()
+        for row in self.ctx.store.list_stories(self.ctx.slug):
+            target = ((row.get("state") or {}).get("extra") or {}).get(DOC_TARGET_KEY)
+            if target and row.get("stage") not in TERMINAL:
+                held.add(f".loompa/{str(target).lstrip('/')}")
+        return held
 
     def record_company(self) -> str | None:
         """Commit the founder's edits to the company documents, in a commit of their own, when the
