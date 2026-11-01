@@ -779,6 +779,15 @@ class WorktreeManager:
             self.git("clean", "-fdq", "--", ".loompa", cwd=wt.path, check=False)
         return changed
 
+    def committed_text(self, path: str) -> str | None:
+        """A file as the main checkout's HEAD holds it (read only); None when HEAD has none. A
+        document edited in place is judged against this, not against an uncommitted overwrite."""
+        out = self.git("show", f"HEAD:{path}", check=False)
+        probe = subprocess.run(
+            ["git", "cat-file", "-e", f"HEAD:{path}"], cwd=self.repo_root, capture_output=True
+        )
+        return out if probe.returncode == 0 else None
+
     def drop_factory_records(self, wt: Worktree) -> list[str]:
         """Undo on the story branch whatever it changed under `.loompa/` (branches from before
         `commit_all` left those out): each path goes back to the base's version, or out of the

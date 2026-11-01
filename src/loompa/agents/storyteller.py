@@ -93,6 +93,19 @@ Use the network keys exactly as given. Write `title`, `text`, `hashtags` and `no
 """
 
 
+def lost_sections(before: str, after: str) -> list[str]:
+    """The Markdown headings of `before` that `after` no longer has (case and spacing aside)."""
+    def heads(text: str) -> list[str]:
+        return [
+            " ".join(line.lstrip("#").split()).lower()
+            for line in text.splitlines()
+            if line.startswith("#") and line.lstrip("#").strip()
+        ]
+
+    kept = set(heads(after))
+    return [h for h in heads(before)[1:] if h not in kept]  # the title may change
+
+
 DOC_TARGET_KEY = "doc_target"  # where the last round wrote its document
 DOC_ROOM = 24_000  # chars of the previous document a rewrite gets back
 
@@ -151,6 +164,25 @@ class StorytellerAgent(LoompaAgent):
         ).strip().lstrip("/")
         state.extra[DOC_TARGET_KEY] = target_path
         doc_file = self.ctx.root / ".loompa" / target_path
+        # an existing document is edited, not written again: tamagotchi SD-005 (SP-035) was to
+        # fix one line of Custos in business.md and wrote a new 12-line file over its 46 lines,
+        # dropping Problema, Segmento, Proposta, Solução and Canais. The committed version is the
+        # one to keep: the file on disk may already be an earlier round's overwrite
+        existing = self._existing(target_path, doc_file)
+        if existing and (lost := lost_sections(existing, content)):
+            data = await self._edit_in_place(state, user, existing, target_path, lost)
+            content = str(data.get("content") or "").strip() if data else ""
+            if not content or lost_sections(existing, content):
+                self.ctx.emit(
+                    "docs.sections_kept", story_id=state.story_id, agent=self.name, lost=lost[:6]
+                )
+                state.review_notes = (
+                    state.review_notes
+                    + f"\nThe rewrite of .loompa/{target_path} dropped sections the story does not "
+                    "ask to remove (" + ", ".join(lost[:6]) + "); the document was left as it was."
+                ).strip()
+                content = existing
+            title = str((data or {}).get("title") or title).strip()
         doc_file.parent.mkdir(parents=True, exist_ok=True)
         doc_file.write_text(content, encoding="utf-8")
 
@@ -180,6 +212,35 @@ class StorytellerAgent(LoompaAgent):
             summary=f"Documento '{title}' escrito em .loompa/{target_path}",
             data=state.extra["doc"],
         )
+
+    def _existing(self, target_path: str, doc_file: Any) -> str:
+        """The document the story edits, as committed, else as it is on disk; "" when new."""
+        try:
+            committed = self.ctx.worktrees.committed_text(f".loompa/{target_path}")
+        except Exception:  # noqa: BLE001 - no git: the file on disk is all there is
+            committed = None
+        if committed is not None:
+            return committed.strip()
+        return doc_file.read_text(encoding="utf-8").strip() if doc_file.is_file() else ""
+
+    async def _edit_in_place(
+        self, state: StoryState, user: str, existing: str, target_path: str, lost: list[str]
+    ) -> dict[str, Any] | None:
+        try:
+            return await self.ask_json(
+                DOC_SYSTEM.format(language=self.language),
+                user
+                + f"## The document as it is now (.loompa/{target_path})\n"
+                "The story edits this document. Return all of it with only the change the story "
+                "asks for; keep every other section and line word for word. Your last answer "
+                f"dropped these sections: {', '.join(lost[:6])}.\n"
+                f"{existing[:DOC_ROOM]}\n",
+                story=state,
+                task="storyteller.write",
+                max_tokens=8000,
+            )
+        except Exception:  # noqa: BLE001 - the document stays as it was
+            return None
 
     def _material(self, brief: str, phase: str) -> str:
         return (

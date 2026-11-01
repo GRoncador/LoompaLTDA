@@ -513,3 +513,45 @@ async def test_the_gaps_are_settled_against_the_approved_screens(factory: Factor
     out = await ProductOwnerAgent(ctx).settle_gaps(StoryState(story_id="SF-048", title="Ficha"), ["lista ou item"])
     assert out and out[0]["kind"] == "answered" and "lista-curiosidades" in seen[0]
     await ctx.aclose()
+
+
+async def test_an_existing_document_is_edited_not_written_over(factory: Factory):  # noqa: F811
+    """tamagotchi SD-005 (SP-035): to fix one line of Custos the Storyteller wrote a 12-line
+    business.md over its 46 lines. A rewrite that drops sections is asked again with the
+    committed document, and is never written while it still drops them."""
+    import json as _json
+    import subprocess
+
+    from loompa.agents.storyteller import StorytellerAgent
+
+    doc = factory.root / ".loompa" / "company" / "business.md"
+    doc.parent.mkdir(parents=True, exist_ok=True)
+    doc.write_text("# Modelo\n## Problema\np\n## Canais\nc\n## Custos\n- domínio R$ 40/ano\n")
+    subprocess.run(["git", "add", "-f", str(doc)], cwd=factory.root, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "docs"],
+        cwd=factory.root,
+        check=True,
+    )
+    answers = [
+        "# Modelo\n## Custos\n- domínio gratuito\n",  # drops Problema and Canais
+        "# Modelo\n## Problema\np\n## Canais\nc\n## Custos\n- domínio gratuito\n",
+    ]
+    asked: list[str] = []
+
+    def script(model, messages, tools):  # noqa: ANN001
+        asked.append(messages[-1].content)
+        content = answers.pop(0) if answers else "# Modelo\n## Custos\nx\n"
+        return _json.dumps(
+            {"title": "Modelo", "content": content, "target_path": "company/business.md"}
+        )
+
+    ctx = make_ctx(factory, script)
+    state = StoryState(story_id="SD-5", title="Ajustar a linha de Custos")
+    await StorytellerAgent(ctx).write(state)
+    assert len(asked) == 2 and "The document as it is now" in asked[1] and "## Problema" in asked[1]
+    assert "## Problema" in doc.read_text() and "gratuito" in doc.read_text()
+    # still dropping after the second try: the document stays as it was
+    await StorytellerAgent(ctx).write(state)
+    assert "## Canais" in doc.read_text() and "dropped sections" in state.review_notes
+    await ctx.aclose()
