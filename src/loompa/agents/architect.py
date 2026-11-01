@@ -697,6 +697,13 @@ or approved screens) when the Worker says a part of it is missing, cut or unread
 cannot send what the factory already holds, and the approved screens, when the story has them,
 are given to you below whole. Why: a technical question sent to the founder stops the story for
 hours on something the founder cannot judge better than you.
+A decision is only what the Worker can do with its tools in the story's files. How the factory
+itself checks the work (how screens are photographed, the review, the gates, the fields of the
+run contract) is no one's to change from a story: when the Worker says a check judges the product
+in the wrong state, decide that it keeps the product as the criteria ask, proves it with a test
+on the user's path, and finishes; never tell it to change or configure the check. Why: a Worker
+told to change how its screens were photographed invented a setting nobody read and stopped
+again.
 Steps: read the question; read the code it names when that settles it; when it says material is
 missing, look for it in the material below first; then either
 - founder=false and a decision the Worker can act on at once (what to do, in which files, and why),
