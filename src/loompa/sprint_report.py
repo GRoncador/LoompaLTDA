@@ -123,6 +123,32 @@ def members(sprint: Sprint, events: list[dict[str, Any]]) -> tuple[list[str], li
     return out, planned
 
 
+def paused_windows(events: list[dict[str, Any]], end: str) -> list[tuple[str, str]]:
+    """When the founder held the line: from each `engine.paused` to the next `engine.resumed`
+    (a restart comes back paused, so `engine.started` does not end one). Tamagotchi SP-036's
+    report gave SF-054 "17h11 of work", ten hours of it the line paused."""
+    out: list[tuple[str, str]] = []
+    since: str | None = None
+    for e in sorted(events, key=lambda e: e["created_at"]):
+        if e["type"] == "engine.paused" and since is None:
+            since = e["created_at"]
+        elif e["type"] == "engine.resumed" and since is not None:
+            out.append((since, e["created_at"]))
+            since = None
+    if since is not None:
+        out.append((since, end))
+    return out
+
+
+def overlap(windows: list[tuple[str, str]], start: str | None, end: str | None) -> float:
+    """Seconds of `windows` inside `start`..`end`."""
+    if not start or not end:
+        return 0.0
+    return sum(
+        _seconds(max(a, start), min(b, end)) for a, b in windows if max(a, start) < min(b, end)
+    )
+
+
 # ----------------------------------------------------------------------- per story
 
 
@@ -153,6 +179,7 @@ def _story(
     split_children: set[str],
     split_parents: set[str] = frozenset(),
     slept: list[dict[str, Any]] = (),
+    paused: list[tuple[str, str]] = (),
 ) -> dict[str, Any]:
     row = store.get_story(sid) or {}
     st = row.get("state") or {}
@@ -253,7 +280,8 @@ def _story(
     )
     wall = _seconds(first, last) if first and last else 0.0
     founder_wait = stage_times.get("AWAITING_FOUNDER", 0.0)
-    active = max(0.0, wall - waited - asleep - founder_wait)
+    held = overlap(list(paused), first, last)
+    active = max(0.0, wall - waited - asleep - founder_wait - held)
     if sid in split_children:
         joined_how = ORIGIN_STORY["epic"]
     else:
@@ -276,6 +304,7 @@ def _story(
         "active_s": round(active),
         "dependency_wait_s": round(waited),
         "asleep_s": round(asleep),
+        "paused_s": round(held),
         "model_s": round(sum(int(u["duration_ms"] or 0) for u in usage) / 1000),
         "stage_s": {k: round(v) for k, v in stage_times.items()},
         "founder_wait_s": round(stage_times.get("AWAITING_FOUNDER", 0.0)),
@@ -353,6 +382,7 @@ def measure(
     events = store.events_between(slug, start, end)
     usage = store.usage_between(slug, start, end)
     traced = any(u["span_id"] for u in usage)  # the trace exists from ADR-0015 on
+    held = paused_windows(events, end)
     ids, planned = members(sprint, events)
     in_sprint = set(ids)
     by_story: dict[str, list[dict[str, Any]]] = {}
@@ -382,6 +412,7 @@ def measure(
             split_children=split_children,
             split_parents={e["story_id"] for e in events if e["type"] == "story.split"},
             slept=[e for e in events if e["type"] == "engine.slept"],
+            paused=held,
         )
         for sid in ids
     ]
@@ -470,7 +501,8 @@ def measure(
     )
     totals["lines"] = lines_changed(root, stories, store)
     totals["asleep_s"] = min(asleep, totals["duration_s"])
-    totals["active_s"] = max(0, totals["duration_s"] - totals["asleep_s"])
+    totals["paused_s"] = round(overlap(held, start, end))
+    totals["active_s"] = max(0, totals["duration_s"] - totals["asleep_s"] - totals["paused_s"])
     report: dict[str, Any] = {
         "sprint": {
             "id": sprint.id,
@@ -1046,6 +1078,12 @@ def summary_facts(report: dict[str, Any]) -> str:
             if t.get("asleep_s")
             else ""
         )
+        + (
+            f", of which the founder held the line paused {duration(t['paused_s'])} (active "
+            f"{duration(t['active_s'])})"
+            if t.get("paused_s")
+            else ""
+        )
         + f". Cost of the stories: {usd(t['cost_usd'])}"
         + (f" ({usd(t['cost_per_delivered_usd'])} per delivered story)" if t["delivered"] else "")
         # "Founder waiting time" read as the time the founder waited, and summaries said so
@@ -1091,6 +1129,7 @@ def summary_facts(report: dict[str, Any]) -> str:
             if s.get("dependency_wait_s")
             else "",
             f"computer asleep {duration(s['asleep_s'])}" if s.get("asleep_s") else "",
+            f"line paused {duration(s['paused_s'])}" if s.get("paused_s") else "",
             f"waited for the founder {duration(s['founder_wait_s'])}"
             if s.get("founder_wait_s")
             else "",

@@ -459,6 +459,22 @@ def test_a_storys_time_leaves_out_its_waits_and_the_sleep():
     assert s["wall_s"] == 7 * 3600
     assert s["dependency_wait_s"] == 4 * 3600 and s["asleep_s"] == 3600
     assert s["active_s"] == 2 * 3600
+    # tamagotchi SP-036: SF-054 showed "17h11 of work", ten hours of it the line paused; a
+    # restart comes back paused, so only `engine.resumed` ends the pause
+    held = sprint_report.paused_windows(
+        [
+            ev("05:00", "engine.paused"),
+            ev("05:20", "engine.started"),
+            ev("05:30", "engine.resumed"),
+            ev("06:50", "engine.paused"),
+        ],
+        end="2026-10-14T08:00:00+00:00",
+    )
+    s = sprint_report._story(
+        store, "S-105", sprint, evs, [], planned=True, end=evs[-1]["created_at"],
+        traced=True, split_children=set(), slept=slept, paused=held,
+    )  # fmt: skip
+    assert s["paused_s"] == 40 * 60 and s["active_s"] == 2 * 3600 - 40 * 60
 
 
 def test_a_summary_that_claims_the_goal_is_refused():
