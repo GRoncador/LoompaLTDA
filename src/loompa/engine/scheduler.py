@@ -20,7 +20,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import re
 import shutil
 import time
@@ -635,9 +634,11 @@ class Scheduler:
         """An approval or a cancel may have finished the sprint. When the engine runs in another
         process, its next pass closes it: closing here ran the Kaizen batch, the health scan
         and the report inside the founder's `inbox reply`, which hung for 7 minutes
-        (tamagotchi SP-019, 15/10)."""
+        (tamagotchi SP-019, 15/10). The engine of this same process closes it on its loop's next
+        pass too: closing here held the panel's "Aprovar" for over 12 minutes while the mutation
+        sample, the health scan and Wonka ran (tamagotchi SP-035, 01/11)."""
         engine = EngineLock(self.ctx.factory.paths.loompa / "engine.lock").holder()
-        if engine is None or engine == str(os.getpid()):
+        if engine is None:
             await self.close_sprints()
 
     def _remember_answer(self, msg: FounderMessage) -> None:
