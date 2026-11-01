@@ -772,3 +772,13 @@ def test_the_entregas_tab_shows_an_epic_and_a_phase_over_the_sprints(factory: Fa
         assert p["forecast"]["left"] == 1 and len(p["sprints"]) == 2
         assert cl.get(f"{base}/epics/E-404").status_code == 404
         assert cl.get(f"{base}/phases/nope").status_code == 404
+
+
+def test_an_epic_name_is_cut_between_words():
+    """tamagotchi E-004 (SP-035, finding 202) was saved as "…pelo navegador (", cut at 80."""
+    from loompa.comms.executive import short_name
+
+    long = "Publicação sem loja: site gratuito e PWA no Android e iPhone pelo navegador (sem custo)"
+    out = short_name(long)
+    assert len(out) <= 80 and out.endswith("navegador") and long.startswith(out)
+    assert short_name("  E-1  curto ") == "E-1 curto"

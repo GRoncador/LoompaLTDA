@@ -272,8 +272,13 @@ def test_origin_inference_and_by_origin_breakdown():
 
 
 def test_sync_hosting_usage_and_budget_inclusion():
+    from datetime import UTC, datetime
+
     store, t = make()
-    store.sync_hosting_usage("f", "2026-10", "firebase", 12.50, True)
+    # the month the publisher passes is always the current one: a fixed "2026-10" failed from
+    # November on (SP-035, finding 218)
+    month = datetime.now(UTC).strftime("%Y-%m")
+    store.sync_hosting_usage("f", month, "firebase", 12.50, True)
 
     status = t.status()
     assert status.period_cost_usd == 12.50
@@ -284,7 +289,7 @@ def test_sync_hosting_usage_and_budget_inclusion():
     assert hosting_orig["calls"] == 1
 
     # Idempotent: updating the month replaces rather than adds
-    store.sync_hosting_usage("f", "2026-10", "firebase", 15.00, True)
+    store.sync_hosting_usage("f", month, "firebase", 15.00, True)
     assert t.status().period_cost_usd == 15.00
     hosting_orig = next(o for o in t.by_origin() if o["key"] == "hosting")
     assert hosting_orig["cost_usd"] == 15.00

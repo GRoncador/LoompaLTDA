@@ -23,6 +23,7 @@ from typing import Any, Literal, get_args
 from pydantic import BaseModel, Field
 
 from loompa.backlog import DEFAULT_PRIORITY, Triage, normalize_title
+from loompa.comms.executive import short_name
 from loompa.config.schema import PublishTarget
 from loompa.engine.state import TERMINAL, Stage
 from loompa.store import Store, now_iso
@@ -647,7 +648,7 @@ def _epic_idea(
     taken back with `"drop": true`. Only open backlog cards can be gathered; once created it is
     the portfolio's, edited in Entregas, not here."""
     ref = _ref(raw).upper()
-    name = (_text(raw, "name", 80) or _text(raw, "title", 80) or "").strip()
+    name = short_name(_text(raw, "name", 400) or _text(raw, "title", 400) or "")
     found = next(
         (
             e
@@ -713,8 +714,8 @@ def _epic_edit(
         return
     edit = {k: v for k, v in draft.epic_edits.get(eid, {}).items() if k != "status"}
     for key in EPIC_EDIT_FIELDS:
-        limit = 80 if key == "name" else 300
-        if (value := (_text(raw, key, limit) or "").strip()):
+        value = (_text(raw, key, 400) or "").strip()
+        if value := short_name(value) if key == "name" else value[:300]:
             edit[key] = value
     if not edit:
         report.ignored.append(f"diga o que muda no épico {eid}: nome, objetivo ou métrica")
@@ -1117,7 +1118,7 @@ def link_fields(raw: Mapping[str, Any]) -> dict[str, str]:
         "epic_id": str(raw.get("epic_id") or "").strip().upper()[:12],
         "epic_fit": str(raw.get("fit") or "").strip().lower()[:10],
         "epic_why": str(raw.get("epic_why") or "").strip()[:300],
-        "new_epic": str(raw.get("new_epic") or "").strip()[:80],
+        "new_epic": short_name(str(raw.get("new_epic") or "")),
     }
 
 

@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option, Question
-from loompa.comms.executive import clip
+from loompa.comms.executive import clip, short_name
 from loompa.factory_kind import profile
 from loompa.store import now_iso
 
@@ -703,7 +703,7 @@ class Lifecycle:
         epic_id = self.store.upsert_epic(
             {
                 "factory": self.slug,
-                "name": name.strip()[:80],
+                "name": short_name(name),
                 "goal": goal.strip()[:500],
                 "metric": metric.strip()[:300],
                 "why": why.strip()[:500],
@@ -834,7 +834,7 @@ class Lifecycle:
         if fit == "outside":
             return {"fit": "outside", "epic_id": "", "why": why}
         if fit == "new":
-            name = str(raw.get("new_epic") or "").strip()[:80]
+            name = short_name(str(raw.get("new_epic") or ""))
             if name:
                 return {"fit": "new", "epic_id": "", "why": why, "new_epic": name}
             return {"fit": "", "epic_id": "", "why": ""}

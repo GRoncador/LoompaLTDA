@@ -372,6 +372,17 @@ def clip(text: str, limit: int) -> str:
     return cut.rstrip(" ,;:-—") + "…"
 
 
+def short_name(text: str, limit: int = 80) -> str:
+    """A name cut to `limit` at a word boundary, with no dangling punctuation and no "…": tamagotchi
+    E-004 (SP-035, finding 202) was saved as "…pelo navegador (", cut in the middle."""
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    cut = head.rsplit(" ", 1)[0] if " " in head else head
+    return cut.rstrip(" ,;:-—(/[")
+
+
 def plain_words(text: str) -> str:
     """Only the word-for-word swaps of the filter: a task number ("T1" → "tarefa 1") and the
     team's words ("checklist", "branch") in plain ones. For text a model already wrote for the
