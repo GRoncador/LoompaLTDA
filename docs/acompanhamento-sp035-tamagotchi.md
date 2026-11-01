@@ -78,8 +78,8 @@ Gustavo cortou isso, e a regra está no skill.
 
 **Antes do sprint (brainstorm C-107 e reunião C-108)**
 
-- **[202 — baixa, não corrigida]** O nome novo do E-004 foi cortado em 80 caracteres:
-  "…pelo navegador (".
+- **[202 — baixa, corrigida `245744d`]** O nome novo do E-004 foi cortado em 80 caracteres:
+  "…pelo navegador (". Agora o corte cai entre palavras.
 - **[203 — média, não corrigida]** O anfitrião do brainstorm prometeu "o E-004 recebe o SF-050",
   mas não tem operação para mudar o épico de um card. Na reunião disse "é do lado da fábrica" em
   vez de apontar o seletor de épico do card. Religuei pelo painel.
@@ -90,8 +90,9 @@ Gustavo cortou isso, e a regra está no skill.
   de órfãos os ignorava e a limpeza nunca oferecia religar.
 - **[207 — baixa, não corrigida]** O PM disse "card no E-004" com o `epic_id` vazio. O PO acertou
   ao arquivar.
-- **[208 — baixa, não corrigida]** Uma resposta só com `decisions`, sem `option_key`, é aceita com
-  200 e não faz nada (o mesmo tipo do 183).
+- **[208 — retirado]** Uma resposta só com `decisions`, sem `option_key`, é aceita com 200 e a
+  nota continua esperando. É de propósito: as decisões laterais ficam gravadas (`inbox.decided`) e
+  a nota espera a opção.
 
 **Durante o sprint**
 
@@ -113,13 +114,13 @@ Gustavo cortou isso, e a regra está no skill.
   foto de computador e a comparação nunca passava.
 - **[215 — média, não corrigida]** O designer marcou "primeira visita" numa tela com pet chocado,
   sem dados salvos. A primeira visita mostra "Antes de chocar o ovo".
-- **[216 — média, não corrigida]** A decisão da equipe (`story.team_decided`) mandou "fotografar
+- **[216 — média, corrigida `e103797`]** A decisão da equipe (`story.team_decided`) mandou "fotografar
   como Android", algo fora do alcance do Worker. Vale para qualquer decisão sobre a própria
   fábrica: a equipe não deveria decidir o que o Worker não pode executar.
 - **[217 — baixa, corrigida `e518f52`]** O `loompa.run.yaml` aceitava em silêncio uma chave
   desconhecida (`capture:`). Ao vivo funcionou: o Inspector recusou e o Worker removeu.
-- **[218 — baixa, não corrigida]** `test_finance::test_sync_hosting_usage_and_budget_inclusion`
-  falha desde 01/11: fixa o mês "2026-10" e mede a janela da semana atual.
+- **[218 — baixa, corrigida `245744d`]** `test_finance::test_sync_hosting_usage_and_budget_inclusion`
+  falhava desde 01/11: fixava o mês "2026-10". Quem chama em produção sempre passa o mês corrente.
 - **[219 — média, não corrigida]** Na parada "Onde ajustar a foto…", a opção recomendada ("a
   fábrica ajusta a foto na própria história") prometia algo que não existe.
 - **[220 — alta, corrigida `ecf89e9`]** Ao aprovar a rodada 2, o PO alinhou os critérios ao meu
@@ -128,7 +129,7 @@ Gustavo cortou isso, e a regra está no skill.
   produto certo. Agora:
   - o juiz só vê as revisões que a lista atual mostra;
   - a aprovação leva as suposições aprovadas ao alinhamento dos critérios.
-- **[221 — média, não corrigida]** A parada "Decida qual requisito do aviso prevalece" ofereceu
+- **[221 — média, consequência de 217 + 220]** A parada "Decida qual requisito do aviso prevalece" ofereceu
   opções genéricas ("vale o jeito de instalar e abrir o produto" × "vale a checagem dos critérios")
   em vez de "computador × só celular".
 - **[222 — média, corrigida `9486672`]** Aprovar a última entrega prendeu a resposta do painel por
