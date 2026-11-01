@@ -539,6 +539,10 @@ class ACI:
         120-line windows, 386 reads in 34 tasks, and every extra call re-sends the whole history.
         A larger file read from the top without a range gets its outline first."""
         p = self._resolve(path)
+        if p.is_dir():
+            # "no such file" for a folder read as a lost file, and the triage sent it to Wonka
+            # (tamagotchi SF-051, SP-035: `.loompa/specs`)
+            raise ToolError(f"{path} is a folder, not a file: list it with list_dir")
         if not p.is_file():
             raise ToolError(f"no such file: {path}")
         start = max(1, int(start))

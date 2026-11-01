@@ -54,6 +54,9 @@ async def test_profile_is_enforced_when_the_tool_is_called(factory: Factory):
     assert not res.ok and "not available to the analyst role" in res.output
     # reads work anywhere in the repository
     assert (await box.call("read_file", {"path": "app/calc.py"})).ok
+    # a folder is said to be one: "no such file" read as a lost file and woke Wonka (SP-035)
+    folder = await box.call("read_file", {"path": "app"})
+    assert not folder.ok and "is a folder" in folder.output and "no such file" not in folder.output
     # writes only land in the story artifacts
     outside = await box.call("write_file", {"path": "app/calc.py", "content": "x = 1\n"})
     assert not outside.ok and "outside the plan's paths" in outside.output
