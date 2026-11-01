@@ -443,12 +443,22 @@ class DeployerAgent(LoompaAgent):
             out.append(str(paths.learnings.relative_to(root)))
         return out
 
+    def record_approved(self, state: StoryState) -> None:
+        """A story with no branch (a document, screens, a study) approved: its records and its
+        document go into the repository, as a merged story's do."""
+        self._record(state)
+
     def _record(self, state: StoryState) -> None:
         """The story's spec, plan and ADR go into the repository with its merge. Advisory: a
         record that cannot be committed never undoes a merge that happened."""
+        from loompa.agents.storyteller import DOC_TARGET_KEY
+
+        # the document a docs story wrote is its delivery: approved, it is recorded with the rest
+        # (tamagotchi SD-005, SP-036: approved, and business.md stayed outside git)
+        doc = state.extra.get(DOC_TARGET_KEY)
         try:
             sha = self.git.commit_records(
-                self.record_paths(state.story_id),
+                [*self.record_paths(state.story_id), *([f".loompa/{doc}"] if doc else [])],
                 message=f"docs({state.story_id.lower()}): spec, plano e decisões da história",
             )
         except Exception as exc:  # noqa: BLE001

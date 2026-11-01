@@ -4472,6 +4472,9 @@ def apply_founder_answer(
                     ahead=len(merge_queue(rows_by_id(ctx.store, ctx.slug))),
                 )
                 return state
+            if wt is None:
+                # nothing to merge: approved, it is recorded here (SD-005, SP-036, stayed out of git)
+                DeployerAgent(ctx).record_approved(state)
             state.stage = Stage.DONE
             state.phase = ""
         elif state.kind == StoryKind.RESEARCH:

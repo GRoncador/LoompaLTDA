@@ -252,6 +252,13 @@ async def test_docs_story_pipeline_execution(factory: Factory):  # noqa: F811
     await Scheduler(ctx).aanswer(st.blocked_message_id, FounderAnswer(option_key="approve"))
     st_done = load_state(ctx, sid)
     assert st_done.stage == Stage.DONE
+    # approved, the document goes into git (tamagotchi SD-005, SP-036: it stayed outside)
+    import subprocess
+
+    tracked = subprocess.run(
+        ["git", "ls-files", str(doc_path)], cwd=ctx.root, capture_output=True, text=True
+    ).stdout
+    assert tracked.strip()
 
 
 async def test_design_story_pipeline_execution(factory: Factory):  # noqa: F811
