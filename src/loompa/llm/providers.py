@@ -826,8 +826,11 @@ class OpenAICompatibleProvider(LLMProvider):
             payload["reasoning_effort"] = reasoning_effort
         if self.routes_upstreams:
             skip = sorted({*self.cfg.ignore_upstreams, *(ignore_upstreams or [])})
-            if skip:
-                payload["provider"] = {"ignore": skip}
+            routing: dict[str, Any] = {"ignore": skip} if skip else {}
+            if self.cfg.upstream_sort:
+                routing["sort"] = self.cfg.upstream_sort
+            if routing:
+                payload["provider"] = routing
             if model.startswith("anthropic/"):
                 # Claude caches only on request: OpenRouter's top-level `cache_control` moves
                 # the breakpoint to the last cacheable block as a tool loop grows

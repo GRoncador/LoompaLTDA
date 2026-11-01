@@ -684,6 +684,10 @@ class ProviderConfig(BaseModel):
     # routed to, whatever the model. The router adds one for some hours on its own when it
     # writes a tool-call storm (ADR-0036 §2); this list is the founder's permanent choice.
     ignore_upstreams: list[str] = Field(default_factory=list)
+    # OpenRouter only: how it picks among a model's upstreams (`provider.sort`). Empty = its own
+    # default, weighted by price: on tamagotchi (SP-036) MiMo Pro went to DeepInfra, 11% cheaper
+    # and the slowest (36 tok/s against 48-60), and one small task took four hours.
+    upstream_sort: Literal["", "price", "throughput", "latency"] = ""
 
     def takes(self, effort: str | None) -> bool:
         if not effort or self.takes_effort is True:

@@ -166,6 +166,13 @@ def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
     }
 
 
+UPSTREAM_SORT_LABEL = {
+    "price": "preço",
+    "throughput": "velocidade",
+    "latency": "tempo até a primeira resposta",
+}
+
+
 class ProviderPatch(BaseModel):
     kind: str | None = None
     base_url: str | None = None
@@ -174,6 +181,7 @@ class ProviderPatch(BaseModel):
     api_key: str | None = None  # written to the secrets file, never to config
     clear_key: bool = False
     scope: Scope = "hub"
+    upstream_sort: Literal["", "price", "throughput", "latency"] | None = None  # OpenRouter
 
 
 class ToolPatch(BaseModel):
@@ -280,6 +288,12 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
             if looks_like_secret(pp.api_key_env):
                 raise ValueError("api_key_env deve ser o nome da variável, não a chave")
             cfg.api_key_env = pp.api_key_env.strip()
+        if pp.upstream_sort is not None and pp.upstream_sort != cfg.upstream_sort:
+            cfg.upstream_sort = pp.upstream_sort
+            notes.append(
+                f"{name}: fornecedor escolhido por "
+                + UPSTREAM_SORT_LABEL.get(pp.upstream_sort, "preço (padrão)")
+            )
         config.providers[name] = cfg
         if pp.clear_key and cfg.api_key_env:
             for scope in ("hub", "factory"):

@@ -389,6 +389,31 @@ async def test_the_founders_ignored_upstreams_go_in_every_openrouter_call(monkey
 
 
 @respx.mock
+async def test_the_founders_upstream_sort_goes_in_every_openrouter_call(monkeypatch, tmp_path):
+    from loompa.config.settings import ProviderPatch, SettingsPatch, apply_settings
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    config = default_config()
+    route = respx.post(URL).mock(return_value=httpx.Response(200, headers=SSE, content=ANSWER))
+    p = OpenAICompatibleProvider("openrouter", config.providers["openrouter"])
+    await p.complete("m", [Message("user", "u")])
+    assert "provider" not in json.loads(route.calls[0].request.content)  # OpenRouter's default
+    notes = apply_settings(
+        tmp_path,
+        config,
+        SettingsPatch(providers={"openrouter": ProviderPatch(upstream_sort="throughput")}),
+    )
+    assert notes == ["openrouter: fornecedor escolhido por velocidade"]
+    p = OpenAICompatibleProvider("openrouter", config.providers["openrouter"])
+    await p.complete("m", [Message("user", "u")], ignore_upstreams=["io-net"])
+    assert json.loads(route.calls[1].request.content)["provider"] == {
+        "ignore": ["io-net"],
+        "sort": "throughput",
+    }
+    await p.aclose()
+
+
+@respx.mock
 async def test_claude_through_openrouter_asks_for_the_prompt_cache(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     cfg = default_config().providers["openrouter"]
