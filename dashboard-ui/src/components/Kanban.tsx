@@ -265,8 +265,9 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
                 <>
                   <div className={`flex items-center gap-1.5 py-1 ${showArchived ? "sticky top-1 z-10 bg-ink" : ""}`}>
                     <span className="h-px flex-1 bg-white/80" />
-                    <button className="shrink-0 text-[11px] text-amber-400/90 hover:text-amber-300" onClick={() => setShowArchived((v) => !v)}>
-                      {showArchived ? "ocultar arquivadas" : `${c.stories.filter((s) => s.archived).length} arquivadas · mostrar`}
+                    <button className="shrink-0 text-[11px] text-white/90 hover:text-white" onClick={() => setShowArchived((v) => !v)}>
+                      {`${showArchived ? "ocultar" : "mostrar"} ${c.stories.filter((s) => s.archived).length} arquivadas`}
+                      <span aria-hidden className="ml-1">{showArchived ? "⌄" : "›"}</span>
                     </button>
                     <span className="h-px flex-1 bg-white/80" />
                   </div>
