@@ -236,8 +236,9 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
                 {c.stories.filter((s) => showArchived || !s.archived).length}
               </span>
             </div>
-            <div className="scroll-thin flex-1 space-y-1.5 overflow-y-auto px-2 pb-2 pt-1">
-              {ordered(c).filter((s) => !s.archived || (showArchived && !(c.key === "DONE" && running))).map((s) =>
+            {/* no scroll of its own: the board scrolls, so a sticky line inside sticks to the board */}
+            <div className="flex-1 space-y-1.5 px-2 pb-2 pt-1">
+              {ordered(c).filter((s) => !s.archived).map((s) =>
                 c.key === "BACKLOG" ? (
                   <div
                     key={s.id}
@@ -257,16 +258,17 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
                   </div>
                 ),
               )}
-              {/* during a sprint, a fixed line parts this sprint's cards from the archived ones; the
-                  show/hide button lives on it and the archived cards come in below it */}
-              {c.key === "DONE" && running && c.stories.some((s) => s.archived) && (
+              {/* an amber line parts the current cards from the archived ones, always; the show/hide
+                  button lives on it, the archived cards come in below it, and while they are shown
+                  the line sticks to the top so hiding them never needs a scroll back */}
+              {c.key === "DONE" && c.stories.some((s) => s.archived) && (
                 <>
-                  <div className="flex items-center gap-1.5 py-1">
-                    <span className="h-px flex-1 bg-slate-600" />
-                    <button className="shrink-0 text-[11px] text-slate-500 hover:text-slate-300" onClick={() => setShowArchived((v) => !v)}>
+                  <div className={`flex items-center gap-1.5 py-1 ${showArchived ? "sticky top-1 z-10 bg-ink" : ""}`}>
+                    <span className="h-px flex-1 bg-amber-500/70" />
+                    <button className="shrink-0 text-[11px] text-amber-400/90 hover:text-amber-300" onClick={() => setShowArchived((v) => !v)}>
                       {showArchived ? "ocultar arquivadas" : `${c.stories.filter((s) => s.archived).length} arquivadas · mostrar`}
                     </button>
-                    <span className="h-px flex-1 bg-slate-600" />
+                    <span className="h-px flex-1 bg-amber-500/70" />
                   </div>
                   {showArchived && ordered(c).filter((s) => s.archived).map((s) => (
                     <div key={s.id} className="opacity-60">
@@ -274,12 +276,6 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
                     </div>
                   ))}
                 </>
-              )}
-              {/* no sprint running: the archived cards' line at the end of the column */}
-              {c.key === "DONE" && !running && c.stories.some((s) => s.archived) && (
-                <button className="w-full rounded px-1 py-1 text-left text-[11px] text-slate-500 hover:text-slate-300" onClick={() => setShowArchived((v) => !v)}>
-                  {showArchived ? "ocultar arquivadas" : `${c.stories.filter((s) => s.archived).length} arquivadas · mostrar`}
-                </button>
               )}
             </div>
           </div>
