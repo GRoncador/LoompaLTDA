@@ -291,7 +291,7 @@ export interface SprintContext {
 /** The Product Owner's reading of a request before it becomes a card (ADR-0017). */
 export interface Triage {
   admit: boolean;
-  reason_code: "" | "duplicate" | "contradicts" | "vague" | "too_big" | "other";
+  reason_code: "" | "duplicate" | "contradicts" | "vague" | "too_big" | "direction_doc" | "other";
   reason: string;
   duplicate_of: string;
   title: string;
@@ -348,6 +348,8 @@ export interface Conversation {
     /** ADR-0062: a new idea the Product Owner offers to the PM, and the PM's part once called */
     pm_offer?: string;
     pm?: PmTalk | null;
+    /** ADR-0080: direction documents the conversation changes on the founder's Aplicar */
+    doc_edits?: DocEdit[];
   };
   limits: string[];
   result: Partial<CommitResult>;
@@ -356,6 +358,14 @@ export interface Conversation {
 }
 
 export interface ConversationSummary { id: string; kind: ConversationKind; mode?: MeetingMode | null; status: string; title: string; turns: number; cards: number; in_sprint: number; updated_at: string }
+
+/** ADR-0080: a proposed change to a direction document, section by section (before from the file). */
+export interface DocEdit {
+  id: string; doc: string; why: string; decision: string;
+  sections: { heading: string; before: string; after: string }[];
+  status: "pending" | "applied" | "discarded" | "stale"; version: number; commit: string; decision_id: string; error: string;
+  impact: { id: string; action: "retire" | "note" | "doc_edit" | "docs_card"; target: string; why: string; text: string; heading: string; status: string; story_id?: string }[];
+}
 
 export interface ChatReply {
   conversation: Conversation;

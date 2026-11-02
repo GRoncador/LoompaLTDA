@@ -204,6 +204,10 @@ export default function App() {
             setVaultOpen(false);
             setChat({ kind: "docs", text });
           }}
+          onOpenConversation={(id) => {
+            setVaultOpen(false);
+            setChat({ kind: "docs", resumeId: id });
+          }}
         />
       )}
       {design && slug && <DesignModal slug={slug} story={design.story} onReply={reply} onOpenStory={setStoryId} onClose={() => { setDesign(null); refresh(); }} />}

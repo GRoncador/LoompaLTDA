@@ -190,6 +190,17 @@ class ApproveBody(BaseModel):
     force: bool = False  # a brainstorm: the founder goes on over the open questions (ADR-0079)
 
 
+class VaultEditBody(BaseModel):
+    id: str  # the vault id of a direction document (`company/business.md`, `constitution.md`)
+    text: str = ""  # Editar: the whole new text
+    sha: str = ""  # Restaurar: the version to go back to
+    why: str = ""
+
+
+class ImpactBody(BaseModel):
+    accept: bool  # the founder's answer to one proposal of a document edit's impact check
+
+
 class CommitBody(BaseModel):
     start_sprint: bool = False
     plan_next: bool = False  # assemble the next sprint to wait for the running one (ADR-0018)
@@ -1748,6 +1759,35 @@ def create_app(
         _rank_in_background(rt)
         return _payload(conv, result=result.as_dict())
 
+    @app.post("/api/factories/{slug}/conversations/{conversation_id}/doc_edits/{edit_id}/apply")
+    async def apply_doc_edit(slug: str, conversation_id: str, edit_id: str) -> dict[str, Any]:
+        """Aplicar: the direction document changes now, with its own commit (ADR-0080)."""
+        rt, chats = _chat(slug)
+        async with rt.chat_lock(conversation_id):
+            with _chat_errors():
+                return _payload(await chats.apply_doc_edit(conversation_id, edit_id))
+
+    @app.post("/api/factories/{slug}/conversations/{conversation_id}/doc_edits/{edit_id}/discard")
+    async def discard_doc_edit(slug: str, conversation_id: str, edit_id: str) -> dict[str, Any]:
+        rt, chats = _chat(slug)
+        async with rt.chat_lock(conversation_id):
+            with _chat_errors():
+                return _payload(chats.discard_doc_edit(conversation_id, edit_id))
+
+    @app.post(
+        "/api/factories/{slug}/conversations/{conversation_id}/doc_edits/{edit_id}/impact/{pid}"
+    )
+    async def answer_doc_impact(
+        slug: str, conversation_id: str, edit_id: str, pid: str, body: ImpactBody
+    ) -> dict[str, Any]:
+        rt, chats = _chat(slug)
+        async with rt.chat_lock(conversation_id):
+            with _chat_errors():
+                conv, done = chats.answer_impact(
+                    conversation_id, edit_id, pid, accept=body.accept
+                )
+                return _payload(conv, done=done)
+
     @app.post("/api/factories/{slug}/conversations/{conversation_id}/discard")
     async def discard_conversation(slug: str, conversation_id: str) -> dict[str, Any]:
         """Always available: a proposal still running is cancelled first (it only ever wrote to
@@ -2251,6 +2291,80 @@ def create_app(
             raise HTTPException(404, f"documento {id} não encontrado") from None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/factories/{slug}/vault/history")
+    def vault_history(slug: str, id: str) -> list[dict[str, Any]]:
+        """A direction document's versions, from git, newest first (ADR-0080 §6)."""
+        from loompa.product_docs import history
+        from loompa.vault import direction_of
+
+        if direction_of(id) is None:
+            raise HTTPException(400, "Só os documentos de direção têm histórico aqui.")
+        return history(hub.get(slug).ctx.root, f".loompa/{id}")
+
+    @app.get("/api/factories/{slug}/vault/version")
+    def vault_version(slug: str, id: str, sha: str) -> dict[str, Any]:
+        """One version of a direction document and what it changed from the one before."""
+        import difflib
+
+        from loompa.product_docs import at_version, history
+        from loompa.vault import direction_of
+
+        if direction_of(id) is None:
+            raise HTTPException(400, "Só os documentos de direção têm histórico aqui.")
+        root, rel = hub.get(slug).ctx.root, f".loompa/{id}"
+        text = at_version(root, rel, sha)
+        if text is None:
+            raise HTTPException(404, "Versão não encontrada.")
+        shas = [h["sha"] for h in history(root, rel, limit=200)]
+        prev = shas[shas.index(sha) + 1] if sha in shas and shas.index(sha) + 1 < len(shas) else ""
+        before = (at_version(root, rel, prev) or "") if prev else ""
+        diff = "".join(
+            difflib.unified_diff(
+                before.splitlines(keepends=True), text.splitlines(keepends=True), n=2
+            )
+        )
+        return {"sha": sha, "text": text, "diff": diff, "previous": prev}
+
+    @app.post("/api/factories/{slug}/vault/propose")
+    async def vault_propose(slug: str, body: VaultEditBody) -> dict[str, Any]:
+        """Editar or Restaurar in the vault (ADR-0080 §4.6, §6): the change goes through the same
+        path as a conversation's, a proposed edit the founder applies, in a documents chat."""
+        from loompa import doc_edits
+        from loompa.product_docs import at_version, read, whole_edit
+        from loompa.vault import direction_of
+
+        doc = direction_of(body.id)
+        if doc is None:
+            raise HTTPException(400, "Só os documentos de direção mudam por aqui.")
+        rt, chats = _chat(slug)
+        ctx = hub.get(slug).ctx
+        current = read(ctx.factory.paths.loompa, doc)
+        if body.sha:
+            target = at_version(ctx.root, f".loompa/{body.id}", body.sha)
+            if target is None:
+                raise HTTPException(404, "Versão não encontrada.")
+            why = body.why or f"restaurar a versão {body.sha}"
+        else:
+            target, why = body.text, body.why or "edição no cofre"
+        sections = [
+            {"heading": e["heading"], "remove": True}
+            if not e["after"]
+            else {"heading": e["heading"], "after": e["after"]}
+            for e in whole_edit(current, target)
+        ]
+        if not sections:
+            raise HTTPException(409, "Nada muda em relação ao texto atual.")
+        with _chat_errors():
+            conv = chats.open(ConversationKind.DOCS, title=f"Edição: {body.id}")
+            async with rt.chat_lock(conv.id):
+                changes, ignored = doc_edits.propose(
+                    ctx, conv.draft, [{"doc": doc, "sections": sections, "why": why}], conv.id
+                )
+                chats.board.save(conv)
+        if not changes:
+            raise HTTPException(409, "; ".join(ignored) or "Nada a mudar.")
+        return _payload(conv)
 
     @app.get("/api/factories/{slug}/vault/search")
     def vault_search(

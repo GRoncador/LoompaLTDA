@@ -524,6 +524,7 @@ def measure(
         "mix": work_mix(stories),
         "later": later,
         "tests_caught": _mutation_sample(store, slug, sprint.id),
+        "documents": documents(events),
         "stage_time": _stage_time(stories),
         "timeline": _timeline(by_story, ids, start, end),
         "previous": None,
@@ -781,6 +782,29 @@ SAMPLE_SKIPPED = {
 }
 
 
+def documents(events: list[dict[str, Any]]) -> dict[str, int]:
+    """The direction documents changed in conversations in the sprint's window (ADR-0080 D8):
+    edits applied, impact proposals made and taken, and `docs` cards the boundary turned away."""
+    edited = [e for e in events if e["type"] == "doc.edited"]
+    return {
+        "proposed": sum(1 for e in events if e["type"] == "doc.proposed"),
+        "applied": len(edited),
+        "decisions": sum(1 for e in edited if e["payload"].get("decision")),
+        "impact": sum(
+            int(e["payload"].get("proposals") or 0) for e in events if e["type"] == "doc.impact"
+        ),
+        "cards_avoided": sum(
+            1
+            for e in events
+            if e["type"] == "docs.direction_refused"
+            or (
+                e["type"] == "backlog.triaged"
+                and e["payload"].get("reason_code") == "direction_doc"
+            )
+        ),
+    }
+
+
 def render_markdown(report: dict[str, Any], summary: str = "") -> str:
     """The report as the founder reads it: `.loompa/reports/SP-00X.md`, `loompa sprint report`
     and the Sprints tab show the same content. pt-BR; story ids, no paths or code."""
@@ -1011,6 +1035,34 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
         else:
             why = SAMPLE_SKIPPED.get(caught["skipped"], "a medição não rodou")
             lines.append(f"- Defeitos plantados: não medido, porque {why}.")
+        lines.append("")
+    docs = report.get("documents") or {}
+    if docs.get("proposed") or docs.get("cards_avoided"):
+        lines += ["## Documentos do produto", ""]
+        lines.append(
+            f"- {_n(docs['applied'], 'edição aplicada', 'edições aplicadas')} na hora, de "
+            f"{_n(docs['proposed'], 'proposta', 'propostas')}"
+            + (
+                f"; {_n(docs['decisions'], 'decisão registrada', 'decisões registradas')}"
+                if docs["decisions"]
+                else ""
+            )
+            + "."
+        )
+        if docs["impact"]:
+            lines.append(
+                f"- A checagem de impacto sugeriu {_n(docs['impact'], 'mudança', 'mudanças')} a mais."
+            )
+        if docs["cards_avoided"]:
+            lines.append(
+                "- "
+                + _n(
+                    docs["cards_avoided"],
+                    "card de documentação evitado",
+                    "cards de documentação evitados",
+                )
+                + ": o pedido virou edição na conversa."
+            )
         lines.append("")
     if not report["measured"]["traced"]:
         lines += [

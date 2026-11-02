@@ -11,6 +11,7 @@ from typing import Any
 from loompa import sprint_report
 from loompa.agents.base import LoompaAgent
 from loompa.agents.conversation import (
+    DOC_EDIT_OP,
     MAX_REPLY_CHARS,
     Conversations,
     TurnResult,
@@ -109,7 +110,7 @@ Respond with JSON only:
 - {{"op": "add", "title": str, "description": str}} (propose a documentation card/edit in the draft)
 - {{"op": "drop", "ref": "D1"}} (remove a proposed card from the draft)
 - {{"op": "update", "ref": "D1", "title"?: str, "description"?: str}} (update a proposed card)
-
+""" + DOC_EDIT_OP + """
 Return "ops": [] when no documentation changes or cards are proposed.
 `questions`: at most two clarifying questions if needed, or empty [].
 """

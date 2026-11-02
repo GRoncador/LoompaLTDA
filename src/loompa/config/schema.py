@@ -402,6 +402,13 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         default_tier="tier2",
     ),
     RoleTask(
+        key="product_owner.doc_impact",
+        role="product_owner",
+        label="Ver o que uma edição de documento afeta",
+        hint="lê a mudança e uma lista montada em código (cards, épicos, documentos) e propõe o que mais muda; tier de rotina",
+        default_tier="tier3",
+    ),
+    RoleTask(
         key="product_owner.groom",
         role="product_owner",
         label="Revisar o backlog na conversa",

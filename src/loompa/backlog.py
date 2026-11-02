@@ -36,7 +36,13 @@ SETTABLE_STATUS = (Stage.BACKLOG, Stage.CANCELLED)
 TOP = "top"  # `after` value: the new card goes before every waiting card
 # state.extra: how the Product Owner read the request that became this card (ADR-0017)
 TRIAGE_KEY = "po_triage"
-REFUSAL_CODES = ("duplicate", "contradicts", "vague", "too_big")
+REFUSAL_CODES = ("duplicate", "contradicts", "vague", "too_big", "direction_doc")
+# ADR-0080: a direction document changes in a conversation on the founder's confirmation, not
+# through a `docs` card; the triage says so in code, whatever the model read
+DIRECTION_DOC_REASON = (
+    "{title} é um documento que orienta a fábrica: ele muda na hora, numa conversa, quando você "
+    "confirma a edição. Peça a mudança no chat de documentos ou na reunião."
+)
 
 
 class BacklogError(ValueError):

@@ -18,6 +18,7 @@ Deterministic search without models:
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +27,14 @@ from typing import TYPE_CHECKING, Any
 from loompa.company import DOCS as COMPANY_DOCS
 from loompa.company import company_dir
 from loompa.design import DesignPaths, approved_html
+from loompa.product_docs import DIRECTION_DOCS, decisions, rel_path, version_of
+
+STORY_DIR = re.compile(r"^S[A-Z]?-\d+[A-Z]?$")
+
+
+def direction_of(doc_id: str) -> str | None:
+    """The direction document a vault id is, or None (ADR-0080)."""
+    return next((d for d in DIRECTION_DOCS if rel_path(d) == doc_id), None)
 
 if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
@@ -34,6 +43,7 @@ if TYPE_CHECKING:
 FOLDER_DEFS: tuple[tuple[str, str, str], ...] = (
     ("empresa", "Empresa", "Documentos canônicos da empresa"),
     ("decisoes", "Decisões", "Registros de decisões de arquitetura (ADRs)"),
+    ("produto", "Decisões do produto", "Decisões de direção do produto (PD-NNN), com os documentos que mudaram"),
     ("constituicao", "Constituição", "Princípios e regras fundamentais"),
     ("especificacoes", "Especificações", "Especificações, planos e tarefas das histórias"),
     ("licoes", "Lições", "Aprendizados registrados pelo Loop Kaizen"),
@@ -58,6 +68,7 @@ FOLDER_KINDS: dict[str, tuple[str, ...]] = {
         "company",
     ),
     "decisoes": ("adr",),
+    "produto": ("decision",),
     "constituicao": ("constitution",),
     "especificacoes": ("spec",),
     "licoes": ("learning",),
@@ -159,6 +170,18 @@ class Vault:
                         "size": len(txt),
                     })
 
+        # 2b. Decisões do produto (.loompa/decisions/produto/PD-NNN-*.md, ADR-0080)
+        if folder is None or folder == "produto":
+            for d in decisions(self.paths.loompa):
+                f = self.paths.loompa / d["path"]
+                docs.append({
+                    "id": d["path"],
+                    "folder": "produto",
+                    "title": d["title"] + (f" · {d['status']}" if d["status"] else ""),
+                    "updated_at": datetime.fromtimestamp(f.stat().st_mtime, UTC).isoformat(),
+                    "size": f.stat().st_size,
+                })
+
         # 3. Constituição (.loompa/constitution.md)
         if folder is None or folder == "constituicao":
             c = self.paths.constitution
@@ -182,7 +205,8 @@ class Vault:
                     "tasks.md": "Tarefas",
                     "research.md": "Pesquisa",
                 }
-                for s_dir in sorted(self.paths.specs.glob("S-*")):
+                # every story prefix (S-, SF-, SB-, SD-...): only S- was listed before
+                for s_dir in sorted(p for p in self.paths.specs.iterdir() if STORY_DIR.match(p.name)):
                     if s_dir.is_dir():
                         for fname, flabel in kind_labels.items():
                             f = s_dir / fname
@@ -301,6 +325,9 @@ class Vault:
         if clean_id.startswith("company/"):
             folder = "empresa"
             target = self.paths.loompa / clean_id
+        elif clean_id.startswith("decisions/produto/"):
+            folder = "produto"
+            target = self.paths.loompa / clean_id
         elif clean_id.startswith("decisions/"):
             folder = "decisoes"
             target = self.paths.loompa / clean_id
@@ -345,13 +372,17 @@ class Vault:
             else:
                 txt = target.read_text(encoding="utf-8", errors="ignore")
             title = extract_title(txt, target.name)
-            return {
+            out = {
                 "id": clean_id,
                 "folder": folder,
                 "title": title,
                 "text": txt,
                 "updated_at": mtime,
             }
+            # a direction document: edited in place, with its versions (ADR-0080)
+            if doc := direction_of(clean_id):
+                out.update(direction=doc, version=version_of(txt))
+            return out
 
         # Fallback to memory store if present
         if self.ctx and hasattr(self.ctx, "memory"):

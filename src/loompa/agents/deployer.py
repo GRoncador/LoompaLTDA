@@ -547,6 +547,18 @@ class DeployerAgent(LoompaAgent):
             self.ctx.emit("story.recorded", story_id=state.story_id, agent=self.name, sha=sha)
         self.record_company()
 
+    def record_doc_edit(self, paths: list[str], message: str) -> str | None:
+        """A direction document the founder changed in a conversation (ADR-0080): its own
+        commit, at once. Advisory: the file is already written."""
+        try:
+            sha = self.git.commit_records(paths, message=message)
+        except Exception as exc:  # noqa: BLE001
+            self.ctx.emit("doc.record_failed", agent=self.name, error=str(exc)[:300])
+            return None
+        if sha:
+            self.ctx.emit("doc.recorded", agent=self.name, sha=sha, files=len(paths))
+        return sha
+
     def company_paths(self) -> list[str]:
         """The founder's company documents that say something (not the template), relative to
         the repo. The contracts folder stays out: it is gitignored (LGPD)."""

@@ -475,6 +475,10 @@ class EngineContext:
         n += self.memory.index_file(p.constitution, kind="constitution", doc_id="constitution.md")
         # the register is not precedent (plan 20.15): the lessons notebook is indexed per lesson
         n += self.memory.index_directory(p.decisions, kind="adr", relative_to=p.loompa)
+        # the product decisions (ADR-0080) are their own kind, found when the question is "why"
+        n += self.memory.index_directory(
+            p.decisions / "produto", kind="decision", relative_to=p.loompa
+        )
         n += self.memory.index_directory(p.specs, kind="spec", relative_to=p.loompa)
         for doc in COMPANY_DOCS:  # the founder's documents, by their own kind (13.2)
             text = company_text(p.loompa, doc.kind)

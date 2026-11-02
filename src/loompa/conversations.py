@@ -230,6 +230,25 @@ class GroomProposal(BaseModel):
     fit: str = ""  # link: "epic" | "outside"
 
 
+class DocEdit(BaseModel):
+    """A change to a direction document the host proposed in the conversation (ADR-0080): the
+    founder applies it (the file changes at once, with a commit), adjusts it or discards it.
+    `sections` carry the current text as `before`, read from the file, and the new one."""
+
+    id: str
+    doc: str
+    sections: list[dict[str, str]] = Field(default_factory=list)
+    why: str = ""
+    decision: str = ""  # a product decision's title: applied, it gets a PD-NNN record
+    status: str = "pending"  # pending | applied | discarded | stale
+    version: int = 0  # the document's version once applied
+    commit: str = ""
+    decision_id: str = ""
+    error: str = ""
+    # what else the change touches (the impact check, ADR-0080 §5): each with its own Aplicar
+    impact: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class Draft(BaseModel):
     goal: str = ""
     items: list[DraftItem] = Field(default_factory=list)
@@ -289,6 +308,9 @@ class Draft(BaseModel):
     pm_offer: str = ""
     pm: PmTalk | None = None
     pm_talks: list[PmTalk] = Field(default_factory=list)  # the ones that ended, for the record
+    # direction documents the conversation changes on the founder's confirmation (ADR-0080)
+    doc_edits: list[DocEdit] = Field(default_factory=list)
+    next_doc_edit: int = 1
 
     def pm_open(self) -> bool:
         return self.pm is not None and self.pm.status == "open"

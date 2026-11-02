@@ -101,6 +101,14 @@ export const api = {
     req<ChatReply>(`/api/factories/${slug}/conversations/${id}/mode`, { method: "POST", body: JSON.stringify({ mode }) }),
   /** The Product Owner's sprint proposal: "Começar Sprint" waits for one (ADR-0017). */
   propose: (slug: string, id: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}/propose`, { method: "POST" }),
+  applyDocEdit: (slug: string, id: string, edit: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}/doc_edits/${edit}/apply`, { method: "POST" }),
+  discardDocEdit: (slug: string, id: string, edit: string) => req<ChatReply>(`/api/factories/${slug}/conversations/${id}/doc_edits/${edit}/discard`, { method: "POST" }),
+  answerDocImpact: (slug: string, id: string, edit: string, pid: string, accept: boolean) =>
+    req<ChatReply & { done?: string }>(`/api/factories/${slug}/conversations/${id}/doc_edits/${edit}/impact/${pid}`, { method: "POST", body: JSON.stringify({ accept }) }),
+  vaultHistory: (slug: string, id: string) => req<{ sha: string; at: string; message: string }[]>(`/api/factories/${slug}/vault/history?id=${encodeURIComponent(id)}`),
+  vaultVersion: (slug: string, id: string, sha: string) => req<{ sha: string; text: string; diff: string; previous: string }>(`/api/factories/${slug}/vault/version?id=${encodeURIComponent(id)}&sha=${sha}`),
+  vaultPropose: (slug: string, body: { id: string; text?: string; sha?: string; why?: string }) =>
+    req<ChatReply>(`/api/factories/${slug}/vault/propose`, { method: "POST", body: JSON.stringify(body) }),
   /** ADR-0062: call the Product Manager in for a new idea; end its part (send to the PO, or discard). */
   callPm: (slug: string, id: string, idea = "") =>
     req<ChatReply>(`/api/factories/${slug}/conversations/${id}/pm`, { method: "POST", body: JSON.stringify({ idea }) }),

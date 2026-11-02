@@ -24,7 +24,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from loompa.agents.conversation import founder_text
+from loompa.agents.conversation import DOC_EDIT_OP, founder_text
 from loompa.agents.toolbox import ASK_TOOL, EXPLORE_TOOLS
 from loompa.conversations import (
     Conversation,
@@ -136,7 +136,7 @@ when it did not change; "" only before there is one). Operations on the ideas:
    a technology, service or provider: the factory studies its viability, the founder decides, and
    only then it is planned and installed, so never add cards for it yourself. Only when the
    founder asks for it by name; `"drop": true` takes it back)
-`consult` names roles from "Who you can consult", or is empty when no opinion is needed.
+""" + DOC_EDIT_OP + """`consult` names roles from "Who you can consult", or is empty when no opinion is needed.
 `questions` repeats any question you asked in the reply (at most two), or is empty: each stays
 open in the panel until a later turn of yours no longer asks it.
 Write `reply`, `direction`, the ideas and each consult `question` in {language}.

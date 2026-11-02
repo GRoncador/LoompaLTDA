@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { ChatReply, LiveCall, Consultant, Conversation, ConversationKind, DraftItem, EpicIdea, Kickoff, MeetingMode, Opinion, ProductEpic, SprintContext } from "../types";
+import type { ChatReply, DocEdit, LiveCall, Consultant, Conversation, ConversationKind, DraftItem, EpicIdea, Kickoff, MeetingMode, Opinion, ProductEpic, SprintContext } from "../types";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 import { ChatText } from "./Markdown";
@@ -77,6 +77,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const opening = useRef(false);
 
   const current: ConversationKind = conv?.kind ?? kind;
@@ -356,6 +357,13 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
               </div>
             )}
             {conv?.turns.map((t, i) => <Bubble key={i} who={t.who} name={loompaName(t.name || copy.agent)} text={t.text} changes={t.changes} />)}
+            {(conv?.draft.doc_edits ?? []).filter((e) => e.status !== "discarded").map((e) => (
+              <DocEditCard key={e.id} edit={e} busy={busy}
+                onApply={() => conv && run(() => api.applyDocEdit(slug, conv.id, e.id), "Gravando o documento e conferindo o que mais ele afeta")}
+                onDiscard={() => conv && run(() => api.discardDocEdit(slug, conv.id, e.id))}
+                onAdjust={open ? () => { setText(`Ajuste na edição de ${DOC_TITLE[e.doc] ?? e.doc}: `); inputRef.current?.focus(); } : undefined}
+                onImpact={(pid, accept) => conv && run(async () => { const r = await api.answerDocImpact(slug, conv.id, e.id, pid, accept); if (r.done) setNotes([r.done]); return r; })} />
+            ))}
             {pending && <Bubble who="founder" name="" text={pending} changes={[]} />}
             {busy && waitingFor && (conv ? <LiveThinking slug={slug} convId={conv.id} label={waitingFor} /> : <p className="text-xs text-slate-500">{waitingFor}…</p>)}
             {remote && !busy && <p className="text-xs text-slate-500">O Product Owner está montando a proposta…</p>}
@@ -395,7 +403,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                 </div>
               )}
               <textarea
-                value={text} rows={3} disabled={(busy && !!pending) || choosing}
+                ref={inputRef} value={text} rows={3} disabled={(busy && !!pending) || choosing}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
                 placeholder={choosing ? "Escolha ao lado do que trata a reunião" : "Escreva e tecle Enter (Shift+Enter quebra a linha)"}
@@ -977,6 +985,72 @@ function DocsPanel({
         </p>
       )}
     </section>
+  );
+}
+
+const DOC_TITLE: Record<string, string> = {
+  business: "Modelo de negócio", customer: "Cliente ideal", positioning: "Posicionamento", brand: "Voz da marca",
+  pricing: "Preço", glossary: "Glossário", competitors: "Concorrentes", hypotheses: "Hipóteses",
+  marketing: "Plano de marketing", constitution: "Constituição",
+};
+const IMPACT_LABEL: Record<string, string> = {
+  retire: "Retirar do backlog", note: "Avisar o card", doc_edit: "Editar outro documento", docs_card: "Card para o documento publicado",
+};
+
+/** ADR-0080: a direction document's change, section by section — the old text struck through,
+ * the new one highlighted — with Aplicar / Ajustar / Descartar; applied, what else it touches. */
+function DocEditCard({ edit, busy, onApply, onDiscard, onAdjust, onImpact }: {
+  edit: DocEdit; busy: boolean; onApply: () => void; onDiscard: () => void; onAdjust?: () => void;
+  onImpact: (pid: string, accept: boolean) => void;
+}) {
+  const title = DOC_TITLE[edit.doc] ?? edit.doc;
+  const pending = edit.status === "pending";
+  return (
+    <div className={`rounded-md border p-2 text-xs ${pending ? "border-amber-600/60 bg-amber-950/20" : edit.status === "applied" ? "border-emerald-700/50 bg-emerald-950/20" : "border-slate-700 bg-slate-900/40"}`}>
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-slate-100">{title}</span>
+        {pending && <span className="chip bg-amber-500/20 text-amber-200">edição proposta</span>}
+        {edit.status === "applied" && <span className="chip bg-emerald-500/20 text-emerald-200">aplicada · versão {edit.version}{edit.decision_id ? ` · ${edit.decision_id}` : ""}</span>}
+        {edit.status === "stale" && <span className="chip bg-red-500/20 text-red-200">o texto mudou: peça de novo</span>}
+      </div>
+      {edit.why && <p className="mb-1 text-slate-400">Motivo: {edit.why}</p>}
+      {edit.decision && pending && <p className="mb-1 text-violet-300">Vira a decisão do produto “{edit.decision}”.</p>}
+      <div className="space-y-1.5">
+        {edit.sections.map((s, i) => (
+          <div key={i} className="rounded bg-ink/50 p-1.5">
+            <div className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">{s.heading || "abertura"}{!s.before ? " · seção nova" : !s.after ? " · seção removida" : ""}</div>
+            {s.before && <pre className="whitespace-pre-wrap font-sans text-red-300/80 line-through decoration-red-400/60">{s.before}</pre>}
+            {s.after && <pre className="whitespace-pre-wrap font-sans text-emerald-200">{s.after}</pre>}
+          </div>
+        ))}
+      </div>
+      {edit.error && <p className="mt-1 text-red-300">{edit.error}</p>}
+      {pending && (
+        <div className="mt-2 flex gap-2">
+          <button className="rounded bg-emerald-600 px-2 py-1 text-white hover:bg-emerald-500 disabled:opacity-50" disabled={busy} title="O documento muda agora, com um registro próprio no histórico" onClick={onApply}>Aplicar</button>
+          {onAdjust && <button className="rounded bg-slate-700 px-2 py-1 text-slate-100 hover:bg-slate-600 disabled:opacity-50" disabled={busy} title="Escreva a correção na conversa e o agente refaz a proposta" onClick={onAdjust}>Ajustar</button>}
+          <button className="rounded px-2 py-1 text-slate-400 hover:text-slate-200 disabled:opacity-50" disabled={busy} onClick={onDiscard}>Descartar</button>
+        </div>
+      )}
+      {edit.status === "applied" && edit.impact.length > 0 && (
+        <div className="mt-2 space-y-1 border-t border-line pt-2">
+          <div className="text-[10px] uppercase tracking-wide text-slate-400">O que mais essa mudança afeta</div>
+          {edit.impact.map((p) => (
+            <div key={p.id} className="flex flex-wrap items-center gap-2 rounded bg-ink/40 p-1.5">
+              <span className="chip bg-slate-800 text-slate-300">{IMPACT_LABEL[p.action] ?? p.action}</span>
+              <span className="font-mono text-slate-200">{p.action === "doc_edit" ? DOC_TITLE[p.target] ?? p.target : p.target}</span>
+              <span className="min-w-0 flex-1 text-slate-400">{p.why}{p.text && p.action !== "doc_edit" ? ` — ${p.text}` : ""}</span>
+              {p.status === "pending" ? (
+                <span className="flex gap-1">
+                  <button className="rounded bg-emerald-700 px-1.5 py-0.5 text-white hover:bg-emerald-600 disabled:opacity-50" disabled={busy} onClick={() => onImpact(p.id, true)}>Aplicar</button>
+                  <button className="rounded px-1.5 py-0.5 text-slate-400 hover:text-slate-200 disabled:opacity-50" disabled={busy} onClick={() => onImpact(p.id, false)}>Descartar</button>
+                </span>
+              ) : <span className="text-[10px] text-slate-500">{p.status === "applied" ? (p.story_id ? `feito · ${p.story_id}` : "feito") : p.status === "discarded" ? "descartada" : "não deu"}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

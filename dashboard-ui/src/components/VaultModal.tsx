@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api } from "../api";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import Markdown from "./Markdown";
@@ -24,6 +25,8 @@ interface DocData {
   title: string;
   text: string;
   updated_at: string;
+  direction?: string; // ADR-0080: a direction document, edited in place with its versions
+  version?: number;
 }
 
 interface SearchResult {
@@ -36,6 +39,7 @@ interface SearchResult {
 const FOLDER_LABELS: Record<string, string> = {
   empresa: "Empresa",
   decisoes: "Decisões",
+  produto: "Decisões do produto",
   constituicao: "Constituição",
   especificacoes: "Especificações",
   licoes: "Lições",
@@ -49,11 +53,13 @@ export default function VaultModal({
   onClose,
   initialDocId,
   onOpenChat,
+  onOpenConversation,
 }: {
   slug: string;
   onClose: () => void;
   initialDocId?: string;
   onOpenChat?: (initialText?: string) => void;
+  onOpenConversation?: (id: string) => void;
 }) {
   const [folders, setFolders] = useState<FolderInfo[]>([]);
   const [activeFolder, setActiveFolder] = useState<string>("empresa");
@@ -67,6 +73,21 @@ export default function VaultModal({
   const [searchMode, setSearchMode] = useState<"name" | "excerpt">("name");
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   const [searching, setSearching] = useState(false);
+  // ADR-0080: a direction document's own tabs — read, its versions, an edit in place
+  const [tab, setTab] = useState<"read" | "history" | "edit">("read");
+  const [versions, setVersions] = useState<{ sha: string; at: string; message: string }[] | null>(null);
+  const [shown, setShown] = useState<{ sha: string; diff: string } | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const [why, setWhy] = useState("");
+  const [proposeErr, setProposeErr] = useState<string | null>(null);
+  useEffect(() => { setTab("read"); setVersions(null); setShown(null); setProposeErr(null); }, [selectedDocId]);
+  const propose = (body: { text?: string; sha?: string }) => {
+    if (!selectedDocId) return;
+    setProposeErr(null);
+    api.vaultPropose(slug, { id: selectedDocId, why, ...body })
+      .then((r) => onOpenConversation?.(r.conversation.id))
+      .catch((e) => setProposeErr(String((e as Error).message ?? e)));
+  };
 
   // Load folders on mount
   useEffect(() => {
@@ -381,10 +402,57 @@ export default function VaultModal({
                 </div>
               </div>
 
+              {currentDoc.direction && (
+                <div className="mb-2 flex items-center gap-1 text-xs">
+                  {(["read", "history", "edit"] as const).map((t) => (
+                    <button key={t} className={`rounded px-2 py-0.5 ${tab === t ? "bg-slate-700 text-slate-100" : "text-slate-400 hover:text-slate-200"}`}
+                      onClick={() => {
+                        setTab(t);
+                        if (t === "history" && versions === null) api.vaultHistory(slug, currentDoc.id).then(setVersions).catch(() => setVersions([]));
+                        if (t === "edit") setDraftText(currentDoc.text);
+                      }}>
+                      {t === "read" ? "Ler" : t === "history" ? "Histórico" : "Editar"}
+                    </button>
+                  ))}
+                  <span className="ml-auto text-[11px] text-slate-500">versão {currentDoc.version ?? 0}</span>
+                </div>
+              )}
+              {proposeErr && <p className="mb-2 text-xs text-red-300">{proposeErr}</p>}
+
               {/* Reader Content */}
+              {tab === "read" || !currentDoc.direction ? (
               <div className="scroll-thin flex-1 overflow-y-auto pr-3">
                 <Markdown text={currentDoc.text} onLinkClick={handleLinkClick} />
               </div>
+              ) : tab === "history" ? (
+                <div className="scroll-thin flex-1 space-y-2 overflow-y-auto pr-3 text-xs">
+                  {versions === null ? <p className="text-slate-500">Carregando…</p> : versions.length === 0 ? <p className="text-slate-500">Nenhuma versão gravada ainda.</p> : versions.map((v) => (
+                    <div key={v.sha} className="rounded border border-line/60 p-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-slate-400">{v.sha}</span>
+                        <span className="text-slate-500">{new Date(v.at).toLocaleString("pt-BR")}</span>
+                        <span className="min-w-0 flex-1 truncate text-slate-300" title={v.message}>{v.message}</span>
+                        <button className="text-slate-400 underline hover:text-slate-200" onClick={() => shown?.sha === v.sha ? setShown(null) : api.vaultVersion(slug, currentDoc.id, v.sha).then((r) => setShown({ sha: v.sha, diff: r.diff }))}>{shown?.sha === v.sha ? "fechar" : "ver a mudança"}</button>
+                        {v !== versions[0] && <button className="rounded bg-slate-700 px-2 py-0.5 text-slate-100 hover:bg-slate-600" title="Gera uma edição com Aplicar, no chat de documentos; nada muda antes disso" onClick={() => propose({ sha: v.sha })}>Restaurar esta versão</button>}
+                      </div>
+                      {shown?.sha === v.sha && (
+                        <pre className="scroll-thin mt-2 max-h-80 overflow-auto rounded bg-ink/60 p-2 font-mono text-[11px]">
+                          {shown.diff.split("\n").map((l, i) => <div key={i} className={l.startsWith("+") && !l.startsWith("+++") ? "text-emerald-300" : l.startsWith("-") && !l.startsWith("---") ? "text-red-300" : "text-slate-500"}>{l || " "}</div>)}
+                        </pre>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-col gap-2 text-xs">
+                  <textarea className="min-h-0 flex-1 resize-none rounded-md border border-line bg-ink p-2 font-mono text-[12px]" value={draftText} onChange={(e) => setDraftText(e.target.value)} />
+                  <input className="rounded-md border border-line bg-ink p-1.5" placeholder="Motivo da mudança (vai para o histórico)" value={why} onChange={(e) => setWhy(e.target.value)} />
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-500">A mudança vira uma edição por seção para você conferir e aplicar no chat de documentos.</span>
+                    <button className="btn-primary ml-auto" disabled={draftText === currentDoc.text} onClick={() => propose({ text: draftText })}>Revisar a edição</button>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex h-full flex-col items-center justify-center text-center p-6 text-slate-500">

@@ -60,6 +60,22 @@ FAILURE_REPLY = (
     "Não consegui responder agora. Sua mensagem ficou registrada; tente de novo em instantes."
 )
 
+# The edit of a direction document a conversation's host proposes (ADR-0080). Concatenated into
+# every conversation contract before `.format`, hence the doubled braces.
+DOC_EDIT_OP = """- {{"op": "doc_edit", "doc": "business", "sections": [{{"heading": str, "after": str}}],
+   "why": str, "decision": str}}  (changes a direction document the material lists: business
+   model, customer, positioning, brand voice, pricing, glossary, competitors, hypotheses,
+   marketing plan or constitution, when the founder states a new fact or decision about it or
+   asks for the change. One entry per section: `heading` is the section's heading as listed,
+   `after` its whole new text in the document's language; a heading not listed adds a section;
+   `"remove": true` without `after` removes one. Change only the sections the fact touches, never
+   the whole document. The founder confirms it before the file changes, so never say it changed.
+   A hypothesis or a question ("and if we...") is not a fact: ask, do not edit. `decision` is a
+   short title when it records a change of the product's direction, "" for a correction. A
+   document that leaves the factory (terms, a page, a guide, an ad) is not a direction document:
+   it becomes a card instead)
+"""
+
 TURN_CONTRACT = """
 Respond with JSON only:
 {{"reply": str, "ops": [op, ...], "questions": [str]}}
@@ -105,7 +121,7 @@ Never say a card was created or a sprint started. Operations:
    a technology, service or provider: the factory studies its viability, the founder decides, and
    only then it is planned and installed, so never add cards for it yourself. Only when the
    founder asks for it by name; `"drop": true` takes it back)
-`priority` is 1 (urgent) to 5 (nice to have). `questions` repeats any question you asked in the
+""" + DOC_EDIT_OP + """`priority` is 1 (urgent) to 5 (nice to have). `questions` repeats any question you asked in the
 reply (at most two), or is empty. Return "ops": [] when the message needs no change to the draft.
 The reply and the ops must say the same thing: every story you describe in `reply` needs its own
 `add` op in the same answer. A `goal` op sets the sprint goal and never creates a story, so a reply
@@ -184,8 +200,16 @@ async def run_turn(
     brainstorm = conv.kind == ConversationKind.BRAINSTORM
     docs_chat = conv.kind == ConversationKind.DOCS
     draft = render_brainstorm(conv.draft) if brainstorm else render_draft(conv.draft)
+    from loompa import doc_edits
+
+    try:  # the direction documents the host may change on the founder's confirmation (ADR-0080)
+        documents = doc_edits.brief(agent.ctx, conv.draft, text, agent.role)
+    except Exception:  # noqa: BLE001 - the turn goes on without the listing
+        documents = ""
     user = (
-        f"{context}\n\n## Backlog\n{render_backlog(board.cards(), delivered=board.delivered())}\n\n"
+        f"{context}\n\n"
+        + (f"{documents}\n\n" if documents else "")
+        + f"## Backlog\n{render_backlog(board.cards(), delivered=board.delivered())}\n\n"
         f"## Current draft\n{draft}\n\n"
         f"## Conversation so far\n{history}\n\n## Founder's message\n{text}"
     )
@@ -229,6 +253,8 @@ async def run_turn(
             refs = raw.get("refs") or raw.get("ids") or raw.get("review_cards") or []
             extra["review_cards"] = list(refs) if isinstance(refs, list) else []
 
+    edits = [o for o in ops if isinstance(o, dict) and o.get("op") == "doc_edit"]
+    ops = [o for o in ops if o not in edits]
     report = apply_ops(
         conv.draft,
         ops,
@@ -241,6 +267,10 @@ async def run_turn(
         by_model=not failed,  # the fallback's ops are the founder's own words, split
         epics=open_epics(agent.ctx) if brainstorm else None,
     )
+    if edits and not failed:
+        changed, refused = doc_edits.propose(agent.ctx, conv.draft, edits, conv.id)
+        report.changes += changed
+        report.ignored += refused
     if brainstorm and not failed:  # what the host asked stays open until it asks no more
         conv.draft.questions = [founder_text(q, 300) for q in questions if q.strip()][:2]
     reply = founder_text(polish(reply) if polish else reply) or (
@@ -1236,6 +1266,56 @@ class Conversations:
                 )
             )
             self.ctx.emit("meeting.proposal_ready", conversation_id=conv.id, failed=failed)
+
+    # ------------------------------------------------- direction documents (ADR-0080)
+    async def apply_doc_edit(self, conversation_id: str, edit_id: str) -> Conversation:
+        """The founder's Aplicar on a proposed document edit: it holds at once, whatever the
+        conversation does next (a meeting's OK is not waited for), then the impact check runs."""
+        from loompa import doc_edits
+        from loompa.product_docs import DocEditError
+
+        conv = self.board.require(conversation_id, open_only=False)
+        try:
+            edit = doc_edits.find_edit(conv.draft, edit_id)
+        except KeyError:
+            raise ConversationError("essa edição não está nesta conversa") from None
+        try:
+            doc_edits.apply(self.ctx, conv, edit)
+        except DocEditError as exc:
+            edit.error = str(exc)
+            self.board.save(conv)
+            raise ConversationError(str(exc)) from None
+        self.board.save(conv)
+        await doc_edits.impact(self.ctx, conv, edit)
+        self.board.save(conv)
+        return conv
+
+    def discard_doc_edit(self, conversation_id: str, edit_id: str) -> Conversation:
+        from loompa import doc_edits
+
+        conv = self.board.require(conversation_id, open_only=False)
+        try:
+            doc_edits.discard(doc_edits.find_edit(conv.draft, edit_id))
+        except KeyError:
+            raise ConversationError("essa edição não está nesta conversa") from None
+        self.board.save(conv)
+        return conv
+
+    def answer_impact(
+        self, conversation_id: str, edit_id: str, proposal_id: str, *, accept: bool
+    ) -> tuple[Conversation, str]:
+        """The founder's answer to one proposal of the impact check, carried out at once by the
+        role that owns it (the Product Owner for cards, the conversation for another document)."""
+        from loompa import doc_edits
+
+        conv = self.board.require(conversation_id, open_only=False)
+        try:
+            edit = doc_edits.find_edit(conv.draft, edit_id)
+            done = doc_edits.act(self.ctx, conv, edit, proposal_id, accept)
+        except KeyError:
+            raise ConversationError("essa proposta já foi respondida") from None
+        self.board.save(conv)
+        return conv, done
 
     def discard(self, conversation_id: str) -> Conversation:
         conv = self.board.discard(conversation_id)

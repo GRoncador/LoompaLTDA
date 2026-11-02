@@ -34,6 +34,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from loompa.agents.ops import INCIDENT_KEY, OpsAgent
 from loompa.dependencies import WAIT_KEY
+from loompa.doc_edits import track as track_documents
 from loompa.engine.context import EngineContext
 from loompa.engine.graph import RESOLVE_KEY, BlockedReason, block, gate_plan
 from loompa.engine.line import line_resolved
@@ -94,6 +95,11 @@ def build_graph(
         async def node(state: StoryState) -> dict[str, Any]:
             ops = OpsAgent(ctx)
             ensure_route(state)
+            # a direction document the founder changed under the story is told to it (ADR-0080)
+            try:
+                track_documents(ctx, state)
+            except Exception:  # noqa: BLE001 - advisory: the story runs on what it has
+                log.exception("could not compare the documents of %s", state.story_id)
             run = fn
             if name != "resolve" and (gone := line_resolved(ctx, state.story_id)) is not None:
                 # a line card whose failures left the base while it waited for this node: it

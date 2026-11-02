@@ -17,9 +17,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
-from loompa.agents.conversation import TurnResult, founder_text
+from loompa.agents.conversation import DOC_EDIT_OP, TurnResult, founder_text
 from loompa.backlog import (
     DEFAULT_PRIORITY,
+    DIRECTION_DOC_REASON,
     REFUSAL_CODES,
     TOP,
     TRIAGE_KEY,
@@ -57,6 +58,7 @@ from loompa.design.approved import cited_screens_brief, story_text
 from loompa.engine.state import KIND_RULE, TERMINAL, Complexity, Stage, StoryKind, StoryState
 from loompa.lifecycle import EPIC_FIELDS, EPIC_RULE, Lifecycle
 from loompa.origin import REQUEST_KEY, request_block, request_record
+from loompa.product_docs import TITLES_PT, direction_target
 from loompa.risk import declared_dependencies
 from loompa.spec_rules import (
     FACT_RULE,
@@ -466,7 +468,7 @@ question to the founder goes last, after a blank line.
 - {{"op": "groom", "ref": "S-010", "accept": bool}}  (the founder's answer to one of your backlog
    proposals the draft lists as waiting)
 - {{"op": "goal", "text": str}}  (the sprint goal, one sentence)
-`priority` is 1 (build first) to 5. `questions` repeats any question you asked (at most two), or
+""" + DOC_EDIT_OP + """`priority` is 1 (build first) to 5. `questions` repeats any question you asked (at most two), or
 is empty. `idea` is empty unless `call_pm` is true. Return "ops": [] when nothing changes.
 """
 
@@ -1101,6 +1103,9 @@ class ProductOwnerAgent(LoompaAgent):
             link={k: str(data.get(k) or "") for k in ("fit", "epic_id", "epic_why", "new_epic")},
             after=self._after(data.get("after")),
         )
+        if verdict.kind == StoryKind.DOCS.value and (doc := direction_target(request)):
+            verdict.admit, verdict.reason_code = False, "direction_doc"
+            verdict.reason = DIRECTION_DOC_REASON.format(title=TITLES_PT[doc])
         self.ctx.emit(
             "backlog.triaged",
             agent=self.name,
@@ -1937,6 +1942,11 @@ class ProductOwnerAgent(LoompaAgent):
             for item in list(draft.items):
                 if item.story_id:
                     result.existing.append(item.story_id)
+                    continue
+                if doc := direction_target(f"{item.title}\n{item.description}"):
+                    # a direction document is a `doc_edit` in the conversation (ADR-0080)
+                    result.skipped.append(item.title)
+                    self.ctx.emit("docs.direction_refused", agent=self.name, doc=doc)
                     continue
                 added = self.add_item(
                     item.title,

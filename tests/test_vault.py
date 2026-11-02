@@ -35,7 +35,7 @@ def test_vault_folders_and_documents(tmp_path: Path):
 
     v = Vault(f)
     folders = v.list_folders()
-    assert len(folders) == 8
+    assert len(folders) == 9  # with the product decisions (ADR-0080)
     keys = [row["key"] for row in folders]
     assert keys == list(FOLDER_KEYS)
 
@@ -151,7 +151,7 @@ def test_vault_api_endpoints(hub, tmp_path: Path):
     r = client.get(f"/api/factories/{f.slug}/vault/folders")
     assert r.status_code == 200
     folders = r.json()
-    assert len(folders) == 8
+    assert len(folders) == 9  # with the product decisions (ADR-0080)
 
     # Documents
     r = client.get(f"/api/factories/{f.slug}/vault/documents?folder=decisoes")

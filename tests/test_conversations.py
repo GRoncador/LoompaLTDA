@@ -1116,8 +1116,8 @@ async def test_docs_conversation_flow(factory):
                 "ops": [
                     {
                         "op": "add",
-                        "title": "Atualizar seção de público-alvo em company/business.md",
-                        "description": "Especificar clientes B2B no documento de negócio.",
+                        "title": "Escrever a página de ajuda para clientes SaaS B2B",
+                        "description": "Uma página do site que explica o produto a clientes B2B.",
                     }
                 ],
             }
