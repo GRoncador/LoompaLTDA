@@ -205,4 +205,39 @@ async def sprint_sample(ctx: Any, sprint_id: str) -> Sample | None:
             await ensure_installed(path)
         sample = await run_sample(path, command, size=size, seed=sprint_id)
     ctx.emit("quality.mutation_sample", agent="Master", sprint_id=sprint_id, **sample.as_payload())
+    queue_survivors(ctx, sprint_id, sample)
     return sample
+
+
+def queue_survivors(ctx: Any, sprint_id: str, sample: Sample) -> int:
+    """Each defect the tests let through goes to the close's batch of findings, as test debt:
+    the Architect judges it against the code and a card reaches the backlog through the Product
+    Owner, the founder deciding on it as on any finding. tamagotchi SP-037 (02/11): a flipped
+    condition survived and only the report said so. One already queued (the same line) is not
+    queued again. Returns how many were queued."""
+    known = {
+        str(r["title"])
+        for r in ctx.store._q("SELECT title FROM learnings WHERE kind = 'tech_debt'", ())
+    }
+    queued = 0
+    for m in sample.survived:
+        title = f"Nenhum teste pega um defeito plantado em {m.path}, linha {m.line}"
+        if title in known:
+            continue
+        ctx.store.add_learning(
+            story_id=None,
+            kind="tech_debt",
+            title=title,
+            detail=(
+                f"A amostra de defeitos plantados do {sprint_id} trocou `{m.before.strip()}` por "
+                f"`{m.after.strip()}` em {m.path}, linha {m.line}, e a suíte do produto continuou "
+                "verde: o comportamento dessa condição não tem teste que o prove. Um teste que "
+                "falhe com a troca fecha a lacuna."
+            ),
+            lane="batch",
+        )
+        known.add(title)
+        queued += 1
+    if queued:
+        ctx.emit("kaizen.queued", agent="Master", sprint_id=sprint_id, survivors=queued)
+    return queued

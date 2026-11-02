@@ -413,7 +413,12 @@ class KaizenAgent(LoompaAgent):
                 text = (verdict.description or detail).strip()
                 new_id = po.add_item(
                     f"[{label}] {without_label(verdict.title or title)}",
-                    f"{text}\n\nDescoberto durante {origin} ({item.get('_story_title') or state.title}).",
+                    f"{text}\n\n"
+                    + (
+                        f"Descoberto durante {origin} ({item.get('_story_title') or state.title})."
+                        if origin
+                        else "Descoberto no fechamento do sprint."  # the planted defects' sample
+                    ),
                     epic="kaizen",
                     priority=500 if kind != "bug" else 250,
                     origin="kaizen",

@@ -61,3 +61,24 @@ def test_a_red_base_or_no_command_measures_nothing(tmp_path):
     cmd = f"{shlex.quote(sys.executable)} tests/check.py"
     assert asyncio.run(run_sample(root, cmd, size=3, seed="x")).skipped == "base_red"
     assert asyncio.run(run_sample(root, "", size=3, seed="x")).skipped == "no_tests"
+
+
+def test_a_survivor_goes_to_the_closes_findings_once():
+    """tamagotchi SP-037 (02/11): a flipped condition in casca_navegacao.js survived and only the
+    report said so; it goes to the batch the close judges, as test debt, and once per line."""
+    from types import SimpleNamespace
+
+    from loompa.mutation import Sample, queue_survivors
+    from loompa.store import Store
+
+    store = Store(":memory:")
+    events: list[str] = []
+    ctx = SimpleNamespace(store=store, emit=lambda t, **kw: events.append(t))
+    m = Mutant("src/casca.js", 58, "  a && b", "  a || b")
+    sample = Sample(planted=1, caught=0, survived=[m])
+    assert queue_survivors(ctx, "SP-037", sample) == 1
+    (row,) = store.pending_learnings()
+    assert row["kind"] == "tech_debt" and row["story_id"] is None
+    assert "src/casca.js, linha 58" in row["title"] and "`a || b`" in row["detail"]
+    assert queue_survivors(ctx, "SP-038", sample) == 0  # the same line is not queued twice
+    assert events == ["kaizen.queued"]

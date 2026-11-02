@@ -371,6 +371,14 @@ class MasterAgent(LoompaAgent):
             return
         summary = ""
         health = None
+        set_closing(self.ctx, sprint.id, "mutation")
+        try:  # how many planted defects the tests catch (plan 20.18), before the report reads it;
+            # first, so a defect the tests let through is judged with the findings (SP-037)
+            from loompa.mutation import sprint_sample
+
+            await sprint_sample(self.ctx, sprint.id)
+        except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
+            log.exception("could not plant the defect sample of %s", sprint.id)
         set_closing(self.ctx, sprint.id, "kaizen")
         try:
             # the queued findings of the sprint are judged against the code as it stands now
@@ -380,13 +388,6 @@ class MasterAgent(LoompaAgent):
             await KaizenAgent(self.ctx).close_batch(sprint.id)
         except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
             log.exception("could not judge the Kaizen batch of %s", sprint.id)
-        set_closing(self.ctx, sprint.id, "mutation")
-        try:  # how many planted defects the tests catch (plan 20.18), before the report reads it
-            from loompa.mutation import sprint_sample
-
-            await sprint_sample(self.ctx, sprint.id)
-        except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
-            log.exception("could not plant the defect sample of %s", sprint.id)
         set_closing(self.ctx, sprint.id, "health")
         try:  # the factory's self-diagnosis over the sprint's window (8.3), into the hub
             from loompa import factory_health
