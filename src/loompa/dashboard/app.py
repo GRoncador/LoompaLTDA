@@ -31,6 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
 
 from loompa import __version__, sprint_report
+from loompa.agents.master import closing as sprint_closing
 from loompa.comms import FounderAnswer, MessageClosed
 from loompa.config import ConfigStore
 from loompa.config.settings import SettingsPatch
@@ -760,6 +761,7 @@ def create_app(
                 "kind": ctx.config.factory.kind,  # plan 16.1
                 "kickoff": needs_kickoff(ctx),  # plan 10.10: only the opening brainstorm
                 "slots": ctx.config.schedule.max_parallel,  # the WIP limit on the board's headers
+                "closing": sprint_closing(ctx),  # a closed sprint's close still running (02/11)
             },
             "columns": [
                 {"key": k, "label": label, "stories": columns[k]} for k, label in KANBAN_COLUMNS

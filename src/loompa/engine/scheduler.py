@@ -298,15 +298,20 @@ class Scheduler:
 
     async def close_sprints(self) -> None:
         """Close sprints whose stories all finished (the Master reports to the founder)."""
-        from loompa.agents.master import MasterAgent
+        from loompa.agents.master import MasterAgent, clear_closing, set_closing
 
         master = MasterAgent(self.ctx)
-        closed = await master.close_finished_sprints()
-        await master.finish_rerank()  # a meeting's OK left the backlog's order owed
-        ModelSync(self.ctx).apply_deferred()
-        if closed:
-            await self._review_phase()
-            await self._review_portfolio()
+        try:
+            closed = await master.close_finished_sprints()
+            await master.finish_rerank()  # a meeting's OK left the backlog's order owed
+            ModelSync(self.ctx).apply_deferred()
+            if closed:
+                set_closing(self.ctx, closed[-1].id, "phase")
+                await self._review_phase()
+                set_closing(self.ctx, closed[-1].id, "portfolio")
+                await self._review_portfolio()
+        finally:
+            clear_closing(self.ctx)  # the panel stops showing the close, however it ended
 
     async def _review_phase(self) -> None:
         """Once per closed sprint, the product manager reads the phase's exit criterion against

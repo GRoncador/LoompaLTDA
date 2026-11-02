@@ -123,6 +123,32 @@ async def test_the_report_measures_each_story_and_what_was_not_planned(factory: 
     await ctx.aclose()
 
 
+async def test_the_close_says_which_step_it_is_on_and_clears_when_done(factory: Factory):
+    """02/11: the board showed SP-037 finished while the mutation sample, Wonka and the report
+    ran for minutes, and the founder took it for a line with nothing going on."""
+    from loompa.agents.master import CLOSING_KEY, closing
+    from loompa.engine import Scheduler
+
+    ctx = make_ctx(factory, dry_run=True)
+    sprint_with_history(ctx)
+    seen: list[dict[str, Any]] = []
+    real_inbox = ctx.inbox
+
+    def inbox(msg):  # the report's note: the panel still shows the close until it is out
+        seen.append(closing(ctx) or {})
+        return real_inbox(msg)
+
+    ctx.inbox = inbox
+    await Scheduler(ctx).close_sprints()
+    steps = [
+        e["payload"]["step"] for e in ctx.store.events_of_type(ctx.slug, "sprint.closing", limit=20)
+    ]
+    assert {"kaizen", "mutation", "health", "report"} <= set(steps)
+    assert seen and seen[0]["sprint_id"] == "S-001" and seen[0]["label"] == "escrevendo o relatório"
+    assert closing(ctx) is None and not ctx.store.get(CLOSING_KEY)  # done: nothing shown
+    await ctx.aclose()
+
+
 async def test_an_epic_is_not_counted_as_a_delivery(factory: Factory):
     """tamagotchi S-001: "4 de 5 entregues" counted S-002, split into an epic with no code of
     its own; its parts are the deliveries."""

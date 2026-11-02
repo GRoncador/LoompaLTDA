@@ -367,9 +367,12 @@ export interface ChatReply {
   consultants?: Consultant[]; // a brainstorm: who the founder can ask for an opinion
 }
 
+/** A finished sprint's close still running: the step it is on (02/11). */
+export interface SprintClosing { sprint_id: string; step: string; label: string; since: string; step_since: string }
+
 export interface Overview {
   factory: { slug: string; name: string; mode: string; language: string; engine: boolean; dry_run: boolean; kickoff?: boolean; slots?: number; kind?: string;
-    engine_state?: EngineState; in_flight?: InFlight[] };
+    engine_state?: EngineState; in_flight?: InFlight[]; closing?: SprintClosing | null };
   columns: Column[];
   agents: Agent[];
   inbox: Message[];

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import UTC, datetime, timedelta
@@ -370,6 +371,7 @@ class MasterAgent(LoompaAgent):
             return
         summary = ""
         health = None
+        set_closing(self.ctx, sprint.id, "kaizen")
         try:
             # the queued findings of the sprint are judged against the code as it stands now
             # (plan 20.13): before the report, so the report can count what the close decided.
@@ -378,12 +380,14 @@ class MasterAgent(LoompaAgent):
             await KaizenAgent(self.ctx).close_batch(sprint.id)
         except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
             log.exception("could not judge the Kaizen batch of %s", sprint.id)
+        set_closing(self.ctx, sprint.id, "mutation")
         try:  # how many planted defects the tests catch (plan 20.18), before the report reads it
             from loompa.mutation import sprint_sample
 
             await sprint_sample(self.ctx, sprint.id)
         except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
             log.exception("could not plant the defect sample of %s", sprint.id)
+        set_closing(self.ctx, sprint.id, "health")
         try:  # the factory's self-diagnosis over the sprint's window (8.3), into the hub
             from loompa import factory_health
 
@@ -391,12 +395,14 @@ class MasterAgent(LoompaAgent):
         except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
             log.exception("could not scan the factory over %s", sprint.id)
         if health is not None:
+            set_closing(self.ctx, sprint.id, "wonka")
             try:  # symptoms seen three sprints in a row: Wonka reads them (ADR-0075 §4)
                 from loompa.factory_review import after_scan
 
                 await after_scan(self.ctx, sprint.id)
             except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint open
                 log.exception("Wonka could not investigate the symptoms of %s", sprint.id)
+        set_closing(self.ctx, sprint.id, "report")
         try:
             _, summary = await self.write_sprint_report(sprint, health=health)
         except Exception:  # noqa: BLE001 - a report that fails never keeps a sprint open
@@ -1524,6 +1530,68 @@ def meeting_question(ctx: Any) -> str:
 REPORT_PENDING = "sprint_report_pending:"  # kv: a closed sprint whose report is still owed
 WRITING = "writing:"  # the value while one pass writes it; stale after REPORT_STALE_S
 REPORT_STALE_S = 900.0
+# kv: the closed sprint's close still running and the step it is on (02/11). The founder saw a
+# finished sprint on the board while the mutation sample, Wonka and the report ran for minutes,
+# and took it for a line with nothing going on.
+CLOSING_KEY = "sprint_closing"
+CLOSE_STEPS = {
+    "kaizen": "julgando os achados do sprint",
+    "mutation": "conferindo se os testes pegam defeitos plantados",
+    "health": "diagnóstico da fábrica",
+    "wonka": "Wonka investigando sintomas que se repetem",
+    "report": "escrevendo o relatório",
+    "phase": "Product Manager revisando a fase do produto",
+    "portfolio": "Product Manager revisando a ordem dos épicos",
+}
+
+
+def set_closing(ctx: Any, sprint_id: str, step: str) -> None:
+    """Record the step the close is on, for the panel; the trace hears it as `sprint.closing`."""
+    now = now_iso()
+    was = closing(ctx) or {}
+    since = was.get("since") if was.get("sprint_id") == sprint_id else None
+    ctx.store.set(
+        CLOSING_KEY,
+        json.dumps(
+            {
+                "sprint_id": sprint_id,
+                "step": step,
+                "label": CLOSE_STEPS.get(step, step),
+                "since": since or now,
+                "step_since": now,
+            }
+        ),
+    )
+    ctx.emit("sprint.closing", sprint_id=sprint_id, step=step)
+
+
+def clear_closing(ctx: Any) -> None:
+    """The close is over: the panel hears it (an empty step) and drops its bar."""
+    raw = ctx.store.get(CLOSING_KEY)
+    if raw:
+        ctx.store.set(CLOSING_KEY, "")
+        try:
+            sprint_id = str(json.loads(raw).get("sprint_id") or "")
+        except (ValueError, AttributeError):
+            sprint_id = ""
+        ctx.emit("sprint.closing", sprint_id=sprint_id, step="")
+
+
+def closing(ctx: Any) -> dict[str, Any] | None:
+    """The close in progress, or None. One older than REPORT_STALE_S was cut short by a stop or a
+    crash: the next pass finishes the report, and the panel stops saying it is running."""
+    raw = ctx.store.get(CLOSING_KEY) or ""
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    try:
+        age = (datetime.now(UTC) - datetime.fromisoformat(str(data["step_since"]))).total_seconds()
+    except (KeyError, ValueError):
+        return None
+    return data if age < REPORT_STALE_S else None
 RERANK_PENDING = "backlog_rerank_pending"  # kv: a meeting's ranking still owed ("1" / WRITING)
 RERANK_NOTE = "backlog_rerank_note"  # kv: what that meeting decided, for the ranking
 

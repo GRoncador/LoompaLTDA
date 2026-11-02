@@ -13,6 +13,7 @@ import StoryDrawer from "./components/StoryDrawer";
 import NewFactoryModal from "./components/NewFactoryModal";
 import EventTicker from "./components/EventTicker";
 import WonkaBar, { useWonka } from "./components/WonkaBar";
+import ClosingBar from "./components/ClosingBar";
 import SettingsModal from "./components/SettingsModal";
 import FinanceModal from "./components/FinanceModal";
 import DeliveriesModal, { type DeliveriesAt } from "./components/DeliveriesModal";
@@ -91,7 +92,7 @@ export default function App() {
       const kind = (e.payload.kind as ConversationKind) ?? "meeting";
       setReady({ id, kind, failed: !!e.payload.failed });
     }
-    if (["meeting.proposal_ready", "conversation.ready", "story.stage", "story.created", "inbox.new", "inbox.answered", "inbox.reviewed", "inbox.instruction", "inbox.instructed", "agent.state", "llm.call", "story.merged", "engine.started", "engine.stopped", "engine.pausing", "engine.paused", "engine.resumed", "story.paused", "scheduler.dispatch", "kaizen.learning", "story.promoted", "scheduler.paused", "settings.updated", "sprint.started", "sprint.done", "sprint.report", "finding.decided", "inbox.decided", "conversation.opened", "conversation.turn", "conversation.committed", "conversation.discarded", "backlog.status", "backlog.priority", "backlog.pinned", "backlog.reranked", "sprint.proposed", "sprint.planned", "sprint.adjusted", "sprint.cancelled", "meeting.mode", "story.withdrawn", "story.restarted", "story.stalled"].includes(e.type)) {
+    if (["meeting.proposal_ready", "conversation.ready", "story.stage", "story.created", "inbox.new", "inbox.answered", "inbox.reviewed", "inbox.instruction", "inbox.instructed", "agent.state", "llm.call", "story.merged", "engine.started", "engine.stopped", "engine.pausing", "engine.paused", "engine.resumed", "story.paused", "scheduler.dispatch", "kaizen.learning", "story.promoted", "scheduler.paused", "settings.updated", "sprint.started", "sprint.done", "sprint.closing", "sprint.report", "finding.decided", "inbox.decided", "conversation.opened", "conversation.turn", "conversation.committed", "conversation.discarded", "backlog.status", "backlog.priority", "backlog.pinned", "backlog.reranked", "sprint.proposed", "sprint.planned", "sprint.adjusted", "sprint.cancelled", "meeting.mode", "story.withdrawn", "story.restarted", "story.stalled"].includes(e.type)) {
       refresh();
     }
   }, [refresh]);
@@ -144,6 +145,7 @@ export default function App() {
         onSwitch={switchFactory} onNewFactory={() => setNewFactoryOpen(true)} onEngine={engineAction} onSettings={() => setSettingsOpen("providers")} onFinance={() => setFinanceOpen(true)} onSprints={() => setDeliveries({ tab: "sprints" })} onFactory={() => setFactoryOpen(true)} onDesign={() => setDesign({})} onDocuments={() => setVaultOpen(true)} onPhoenix={() => setPhoenixOpen(true)} onGrowth={overview?.factory.kind === "commercial" ? () => setGrowthOpen(true) : undefined} onPublish={() => setPublishOpen(true)}
         designPending={(overview?.inbox ?? []).filter((m) => m.status === "pending" && ((m.screens?.length ?? 0) > 0 || (m.questions?.length ?? 0) > 0)).length}
       />
+      <ClosingBar closing={overview?.factory.closing} />
       <WonkaBar act={wonka} onOpenStory={setStoryId} />
       {ready && (
         <div className="flex items-center gap-3 bg-sky-900/60 px-4 py-2 text-sm text-sky-100">
