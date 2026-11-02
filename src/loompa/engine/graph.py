@@ -701,6 +701,9 @@ async def gate_plan(ctx: EngineContext, state: StoryState) -> StoryState | None:
 _RETRYABLE_BLOCKS = (BlockedReason.PERSISTENT_FAILURE, BlockedReason.CONFLICT)
 LAST_BLOCK_KEY = "last_block"
 AMEND_KEY = "amend_plan"
+# who asked for the amendment, when it was not the founder: the Architect's own diagnosis
+# (tamagotchi SF-054, SP-036: the panel said "ajustando o plano ao pedido do Founder")
+AMEND_SOURCE_KEY = "amend_plan_source"
 RESOLVE_KEY = "resolve"  # {"why", "resume"}: the founder said the story is already resolved
 ALIGN_KEY = "align_criteria"  # the founder's request for changes, for the Product Owner first
 FENCE_AMEND_KEY = (
@@ -2490,10 +2493,11 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
             log_.extend((revised.data or {}).get("changes") or [])
             state.failure_history.append(revised.summary)
     guidance = state.extra.pop(AMEND_KEY, None)
+    source = state.extra.pop(AMEND_SOURCE_KEY, None) or "founder"
     if guidance:
         try:
             amended = await ArchitectAgent(ctx).amend(
-                state, guidance, suite=await _red_suite(ctx, wt)
+                state, guidance, source=source, suite=await _red_suite(ctx, wt)
             )
         except LLMError as exc:  # the Worker still gets the guidance as a note
             ctx.emit("plan.amend_failed", story_id=state.story_id, error=str(exc)[:200])
@@ -3056,6 +3060,7 @@ def _apply_diagnosis(state: StoryState, d: dict[str, Any], task: object = None) 
         state.extra[ALIGN_KEY] = said
     else:
         state.extra[AMEND_KEY] = said
+        state.extra[AMEND_SOURCE_KEY] = "diagnosis"
     if task is not None:
         state.extra.setdefault("task_attempts", {})[str(task)] = 1
     else:

@@ -231,6 +231,18 @@ Respond with JSON only:
 Write the text values in {language}; keep keys, paths, test names and code as they are.
 """
 
+# Who asked for a plan amendment: its heading in the prompt and the line the panel shows.
+AMEND_HEADING = {
+    "founder": "## Founder's guidance\n",
+    "diagnosis": "## Your own diagnosis of the failed tasks\n",
+    "worker": "## The Worker's request\n",
+}
+AMEND_DETAIL = {
+    "founder": "ajustando o plano ao pedido do Founder",
+    "diagnosis": "ajustando o plano ao próprio diagnóstico",
+    "worker": "ajustando o plano ao pedido da equipe",
+}
+
 REPRODUCER_NOTE = (
     "## This story fixes a bug: reproducer first\n"
     "Task 1 must be: write an automated test that reproduces the bug and FAILS on the current "
@@ -1184,11 +1196,11 @@ class ArchitectAgent(LoompaAgent):
             numbers = [t.number for t in tasks_from_markdown(tasks_md)]
             state.tasks_total = max(numbers, default=state.tasks_total)
             return AgentResult(ok=True, summary="orientação já aplicada ao plano")
-        self.set_state("WORKING", state, detail="ajustando o plano ao pedido do Founder")
+        self.set_state("WORKING", state, detail=AMEND_DETAIL.get(source, AMEND_DETAIL["worker"]))
         wt = self.ctx.worktrees.get(state.story_id)
         user = (
             f"# Story {state.story_id}: {state.title}\n\n"
-            + ("## Founder's guidance\n" if source == "founder" else "## The Worker's request\n")
+            + AMEND_HEADING.get(source, AMEND_HEADING["worker"])
             + f"{guidance[:3000]}\n\n"
             f"## Current plan\n{fit_sections(plan, 8000, PLAN_FOR_BUILDING)}\n\n"
             f"## Tasks\n{tasks_for_amend(tasks_md)}\n\n"

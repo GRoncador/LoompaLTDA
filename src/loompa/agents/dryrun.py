@@ -303,7 +303,10 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
         # the sprint's close: the simulation keeps every finding in the register (plan 20.13)
         return json.dumps({"verdicts": []})
     if role == "architect":
-        if "## Founder's guidance" in messages[-1].content:
+        if (
+            "## Founder's guidance" in messages[-1].content
+            or "## Your own diagnosis of the failed tasks" in messages[-1].content
+        ):
             return json.dumps(
                 {"files": [], "tasks": ["Ajuste pedido pelo Founder (simulação)"], "reason": ""}
             )

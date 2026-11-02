@@ -10,6 +10,7 @@ from loompa.comms import FounderAnswer
 from loompa.engine import load_state
 from loompa.engine.graph import (
     AMEND_KEY,
+    AMEND_SOURCE_KEY,
     DIAGNOSES_KEY,
     PRECLIMB_KEY,
     apply_founder_answer,
@@ -59,6 +60,8 @@ async def test_a_change_the_architect_names_goes_on_without_the_founder(factory)
     state = await climb(ctx, state, TASK_FAILED, executive="x", task_level=True, task=5)
     assert state.blocked_message_id is None and state.phase == "dev"
     assert state.extra[AMEND_KEY] == "Split T5 in two tasks."
+    # the amendment is the Architect's own, not the founder's (tamagotchi SF-054, SP-036)
+    assert state.extra[AMEND_SOURCE_KEY] == "diagnosis"
     assert state.extra["task_attempts"]["5"] == 1  # fresh tries: it is not the same attempt
     assert state.extra[DIAGNOSES_KEY] == 1
     assert "## Measured by the factory" in seen[0]
