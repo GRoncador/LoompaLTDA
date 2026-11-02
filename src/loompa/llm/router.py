@@ -717,10 +717,10 @@ class ModelRouter:
     def _live(self, phase: str, story_id: str | None, agent: str, **payload: Any) -> None:
         if not story_id:
             # a meeting's or brainstorm's call streams to its window, as `conv:<id>` (28/10)
-            from loompa.finance.tracker import current_conversation
+            from loompa.finance.tracker import current_conversation, current_live_channel
 
             conv = current_conversation()
-            story_id = f"conv:{conv}" if conv else None
+            story_id = f"conv:{conv}" if conv else current_live_channel() or None
         if self.on_live is None or not story_id:
             return
         try:

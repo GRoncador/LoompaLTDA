@@ -56,3 +56,88 @@ def activity_of(store: Store, slug: str, now: datetime | None = None) -> dict[st
                 {**entry, "verdict": p.get("verdict"), "recommend": p.get("recommend")}
             )
     return out
+
+
+STEP_TYPES = ("tool.call", "llm.call")
+
+
+def details(store: Store, slug: str, event_id: int) -> dict[str, Any] | None:
+    """One reading or session of the bar, opened (plan, Wonka flow §4): what it was given (the
+    symptoms, or why the story was read), its steps (each tool and file, each model call), and
+    its conclusions once it ended. `live` names the panel's live channel of its calls."""
+    started = None
+    # the id can be the start itself or the end the bar kept: the start is the latest before it
+    for r in reversed(store.events_of_type(slug, "wonka.started", limit=400)):
+        if r["id"] <= event_id:
+            started = r
+            break
+    if started is None:
+        return None
+    sid = started.get("story_id") or ""
+    p = started["payload"]
+    ends = [
+        r
+        for t in ("wonka.finished", "wonka.failed")
+        for r in store.events_of_type(slug, t, limit=400)
+        if r["id"] > started["id"] and (r.get("story_id") or "") == sid
+    ]
+    end = min(ends, key=lambda r: r["id"]) if ends else None
+    until = end["created_at"] if end else datetime.now(UTC).isoformat()
+    steps = []
+    for e in store.events_between(slug, started["created_at"], until):
+        if e["type"] not in STEP_TYPES or e.get("agent") != "Wonka":
+            continue
+        if (e.get("story_id") or "") != sid:
+            continue
+        q = e["payload"]
+        if e["type"] == "tool.call":
+            steps.append(
+                {
+                    "at": e["created_at"],
+                    "kind": "tool",
+                    "tool": q.get("tool", ""),
+                    "target": q.get("path") or q.get("query") or q.get("command") or "",
+                    "ok": bool(q.get("ok", True)),
+                }
+            )
+        else:
+            steps.append(
+                {
+                    "at": e["created_at"],
+                    "kind": "call",
+                    "model": str(q.get("model") or "").removeprefix("openrouter/"),
+                    "tokens": int(q.get("output_tokens") or 0),
+                }
+            )
+    out: dict[str, Any] = {
+        "id": started["id"],
+        "story_id": sid,
+        "sprint_id": p.get("sprint_id") or "",
+        "at": started["created_at"],
+        "why": p.get("why", ""),
+        "symptoms": p.get("symptoms") or [],
+        "live": sid or p.get("live") or "",
+        "steps": steps,
+        "state": "running" if end is None else end["type"].removeprefix("wonka."),
+        "ended_at": end["created_at"] if end else None,
+        "conclusion": None,
+    }
+    if end is not None and end["type"] == "wonka.failed":
+        out["conclusion"] = {"error": end["payload"].get("error", "")}
+    elif end is not None:
+        q = end["payload"]
+        conclusion = {
+            "verdict": q.get("verdict"),
+            "summary": q.get("summary", ""),
+            "items": q.get("items") or [],
+        }
+        if sid:  # a story's reading: what it concluded is on its `wonka.read`
+            read = [
+                r
+                for r in store.events_of_type(slug, "wonka.read", limit=400)
+                if r.get("story_id") == sid and started["id"] < r["id"] <= end["id"]
+            ]
+            if read:
+                conclusion["reading"] = read[-1]["payload"].get("reading") or {}
+        out["conclusion"] = conclusion
+    return out

@@ -146,7 +146,7 @@ export default function App() {
         designPending={(overview?.inbox ?? []).filter((m) => m.status === "pending" && ((m.screens?.length ?? 0) > 0 || (m.questions?.length ?? 0) > 0)).length}
       />
       <ClosingBar closing={overview?.factory.closing} />
-      <WonkaBar act={wonka} onOpenStory={setStoryId} />
+      <WonkaBar slug={slug} act={wonka} live={live} onOpenStory={setStoryId} />
       {ready && (
         <div className="flex items-center gap-3 bg-sky-900/60 px-4 py-2 text-sm text-sky-100">
           <span>

@@ -104,7 +104,9 @@ def test_wonka_activity_follows_the_latest_event_of_each_story():
     assert got["finished"][0]["verdict"] == "story"
     # a session over the factory's recurrent symptoms at a sprint's close has no story: the bar
     # shows it with what it reads (tamagotchi SP-037, 02/11: 25 minutes with nothing on screen)
-    store.emit("f", "wonka.started", sprint_id="SP-037", symptoms=["Conversa enxugada"], cost_before=0)
+    store.emit(
+        "f", "wonka.started", sprint_id="SP-037", symptoms=["Conversa enxugada"], cost_before=0
+    )
     got = activity_of(store, "f", datetime.now(UTC))
     (session,) = [e for e in got["running"] if not e["story_id"]]
     assert session["sprint_id"] == "SP-037" and session["symptoms"] == ["Conversa enxugada"]
@@ -166,6 +168,41 @@ def test_the_red_base_names_every_kind_of_story_merged():
     """29/10: `merged` came out empty after SF-036B's merge: only S- ids were read."""
     from loompa.engine.line import _STORY_IN_SUBJECT
 
-    for subject, sid in (("feat(sf-036b): x", "SF-036B"), ("fix(sb-014): y", "SB-014"), ("feat(s-091): z", "S-091")):
+    for subject, sid in (
+        ("feat(sf-036b): x", "SF-036B"),
+        ("fix(sb-014): y", "SB-014"),
+        ("feat(s-091): z", "S-091"),
+    ):
         assert _STORY_IN_SUBJECT.match(subject).group(1).upper() == sid
     assert _STORY_IN_SUBJECT.match("merge: main na história") is None
+
+
+def test_the_wonka_bar_opens_a_session_s_steps_and_conclusions():
+    """Plan, Wonka flow §4: the details show what it read, each step and what it concluded."""
+    from loompa.store import Store
+    from loompa.wonka_activity import details
+
+    store = Store(":memory:")
+    store.emit("f", "wonka.started", sprint_id="SP-9", symptoms=["Tarefa lenta"], live="wonka:SP-9")
+    (start,) = store.events_of_type("f", "wonka.started")
+    store.emit("f", "tool.call", agent="Wonka", tool="read_file", path="engine/graph.py", ok=True)
+    store.emit("f", "tool.call", agent="Worker", story_id="S-1", tool="run_tests", ok=True)
+    store.emit("f", "llm.call", agent="Wonka", model="openrouter/mimo", output_tokens=900)
+    got = details(store, "f", start["id"])
+    assert got["state"] == "running" and got["live"] == "wonka:SP-9"
+    assert [(s["kind"], s.get("target") or s.get("model")) for s in got["steps"]] == [
+        ("tool", "engine/graph.py"),
+        ("call", "mimo"),
+    ]
+    store.emit(
+        "f",
+        "wonka.finished",
+        sprint_id="SP-9",
+        verdict="factory",
+        summary="Um defeito.",
+        items=[{"symptom": "Tarefa lenta", "verdict": "factory", "why": "w", "cause": "c"}],
+    )
+    (end,) = store.events_of_type("f", "wonka.finished")
+    got = details(store, "f", end["id"])  # the bar keeps the end's id
+    assert got["state"] == "finished" and got["conclusion"]["summary"] == "Um defeito."
+    assert got["conclusion"]["items"][0]["cause"] == "c"

@@ -22,7 +22,12 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option
-from loompa.finance.tracker import REVIEW_SOURCE, cost_source_scope, period_start_iso
+from loompa.finance.tracker import (
+    REVIEW_SOURCE,
+    cost_source_scope,
+    live_scope,
+    period_start_iso,
+)
 from loompa.store import now_iso
 
 log = logging.getLogger(__name__)
@@ -91,8 +96,73 @@ def recurrent(slug: str) -> list[dict[str, Any]]:
     return sorted(out, key=_cost)
 
 
-def evidence(slug: str, rows: list[dict[str, Any]]) -> str:
-    """What Wonka reads besides Loompa's source: each symptom as the scans measured it."""
+def live_channel(sprint_id: str | None) -> str:
+    """The panel's live channel of a session's calls: they belong to no story."""
+    return f"wonka:{sprint_id or 'hub'}"
+
+
+def story_readings(ctx: Any, sprint_id: str | None) -> list[dict[str, Any]]:
+    """Wonka's readings of this sprint's stories: the story, the cause it named (if any) and
+    what it concluded."""
+    if not sprint_id:
+        return []
+    from loompa.triage import WONKA_READ
+
+    return [
+        {"story": e.get("story_id") or "", **e["payload"]}
+        for e in ctx.store.events_of_type(ctx.slug, WONKA_READ, limit=500)
+        if e["payload"].get("sprint_id") == sprint_id
+    ]
+
+
+def link_read_stories(ctx: Any, sprint_id: str | None) -> list[str]:
+    """A symptom of the scan whose stories a reading of this sprint already explained, each to
+    the same open cause, is linked to it: the close does not read the same defect again (plan,
+    Wonka flow §1). A symptom spread over stories with different causes, or none, stays."""
+    book = _book()
+    open_causes = {r["signature"] for r in book.causes(("open",))}
+    cause_of: dict[str, set[str]] = {}
+    for r in story_readings(ctx, sprint_id):
+        if r.get("finding") in open_causes and r["story"]:
+            cause_of.setdefault(r["story"], set()).add(r["finding"])
+    if not cause_of:
+        return []
+    linked = []
+    for row in book.findings(status="open", factory=ctx.slug):
+        stories = list(row.get("stories") or [])
+        if row["signal"] == "wonka" or row.get("cause") or not stories:
+            continue
+        if not all(s in cause_of for s in stories):
+            continue
+        causes = set().union(*(cause_of[s] for s in stories))
+        if len(causes) == 1:
+            book.link(row["signature"], next(iter(causes)))
+            linked.append(row["signature"])
+    if linked:
+        ctx.emit("wonka.linked", sprint_id=sprint_id, symptoms=linked)
+    return linked
+
+
+def _readings_block(readings: list[dict[str, Any]]) -> str:
+    from loompa.comms.executive import clip
+
+    lines = ["## What Wonka's readings of this sprint's stories concluded"]
+    for r in readings:
+        got = r.get("reading") or {}
+        lines.append(
+            f"- {r['story']}: verdict {got.get('verdict') or r.get('verdict') or '?'}"
+            + (f", cause {r['finding']}" if r.get("finding") else "")
+            + (f" (same reading as {r['reused_from']})" if r.get("reused_from") else "")
+            + (f". {clip(got.get('opinion') or '', 400)}" if got.get("opinion") else "")
+        )
+    return "\n".join(lines)
+
+
+def evidence(
+    slug: str, rows: list[dict[str, Any]], readings: list[dict[str, Any]] | None = None
+) -> str:
+    """What Wonka reads besides Loompa's source: each symptom as the scans measured it, and what
+    the readings of this sprint's stories already concluded, so the session starts from it."""
     import json
 
     from loompa.agents.wonka import known_faults
@@ -124,6 +194,8 @@ def evidence(slug: str, rows: list[dict[str, Any]]) -> str:
                 + (f": {clip(r['judged_why'], 400)}" if r.get("judged_why") else "")
             )
         parts.append("\n".join(lines))
+    if readings:
+        parts.append(_readings_block(readings))
     parts.append(known_faults())
     return "\n\n".join(parts)
 
@@ -142,16 +214,21 @@ async def investigate(
     before = ctx.store.factory_review_cost(ctx.slug)
     # the panel's Wonka bar shows the session while it reads, as it shows a story's reading:
     # at a sprint's close it ran for 25 minutes with nothing on the screen (SP-037, 02/11)
+    channel = live_channel(sprint_id)
     ctx.emit(
         "wonka.started",
         sprint_id=sprint_id,
         kind=kind,
         symptoms=[str(r.get("title") or r["signature"])[:120] for r in batch],
+        signatures=[r["signature"] for r in batch],
         cost_before=before,
+        live=channel,
     )
     try:
-        with cost_source_scope(REVIEW_SOURCE):
-            result = await read(WonkaAgent(ctx), evidence(ctx.slug, batch))
+        with cost_source_scope(REVIEW_SOURCE), live_scope(channel):
+            result = await read(
+                WonkaAgent(ctx), evidence(ctx.slug, batch, story_readings(ctx, sprint_id))
+            )
     except BaseException as exc:
         ctx.emit("wonka.failed", sprint_id=sprint_id, error=type(exc).__name__)
         raise
@@ -218,6 +295,18 @@ async def investigate(
         verdict="factory" if new else "normal",
         causes=len(new),
         cost_usd=round(cost, 6),
+        # the conclusions, for the bar's details
+        summary=result.get("summary") or "",
+        items=[
+            {
+                "symptom": str(by_sig[i["symptom"]].get("title") or i["symptom"])[:160],
+                "verdict": i["verdict"],
+                "why": i["why"],
+                "cause": (i.get("cause") or {}).get("title") or "",
+            }
+            for i in result["items"]
+            if i["symptom"] in by_sig
+        ],
     )
     _tell(ctx, sprint_id, list(new.values()), others, result.get("summary") or "")
     return result
@@ -593,6 +682,7 @@ def sessions(slug: str) -> set[asyncio.Task]:
 async def after_scan(ctx: Any, sprint_id: str | None) -> None:
     """At a sprint's close, after the scan: read the recurrent symptoms, or queue them."""
     book = _book()
+    link_read_stories(ctx, sprint_id)
     rows = [r for r in recurrent(ctx.slug) if r["signature"] not in _READING]
     waiting = {q["signature"] for q in book.queued(ctx.slug)} - _READING
     if not rows and not waiting:

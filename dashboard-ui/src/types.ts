@@ -833,6 +833,16 @@ export interface LiveCall {
 // story_id is empty for a session over the factory's recurrent symptoms (a sprint's close):
 // then sprint_id and symptoms say what it reads
 interface WonkaScope { id: number; story_id: string; at: string; sprint_id?: string; symptoms?: string[] }
+/** One reading or session of the Wonka bar, opened: input, steps and conclusions (plan, Wonka flow §4). */
+export interface WonkaDetails {
+  id: number; story_id: string; sprint_id: string; at: string; why: string; symptoms: string[];
+  live: string; state: "running" | "finished" | "failed"; ended_at: string | null;
+  steps: { at: string; kind: "tool" | "call"; tool?: string; target?: string; ok?: boolean; model?: string; tokens?: number }[];
+  conclusion: null | { error?: string; verdict?: string | null; summary?: string;
+    items?: { symptom: string; verdict: string; why: string; cause: string }[];
+    reading?: { verdict?: string; what_happened?: string; opinion?: string; why?: string; next_steps?: string } };
+}
+
 export interface WonkaActivity {
   running: (WonkaScope & { why: string; asked: boolean; cost_usd: number })[];
   failed: (WonkaScope & { error: string })[];

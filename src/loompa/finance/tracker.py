@@ -52,6 +52,24 @@ def current_conversation() -> str:
     return _CONVERSATION.get()
 
 
+# The panel's live channel of calls that belong to no story and no conversation: a Wonka session
+# at a sprint's close streams to `wonka:<sprint>` (plan, Wonka flow §4).
+_LIVE: ContextVar[str] = ContextVar("loompa_live_channel", default="")
+
+
+@contextmanager
+def live_scope(channel: str):
+    token = _LIVE.set(channel)
+    try:
+        yield
+    finally:
+        _LIVE.reset(token)
+
+
+def current_live_channel() -> str:
+    return _LIVE.get()
+
+
 # Days, weeks and months start at the founder's midnight (the machine's time zone), written in UTC
 # like every `created_at`. At UTC midnight the week turned on Sunday at 21:00 in São Paulo, and
 # the Sunday-night meeting of tamagotchi SP-023 read "US$ 0,02 this week" with SP-022's US$ 1.60

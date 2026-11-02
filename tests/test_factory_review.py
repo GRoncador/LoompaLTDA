@@ -241,3 +241,67 @@ async def test_a_session_verdict_is_kept_like_wonkas(factory, tmp_path):  # noqa
     )
     assert bad.exit_code == 1  # a factory verdict names its cause
     await ctx.aclose()
+
+
+def _story_cause(ctx, story: str, sprint: str) -> str:
+    """A reading of `story` in `sprint` that named a cause, as `_wonka_reads` leaves it."""
+    from loompa.factory_health import Finding
+
+    sig = hub_book().remember(
+        ctx.slug,
+        Finding(
+            signal="wonka",
+            key="engine:Corte da resposta",
+            title="Corte da resposta",
+            detail="O limite corta.",
+            area="llm/router.py",
+            severity="medium",
+            stories=[story],
+            provisional=True,
+        ),
+        sprint_id=sprint,
+        hypothesis="corta",
+        fix="subir",
+        same_as="",
+    )
+    ctx.emit(
+        "wonka.read",
+        story_id=story,
+        sprint_id=sprint,
+        finding=sig,
+        verdict="factory",
+        reading={"verdict": "factory", "opinion": "O limite de saída corta o Worker."},
+    )
+    return sig
+
+
+async def test_a_symptom_a_story_reading_explained_is_not_read_again_at_the_close(
+    factory,  # noqa: F811
+    tmp_path,
+):
+    """Plan, Wonka flow §1: the close links it to the reading's cause instead of a session."""
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(seen=seen))
+    for sp in ("SP-1", "SP-2", "SP-3"):
+        _scan(ctx, tmp_path, sp)
+    cause = _story_cause(ctx, "S-001", "SP-3")
+    await after_scan(ctx, "SP-3")
+    assert seen == []
+    assert hub_book().get(SIG)["cause"] == cause
+    await ctx.aclose()
+
+
+async def test_the_close_session_reads_what_the_story_readings_concluded(
+    factory,  # noqa: F811
+    tmp_path,
+):
+    """A symptom over a story no reading explained is still read, with the readings as evidence."""
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(seen=seen))
+    for sp in ("SP-1", "SP-2", "SP-3"):
+        _scan(ctx, tmp_path, sp)
+    _story_cause(ctx, "S-002", "SP-3")  # another story: S-001's symptom stays unexplained
+    await after_scan(ctx, "SP-3")
+    assert "## What Wonka's readings of this sprint's stories concluded" in seen[0]
+    assert "S-002: verdict factory" in seen[0] and "O limite de saída corta" in seen[0]
+    await ctx.aclose()

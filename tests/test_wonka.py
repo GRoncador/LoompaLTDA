@@ -143,3 +143,47 @@ async def test_the_founder_s_review_runs_whatever_the_room_and_returns_on_the_no
     reads = ctx.store.story_events(sid, ("wonka.read",))
     assert reads[-1]["payload"]["asked"] is True
     await ctx.aclose()
+
+
+def _sprint(monkeypatch, *sids: str) -> None:
+    """Both stories in the running sprint SP-1."""
+    from loompa.engine import graph
+
+    monkeypatch.setattr(graph, "sprint_of_story", lambda ctx, sid: "SP-1" if sid in sids else None)
+
+
+async def test_a_stop_another_story_had_read_to_an_open_fault_takes_that_reading(
+    factory,  # noqa: F811
+    monkeypatch,
+):
+    """The same defect stopping two stories of a sprint is read once (plan, Wonka flow §2)."""
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(READING, seen))
+    first, second = seed_story(ctx, "Sprites"), seed_story(ctx, "Sons")
+    _sprint(monkeypatch, first, second)
+    await block(ctx, load_state(ctx, first), BlockedReason.PERSISTENT_FAILURE, CRASH, resume="dev")
+    state = await block(
+        ctx, load_state(ctx, second), BlockedReason.PERSISTENT_FAILURE, CRASH, resume="dev"
+    )
+    assert len(seen) == 1  # no second model call
+    msg = ctx.store.get_message(state.blocked_message_id)
+    assert f"já foi revisada na {first}" in msg.context
+    assert [o.key for o in msg.options if o.recommended] == ["skip"]  # the change was the other's
+    (read,) = ctx.store.story_events(second, ("wonka.read",))
+    assert read["payload"]["reused_from"] == first and read["payload"]["cost_usd"] == 0
+    await ctx.aclose()
+
+
+async def test_the_founder_s_request_reads_even_a_known_stop(factory, monkeypatch):  # noqa: F811
+    from loompa.engine.graph import wonka_reads
+
+    seen: list[str] = []
+    ctx = make_ctx(factory, _wonka(READING, seen))
+    first, second = seed_story(ctx, "Sprites"), seed_story(ctx, "Sons")
+    _sprint(monkeypatch, first, second)
+    await block(ctx, load_state(ctx, first), BlockedReason.PERSISTENT_FAILURE, CRASH, resume="dev")
+    state = load_state(ctx, second)
+    state.blocked_reason = BlockedReason.PERSISTENT_FAILURE
+    await wonka_reads(ctx, state, why="asked", technical=CRASH, asked=True)
+    assert len(seen) == 2
+    await ctx.aclose()

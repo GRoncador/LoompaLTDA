@@ -2211,6 +2211,16 @@ def create_app(
 
         return activity_of(hub.get(slug).ctx.store, slug)
 
+    @app.get("/api/factories/{slug}/wonka/activity/{event_id}")
+    def wonka_details(slug: str, event_id: int) -> dict[str, Any]:
+        """One reading or session of the bar, opened: its input, steps and conclusions."""
+        from loompa.wonka_activity import details
+
+        out = details(hub.get(slug).ctx.store, slug, event_id)
+        if out is None:
+            raise HTTPException(404, "Revisão não encontrada.")
+        return out
+
     @app.get("/api/factories/{slug}/events")
     def events(slug: str, after: int = 0, limit: int = 200) -> list[dict[str, Any]]:
         return hub.get(slug).ctx.store.events_since(after, limit=limit, factory=slug)

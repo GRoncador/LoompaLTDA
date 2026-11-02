@@ -347,13 +347,77 @@ async def wonka_reads(
     """One Wonka reading of a story (ADR-0074 §4): its spend the story's outside its cap, the
     reading kept on the story and counted in the sprint's ledger, a factory fault recorded in
     factory health. `asked`: the founder asked for it from a note. The panel's bar follows the
-    `wonka.started` / `wonka.finished` / `wonka.failed` events."""
+    `wonka.started` / `wonka.finished` / `wonka.failed` events. A stop of the same kind another
+    story of the sprint had read to an open fault takes that reading without a model call; the
+    founder's own request always reads."""
+    if not asked and (known := known_reading(ctx, state, stop_key(state, technical))) is not None:
+        return reuse_reading(ctx, state, known)
     ctx.emit(WONKA_STARTED, story_id=state.story_id, why=why[:200], asked=asked or None)
     try:
         return await _wonka_reads(ctx, state, why=why, technical=technical, note=note, asked=asked)
     except Exception as exc:
         ctx.emit(WONKA_FAILED, story_id=state.story_id, error=f"{type(exc).__name__}: {exc}"[:300])
         raise
+
+
+def stop_key(state: StoryState, technical: str) -> str:
+    """A stop's kind across stories: the phase, the reason and the failure's words without
+    numbers, hashes or story ids (the same normalization as a story's repeated stops)."""
+    reason = state.blocked_reason.value if state.blocked_reason else "question"
+    return "|".join((state.phase, reason, _VOLATILE.sub("#", (technical or "").lower())[:160]))
+
+
+def known_reading(ctx: EngineContext, state: StoryState, key: str) -> dict[str, Any] | None:
+    """Another story's reading in this sprint of a stop of the same kind, whose fault is still
+    open in factory health: the same defect, read once (plan, Wonka flow §2)."""
+    from loompa.factory_health import hub_book
+
+    sprint = sprint_of_story(ctx, state.story_id)
+    if not sprint:
+        return None
+    events = [
+        e
+        for e in ctx.store.events_of_type(ctx.slug, WONKA_READ, limit=200)
+        if e["payload"].get("sprint_id") == sprint
+        and e["payload"].get("stop") == key
+        and e["payload"].get("finding")
+        and e["payload"].get("reading")
+        and e.get("story_id") != state.story_id
+    ]
+    if not events:
+        return None
+    open_causes = {r["signature"] for r in hub_book().causes(("open",))}
+    for e in reversed(events):
+        p = e["payload"]
+        if p["finding"] in open_causes:
+            reading = {**p["reading"], "signature": p["finding"], "reused_from": e["story_id"]}
+            if reading.get("recommend") == "change":
+                reading["recommend"] = "skip"  # a change was that story's, not this one's
+            return reading
+    return None
+
+
+def reuse_reading(ctx: EngineContext, state: StoryState, reading: dict[str, Any]) -> dict[str, Any]:
+    """The known reading kept on this story and counted as its reading of the sprint, at no cost."""
+    sid = state.story_id
+    ctx.emit(
+        WONKA_READ,
+        story_id=sid,
+        sprint_id=sprint_of_story(ctx, sid),
+        cost_usd=0.0,
+        verdict=reading.get("verdict"),
+        recommend=reading.get("recommend"),
+        finding=reading.get("signature"),
+        reused_from=reading.get("reused_from"),
+    )
+    state.extra[WONKA_KEY] = reading
+    return reading
+
+
+def _compact_reading(reading: dict[str, Any]) -> dict[str, str]:
+    """What another story reuses and the close's session reads of a story's reading."""
+    keys = ("verdict", "what_happened", "opinion", "recommend", "why", "next_steps")
+    return {k: str(reading.get(k) or "")[:600] for k in keys}
 
 
 async def _wonka_reads(
@@ -426,6 +490,8 @@ async def _wonka_reads(
         recommend=(reading or {}).get("recommend"),
         finding=(reading or {}).get("signature"),
         asked=asked or None,
+        stop=stop_key(state, technical),
+        reading=_compact_reading(reading) if reading is not None else None,
     )
     state.extra[WONKA_KEY] = reading
     if reading is not None:
@@ -474,6 +540,11 @@ def reading_text(reading: dict[str, Any]) -> str:
         "unclear": "as evidências não bastam para dizer se é da fábrica",
     }.get(reading["verdict"], "")
     out = "Revisão da fábrica (Wonka):"
+    if reading.get("reused_from"):
+        out += (
+            f"\n• A mesma parada já foi revisada na {reading['reused_from']} neste sprint, e o "
+            "defeito segue aberto: vale o mesmo parecer, sem nova revisão."
+        )
     if reading.get("what_happened"):
         out += f"\n• O que aconteceu: {reading['what_happened']}"
     out += f"\n• Parecer: {verdict}." + (f" {reading['opinion']}" if reading.get("opinion") else "")
