@@ -18,6 +18,7 @@ Two checks, both run on every story once the factory has a visual base:
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -33,6 +34,9 @@ from loompa.design import (
 from loompa.design.compare import difference, side_by_side
 from loompa.design.render import look_at
 from loompa.hygiene import _files, is_test_path
+from loompa.run_contract import ContractError, RunContract
+from loompa.run_contract import load as load_contract
+from loompa.session import SignInError, signed_in
 from loompa.smoke import served
 
 if TYPE_CHECKING:
@@ -50,6 +54,9 @@ class DesignCheck:
     findings: list[dict[str, str]] = field(default_factory=list)  # for the founder
     shots: list[str] = field(default_factory=list)  # side-by-side pictures, in the shots folder
     notes: list[str] = field(default_factory=list)
+    # approved screens behind the product's sign-in that were not compared because the product
+    # does not say how to sign in (run contract `login`): the founder decides, never in silence
+    behind_login: list[str] = field(default_factory=list)
 
     def report(self) -> str:
         if not (self.problems or self.notes):
@@ -215,6 +222,7 @@ async def check_design(
     threshold: float,
     viewer: InspectorAgent | None,
     blocks: bool = True,
+    secrets: Mapping[str, str] | None = None,
 ) -> DesignCheck:
     out = DesignCheck()
     tokens = load_tokens(root)
@@ -260,6 +268,19 @@ async def check_design(
     if not screens:
         out.notes.append("the approved screens name no route to compare with")
         return out
+    # screens behind the sign-in: opened with the product's own login, or left to the founder
+    gated = [f for f in screens if (f.get("setup") or {}).get("session")]
+    contract = _contract(worktree)
+    if gated and (contract is None or not contract.login):
+        out.behind_login = [f["title"] for f in gated]
+        out.notes.append(
+            "not compared, behind the sign-in and the run contract has no `login`: "
+            + ", ".join(f["title"] for f in gated)
+        )
+        screens = [f for f in screens if f not in gated]
+        gated = []
+        if not screens:
+            return out
     async with served(worktree, smoke_cmd) as app:
         if not app.base:
             out.notes.append("the product did not start: the screens were not compared")
@@ -272,7 +293,23 @@ async def check_design(
             )
             for f in screens
         ]
-        looks = await look_at(targets)
+        if gated and contract is not None:
+            try:
+                async with signed_in(worktree, contract, app.base, secrets or {}) as session:
+                    looks = await look_at(targets, session=session)
+            except SignInError as exc:
+                out.findings.append(
+                    {
+                        "severity": "medium",
+                        "prefix": "UX",
+                        "text": "the screens behind the sign-in were not compared: " + str(exc),
+                    }
+                )
+                kept = [i for i, f in enumerate(screens) if f not in gated]
+                screens = [screens[i] for i in kept]
+                looks = await look_at([targets[i] for i in kept]) if screens else []
+        else:
+            looks = await look_at(targets)
     if looks is None:
         out.notes.append("no browser: the screens were not compared")
         return out
@@ -356,6 +393,13 @@ async def check_design(
                 }
             )
     return out
+
+
+def _contract(worktree: Path) -> RunContract | None:
+    try:
+        return load_contract(worktree)
+    except ContractError:
+        return None  # the smoke check reports a broken contract
 
 
 def _approved_look(

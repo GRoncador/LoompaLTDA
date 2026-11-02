@@ -12,6 +12,7 @@ from loompa.agents.product_owner import CRITERIA_REVIEW_KEY
 from loompa.comms import (
     FounderMessage,
     MessageKind,
+    Option,
     compose_delivery_message,
     sanitize_for_founder,
 )
@@ -159,6 +160,41 @@ in {language}, without file names, code or error names; `signature` is English.
 """
 
 
+LOGIN_STORY_OPTION = "approve_login"
+LOGIN_DECISION_KEY = "login_decision"  # the founder's answer to screens left unchecked behind login
+
+
+def login_question(msg: FounderMessage, state: StoryState) -> None:
+    """Approved screens behind the product's sign-in, not compared because the product does not
+    say how to sign in yet: the delivery says so and the founder chooses (plan, screens behind
+    login §7). Never a finding to miss."""
+    from loompa.agents.inspector import BEHIND_LOGIN_KEY
+
+    screens = state.extra.get(BEHIND_LOGIN_KEY) or []
+    if not screens or state.extra.get(LOGIN_DECISION_KEY):
+        return
+    names = ", ".join(f"“{t}”" for t in screens[:6])
+    msg.context = (
+        f"Atenção: {names} fica atrás do login do produto e não foi conferida com a tela aprovada. "
+        "O produto ainda não ensina à fábrica como entrar com uma conta de teste.\n\n"
+        + msg.context
+    )
+    for o in msg.options:
+        if o.key == "approve":
+            o.label = "Aprovar sem conferir essas telas"
+    msg.options.insert(
+        1,
+        Option(
+            key=LOGIN_STORY_OPTION,
+            label="Aprovar e criar a história do login de teste",
+            description=(
+                "Um card no backlog para o produto ganhar um login de teste local; daí em diante "
+                "a revisão confere também as telas restritas."
+            ),
+        ),
+    )
+
+
 class DeployerAgent(LoompaAgent):
     role = "deployer"
     display = "Deployer Loompa"
@@ -202,6 +238,7 @@ class DeployerAgent(LoompaAgent):
             report=render(state, written, wonka=state.extra.get("wonka_reading")),
             advice=str((written or {}).get("advice") or ""),
         )
+        login_question(msg, state)
         if (shots := self._shots(state)) and visible_change(self.git.changed_files(wt)):
             # only a delivery that changed what a person sees shows the page: a document-only
             # card said "the pictures below show the page" (tamagotchi SD-002, SP-022, finding 39)

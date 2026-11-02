@@ -51,7 +51,8 @@ from loompa.agents.architect import (
     withdraw_tasks,
 )
 from loompa.agents.base import AgentResult
-from loompa.agents.inspector import test_origin
+from loompa.agents.deployer import LOGIN_DECISION_KEY, LOGIN_STORY_OPTION
+from loompa.agents.inspector import BEHIND_LOGIN_KEY, test_origin
 from loompa.agents.product import DEFERRED_KEY, SPEC_FEEDBACK
 from loompa.agents.product_owner import (
     CLASSIFICATION_KEY,
@@ -4459,6 +4460,29 @@ def _grant_asked_files(
     ctx.emit("plan.fence_granted", story_id=state.story_id, files=granted, by="founder")
 
 
+def _decide_login(ctx: EngineContext, state: StoryState, key: str) -> None:
+    """The founder's choice on screens behind the sign-in the review could not open: accepted
+    without that check, or a card for the product's test login (their explicit request)."""
+    screens = list(state.extra.get(BEHIND_LOGIN_KEY) or [])
+    decision = {"screens": screens, "at": now_iso()}
+    if key == LOGIN_STORY_OPTION:
+        added = ProductOwnerAgent(ctx).add_item(
+            "Login de teste local para a revisão das telas restritas",
+            "O produto ganha um comando de login de teste no contrato de execução "
+            "(loompa.run.yaml, seção login): cria a conta de teste no banco local, entra no "
+            "produto servido nesta máquina e grava a sessão no arquivo que a fábrica indica. "
+            "A conta fica nos segredos, só por nome. Telas que pediram isso: "
+            + ", ".join(screens[:6])
+            + f" (entrega {state.story_id}).",
+            origin="founder",
+        )
+        decision.update(choice="story", card=added.story_id)
+    else:
+        decision["choice"] = "accepted_without_check"
+    state.extra[LOGIN_DECISION_KEY] = decision
+    ctx.emit("design.login_decided", story_id=state.story_id, **decision)
+
+
 def apply_founder_answer(
     ctx: EngineContext, state: StoryState, msg: FounderMessage, answer: FounderAnswer
 ) -> StoryState:
@@ -4515,6 +4539,9 @@ def apply_founder_answer(
         state.spec_check_rounds = 0
         goto(state, "spec")
     elif reason == BlockedReason.DELIVERY:
+        if state.extra.get(BEHIND_LOGIN_KEY) and key in ("approve", LOGIN_STORY_OPTION):
+            _decide_login(ctx, state, key)
+            key = "approve"
         if key in ("approve", "approved", "ok", "yes", "sim"):
             if answer.text:
                 # what the founder wrote on approving (an agreement, a part moved to another

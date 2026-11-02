@@ -69,9 +69,12 @@ async def look_at(
     accessibility: bool = True,
     settle_s: float | None = None,
     markup: bool = False,
+    session: Any = None,
 ) -> list[PageLook] | None:
     """Open each `(url, picture prefix[, setup])` and photograph it at both widths, as
-    `<prefix>.desktop.png` and `<prefix>.mobile.png`. None when there is no browser to look with."""
+    `<prefix>.desktop.png` and `<prefix>.mobile.png`. None when there is no browser to look with.
+    A setup with `session` opens its page signed in with `session` (`loompa.session.Session`):
+    its cookies and its local storage, cleared again after that page."""
     browser = chrome if chrome is not None else find_chrome()
     if not browser or not pages:
         return None
@@ -87,6 +90,14 @@ async def look_at(
             page.errors.clear()
             await page.viewport(*VIEWPORTS[0][1:])
             script_id = ""
+            signed = bool(setup and setup.get("session") and session is not None)
+            if signed:
+                await page.call(
+                    "Network.setCookies",
+                    cookies=[{"url": url, **c} if not c.get("domain") else c for c in session.cookies],
+                )
+                # the session's storage first, the screen's own entries over it
+                setup = {**setup, "storage": {**session.storage_for(url), **(setup.get("storage") or {})}}
             if setup:
                 # the state the approved screen shows, set before the page's own code runs:
                 # tamagotchi S-079 (13/10) drew "the gift of the day" and every picture showed
@@ -136,6 +147,8 @@ async def look_at(
             look.errors = list(page.errors)
             # a state the setup does not reach is said, not photographed as if it were reached
             look.setup_missed = sorted(missed)
+            if signed:
+                await page.call("Network.clearBrowserCookies")  # the next page starts signed out
             if script_id:
                 await page.call("Page.removeScriptToEvaluateOnNewDocument", identifier=script_id)
                 # the next page starts from a clean origin, not from this screen's saved data

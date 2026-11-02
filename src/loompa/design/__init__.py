@@ -333,6 +333,10 @@ def screen_setup(raw: Any) -> dict[str, Any]:
     agent = " ".join(str(raw.get("user_agent") or "").split())[:300]
     if agent:
         out["user_agent"] = agent
+    # a screen behind the product's sign-in: the comparison opens it with the session the
+    # product's own login command writes (run contract `login`), never with a password here
+    if raw.get("session") is True:
+        out["session"] = True
     return out
 
 

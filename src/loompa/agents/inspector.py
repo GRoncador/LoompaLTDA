@@ -57,6 +57,8 @@ from loompa.speckit.artifacts import SPEC_FOR_JUDGING, SPEC_JUDGE_ROOM, fit_sect
 from loompa.worktrees import Worktree, WorktreeManager
 from loompa.worktrees.manager import fit_diff
 
+BEHIND_LOGIN_KEY = "behind_login"  # approved screens behind a sign-in the product cannot open
+
 JUDGE_SYSTEM = (
     """<!-- role:inspector -->
 You are the Inspector Loompa, the factory's quality gate. The automated checks below already ran:
@@ -674,7 +676,13 @@ class InspectorAgent(LoompaAgent):
             threshold=self.ctx.config.design.diff_threshold,
             viewer=self,
             blocks=self.ctx.config.design.vision_blocks,
+            secrets=getattr(self.ctx, "secrets", None),
         )
+        # screens behind the sign-in the product cannot open yet: the delivery note asks
+        if result.behind_login:
+            state.extra[BEHIND_LOGIN_KEY] = result.behind_login
+        else:
+            state.extra.pop(BEHIND_LOGIN_KEY, None)
         self.ctx.emit(
             "inspector.design",
             story_id=state.story_id,

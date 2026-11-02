@@ -6,6 +6,9 @@ interface: web                     # web: opens in a browser · none: no screens
 install: [npm, ci]                 # optional: once per tree, again when the lockfiles change
 start: [npm, run, dev, --, --port, "{port}"]   # serves the app on {port} (also given as $PORT)
 ready: /                           # optional: the path that answers 200 once it is up
+login:                             # optional: how the factory signs in to see screens behind it
+  command: [npm, run, test:login]  # signs in at $LOOMPA_BASE_URL, writes $LOOMPA_SESSION_FILE
+  env: [TEST_USER_EMAIL, TEST_USER_PASSWORD]   # names only; the values live in the secrets files
 ```
 
 The Architect writes it when the stack is chosen and the Developer updates it in the story that
@@ -24,6 +27,7 @@ import asyncio
 import contextlib
 import hashlib
 import os
+import re
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,7 +36,8 @@ import yaml
 
 CONTRACT = "loompa.run.yaml"
 INTERFACES = ("web", "none")
-KEYS = ("interface", "install", "start", "ready")
+KEYS = ("interface", "install", "start", "ready", "login")
+ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 PORT = "{port}"
 # programs a contract may never run: they delete, escalate, download, open a shell or reach git
 # (the Deployer's alone, ADR-0008). Interpreters are allowed: the product is code that runs.
@@ -67,6 +72,11 @@ EXAMPLE = (
     "install: [<program>, <args>...]   # optional, installs the dependencies\n"
     'start: [<program>, <args>..., "{port}"]   # serves the app on {port}; $PORT is set too\n'
     "ready: /                # optional, the path that answers 200 once it is up\n"
+    "login:                  # optional, for screens behind a sign-in\n"
+    "  command: [<program>, <args>...]   # signs in at $LOOMPA_BASE_URL with a test account "
+    "and writes the session (Playwright storageState JSON: cookies and origins) to "
+    "$LOOMPA_SESSION_FILE\n"
+    "  env: [<SECRET_NAME>...]   # the test account's variable names, never their values\n"
     "Commands are argument lists, run without a shell."
 )
 # what the Inspector tells the Developer (English: a model reads it)
@@ -87,6 +97,8 @@ class RunContract:
     install: list[str] = field(default_factory=list)
     ready: str = "/"
     source: str = CONTRACT  # or "config" for `quality.smoke_command`
+    login: list[str] = field(default_factory=list)  # signs in and writes the session file
+    login_env: list[str] = field(default_factory=list)  # the secrets it reads, by name
 
     @property
     def opens(self) -> bool:
@@ -135,9 +147,32 @@ def parse(text: str) -> RunContract:
         problems.append("`ready` is a path starting with /")
     if interface == "web" and not start:
         problems.append("`interface: web` needs `start`")
+    login: list[str] = []
+    login_env: list[str] = []
+    if (raw := data.get("login")) is not None:
+        if not isinstance(raw, dict):
+            problems.append("`login` is a mapping with `command` and `env`")
+        else:
+            login = _argv("login.command", raw.get("command"), problems)
+            if not login:
+                problems.append("`login` needs `command`")
+            names = raw.get("env") or []
+            if not isinstance(names, list) or not all(
+                isinstance(n, str) and ENV_NAME.match(n) for n in names
+            ):
+                problems.append("`login.env` lists variable NAMES in capitals, never values")
+            else:
+                login_env = list(names)
     if problems:
         raise ContractError(f"{CONTRACT}: " + "; ".join(problems) + f". Expected {EXAMPLE}")
-    return RunContract(interface=interface, start=start, install=install, ready=ready)
+    return RunContract(
+        interface=interface,
+        start=start,
+        install=install,
+        ready=ready,
+        login=login,
+        login_env=login_env,
+    )
 
 
 def load(root: Path) -> RunContract | None:

@@ -153,6 +153,8 @@ Steps:
    product's code, "value": what is typed or picked}}; storage and clock alone cannot reach it. A
    screen the product shows only on some device (a phone's system, a browser) gives
    `"user_agent"`: that device's user-agent string, which the page reads as navigator.userAgent.
+   A screen only a signed-in user sees gives `"session": true`: the review opens it signed in
+   with the product's own test login; never put a password, token or account in `setup`.
    The page is loaded that way to
    be photographed; without it the picture shows the first visit and cannot be compared. Leave
    `setup` out when the first visit shows the screen. `first_visit` says whether a first visit
@@ -181,7 +183,7 @@ the founder wants, choose the simplest screen that meets the criteria and say so
 Respond with JSON only:
 {{"screens": [{{"id": str, "title": str, "route": str, "alt": str, "criteria": [int],
   "first_visit": bool, "setup": {{"storage": {{str: str}}, "clock": str, "at_ms": int,
-    "user_agent": str, "actions": [{{"do": str, "selector": str, "value": str}}]}},
+    "user_agent": str, "session": bool, "actions": [{{"do": str, "selector": str, "value": str}}]}},
   "states": [{{"state": "main"|"empty"|"error"|"loading", "html": str}}]}}],
   "not_visible": [int], "assumptions": [str],
   "pieces": [{{"name": str, "purpose": str, "width": int, "height": int,

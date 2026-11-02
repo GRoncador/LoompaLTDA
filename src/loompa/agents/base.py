@@ -28,6 +28,7 @@ from loompa.agents.toolbox import (
     prune_tool_history,
 )
 from loompa.company import company_block
+from loompa.config.secrets import redact_secrets
 from loompa.decider import (
     PASSAGE_QUESTIONS,
     RELEVANT_MIN,
@@ -240,6 +241,10 @@ class LoompaAgent:
         left_out = len(lessons) - len(kept)
         note = f"(the {left_out} oldest lessons are left out here)\n" if left_out else ""
         return head + sep + title + note + "".join(kept)
+
+    def _secret_values(self) -> list[str]:
+        secrets = getattr(self.ctx, "secrets", None)
+        return secrets.values_for_redaction() if secrets is not None else []
 
     def grounding(self, max_chars: int = 6000) -> str:
         """The constitution excerpt, then the company documents this role reads whole (13.2)."""
@@ -661,7 +666,12 @@ class LoompaAgent:
                         calls += 1
                         msg = Message(
                             "tool",
-                            result.output[:MAX_TOOL_RESULT_CHARS],
+                            # a secret's value never reaches a model, whatever printed it: a
+                            # product's test login reads its account from the secrets (plan,
+                            # screens behind login)
+                            redact_secrets(
+                                result.output[:MAX_TOOL_RESULT_CHARS], self._secret_values()
+                            ),
                             tool_call_id=call.id,
                             name=call.name,
                         )
