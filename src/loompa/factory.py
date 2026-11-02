@@ -153,6 +153,7 @@ GITIGNORE_LINES = (
     ".loompa/traces/",  # prompts and product code, per story (`loompa trace`)
     ".loompa/.env",  # per-factory API keys: never committed
     ".loompa/engine.lock",
+    ".loompa/engine.paused",  # the founder's pause, kept across a restart: runtime, not a record
     ".loompa/company/contracts/",  # clients' personal data and clauses: never in the repo (LGPD)
     *DESIGN_GITIGNORE,  # the design gate's rounds and proposals (plan 15.5)
 )

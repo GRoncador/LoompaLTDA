@@ -19,6 +19,7 @@ from loompa.company import DOCS as COMPANY_DOCS
 from loompa.company import company_dir, filled
 from loompa.delivery_report import facts, render
 from loompa.dependencies import INTEGRATION_KEY
+from loompa.design import DesignPaths
 from loompa.engine.state import StoryState
 from loompa.hygiene import is_debris, is_install_residue, is_stray_data, new_files
 from loompa.worktrees import Worktree
@@ -441,7 +442,79 @@ class DeployerAgent(LoompaAgent):
             ]
         if paths.learnings.is_file():
             out.append(str(paths.learnings.relative_to(root)))
+        lessons = paths.loompa / "lessons.md"  # the lessons notebook (plan 20.16)
+        if lessons.is_file():
+            out.append(str(lessons.relative_to(root)))
+        # the screens the founder approved are the factory's records (ADR-0039); tamagotchi had
+        # 245 of their files outside git on 02/11, none ever committed
+        approved = DesignPaths.of(root).approved(story_id)
+        if approved.is_dir():
+            out.append(str(approved.relative_to(root)))
         return out
+
+    def leftover_records(self) -> list[str]:
+        """The factory's records git does not hold yet: a finished story's spec, decisions and
+        approved screens; the visual base (tokens, board, references); the learnings, the lessons
+        and the constitution. A story still in work keeps its records for its own merge.
+        tamagotchi (02/11): 350 files outside git, from a cancelled story (no merge, no record), a
+        story with no branch, a spec rewritten after its merge and the screens never recorded."""
+        from loompa.engine.state import TERMINAL
+
+        root = self.ctx.root
+        status = self.git.git(
+            "status", "--porcelain", "--untracked-files=all", "--", ".loompa", check=False
+        )
+        changed = [line[3:].strip().strip('"') for line in status.splitlines() if len(line) > 3]
+        if not changed:
+            return []
+        rows = {r["id"]: r for r in self.ctx.store.list_stories(self.ctx.slug)}
+        open_ids = {sid for sid, r in rows.items() if r.get("stage") not in TERMINAL}
+        design = str(DesignPaths.of(root).root.relative_to(root))
+        paths = self.ctx.factory.paths
+        fixed = {
+            str(p.relative_to(root))
+            for p in (paths.learnings, paths.loompa / "lessons.md", paths.constitution)
+        }
+        out: list[str] = []
+        for rel in changed:
+            parts = rel.split("/")
+            if rel in fixed:
+                out.append(rel)
+            elif rel.startswith(f"{design}/"):
+                if len(parts) > 4 and parts[3] == "approved" and parts[2] not in open_ids:
+                    out.append(rel)  # .loompa/design/<story>/approved/…
+                elif parts[2] in ("references", "tokens.json", "tokens.css") or parts[2].startswith(
+                    "board."
+                ):
+                    out.append(rel)
+            elif rel.startswith(".loompa/specs/") and len(parts) > 3 and parts[2] not in open_ids:
+                out.append(rel)
+            elif rel.startswith(".loompa/decisions/") and rel.endswith(".md"):
+                sid = next((s for s in rows if f"-{s.lower()}-" in parts[-1]), "")
+                if sid not in open_ids:
+                    out.append(rel)
+        return out
+
+    def record_leftovers(self, *, at: str = "close") -> str | None:
+        """Commit `leftover_records` in one commit, and the founder's configuration when the panel
+        changed it, in a commit of its own (founder's decision, 02/11). At the engine's start and
+        at each sprint's close: a path a new kind of story leaves behind shows up in a sprint, not
+        after a month. Advisory, like every record."""
+        rels = self.leftover_records()
+        sha = None
+        try:
+            if rels:
+                sha = self.git.commit_records(
+                    rels, message="docs: registros da fábrica que ficaram fora do git"
+                )
+            config = str(self.ctx.factory.paths.config.relative_to(self.ctx.root))
+            self.git.commit_records([config], message="chore(config): configuração da fábrica")
+        except Exception as exc:  # noqa: BLE001
+            self.ctx.emit("records.failed", agent=self.name, error=str(exc)[:300])
+            return None
+        if sha:
+            self.ctx.emit("records.swept", agent=self.name, sha=sha, files=len(rels), at=at)
+        return sha
 
     def record_approved(self, state: StoryState) -> None:
         """A story with no branch (a document, screens, a study) approved: its records and its

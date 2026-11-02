@@ -922,8 +922,8 @@ def git_state(w: Window) -> list[Finding]:
                 key="loompa-dir",
                 title="Registro de histórias entregues fora do repositório",
                 detail=(
-                    f"{len(dirty)} arquivos de spec, plano ou decisão de histórias já mescladas "
-                    "sem commit na pasta de controle."
+                    f"{len(dirty)} arquivos de spec, plano, decisão ou tela aprovada de histórias "
+                    "encerradas sem commit na pasta de controle."
                 ),
                 area="factory",
                 severity="low",
@@ -933,24 +933,26 @@ def git_state(w: Window) -> list[Finding]:
     return out
 
 
-_STORY_IN_PATH = re.compile(r"(?:^|/|-)(s-\d+[a-z]?)(?:/|-|$)", re.I)
+# every kind of story id (S-, SF-, SB-, SD-, SR-, SX-…): with S- alone the signal never saw a
+# tamagotchi story after S-112 (02/11)
+_STORY_IN_PATH = re.compile(r"(?:^|/|-)(s[a-z]?-\d+[a-z]?)(?:/|-|$)", re.I)
 
 
 def _unrecorded(path: str, stories: dict[str, dict[str, Any]]) -> bool:
-    """A file under `.loompa/` the agents wrote for a story that is done, so the Deployer should
-    have committed it with the merge (plan 8.6.6). Not the founder's own files (`config.yaml`,
-    `constitution.md`, `risk.md`), nor the record of a story still in flight (plan 8.6.5)."""
+    """A file under `.loompa/` the agents wrote for a story that finished (delivered, with or
+    without a branch, or cancelled), so it should be in git (plan 8.6.6; the Deployer records it
+    at the merge, the approval or the sprint's close). Its spec, decisions and approved screens.
+    Not the founder's own files (`config.yaml`, `risk.md`), nor the record of a story still in
+    flight (plan 8.6.5)."""
     rel = path.removeprefix(".loompa/")
-    if not rel.startswith(("specs/", "decisions/")):
+    if not (
+        rel.startswith(("specs/", "decisions/"))
+        or (rel.startswith("design/") and "/approved/" in rel)
+    ):
         return False
     m = _STORY_IN_PATH.search(rel)
     row = stories.get(m.group(1).upper()) if m else None
-    if not row or row.get("stage") != "DONE":
-        return False
-    try:
-        return bool(json.loads(row.get("state_json") or "{}").get("merged_sha"))
-    except (TypeError, ValueError):
-        return False
+    return bool(row) and row.get("stage") in ("DONE", "CANCELLED")
 
 
 # ------------------------------------------------------------------ signals from the trace

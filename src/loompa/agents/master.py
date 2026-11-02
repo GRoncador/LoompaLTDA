@@ -419,6 +419,12 @@ class MasterAgent(LoompaAgent):
             )
         )
         self.ctx.store.set(REPORT_PENDING + sprint.id, "")
+        if not self.ctx.dry_run:
+            # the sprint's records a path left outside git, in one commit; the scan of the next
+            # close counts it, so a new leak shows up in a sprint (tamagotchi, 02/11)
+            from loompa.agents.deployer import DeployerAgent
+
+            DeployerAgent(self.ctx).record_leftovers(at="close")
         if health is not None:
             # after the report: Wonka reads the factory's code for minutes, and the founder waited
             # for the report on it (tamagotchi SP-037, 02/11)

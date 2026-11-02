@@ -34,6 +34,7 @@ TOKENS_MARK = 'data-loompa="tokens"'
 GITIGNORE_LINES = (
     ".loompa/design/*/round-*/",  # every round of a story's screens; `approved/` is kept
     ".loompa/design/base/",  # the visual base's proposals; the approved one sits beside them
+    ".loompa/design/seen/",  # the UX's cache of picture descriptions, rebuilt when missing
 )
 
 

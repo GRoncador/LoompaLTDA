@@ -447,6 +447,16 @@ def test_only_the_record_of_a_merged_story_counts_as_unrecorded(git_repo: Path):
         ".loompa/decisions/0003-s-001-login.md",
         ".loompa/specs/S-001/spec.md",
     ]
+    # tamagotchi (02/11): every kind of story id, a cancelled story and approved screens count
+    # too; the signal saw none of SF-/SR-/SX- and 350 files piled up
+    for rel in ("specs/SF-036/spec.md", "design/SX-001/approved/manifest.json"):
+        (loompa / rel).parent.mkdir(parents=True, exist_ok=True)
+        (loompa / rel).write_text("x\n")
+    stories |= {"SF-036": {"stage": "CANCELLED"}, "SX-001": {"stage": "DONE"}}
+    found = by_signal(detect(window(git_repo, stories=stories)))["factory.loompa_dirty"]
+    assert {".loompa/specs/SF-036/spec.md", ".loompa/design/SX-001/approved/manifest.json"} <= set(
+        found.evidence[0]["files"]
+    )
 
 
 async def test_the_audit_and_the_detector_share_one_jargon_list(factory: Factory):

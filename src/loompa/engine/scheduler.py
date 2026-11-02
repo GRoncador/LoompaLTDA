@@ -600,6 +600,8 @@ class Scheduler:
         Publisher(self.ctx).scan_recipes()  # a recipe committed by hand still needs approval
         if not self.ctx.dry_run:
             DeployerAgent(self.ctx).record_company()  # the founder's edits go into git
+            # and every record a path of the factory left outside git (tamagotchi, 02/11)
+            DeployerAgent(self.ctx).record_leftovers(at="start")
         self.ctx.listeners.append(self._heard)
         for row in self.ctx.store.list_stories(self.ctx.slug):
             # a run that asked to wait in the backlog and stopped before it could (§2)

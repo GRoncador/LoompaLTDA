@@ -72,7 +72,10 @@ def judging_batch(then: Callable[..., Any]) -> Callable[..., Any]:
     other call goes to `then`."""
 
     def script(model: str, messages: list[Message], tools: list[dict[str, Any]] | None) -> Any:
-        if role_of(messages) == "architect" and "## Batch of findings to judge" in messages[-1].content:
+        if (
+            role_of(messages) == "architect"
+            and "## Batch of findings to judge" in messages[-1].content
+        ):
             keys = re.findall(r"^- (B\d+) ", messages[-1].content, re.M)
             return json.dumps(
                 {"verdicts": [{"key": k, "decision": "card", "reason": "vale"} for k in keys]}
@@ -121,7 +124,10 @@ async def test_engine_start_commits_the_filled_company_documents(factory: Factor
     (contracts / "cliente.md").write_text("cláusulas\n")
     ctx = make_ctx(factory)
     assert await Scheduler(ctx).run() == []
-    assert "docs(empresa)" in git("log", "--oneline", "-1", cwd=factory.root)
+    # the start's other records (constitution, configuration) come in commits of their own
+    assert "docs(empresa): documentos da empresa" in git(
+        "log", "--format=%s", "-4", cwd=factory.root
+    )
     tracked = git("ls-files", ".loompa/company", cwd=factory.root).split()
     assert tracked == [".loompa/company/business.md"]
     assert DeployerAgent(ctx).record_company() is None  # nothing new: no empty commit
@@ -181,7 +187,9 @@ async def test_dry_run_pipeline_delivers_and_founder_approves(factory: Factory):
     assert "docs(sf-001)" in log.splitlines()[0] and "feat(sf-001)" in log.splitlines()[1]
     # the merged story's record went in with it (plan 8.6.6); the founder's edit did not
     tracked = git("ls-files", ".loompa", cwd=factory.root).split()
-    assert ".loompa/specs/SF-001/spec.md" in tracked and ".loompa/specs/SF-002/spec.md" not in tracked
+    assert (
+        ".loompa/specs/SF-001/spec.md" in tracked and ".loompa/specs/SF-002/spec.md" not in tracked
+    )
     assert ".loompa/config.yaml" in git("status", "--porcelain", cwd=factory.root)
     assert ctx.worktrees.get("SF-001") is None and ctx.worktrees.get("SF-002") is not None
     # the merged story's branch is gone; the other story's stays with its worktree
@@ -2285,4 +2293,51 @@ async def test_a_sprint_close_runs_beside_the_line(factory: Factory):
     sched._dispatch = dispatch  # type: ignore[method-assign]
     await sched.run(until_idle=False, poll_interval=0.05, max_cycles=5)
     assert len(passes) >= 3 and sched._closing is not None and sched._closing.done()
+    await ctx.aclose()
+
+
+async def test_the_records_a_path_left_outside_git_are_committed(factory: Factory):
+    """tamagotchi (02/11): 350 files outside git — a cancelled story's spec (no merge, no
+    record), screens the founder approved (never recorded), the lessons notebook. A story still
+    in work keeps its records for its own merge; the founder's configuration gets its own commit."""
+    from loompa.agents.deployer import DeployerAgent
+    from loompa.agents.product_owner import ProductOwnerAgent
+    from loompa.engine import Stage
+
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    gone = po.add_item("Dragão adulto").story_id
+    po.set_status(gone, Stage.CANCELLED)
+    working = seed_story(ctx, "Login")
+    loompa = factory.paths.loompa
+    for rel in (
+        f"specs/{gone}/spec.md",
+        f"specs/{working}/spec.md",
+        f"design/{gone}/approved/manifest.json",
+        f"design/{gone}/round-1/main.html",  # a round: gitignored, never a record
+        "design/tokens.json",
+        "lessons.md",
+    ):
+        (loompa / rel).parent.mkdir(parents=True, exist_ok=True)
+        (loompa / rel).write_text("x\n")
+    from loompa.factory import ensure_gitignore
+
+    ensure_gitignore(factory.root)
+    (loompa / "config.yaml").write_text((loompa / "config.yaml").read_text() + "\n# painel\n")
+    deployer = DeployerAgent(ctx)
+    assert set(deployer.leftover_records()) >= {
+        f".loompa/specs/{gone}/spec.md",
+        f".loompa/design/{gone}/approved/manifest.json",
+        ".loompa/design/tokens.json",
+        ".loompa/lessons.md",
+    }
+    assert deployer.record_leftovers()
+    log = git("log", "--format=%s", "-2", cwd=factory.root).splitlines()
+    assert log == [
+        "chore(config): configuração da fábrica",
+        "docs: registros da fábrica que ficaram fora do git",
+    ]
+    left = git("status", "--porcelain", "--untracked-files=all", "--", ".loompa", cwd=factory.root)
+    assert f"specs/{working}/spec.md" in left and "round-1" not in left and "config" not in left
+    assert deployer.record_leftovers() is None  # nothing new: no empty commit
     await ctx.aclose()
