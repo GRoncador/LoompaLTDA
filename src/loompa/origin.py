@@ -29,7 +29,11 @@ _LABEL = {
 
 # The brainstorm writes the other cards' titles and the whole direction under the card's own
 # scope (product_owner.scoped_request); ids cited there are not this card's.
-_NOT_THIS_CARD = ("\nOther cards of the same brainstorm", "\nThe whole brainstorm's direction")
+_NOT_THIS_CARD = (
+    "\nOther cards of the same brainstorm",
+    "\nThe whole brainstorm's direction",
+    "\nOther cards of the same talk",
+)
 
 
 def own_request_text(extra: dict[str, Any]) -> str:

@@ -874,7 +874,12 @@ class Conversations:
                     conversation=render_transcript(conv, limit=12),
                 )
                 if verdict.admit:
-                    added = po.file_request(verdict, said_before or [item.title])
+                    said = (
+                        [talk_scope(item, [i.title for i in ideas if i is not item], said_before)]
+                        if len(ideas) > 1
+                        else said_before or [item.title]
+                    )
+                    added = po.file_request(verdict, said)
                     if added.created:
                         pm.filed.append(added.story_id)
                         continue
@@ -1236,6 +1241,22 @@ class Conversations:
         conv = self.board.discard(conversation_id)
         self.ctx.emit("conversation.discarded", conversation_id=conv.id)
         return conv
+
+
+def talk_scope(item: Any, siblings: list[str], said: list[str]) -> str:
+    """The request of one card out of a talk with the Product Manager that became several: its
+    own idea first, then the other cards and the founder's words as context. tamagotchi SF-055
+    (SP-037): one talk asked for a bug fix and a test split, each card carried the whole talk, and
+    the split's spec held the bug fix as a part "left for later" the founder had to decide on."""
+    lines = [
+        "This card's scope (the idea it carries):",
+        f"- {item.title}" + (f": {item.description}" if item.description else ""),
+        "Other cards of the same talk (their own stories; not this card's scope):",
+        *(f"- {t}" for t in siblings[:12]),
+    ]
+    if said:
+        lines += ["What the founder said in the talk (it covers those cards too):", *said]
+    return "\n".join(lines)
 
 
 def _plural(n: int, one: str, many: str) -> str:

@@ -25,7 +25,7 @@ from loompa.conversations import (
     OpenCard,
     apply_ops,
 )
-from loompa.engine import EngineContext, Scheduler, Stage
+from loompa.engine import EngineContext, Scheduler, Stage, load_state
 from loompa.factory import Factory
 from loompa.llm import Message, MockProvider, ModelRouter, OpenAICompatibleProvider
 from loompa.sprints import SprintBoard, SprintStatus
@@ -305,6 +305,15 @@ async def test_a_new_idea_reaches_the_backlog_only_through_the_pm_and_the_po(fac
     assert conv.draft.pm is None and conv.draft.pm_talks[0].filed == ["SF-001", "SF-002"]
     assert conv.turns[-1].name == "Product Owner Loompa" and "SF-001 · Login" in turn.reply
     assert {s["stage"] for s in ctx.store.list_stories(factory.slug)} == {Stage.BACKLOG}
+    # one talk, two cards: each card's request is its own idea, the other one only context
+    # (tamagotchi SF-055, SP-037: the split's spec held the sibling bug fix as a deferred part)
+    from loompa.origin import own_request_text
+
+    for sid, mine, other in (("SF-001", "Login", "CSV"), ("SF-002", "CSV", "Login")):
+        extra = load_state(ctx, sid).extra
+        own = own_request_text(extra)
+        assert f"- {mine}" in own and other not in own, own
+        assert f"- {other}" in extra["request"]["text"]  # still there, marked as context
     assert Scheduler(ctx).runnable() == []
     with pytest.raises(ConversationError, match="não está na reunião"):
         await chats.pm_decide(conv.id, send=False)
