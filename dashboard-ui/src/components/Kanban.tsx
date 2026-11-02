@@ -205,8 +205,10 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
             <button key={c.key} type="button" className="mt-3 flex flex-col items-center rounded-md bg-ink/50 pb-1 text-xs font-semibold text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
               title={`Sprint em andamento: clique para ver ${c.key === "BACKLOG" ? "o Backlog" : "os concluídos"}`} onClick={() => (c.key === "BACKLOG" ? setBacklogOpen(true) : setDoneOpen(true))}>
               <span className={`sticky top-0 z-20 block h-1 w-full shrink-0 rounded-t-md ${TONE_BAR[c.key] ?? "bg-slate-600"}`} />
-              <span className="pt-1">{c.stories.length}</span>
+              {/* Concluído folded: this sprint's cards on top, everything (archived too) at the foot */}
+              <span className="pt-1" title={c.key === "DONE" ? "Concluídos neste sprint" : undefined}>{c.key === "DONE" ? c.stories.filter((s) => !s.archived).length : c.stories.length}</span>
               <span className="mt-2 [writing-mode:vertical-rl]">{c.label}</span>
+              {c.key === "DONE" && <><span className="flex-1" /><span className="pb-0.5 text-[10px] font-normal text-slate-500" title="Todos os concluídos, arquivados incluídos">{c.stories.length}</span></>}
             </button>
           ) : (
           <div key={c.key} className="mt-3 flex flex-col items-center rounded-md bg-ink/50 pb-1 text-xs font-semibold text-slate-500"
@@ -235,7 +237,7 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
               </span>
             </div>
             <div className="scroll-thin flex-1 space-y-1.5 overflow-y-auto px-2 pb-2 pt-1">
-              {ordered(c).filter((s) => showArchived || !s.archived).map((s) =>
+              {ordered(c).filter((s) => !s.archived || (showArchived && !(c.key === "DONE" && running))).map((s) =>
                 c.key === "BACKLOG" ? (
                   <div
                     key={s.id}
@@ -255,9 +257,26 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
                   </div>
                 ),
               )}
-              {/* the archived cards of Concluído: a line at the end of the column, at its top when
-                  no card is shown yet */}
-              {c.key === "DONE" && c.stories.some((s) => s.archived) && (
+              {/* during a sprint, a fixed line parts this sprint's cards from the archived ones; the
+                  show/hide button lives on it and the archived cards come in below it */}
+              {c.key === "DONE" && running && c.stories.some((s) => s.archived) && (
+                <>
+                  <div className="flex items-center gap-1.5 py-1">
+                    <span className="h-px flex-1 bg-slate-600" />
+                    <button className="shrink-0 text-[11px] text-slate-500 hover:text-slate-300" onClick={() => setShowArchived((v) => !v)}>
+                      {showArchived ? "ocultar arquivadas" : `${c.stories.filter((s) => s.archived).length} arquivadas · mostrar`}
+                    </button>
+                    <span className="h-px flex-1 bg-slate-600" />
+                  </div>
+                  {showArchived && ordered(c).filter((s) => s.archived).map((s) => (
+                    <div key={s.id} className="opacity-60">
+                      <Card wonka={wonkaStories.includes(s.id)} s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} now={now} onOpen={onOpen} />
+                    </div>
+                  ))}
+                </>
+              )}
+              {/* no sprint running: the archived cards' line at the end of the column */}
+              {c.key === "DONE" && !running && c.stories.some((s) => s.archived) && (
                 <button className="w-full rounded px-1 py-1 text-left text-[11px] text-slate-500 hover:text-slate-300" onClick={() => setShowArchived((v) => !v)}>
                   {showArchived ? "ocultar arquivadas" : `${c.stories.filter((s) => s.archived).length} arquivadas · mostrar`}
                 </button>
@@ -520,10 +539,16 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
           );
         })()}
         {/* the stage/phase tag in the bottom-left corner, the Loompa in the bottom-right one */}
-        {(epicTag || footer) && (
+        {(epicTag || footer || (s.archived && s.sprint_id)) && (
           <div className="mt-1.5 flex items-end gap-1 text-[10px]">
             <div className="flex min-w-0 flex-col items-start gap-1">
-              {epicTag}
+              {(epicTag || (s.archived && s.sprint_id)) && (
+                <span className="flex items-center gap-1">
+                  {/* an archived card says which sprint delivered it; this sprint's cards need not */}
+                  {s.archived && s.sprint_id && <span className="cursor-default rounded bg-slate-800 px-1 text-slate-400" title={`Entregue no ${s.sprint_id}`}>{s.sprint_id}</span>}
+                  {epicTag}
+                </span>
+              )}
               {footer && s.stage === "CANCELLED" && <EndTag s={s} onHl={onHl} />}
               {footer && <Stage stage={s.stage} phase={s.phase} parked={parked} ready={!!s.waiting?.ready} wonka={wonka} />}
             </div>
