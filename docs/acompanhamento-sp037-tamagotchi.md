@@ -57,9 +57,32 @@ Architect US$ 0,14 · Wonka US$ 0,05 · demais US$ 0,05.
 | 253 | média | O fechamento rodava dentro do laço da esteira: travava a esteira e o relatório por 25 min enquanto o Wonka lia o código, e o painel não mostrava nada | corrigida 4d1cb3f (faixa de fechamento com a etapa e o relógio) + 1ac21a5 (fechamento ao lado da esteira; relatório antes do Wonka; sessão do Wonka em tarefa própria, com faixa, sem dois lendo o mesmo sintoma) |
 | 254 | baixa | Wonka: o alarme de contexto não usava a mesma regra de orçamento da compactação | corrigida 7c65261 (sinal da varredura) e cec28cb (teto de corte). A sugestão dele de teto em 1,25× não foi aceita: tarefas saudáveis chegam a 85 mil tokens antes da compactação de rotina. Resolvida no hub |
 | 255 | baixa | A 2ª correção da SF-052 subiu de nível (MiMo Pro) e levou 44 min para descobrir que faltavam arquivos fora da área permitida | não corrigida |
-| 256 | baixa | Mutação: o mutante de `casca_navegacao.js:58` sobreviveu (lacuna de teste no resumo da volta) | produto; não abri carta (decisão do fundador) |
+| 256 | baixa | Mutação: o mutante de `casca_navegacao.js:58` sobreviveu (lacuna de teste no resumo da volta). A fábrica só media isso: o defeito sobrevivente não entrava na fila de achados | corrigida 71edba9 (o sobrevivente vira débito de teste julgado no fechamento; a amostra roda antes do julgamento). Carta SF-056 criada a pedido do Gustavo |
 | 257 | baixa | `test_wonka_sees_the_loompa_commits_after_the_stops` dependia de um sha fixo que saiu da janela de commits | corrigida 1ac21a5 |
 | 258 | baixa | Na C-112, a primeira resposta do PO ignorou o pedido ("Não há cards antigos esperando…") | não corrigida |
+
+**Depois do sprint (02/11), a pedido do Gustavo:**
+- **Seletor "Rota da OpenRouter"** nas configurações (860d91a): balanceado, mais barato, mais
+  rápido ou menor espera, que é o `provider.sort` da própria OpenRouter. Fica em "mais rápido"
+  por enquanto.
+- **Registros fora do git (achado 239, 350 arquivos):**
+  - Causas:
+    - as telas aprovadas nunca eram gravadas;
+    - uma história cancelada não tem merge, então nada a gravava;
+    - histórias sem código só passaram a ser gravadas em 697432f;
+    - specs reescritas depois do merge;
+    - o `lessons.md` ficava de fora;
+    - o sinal da varredura só reconhecia ids `S-`.
+  - Corrigido em c8c0f81 e 31ad481:
+    - telas e peças aprovadas entram com o registro da história;
+    - uma varredura na partida e em cada fechamento grava as sobras das histórias encerradas;
+    - a configuração vai num commit próprio (decisão do Gustavo);
+    - o sinal reconhece todo prefixo de história;
+    - `engine.paused`, as fotos `current/` e o cache `seen/` foram para o `.gitignore`.
+  - Na tamagotchi: a partida gravou tudo em b94e884, 4db54e8 e 62176c7. O lixo (o caminho
+    duplo, a cópia velha de `como-jogar.html`, o `state.db` vazio na raiz e o meta-documento da
+    SD-006) foi movido para fora do repositório, sem apagar. Sobraram só os 3 modelos vazios da
+    empresa, de propósito.
 
 **Pedidos do Gustavo registrados no plano:**
 - revisão de telas atrás de login (21add0f);
