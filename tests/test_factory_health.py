@@ -502,6 +502,13 @@ def test_context_is_measured_against_the_compaction_budget(tmp_path: Path):
     assert "Orçamento: 200k caracteres" in found.detail and "70k" in found.detail
     w = window(tmp_path, events, limits={"context_compact_chars": 400_000})
     assert "trace.context_growth" not in by_signal(detect(w))
+    # the loop's rule: the smaller of the two budgets (Wonka, SP-037). 400k characters alone
+    # would allow 125k tokens; a 40k-token budget allows 50k
+    w = window(
+        tmp_path, events, limits={"context_compact_chars": 400_000, "context_compact_tokens": 40_000}
+    )
+    found = by_signal(detect(w))["trace.context_growth"]
+    assert "ou 40k tokens, o menor dos dois" in found.detail
 
 
 def test_tool_call_storms_are_found_by_the_upstream_that_wrote_them(tmp_path: Path):

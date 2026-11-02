@@ -964,7 +964,12 @@ def trace_signals(w: Window) -> list[Finding]:
 
     rereads, ignored, growth, swapped = [], [], [], []
     budget = w.limits.get("context_compact_chars") or DEFAULT_COMPACT_CHARS
-    ceiling = CONTEXT_OVER_BUDGET * budget / CHARS_PER_TOKEN
+    # the same rule as the loop's compaction: the smaller of its characters and tokens budgets
+    # (Wonka, SP-037: the signal read the characters one only)
+    in_tokens = budget / CHARS_PER_TOKEN
+    if tokens := w.limits.get("context_compact_tokens"):
+        in_tokens = min(in_tokens, tokens)
+    ceiling = CONTEXT_OVER_BUDGET * in_tokens
     for sid in sorted({e["story_id"] for e in w.events if e["story_id"]}):
         trace = read_trace(trace_dir(w.root) / f"{sid}.jsonl")
         for root in trace.tree():
@@ -1047,8 +1052,8 @@ def trace_signals(w: Window) -> list[Finding]:
                 key="context",
                 title="Contexto passou do orçamento de compactação na mesma tarefa",
                 detail=(
-                    f"Orçamento: {budget // 1000}k caracteres (~{budget // CHARS_PER_TOKEN // 1000}k "
-                    "tokens). "
+                    f"Orçamento: {budget // 1000}k caracteres ou {int(in_tokens) // 1000}k tokens, "
+                    "o menor dos dois. "
                     + "; ".join(
                         f"{s} T{t}: {a // 1000}k → {b // 1000}k tokens" for s, t, a, b in growth[:4]
                     )
@@ -1999,6 +2004,7 @@ async def scan(
             "worker_max_iterations": sched.worker_max_iterations,
             "worker_repeat_limit": sched.worker_repeat_limit,
             "context_compact_chars": sched.context_compact_chars,
+            "context_compact_tokens": sched.context_compact_tokens,
         }
     findings = detect(w)
     book = hub_book()
