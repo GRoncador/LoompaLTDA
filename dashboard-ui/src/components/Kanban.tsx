@@ -51,6 +51,7 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
   const [title, setTitle] = useState("");
   const [reading, setReading] = useState(false); // the Product Owner is reading a quick story
   const [filed, setFiled] = useState<{ id: string; title: string; kind: string; rewritten: boolean } | null>(null);
+  useEffect(() => { if (!filed) return; const t = setTimeout(() => setFiled(null), 12000); return () => clearTimeout(t); }, [filed]);
   // drag-and-drop priority, backlog only: the preview order while dragging, sent on drop
   const [dragId, setDragId] = useState<string | null>(null);
   const [preview, setPreview] = useState<string[] | null>(null);
@@ -162,15 +163,6 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
           )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); create(); }}>
-            {filed && (
-              <button type="button" className="max-w-[18rem] truncate text-[11px] text-emerald-300 hover:underline" title="O Product Owner gravou o card; clique para ver" onClick={() => { onOpen(filed.id); setFiled(null); }}>
-                <Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{filed.id} · {filed.title} · {KIND_LABEL[filed.kind] ?? filed.kind}{filed.rewritten ? " (reescrita pelo PO)" : ""}
-              </button>
-            )}
-            <input value={title} disabled={reading} onChange={(e) => setTitle(e.target.value)} placeholder={reading ? "O Product Owner está lendo…" : "Nova história rápida…"} className="w-64 rounded-md border border-line bg-ink px-2 py-1 text-xs disabled:opacity-60" />
-            <button className={`${tone("backlog")} text-xs`} type="submit" disabled={reading || !title.trim()} title="O Product Owner lê o pedido, classifica e grava, ou explica por que não">{reading ? "lendo…" : "+ Backlog"}</button>
-          </form>
           {conversations.length > 0 && (
             <details className="relative">
               <summary className="btn-ghost cursor-pointer list-none text-xs" title="Conversas em aberto"><Icon name="message" className="mr-1 inline h-3 w-3 align-[-1px]" />{conversations.length}</summary>
@@ -238,6 +230,11 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
             </div>
             {/* no scroll of its own: the board scrolls, so a sticky line inside sticks to the board */}
             <div className="flex-1 space-y-1.5 px-2 pb-2 pt-1">
+              {/* the quick story owns the Backlog's first slot: the cards start below it */}
+              {c.key === "BACKLOG" && (
+                <QuickStory title={title} setTitle={setTitle} reading={reading} filed={filed} lit={next === "backlog"}
+                  onSubmit={create} onOpenFiled={() => { if (filed) { onOpen(filed.id); setFiled(null); } }} onDismiss={() => setFiled(null)} />
+              )}
               {ordered(c).filter((s) => !s.archived).map((s) =>
                 c.key === "BACKLOG" ? (
                   <div
@@ -837,5 +834,50 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
       </div>
       <span className="text-[10px] tabular-nums text-slate-400" title={tip}>{current}/{total}</span>
     </div>
+  );
+}
+
+// The founder's quick story, in the Backlog's first slot. Enter sends it to the Product Owner, who
+// reads, classifies and files it (or opens a review chat); Esc clears. What was filed shows here
+// for a few seconds, a click opens the card.
+function QuickStory({ title, setTitle, reading, filed, lit, onSubmit, onOpenFiled, onDismiss }: {
+  title: string; setTitle: (t: string) => void; reading: boolean; lit: boolean;
+  filed: { id: string; title: string; kind: string; rewritten: boolean } | null;
+  onSubmit: () => void; onOpenFiled: () => void; onDismiss: () => void;
+}) {
+  const typed = title.trim().length > 0;
+  return (
+    <form
+      className={`rounded-md border px-2 py-1.5 transition-colors ${reading ? "border-sky-700/60 bg-sky-950/20"
+        : lit ? "border-amber-500/60 bg-panel" : "border-dashed border-slate-700 bg-panel/40 hover:border-slate-500 focus-within:border-solid focus-within:border-slate-400 focus-within:bg-panel"}`}
+      onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+      <div className="flex items-center gap-1.5">
+        <span aria-hidden className={`shrink-0 text-sm leading-none ${lit ? "text-amber-300" : "text-slate-500"}`}>+</span>
+        <input value={title} disabled={reading} aria-label="Nova história rápida"
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Escape") { setTitle(""); (e.target as HTMLInputElement).blur(); } }}
+          placeholder={reading ? "O Product Owner está lendo…" : "Nova história rápida…"}
+          className="min-w-0 flex-1 bg-transparent text-xs text-slate-100 outline-none placeholder:text-slate-500 disabled:opacity-60" />
+        {typed && !reading && (
+          <button type="submit" className="shrink-0 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink hover:bg-amber-400"
+            title="O Product Owner lê o pedido, classifica e grava, ou explica por que não">Enviar ↵</button>
+        )}
+      </div>
+      {reading && (
+        <div className="mt-1 flex items-center gap-1.5 text-[10px] text-sky-300/90">
+          <span className="h-2.5 w-2.5 animate-spin rounded-full border border-sky-300/80 border-t-transparent" />
+          O Product Owner está lendo, classificando e gravando
+        </div>
+      )}
+      {typed && !reading && <div className="mt-1 text-[10px] text-slate-500">Enter envia ao Product Owner · Esc limpa</div>}
+      {filed && !reading && (
+        <div className="mt-1 flex items-center gap-1 text-[11px] text-emerald-300">
+          <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline" title="O Product Owner gravou o card; clique para ver" onClick={onOpenFiled}>
+            <Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{filed.id} · {filed.title} · {KIND_LABEL[filed.kind] ?? filed.kind}{filed.rewritten ? " (reescrita pelo PO)" : ""}
+          </button>
+          <button type="button" aria-label="Fechar" className="shrink-0 text-slate-500 hover:text-slate-300" onClick={onDismiss}><Icon name="x" className="h-3 w-3" /></button>
+        </div>
+      )}
+    </form>
   );
 }
