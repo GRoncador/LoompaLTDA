@@ -450,11 +450,13 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
   const size = COMPLEXITY[s.complexity] ?? COMPLEXITY.STANDARD;
   const busyTime = busyNow(s.busy_ms, activity, now ?? Date.now(), running);
   // the epic by id, at the foot of the card; "avulso" when it was decided outside any, or when it
-  // went into a sprint with no decision; an undecided card waiting in the backlog has no tag
+  // went into a sprint with no decision; an undecided card waiting in the backlog has no tag. The
+  // color is the category: an epic tag (avulso too) is the header's epic chip toned down, as the
+  // archived card's sprint tag is the header's sprint chip toned down
   const epicTag = s.epic_id ? (
     <span className="cursor-default rounded bg-fuchsia-950/70 px-1 text-fuchsia-300/90" title={`Épico ${s.epic_id}${epicName ? ` · ${epicName}` : ""}`}>{s.epic_id}</span>
   ) : epicsOn && (s.epic_fit === "outside" || !!s.sprint_id) ? (
-    <span className="cursor-default rounded bg-slate-800 px-1 text-slate-400" title="Fora de épico">avulso</span>
+    <span className="cursor-default rounded bg-fuchsia-950/70 px-1 text-fuchsia-300/90" title="Fora de épico">avulso</span>
   ) : null;
   const footer = AT_WORK.has(s.stage) || !!agent || stalled || ((s.busy_ms ?? 0) > 0 && (s.stage === "DONE" || s.stage === "AWAITING_FOUNDER")) || s.stage === "CANCELLED" || s.stage === "DONE";
   // the pointer answers by lifting the card a little, never by changing a title's weight: this
@@ -542,7 +544,7 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
               {(epicTag || (s.archived && s.sprint_id)) && (
                 <span className="flex items-center gap-1">
                   {/* an archived card says which sprint delivered it; this sprint's cards need not */}
-                  {s.archived && s.sprint_id && <span className="cursor-default rounded bg-slate-800 px-1 text-slate-400" title={`Entregue no ${s.sprint_id}`}>{s.sprint_id}</span>}
+                  {s.archived && s.sprint_id && <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-300/90" title={`Entregue no ${s.sprint_id}`}>{s.sprint_id}</span>}
                   {epicTag}
                 </span>
               )}
