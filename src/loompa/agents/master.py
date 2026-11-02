@@ -394,14 +394,6 @@ class MasterAgent(LoompaAgent):
             health = await factory_health.scan(self.ctx, sprint=sprint)
         except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
             log.exception("could not scan the factory over %s", sprint.id)
-        if health is not None:
-            set_closing(self.ctx, sprint.id, "wonka")
-            try:  # symptoms seen three sprints in a row: Wonka reads them (ADR-0075 §4)
-                from loompa.factory_review import after_scan
-
-                await after_scan(self.ctx, sprint.id)
-            except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint open
-                log.exception("Wonka could not investigate the symptoms of %s", sprint.id)
         set_closing(self.ctx, sprint.id, "report")
         try:
             _, summary = await self.write_sprint_report(sprint, health=health)
@@ -426,6 +418,14 @@ class MasterAgent(LoompaAgent):
             )
         )
         self.ctx.store.set(REPORT_PENDING + sprint.id, "")
+        if health is not None:
+            # after the report: Wonka reads the factory's code for minutes, and the founder waited
+            # for the report on it (tamagotchi SP-037, 02/11)
+            # symptoms seen three sprints in a row: Wonka reads them (ADR-0075 §4), on its own
+            # task, beside the close and the line; its bar on the panel says what it reads
+            from loompa.factory_review import start_session
+
+            start_session(self.ctx, sprint.id)
 
     async def write_sprint_report(
         self, sprint: Sprint, *, summarize: bool = True, health: Any = None
@@ -1538,7 +1538,6 @@ CLOSE_STEPS = {
     "kaizen": "julgando os achados do sprint",
     "mutation": "conferindo se os testes pegam defeitos plantados",
     "health": "diagnóstico da fábrica",
-    "wonka": "Wonka investigando sintomas que se repetem",
     "report": "escrevendo o relatório",
     "phase": "Product Manager revisando a fase do produto",
     "portfolio": "Product Manager revisando a ordem dos épicos",

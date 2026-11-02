@@ -14,6 +14,7 @@ an investigation that found only "normal" or "unclear" tells only the factory th
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 from collections.abc import Callable
@@ -35,6 +36,12 @@ NORMAL_GROWTH = 1.5  # a symptom judged "normal" is read again only past this ti
 BUDGET_NOTE = "wonka.budget"
 RUN, WAIT = "wonka_run", "wonka_wait"
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
+# Sessions over the recurrent symptoms run beside everything else, a sprint's close included
+# (tamagotchi SP-037, 02/11: awaited inside the close, one held the report and the line for 25
+# minutes). The symptoms a session is reading are kept out of the next one until it ends, so two
+# sessions at once never read the same symptom.
+_SESSIONS: dict[str, set[asyncio.Task]] = {}  # per factory: the panel runs several in one process
+_READING: set[str] = set()
 
 
 def _book() -> Any:
@@ -133,14 +140,28 @@ async def investigate(
     book = _book()
     batch = rows[:INVESTIGATE_MAX]
     before = ctx.store.factory_review_cost(ctx.slug)
-    with cost_source_scope(REVIEW_SOURCE):
-        result = await read(WonkaAgent(ctx), evidence(ctx.slug, batch))
+    # the panel's Wonka bar shows the session while it reads, as it shows a story's reading:
+    # at a sprint's close it ran for 25 minutes with nothing on the screen (SP-037, 02/11)
+    ctx.emit(
+        "wonka.started",
+        sprint_id=sprint_id,
+        kind=kind,
+        symptoms=[str(r.get("title") or r["signature"])[:120] for r in batch],
+        cost_before=before,
+    )
+    try:
+        with cost_source_scope(REVIEW_SOURCE):
+            result = await read(WonkaAgent(ctx), evidence(ctx.slug, batch))
+    except BaseException as exc:
+        ctx.emit("wonka.failed", sprint_id=sprint_id, error=type(exc).__name__)
+        raise
     cost = ctx.store.factory_review_cost(ctx.slug) - before
     book.charge_wonka(ctx.slug, cost if cost > 0 else INVESTIGATE_USD, kind, sprint_id=sprint_id)
     sigs = [r["signature"] for r in batch]
     book.dequeue(ctx.slug, sigs)
     if result is None:
         ctx.emit("wonka.investigated", sprint_id=sprint_id, symptoms=sigs, failed=True)
+        ctx.emit("wonka.failed", sprint_id=sprint_id, error="no answer")
         return None
     on_file = book.causes(("open", "resolved", "dismissed", "vanished"))
     known = {r["signature"] for r in on_file}
@@ -190,6 +211,13 @@ async def investigate(
         causes=sorted(new),
         cost_usd=round(cost, 6),
         kind=kind,
+    )
+    ctx.emit(
+        "wonka.finished",
+        sprint_id=sprint_id,
+        verdict="factory" if new else "normal",
+        causes=len(new),
+        cost_usd=round(cost, 6),
     )
     _tell(ctx, sprint_id, list(new.values()), others, result.get("summary") or "")
     return result
@@ -540,11 +568,33 @@ def budget_note(ctx: Any) -> None:
     book.keep_hub_note(msg.id, BUDGET_NOTE, period)
 
 
+def start_session(ctx: Any, sprint_id: str | None) -> asyncio.Task:
+    """`after_scan` as its own task: nothing waits for it, not even the close that started it."""
+
+    async def run() -> None:
+        try:
+            await after_scan(ctx, sprint_id)
+        except Exception:  # noqa: BLE001 - a session that fails leaves its symptoms for the next
+            log.exception("Wonka could not investigate the symptoms of %s", sprint_id)
+
+    task = asyncio.create_task(run(), name=f"wonka:{ctx.slug}:{sprint_id or ''}")
+    mine = _SESSIONS.setdefault(ctx.slug, set())
+    mine.add(task)
+    task.add_done_callback(mine.discard)
+    return task
+
+
+def sessions(slug: str) -> set[asyncio.Task]:
+    """This factory's sessions still reading: a run that ends on its own waits for them, a stop
+    cancels them."""
+    return {t for t in _SESSIONS.get(slug, ()) if not t.done()}
+
+
 async def after_scan(ctx: Any, sprint_id: str | None) -> None:
     """At a sprint's close, after the scan: read the recurrent symptoms, or queue them."""
     book = _book()
-    rows = recurrent(ctx.slug)
-    waiting = {q["signature"] for q in book.queued(ctx.slug)}
+    rows = [r for r in recurrent(ctx.slug) if r["signature"] not in _READING]
+    waiting = {q["signature"] for q in book.queued(ctx.slug)} - _READING
     if not rows and not waiting:
         return
     budget, spent = room()
@@ -559,7 +609,13 @@ async def after_scan(ctx: Any, sprint_id: str | None) -> None:
         for r in book.findings(status="open", factory=ctx.slug)
         if r["signature"] in waiting - picked
     ]
-    await investigate(ctx, rows + extra, kind="recurrence", sprint_id=sprint_id)
+    batch = (rows + extra)[:INVESTIGATE_MAX]
+    mine = {r["signature"] for r in batch} - _READING
+    _READING.update(mine)
+    try:
+        await investigate(ctx, batch, kind="recurrence", sprint_id=sprint_id)
+    finally:
+        _READING.difference_update(mine)
     _withdraw_old_notes(ctx)
 
 

@@ -185,6 +185,10 @@ class Scheduler:
     started: dict[str, float] = field(default_factory=dict)  # story -> wall time dispatched
     _line: asyncio.Task | None = None  # the base's suite running after the base moved (§4)
     _publish: asyncio.Task | None = None  # a deploy or an upkeep of a published product (18.5)
+    # a finished sprint's close (findings, mutation sample, diagnosis, report, Wonka) beside the
+    # dispatch loop: awaited inside it, the close held the whole line for 25 minutes while Wonka
+    # read the factory (tamagotchi SP-037, 02/11), a new sprint's cards included
+    _closing: asyncio.Task | None = None
 
     def pause(self, reason: str = "founder") -> None:
         if self.pausing:
@@ -295,6 +299,26 @@ class Scheduler:
             self._publish = asyncio.create_task(pub.deploy_staging(), name="publish")
         elif pub.upkeep_due():
             self._publish = asyncio.create_task(pub.upkeep(), name="publish")
+
+    def _watch_close(self) -> None:
+        """Run `close_sprints` beside the dispatch loop, one pass at a time."""
+        if self._closing is not None:
+            if not self._closing.done():
+                return
+            if not self._closing.cancelled() and (exc := self._closing.exception()) is not None:
+                log.warning("closing the finished sprints failed: %s", exc)
+            self._closing = None
+        self._closing = asyncio.create_task(self.close_sprints(), name="close")
+
+    async def _settle_close(self) -> None:
+        """A run that ends on its own (idle, or its cycles spent) lets the close in flight end,
+        and Wonka's sessions over the recurrent symptoms with it."""
+        from loompa.factory_review import sessions
+
+        if self._closing is not None and not self._closing.done():
+            await asyncio.gather(self._closing, return_exceptions=True)
+        if running := sessions(self.ctx.slug):
+            await asyncio.gather(*running, return_exceptions=True)
 
     async def close_sprints(self) -> None:
         """Close sprints whose stories all finished (the Master reports to the founder)."""
@@ -593,7 +617,7 @@ class Scheduler:
                     self._watch_publish()
                 awake.hold(bool(self.running))
                 Lifecycle(self.ctx).sweep()  # delivered epics go to measuring (ADR-0067)
-                await self.close_sprints()
+                self._watch_close()
                 if not self.running and self._publish is not None and not self._publish.done():
                     # a deploy in flight is waited for, never cut: it would leave staging half-done
                     await asyncio.wait({self._publish}, timeout=poll_interval)
@@ -602,6 +626,7 @@ class Scheduler:
                     if wait is not None and until_idle:
                         await asyncio.sleep(min(wait, poll_interval) if wait else 0)
                     elif until_idle or (max_cycles and cycles >= max_cycles):
+                        await self._settle_close()
                         break
                     else:
                         await asyncio.sleep(poll_interval)
@@ -609,8 +634,20 @@ class Scheduler:
                     await self._reap(poll_interval)
                 cycles += 1
                 if max_cycles and cycles >= max_cycles:
+                    await self._settle_close()
                     break
         finally:
+            from loompa.factory_review import sessions
+
+            cut = [
+                t
+                for t in (self._closing, *sessions(self.ctx.slug))
+                if t is not None and not t.done()
+            ]
+            for t in cut:  # stopped: the report owed is written on the next run; the symptoms
+                t.cancel()  # a cut session did not read come back at the next close
+            if cut:
+                await asyncio.gather(*cut, return_exceptions=True)
             if self._line is not None and not self._line.done():
                 self._line.cancel()  # the next run checks the same base again
                 await asyncio.gather(self._line, return_exceptions=True)

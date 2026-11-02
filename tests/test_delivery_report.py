@@ -102,6 +102,16 @@ def test_wonka_activity_follows_the_latest_event_of_each_story():
     assert [e["story_id"] for e in got["running"]] == ["A"] and got["running"][0]["asked"]
     assert got["failed"][0]["error"].startswith("ConnectionError")
     assert got["finished"][0]["verdict"] == "story"
+    # a session over the factory's recurrent symptoms at a sprint's close has no story: the bar
+    # shows it with what it reads (tamagotchi SP-037, 02/11: 25 minutes with nothing on screen)
+    store.emit("f", "wonka.started", sprint_id="SP-037", symptoms=["Conversa enxugada"], cost_before=0)
+    got = activity_of(store, "f", datetime.now(UTC))
+    (session,) = [e for e in got["running"] if not e["story_id"]]
+    assert session["sprint_id"] == "SP-037" and session["symptoms"] == ["Conversa enxugada"]
+    store.emit("f", "wonka.finished", sprint_id="SP-037", verdict="normal", causes=0)
+    got = activity_of(store, "f", datetime.now(UTC))
+    assert not [e for e in got["running"] if not e["story_id"]]
+    assert [e["sprint_id"] for e in got["finished"] if not e["story_id"]] == ["SP-037"]
 
 
 async def test_a_paused_line_does_not_refuse_wonkas_review(factory):  # noqa: F811
@@ -134,11 +144,22 @@ def test_a_running_reading_shows_what_it_has_spent_so_far():
 
 def test_wonka_sees_the_loompa_commits_after_the_stops():
     """29/10: Wonka blamed a cut fixed the evening before, reading stops older than the fix."""
+    import subprocess
+    from pathlib import Path
+
     from loompa.agents.wonka import loompa_commits
 
     assert loompa_commits("") == ""
-    listed = loompa_commits("2026-10-28T00:00:00")
-    assert "05ed022" in listed or listed == ""  # "" when Loompa is not a git checkout
+    root = Path(__file__).resolve().parents[1]
+    head = subprocess.run(
+        ["git", "log", "-2", "--format=%h %cI"], cwd=root, capture_output=True, text=True
+    ).stdout.split("\n")
+    if len(head) < 2 or not head[1]:
+        return  # Loompa is not a git checkout here
+    # the commits after a stop are listed: the latest one after the one before it (a fixed sha
+    # fell out of the list once enough commits came after it, 02/11)
+    sha, since = head[0].split()[0], head[1].split()[1]
+    assert sha in loompa_commits(since)
 
 
 def test_the_red_base_names_every_kind_of_story_merged():

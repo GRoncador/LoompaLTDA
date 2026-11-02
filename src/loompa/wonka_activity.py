@@ -10,6 +10,7 @@ from loompa.store import Store
 
 TYPES = ("wonka.started", "wonka.finished", "wonka.failed")
 RUNNING_MAX = timedelta(minutes=10)  # a reading older than this died with the process
+SESSION_MAX = timedelta(minutes=60)  # a session over the recurrent symptoms reads more code
 RECENT = timedelta(hours=1)  # a failure or a result stays in the bar this long
 
 
@@ -32,13 +33,20 @@ def activity_of(store: Store, slug: str, now: datetime | None = None) -> dict[st
         age = now - _at(r)
         p = r["payload"]
         entry = {"story_id": sid, "at": r["created_at"], "id": r["id"]}
-        if r["type"] == "wonka.started" and age <= RUNNING_MAX:
+        if not sid:
+            # a session over the factory's recurrent symptoms (a sprint's close), not a story's
+            entry.update(sprint_id=p.get("sprint_id") or "", symptoms=p.get("symptoms") or [])
+        if r["type"] == "wonka.started" and age <= (RUNNING_MAX if sid else SESSION_MAX):
             out["running"].append(
                 {
                     **entry,
                     "why": p.get("why", ""),
                     "asked": bool(p.get("asked")),
-                    "cost_usd": store.review_cost_since(slug, sid, r["created_at"]),
+                    "cost_usd": store.review_cost_since(slug, sid, r["created_at"])
+                    if sid
+                    else round(
+                        store.factory_review_cost(slug) - float(p.get("cost_before") or 0), 6
+                    ),
                 }
             )
         elif r["type"] == "wonka.failed" and age <= RECENT:

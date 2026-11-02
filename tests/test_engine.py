@@ -2260,3 +2260,29 @@ async def test_a_readmitted_story_past_intake_goes_on_at_its_phase(factory: Fact
     kinds = [e["type"] for e in ctx.store.events_since(0, limit=5000) if e["story_id"] == sid]
     assert "story.classified" not in kinds
     await ctx.aclose()
+
+
+async def test_a_sprint_close_runs_beside_the_line(factory: Factory):
+    """tamagotchi SP-037 (02/11): the close was awaited inside the dispatch loop, and Wonka's
+    25-minute reading held the whole line, a new sprint's cards included."""
+    import asyncio
+
+    ctx = make_ctx(factory)
+    sched = Scheduler(ctx)
+    passes: list[int] = []
+    closing = asyncio.Event()
+
+    async def slow_close() -> None:
+        closing.set()
+        await asyncio.sleep(0.5)
+
+    def dispatch() -> int:
+        if closing.is_set():
+            passes.append(1)  # the loop went on while the close ran
+        return 0
+
+    sched.close_sprints = slow_close  # type: ignore[method-assign]
+    sched._dispatch = dispatch  # type: ignore[method-assign]
+    await sched.run(until_idle=False, poll_interval=0.05, max_cycles=5)
+    assert len(passes) >= 3 and sched._closing is not None and sched._closing.done()
+    await ctx.aclose()

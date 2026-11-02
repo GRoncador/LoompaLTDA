@@ -10,6 +10,12 @@ const VERDICT: Record<string, string> = {
   unclear: "as evidências não bastam",
 };
 
+const symptoms = (list: string[] | undefined) => {
+  const n = list?.length ?? 0;
+  if (n === 1) return `o sintoma “${list![0]}”`;
+  return `${n} sintomas da fábrica`;
+};
+
 const clock = (since: string, now: number) => {
   const s = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -47,20 +53,28 @@ export default function WonkaBar({ act, onOpenStory }: { act: WonkaActivity | nu
       {act.running.map((r) => (
         <div key={r.id} role="status" className="flex items-center gap-3 bg-violet-900/60 px-4 py-2 text-sm text-violet-100">
           <Icon name="search" className="h-4 w-4 shrink-0 animate-pulse" />
-          <span>Wonka está revisando {link(r.story_id)}{r.asked ? " a seu pedido" : ""} · {clock(r.at, now)} · US$ {r.cost_usd.toFixed(2).replace(".", ",")}. A esteira segue com as outras histórias.</span>
+          {r.story_id
+            ? <span>Wonka está revisando {link(r.story_id)}{r.asked ? " a seu pedido" : ""} · {clock(r.at, now)} · US$ {r.cost_usd.toFixed(2).replace(".", ",")}. A esteira segue com as outras histórias.</span>
+            : <span title={(r.symptoms ?? []).map((t) => `• ${t}`).join("\n")}>
+                Wonka está investigando {symptoms(r.symptoms)}{r.sprint_id ? ` que se repetem até o ${r.sprint_id}` : " que se repetem"} · {clock(r.at, now)} · US$ {r.cost_usd.toFixed(2).replace(".", ",")}. Roda em segundo plano: a esteira e o próximo sprint seguem.
+              </span>}
         </div>
       ))}
       {act.failed.filter((f) => !closed.has(f.id)).map((f) => (
         <div key={f.id} role="alert" className="flex items-center gap-3 bg-red-900/60 px-4 py-2 text-sm text-red-100">
           <Icon name="radio" className="h-4 w-4 shrink-0" />
-          <span>A revisão do Wonka em {link(f.story_id)} não respondeu. Nada foi decidido; peça de novo na nota ou confira o modelo do Wonka nas Configurações.</span>
+          <span>{f.story_id
+            ? <>A revisão do Wonka em {link(f.story_id)} não respondeu. Nada foi decidido; peça de novo na nota ou confira o modelo do Wonka nas Configurações.</>
+            : <>A investigação do Wonka sobre os sintomas que se repetem{f.sprint_id ? ` até o ${f.sprint_id}` : ""} não terminou. Os sintomas seguem na fila e voltam no próximo fechamento.</>}</span>
           <button className="ml-auto text-xs text-red-300 hover:text-white" onClick={() => close(f.id)} aria-label="Fechar"><Icon name="x" /></button>
         </div>
       ))}
       {act.finished.filter((f) => !closed.has(f.id)).map((f) => (
         <div key={f.id} role="status" className="flex items-center gap-3 bg-emerald-900/50 px-4 py-2 text-sm text-emerald-100">
           <Icon name="search" className="h-4 w-4 shrink-0" />
-          <span>Wonka concluiu a revisão de {link(f.story_id)}: {VERDICT[f.verdict ?? ""] ?? "parecer pronto"}. O parecer está na nota.</span>
+          <span>{f.story_id
+            ? <>Wonka concluiu a revisão de {link(f.story_id)}: {VERDICT[f.verdict ?? ""] ?? "parecer pronto"}. O parecer está na nota.</>
+            : <>Wonka concluiu a investigação dos sintomas que se repetem{f.sprint_id ? ` até o ${f.sprint_id}` : ""}: {f.verdict === "factory" ? "achou defeito na fábrica" : "a fábrica funcionou como deveria"}. O parecer está na Caixa de Entrada.</>}</span>
           <button className="ml-auto text-xs text-emerald-300 hover:text-white" onClick={() => close(f.id)} aria-label="Fechar"><Icon name="x" /></button>
         </div>
       ))}

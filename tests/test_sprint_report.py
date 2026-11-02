@@ -126,6 +126,8 @@ async def test_the_report_measures_each_story_and_what_was_not_planned(factory: 
 async def test_the_close_says_which_step_it_is_on_and_clears_when_done(factory: Factory):
     """02/11: the board showed SP-037 finished while the mutation sample, Wonka and the report
     ran for minutes, and the founder took it for a line with nothing going on."""
+    import asyncio
+
     from loompa.agents.master import CLOSING_KEY, closing
     from loompa.engine import Scheduler
 
@@ -139,7 +141,17 @@ async def test_the_close_says_which_step_it_is_on_and_clears_when_done(factory: 
         return real_inbox(msg)
 
     ctx.inbox = inbox
-    await Scheduler(ctx).close_sprints()
+    order: list[str] = []
+
+    async def wonka(ctx_, sprint_id):  # the report is out before Wonka reads anything (SP-037)
+        order.append("wonka" if any(s.get("step") == "report" for s in seen) else "too early")
+
+    from loompa.factory_review import sessions
+
+    with mock.patch("loompa.factory_review.after_scan", wonka):
+        await Scheduler(ctx).close_sprints()
+        await asyncio.gather(*sessions(ctx.slug))  # its own task: the close did not wait for it
+    assert order == ["wonka"]
     steps = [
         e["payload"]["step"] for e in ctx.store.events_of_type(ctx.slug, "sprint.closing", limit=20)
     ]

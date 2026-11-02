@@ -17,13 +17,14 @@ export default function ClosingBar({ closing }: { closing: SprintClosing | null 
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(tick);
   }, [closing]);
+  // Wonka's session over the symptoms is not part of it: it runs on its own, with its own bar
   if (!closing) return null;
   return (
     <div role="status" className="flex items-center gap-3 bg-amber-900/60 px-4 py-2 text-sm text-amber-100">
       <Icon name="flag" className="h-4 w-4 shrink-0 animate-pulse" />
       <span>
         Fechando o {closing.sprint_id}: {closing.label} · {clock(closing.since, now)}. O relatório chega na Caixa de
-        Entrada quando terminar; espere antes de pausar a esteira ou montar o próximo sprint.
+        Entrada em seguida; pausar agora faz o relatório sair sem as análises que faltam.
       </span>
     </div>
   );

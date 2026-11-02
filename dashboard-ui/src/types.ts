@@ -824,8 +824,11 @@ export interface LiveCall {
 }
 
 /** GET /api/factories/{slug}/wonka/activity: what Wonka is doing and what became of his last readings */
+// story_id is empty for a session over the factory's recurrent symptoms (a sprint's close):
+// then sprint_id and symptoms say what it reads
+interface WonkaScope { id: number; story_id: string; at: string; sprint_id?: string; symptoms?: string[] }
 export interface WonkaActivity {
-  running: { id: number; story_id: string; at: string; why: string; asked: boolean; cost_usd: number }[];
-  failed: { id: number; story_id: string; at: string; error: string }[];
-  finished: { id: number; story_id: string; at: string; verdict: string | null; recommend: string | null }[];
+  running: (WonkaScope & { why: string; asked: boolean; cost_usd: number })[];
+  failed: (WonkaScope & { error: string })[];
+  finished: (WonkaScope & { verdict: string | null; recommend: string | null })[];
 }
