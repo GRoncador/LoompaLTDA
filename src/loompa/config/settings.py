@@ -69,6 +69,8 @@ def _provider_rank(name: str) -> tuple[int, str]:
 
 def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
     """Everything the settings screen shows. Contains no secret values."""
+    from loompa.llm.providers import is_openrouter_endpoint
+
     providers = []
     for name in sorted(config.providers, key=_provider_rank):
         p = config.providers[name]
@@ -85,6 +87,11 @@ def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
                 "recommended": name == "openrouter",
                 # BYOK: the OpenRouter models this key takes over (tried first, OpenRouter behind)
                 "byok_models": sorted(p.byok_models),
+                # OpenRouter's own routing among a model's upstreams (`provider.sort`), and the
+                # upstreams left out for good; empty for a provider that routes nothing
+                "upstream_sort": p.upstream_sort,
+                "ignore_upstreams": list(p.ignore_upstreams),
+                "routes_upstreams": is_openrouter_endpoint(p.base_url or ""),
                 "key": secrets.status(p.api_key_env)
                 if p.api_key_env
                 else {

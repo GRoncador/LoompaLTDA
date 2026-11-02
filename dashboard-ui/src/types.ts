@@ -405,7 +405,13 @@ export interface ProviderInfo {
   models_url: string; needs_key: boolean; recommended: boolean; key: KeyStatus;
   /** BYOK: the OpenRouter ids this maker also serves with its own key */
   byok_models?: string[];
+  /** OpenRouter's routing among a model's upstreams: "" balanced (its default), price, throughput, latency */
+  upstream_sort?: UpstreamSort;
+  ignore_upstreams?: string[];
+  routes_upstreams?: boolean;
 }
+
+export type UpstreamSort = "" | "price" | "throughput" | "latency";
 
 /** How an OpenRouter slot reaches a model its maker also serves (plan 9.6); "" = factory default. */
 export type SlotRoute = "" | "auto" | "openrouter" | "direct";
@@ -527,7 +533,7 @@ export interface Settings {
 }
 
 export interface SettingsPatch {
-  providers?: Record<string, { kind?: string; base_url?: string; api_key_env?: string; label?: string; api_key?: string; clear_key?: boolean; scope?: "hub" | "factory" }>;
+  providers?: Record<string, { kind?: string; base_url?: string; api_key_env?: string; label?: string; api_key?: string; clear_key?: boolean; scope?: "hub" | "factory"; upstream_sort?: UpstreamSort; ignore_upstreams?: string[] }>;
   remove_providers?: string[];
   tiers?: Record<string, Candidate[]>;
   matrix?: ModelMatrix;

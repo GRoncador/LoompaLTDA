@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { SettingsTab, TrialStatus, AAPick, AAHouse, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch } from "../types";
+import type { SettingsTab, TrialStatus, AAPick, AAHouse, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch, UpstreamSort } from "../types";
 import { KindPicker } from "./KindPicker";
 import { Modal } from "./Modal";
 import { PROVIDER_NAMES, ProviderBadge, ProviderIcon, cleanModelName, cleanModelId } from "./ProviderIcon";
@@ -698,6 +698,37 @@ function VisionPicksTable({ sug, onUse, limit = 8 }: { sug: VisionSuggestion; on
   );
 }
 
+// ------------------------------------------------------------------- OpenRouter's routing
+
+const ROUTES: { value: UpstreamSort; label: string; hint: string }[] = [
+  { value: "", label: "Balanceado", hint: "o padrão da OpenRouter: pesa preço e disponibilidade de cada fornecedor" },
+  { value: "price", label: "Mais barato", hint: "sempre o fornecedor de menor preço do modelo" },
+  { value: "throughput", label: "Mais rápido", hint: "o fornecedor que escreve mais tokens por segundo, pela medição da OpenRouter; pode custar mais por token" },
+  { value: "latency", label: "Menor espera", hint: "o fornecedor que começa a responder mais cedo" },
+];
+
+/** How OpenRouter picks among a model's upstreams (its own `provider.sort`), on every call:
+ * SP-036 ran MiMo Pro on the cheapest and slowest upstream for hours (02/11). */
+function RouteChoice({ p, onSave }: { p: ProviderInfo; onSave: (patch: SettingsPatch) => Promise<void> | void }) {
+  const current = p.upstream_sort ?? "";
+  const hint = ROUTES.find((r) => r.value === current)?.hint ?? "";
+  return (
+    <div className="mb-3 rounded-lg border border-line/60 bg-raised px-3 py-2 text-xs">
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-slate-200">Rota da {p.label}</span>
+        <select className="rounded border border-line bg-ink px-2 py-1 text-xs text-slate-200" value={current}
+          onChange={(e) => onSave({ providers: { [p.name]: { upstream_sort: e.target.value as UpstreamSort } } })}>
+          {ROUTES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+        </select>
+        <span className="text-slate-400">{hint}</span>
+      </label>
+      {(p.ignore_upstreams?.length ?? 0) > 0 && (
+        <p className="mt-1 text-slate-500">Fornecedores deixados de fora: {p.ignore_upstreams!.join(", ")}.</p>
+      )}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------- providers + keys
 
 export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onlyNeeded?: boolean }) {
@@ -798,6 +829,10 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
           </select>
         </label>
       </div>
+
+      {s.providers.filter((p) => p.routes_upstreams).map((p) => (
+        <RouteChoice key={p.name} p={p} onSave={onSave} />
+      ))}
 
       <div className="rounded-lg border border-line/60 bg-raised px-3 pb-2">
         {providers.map((p) =>

@@ -404,6 +404,13 @@ async def test_the_founders_upstream_sort_goes_in_every_openrouter_call(monkeypa
         SettingsPatch(providers={"openrouter": ProviderPatch(upstream_sort="throughput")}),
     )
     assert notes == ["openrouter: fornecedor escolhido por velocidade"]
+    # the settings screen shows it, for the founder's "Rota da OpenRouter" choice
+    from loompa.config.secrets import Secrets
+    from loompa.config.settings import describe_settings
+
+    shown = {p["name"]: p for p in describe_settings(config, Secrets({}))["providers"]}
+    assert shown["openrouter"]["upstream_sort"] == "throughput"
+    assert shown["openrouter"]["routes_upstreams"] is True
     p = OpenAICompatibleProvider("openrouter", config.providers["openrouter"])
     await p.complete("m", [Message("user", "u")], ignore_upstreams=["io-net"])
     assert json.loads(route.calls[1].request.content)["provider"] == {
