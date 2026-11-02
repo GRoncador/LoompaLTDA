@@ -258,17 +258,17 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
                   </div>
                 ),
               )}
-              {/* an amber line parts the current cards from the archived ones, always; the show/hide
+              {/* a white line parts the current cards from the archived ones, always; the show/hide
                   button lives on it, the archived cards come in below it, and while they are shown
                   the line sticks to the top so hiding them never needs a scroll back */}
               {c.key === "DONE" && c.stories.some((s) => s.archived) && (
                 <>
                   <div className={`flex items-center gap-1.5 py-1 ${showArchived ? "sticky top-1 z-10 bg-ink" : ""}`}>
-                    <span className="h-px flex-1 bg-amber-500/70" />
+                    <span className="h-px flex-1 bg-white/80" />
                     <button className="shrink-0 text-[11px] text-amber-400/90 hover:text-amber-300" onClick={() => setShowArchived((v) => !v)}>
                       {showArchived ? "ocultar arquivadas" : `${c.stories.filter((s) => s.archived).length} arquivadas · mostrar`}
                     </button>
-                    <span className="h-px flex-1 bg-amber-500/70" />
+                    <span className="h-px flex-1 bg-white/80" />
                   </div>
                   {showArchived && ordered(c).filter((s) => s.archived).map((s) => (
                     <div key={s.id} className="opacity-60">
