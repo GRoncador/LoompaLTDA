@@ -53,8 +53,8 @@ two arms by what happened to them.
 
 ## Consequences
 
-- **Variants available:** `worker.SYSTEM` `general-solution` (P5), `test-seams` (P7) and
-  `tests-and-general` (both), and `architect.SYSTEM` `tracer` (P2).
+- **Variants available at first:** `worker.SYSTEM` `general-solution` (P5), `test-seams` (P7) and
+  `tests-and-general` (both), and `architect.SYSTEM` `tracer` (P2). All decided on 02/11 (see Outcome).
 - **One experiment per prompt.** Experiments on different prompts draw independently, so the
   Worker's and the Architect's arms cross (a 2×2).
 - **It takes many stories.** A sprint has 3 to 5 stories, so 10 settled stories per arm means
@@ -84,4 +84,5 @@ Read on tamagotchi-retro once both experiments had more than 10 settled stories 
     - Most tamagotchi stories live in one layer, a front-end with no server.
     - Widening case by case adds tasks that each touch every layer, and those tasks finish less often.
     - The rule fights the prompt's one-module-at-a-time order and its one-new-test-file rule.
-  - The founder kept the current prompt. The variant stays registered.
+  - The founder kept the current prompt and discarded the variant, with no new candidate. It was deleted in `26bb873`; restore it with `git show 26bb873^:src/loompa/prompt_ab.py`.
+- **Registry rule (02/11):** `VARIANTS` holds only experiments being run. A decided variant leaves the code: adopted into the prompt, or deleted. Its record stays here, with the commit.
