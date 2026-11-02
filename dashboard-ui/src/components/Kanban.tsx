@@ -126,10 +126,13 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
   };
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* title on the left, what is active now in the middle, the founder's next steps on the right */}
+      <div className="grid grid-cols-1 items-center gap-2 border-b border-line px-3 py-2 md:grid-cols-[1fr_auto_1fr]">
+        <div className="flex items-center gap-2">
           {windowButton}
           <h2 className="flex items-center gap-1.5 text-sm font-semibold"><Icon name="clipboard" className="h-4 w-4 text-slate-400" />Kanban</h2>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2">
           {/* Fase | Épico | Sprint: what is active now (Founder, 28/10) */}
           {phase && (
             <span className="flex items-center gap-1 text-[11px] text-slate-500">Fase:
@@ -143,7 +146,7 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
               {runningEpics.length === 0 ? (
                 <button className="chip bg-slate-800 text-slate-400 hover:bg-slate-700" onClick={() => onProduct?.("epics")} title="Nenhum épico em andamento · abrir em Entregas › Épicos">nenhum</button>
               ) : runningEpics.map((e) => (
-                <button key={e.id} className="chip max-w-[12rem] truncate bg-fuchsia-900/40 text-fuchsia-200 hover:bg-fuchsia-800/50" title={`${e.id} · ${e.name} · em andamento · abrir em Entregas › Épicos`} onClick={() => onProduct?.("epics", e.id)}>{e.id} · {e.name}</button>
+                <button key={e.id} className="chip max-w-[16rem] truncate bg-fuchsia-900/40 text-fuchsia-200 hover:bg-fuchsia-800/50" title={`${e.id} · ${e.name} · em andamento · abrir em Entregas › Épicos`} onClick={() => onProduct?.("epics", e.id)}>{e.id} · {e.name}</button>
               ))}
             </span>
           )}
