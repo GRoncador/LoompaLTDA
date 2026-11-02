@@ -46,7 +46,7 @@ class PromptVariant:
 
 # The Worker's `tests-and-general` (P5 and P7) won on tamagotchi, 50 x 51 stories (rework 48% x
 # 65%, Inspector fails 0.56 x 0.96), and is part of `worker.SYSTEM` since 02/11/2026. The
-# Architect's `tracer` tied (p 0.64): the founder kept the current prompt; it stays registered.
+# Architect's `tracer` lost (42 x 40: more rework, unfinished tasks 1.5 x 0.8): kept off, registered.
 TRACER = (
     "   Tests: new tests for this story go in exactly ONE new test file of its own",
     "   Order the tasks as a tracer bullet when the story crosses layers (data, logic, what the user\n"

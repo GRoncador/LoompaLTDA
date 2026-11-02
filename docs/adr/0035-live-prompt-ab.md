@@ -78,5 +78,10 @@ Read on tamagotchi-retro once both experiments had more than 10 settled stories 
   - Reaching p < 0.05 at this effect would take about 130 stories per arm, so the founder decided on the evidence.
   - Both edits are now part of the code's prompt, and the three Worker variants were removed.
 - **`architect.SYSTEM` `tracer`: not adopted.**
-  - Arms: 20 × 19 stories. Rework: 11 × 10 (p 0.64).
+  - Arms: 42 × 40 stories. Stories with rework: 29 × 25 (p 0.64). Tasks that did not finish: 1.5 × 0.8.
+  - Tasks per story: 12.1 × 10.8. Rework per story: 1.55 × 1.1. Cost: equal.
+  - It was worse on every number it was meant to move. The likely reasons:
+    - Most tamagotchi stories live in one layer, a front-end with no server.
+    - Widening case by case adds tasks that each touch every layer, and those tasks finish less often.
+    - The rule fights the prompt's one-module-at-a-time order and its one-new-test-file rule.
   - The founder kept the current prompt. The variant stays registered.
