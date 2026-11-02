@@ -27,7 +27,7 @@ const COPY: Record<ConversationKind, { title: React.ReactNode; hint: string; pla
   },
   docs: {
     title: <><Icon name="bookOpen" /> Documentos com o Diretor</>,
-    hint: "Tire dúvidas e peça explicações sobre os documentos da empresa no Vault. Sugestões de alteração entram no rascunho e podem ser enviadas ao Product Owner como cards.",
+    hint: "Tire dúvidas sobre os documentos da empresa. Uma mudança no modelo de negócio, no cliente, na marca ou na constituição vira uma edição para você aplicar na hora; um documento publicado (termos, página, guia) vira card para o Product Owner.",
     placeholder: "Ex.: O que o documento de negócio diz sobre o público-alvo? Proponha atualizar a seção de personas.",
     agent: "Master Loompa",
   },
