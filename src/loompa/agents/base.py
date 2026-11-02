@@ -52,6 +52,21 @@ MAX_TOOL_RESULT_CHARS = 12000
 # Until a loop's first answer says how many tokens its request was: code with line numbers and
 # Portuguese measured 2 to 3 characters per token on tamagotchi (20/10)
 DEFAULT_CHARS_PER_TOKEN = 2.5
+
+
+def compaction_chars(sched: Any, chars_per_token: float) -> int:
+    """The history size the compaction keeps a tool loop under, in characters: the smaller of
+    `context_compact_chars` and `context_compact_tokens` at the model's measured ratio (0 = off)."""
+    budget = sched.context_compact_chars
+    if sched.context_compact_tokens:
+        in_chars = int(sched.context_compact_tokens * chars_per_token)
+        budget = min(budget, in_chars) if budget else in_chars
+    return budget
+
+
+def compaction_tokens(sched: Any, chars_per_token: float) -> int:
+    """`compaction_chars` in tokens, the unit the provider bills and the hard cap compares."""
+    return int(compaction_chars(sched, chars_per_token) / chars_per_token) if chars_per_token else 0
 CONTEXT_GROWTH = 3  # a loop's context past this many times its first call's is traced (Fase 21.1)
 CONTEXT_ALARM_KEY = "context_alarm:{story}"  # the founder hears of a capped context once a story
 JSON_ONLY = (
@@ -526,8 +541,10 @@ class LoompaAgent:
                 if (aci := getattr(toolbox, "aci", None)) is not None:
                     aci.work_ms += int(resp.duration_ms or 0)  # the task's own working time
                 # past three times the compaction budget the compaction is not holding (SF-036:
-                # 126k -> 640k tokens a call): cut hard now, whatever let it grow (Fase 21.1)
-                cap = 3 * self.ctx.config.schedule.context_compact_tokens
+                # 126k -> 640k tokens a call): cut hard now, whatever let it grow (Fase 21.1).
+                # The budget is the one the compaction applies, the smaller of its two: Wonka
+                # found the cap counted the tokens only (SP-037, 02/11)
+                cap = 3 * compaction_tokens(self.ctx.config.schedule, chars_per_token)
                 if cap and resp.input_tokens > cap:
                     pruned = prune_tool_history(
                         messages,
@@ -725,11 +742,7 @@ class LoompaAgent:
                 last_read = read
                 if trimmed:
                     messages.append(Message("user", trimmed))
-                sched = self.ctx.config.schedule
-                budget = sched.context_compact_chars
-                if sched.context_compact_tokens:
-                    in_chars = int(sched.context_compact_tokens * chars_per_token)
-                    budget = min(budget, in_chars) if budget else in_chars
+                budget = compaction_chars(self.ctx.config.schedule, chars_per_token)
                 if prune_tool_history(
                     messages,
                     keep_last=keep_tool_results,

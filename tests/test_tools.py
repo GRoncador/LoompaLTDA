@@ -379,6 +379,20 @@ async def test_a_call_past_three_times_the_compaction_budget_cuts_the_history_ha
     await ctx.aclose()
 
 
+def test_the_hard_cap_counts_the_budget_the_compaction_applies():
+    """Wonka (SP-037, 02/11): the cap was three times the token budget while the compaction kept
+    the smaller of its characters and tokens budgets; at MiMo's ~3.9 characters a token the
+    characters one is the smaller (200k / 3.9 = 51k tokens, not 64k)."""
+    from types import SimpleNamespace
+
+    from loompa.agents.base import compaction_chars, compaction_tokens
+
+    sched = SimpleNamespace(context_compact_chars=200_000, context_compact_tokens=64_000)
+    assert compaction_chars(sched, 3.9) == 200_000 and compaction_tokens(sched, 3.9) == 51_282
+    assert compaction_tokens(sched, 2.5) == 64_000  # the tokens budget is the smaller one
+    assert compaction_chars(SimpleNamespace(context_compact_chars=0, context_compact_tokens=0), 3) == 0
+
+
 async def test_a_context_that_grows_three_times_from_its_start_is_traced_once(factory: Factory):
     """Fase 21.1: the trace says which tool and file made a task's context grow, long before
     the cap; SF-036's grew for a day before the cost cap stopped it near US$ 8."""
