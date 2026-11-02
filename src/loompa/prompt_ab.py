@@ -38,38 +38,15 @@ VARIANT, CONTROL = "variant", "control"
 @dataclass(frozen=True)
 class PromptVariant:
     prompt: str  # worker.SYSTEM
-    name: str  # general-solution
+    name: str  # a short slug
     title: str  # pt-BR, for the report
     edits: tuple[tuple[str, str], ...]
     watch: str  # pt-BR: the numbers of the report that should move
 
 
-# The Worker's `tests-and-general` (P5 and P7) won on tamagotchi, 50 x 51 stories (rework 48% x
-# 65%, Inspector fails 0.56 x 0.96), and is part of `worker.SYSTEM` since 02/11/2026. The
-# Architect's `tracer` lost (42 x 40: more rework, unfinished tasks 1.5 x 0.8): kept off, registered.
-TRACER = (
-    "   Tests: new tests for this story go in exactly ONE new test file of its own",
-    "   Order the tasks as a tracer bullet when the story crosses layers (data, logic, what the user\n"
-    "   sees): the first task builds one thin path through all of them for one case of the main\n"
-    "   criterion, with its test, and the next tasks widen it case by case. A change of one name or\n"
-    "   unit across many modules keeps the one-module-at-a-time order above. Why: a path that works\n"
-    "   end to end shows a wrong assumption at the first task; a layer built alone is proven only when\n"
-    "   the last task joins it.\n"
-    "   Tests: new tests for this story go in exactly ONE new test file of its own",
-)
-
-VARIANTS: dict[tuple[str, str], PromptVariant] = {
-    (v.prompt, v.name): v
-    for v in (
-        PromptVariant(
-            "architect.SYSTEM",
-            "tracer",
-            "Architect: tracer bullet (P2)",
-            (TRACER,),
-            "retrabalho, tarefas que não terminam, tarefas por plano",
-        ),
-    )
-}
+# Only the experiments being run live here: a decided one leaves (adopted into the code's prompt,
+# or deleted), and its record is in ADR-0035 with the commit that removed it.
+VARIANTS: dict[tuple[str, str], PromptVariant] = {}
 
 
 def variant_text(template: str, prompt: str, name: str) -> str:

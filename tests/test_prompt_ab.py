@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from loompa import prompt_ab
 from loompa.bench import registry
 from loompa.config import default_config
@@ -31,6 +33,42 @@ def test_every_variant_fits_the_code_s_prompt_and_keeps_its_contract():
         assert variant.watch and variant.title
 
 
+# No experiment is registered between decisions, so the tests bring their own.
+PROBES = (
+    prompt_ab.PromptVariant(
+        "worker.SYSTEM",
+        "probe",
+        "Worker: probe",
+        (
+            (
+                "3. Each write reports syntax errors",
+                "PROBE RULE.\n3. Each write reports syntax errors",
+            ),
+        ),
+        "retrabalho",
+    ),
+    prompt_ab.PromptVariant(
+        "architect.SYSTEM",
+        "probe",
+        "Architect: probe",
+        (
+            (
+                "   Tests: new tests for this story go in exactly ONE new test file of its own",
+                "   PROBE RULE.\n"
+                "   Tests: new tests for this story go in exactly ONE new test file of its own",
+            ),
+        ),
+        "retrabalho",
+    ),
+)
+
+
+@pytest.fixture(autouse=True)
+def probes(monkeypatch):
+    for v in PROBES:
+        monkeypatch.setitem(prompt_ab.VARIANTS, (v.prompt, v.name), v)
+
+
 def _ctx(entries: list[PromptAB]) -> SimpleNamespace:
     emitted: list[tuple[str, dict]] = []
     config = default_config()
@@ -45,9 +83,9 @@ def test_a_story_keeps_the_arm_it_drew_and_the_split_follows_the_share():
     off = _ctx([])
     state = StoryState(story_id="S-1", title="t")
     assert prompt_ab.prompt_for(off, state, "architect.SYSTEM", template) == (template, "")
-    on = _ctx([PromptAB(prompt="architect.SYSTEM", variant="tracer", share=1.0)])
+    on = _ctx([PromptAB(prompt="architect.SYSTEM", variant="probe", share=1.0)])
     text, arm = prompt_ab.prompt_for(on, state, "architect.SYSTEM", template)
-    assert arm == "variant" and "tracer bullet" in text
+    assert arm == "variant" and "PROBE RULE." in text
     # the share drops to 0 while the story runs: it keeps its arm, and is announced once
     on.config.schedule.prompt_ab[0].share = 0.0001
     assert prompt_ab.prompt_for(on, state, "architect.SYSTEM", template)[1] == "variant"
@@ -55,7 +93,7 @@ def test_a_story_keeps_the_arm_it_drew_and_the_split_follows_the_share():
     assert on.emitted[0][1] == {
         "story_id": "S-1",
         "prompt": "architect.SYSTEM",
-        "variant": "tracer",
+        "variant": "probe",
         "arm": "variant",
     }
     # a story already under way when the experiment began stays out, for good
@@ -67,7 +105,7 @@ def test_a_story_keeps_the_arm_it_drew_and_the_split_follows_the_share():
     # another prompt is not in the experiment
     work = registry.get("worker.SYSTEM").template
     assert prompt_ab.prompt_for(on, state, "worker.SYSTEM", work) == (work, "")
-    arms = [prompt_ab.draw(f"S-{i}", "architect.SYSTEM", "tracer", 0.5) for i in range(400)]
+    arms = [prompt_ab.draw(f"S-{i}", "architect.SYSTEM", "probe", 0.5) for i in range(400)]
     assert 160 < arms.count("variant") < 240
 
 
@@ -120,23 +158,7 @@ def test_the_worker_prompt_carries_the_adopted_variant():
     assert "Test through the interface" in template and "Write the general logic" in template
 
 
-async def test_the_worker_reads_the_variant_and_every_task_says_its_arm(
-    factory: Factory,  # noqa: F811
-    monkeypatch,
-):
-    probe = prompt_ab.PromptVariant(
-        "worker.SYSTEM",
-        "probe",
-        "Worker: probe",
-        (
-            (
-                "3. Each write reports syntax errors",
-                "PROBE RULE.\n3. Each write reports syntax errors",
-            ),
-        ),
-        "retrabalho",
-    )
-    monkeypatch.setitem(prompt_ab.VARIANTS, ("worker.SYSTEM", "probe"), probe)
+async def test_the_worker_reads_the_variant_and_every_task_says_its_arm(factory: Factory):  # noqa: F811
     factory.config.schedule.prompt_ab = [
         PromptAB(prompt="worker.SYSTEM", variant="probe", share=1.0)
     ]
@@ -159,7 +181,7 @@ def test_the_arms_stay_balanced_within_each_complexity():
     ctx = SimpleNamespace(
         config=default_config(), emit=lambda *a, **kw: None, store=store, slug="f"
     )
-    ctx.config.schedule.prompt_ab = [PromptAB(prompt="architect.SYSTEM", variant="tracer")]
+    ctx.config.schedule.prompt_ab = [PromptAB(prompt="architect.SYSTEM", variant="probe")]
     template = registry.get("architect.SYSTEM").template
     arms: dict[str, list[str]] = {"COMPLEX": [], "SIMPLE": []}
     for i in range(12):
