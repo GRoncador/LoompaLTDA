@@ -2316,6 +2316,9 @@ async def test_the_records_a_path_left_outside_git_are_committed(factory: Factor
         f"design/{gone}/approved/manifest.json",
         f"design/{gone}/round-1/main.html",  # a round: gitignored, never a record
         "design/tokens.json",
+        f"design/{gone}/pieces/pieces.json",
+        f"design/{gone}/current/home.desktop.png",  # the product photographed again: a cache
+        "docs/manual.md",
         "lessons.md",
     ):
         (loompa / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -2329,6 +2332,8 @@ async def test_the_records_a_path_left_outside_git_are_committed(factory: Factor
         f".loompa/specs/{gone}/spec.md",
         f".loompa/design/{gone}/approved/manifest.json",
         ".loompa/design/tokens.json",
+        f".loompa/design/{gone}/pieces/pieces.json",
+        ".loompa/docs/manual.md",
         ".loompa/lessons.md",
     }
     assert deployer.record_leftovers()
@@ -2338,6 +2343,7 @@ async def test_the_records_a_path_left_outside_git_are_committed(factory: Factor
         "docs: registros da fábrica que ficaram fora do git",
     ]
     left = git("status", "--porcelain", "--untracked-files=all", "--", ".loompa", cwd=factory.root)
-    assert f"specs/{working}/spec.md" in left and "round-1" not in left and "config" not in left
+    assert f"specs/{working}/spec.md" in left and "config" not in left
+    assert "round-1" not in left and "current" not in left
     assert deployer.record_leftovers() is None  # nothing new: no empty commit
     await ctx.aclose()

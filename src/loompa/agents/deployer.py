@@ -475,20 +475,24 @@ class DeployerAgent(LoompaAgent):
             str(p.relative_to(root))
             for p in (paths.learnings, paths.loompa / "lessons.md", paths.constitution)
         }
+        held = self._docs_in_review()
         out: list[str] = []
         for rel in changed:
             parts = rel.split("/")
             if rel in fixed:
                 out.append(rel)
             elif rel.startswith(f"{design}/"):
-                if len(parts) > 4 and parts[3] == "approved" and parts[2] not in open_ids:
-                    out.append(rel)  # .loompa/design/<story>/approved/…
+                kept = len(parts) > 4 and parts[3] in ("approved", "pieces")
+                if kept and parts[2] not in open_ids:
+                    out.append(rel)  # a finished story's approved screens and image pieces
                 elif parts[2] in ("references", "tokens.json", "tokens.css") or parts[2].startswith(
                     "board."
                 ):
                     out.append(rel)
             elif rel.startswith(".loompa/specs/") and len(parts) > 3 and parts[2] not in open_ids:
                 out.append(rel)
+            elif rel.startswith(".loompa/docs/") and rel not in held:
+                out.append(rel)  # a document a docs story delivered (one in review waits)
             elif rel.startswith(".loompa/decisions/") and rel.endswith(".md"):
                 sid = next((s for s in rows if f"-{s.lower()}-" in parts[-1]), "")
                 if sid not in open_ids:
