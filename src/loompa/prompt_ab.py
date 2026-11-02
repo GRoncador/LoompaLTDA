@@ -44,22 +44,9 @@ class PromptVariant:
     watch: str  # pt-BR: the numbers of the report that should move
 
 
-GENERAL_SOLUTION = (
-    "3. Each write reports syntax errors",
-    "   Write the general logic that is right for every valid input: tests and the factory's checks\n"
-    "   verify the behaviour, they do not define it. So no special case for a test's values, and no\n"
-    "   number (a pixel, a timeout) nudged just until a check passes; when a test or a check itself\n"
-    "   looks wrong, call `blocked` and say why instead of working around it. Why: a value tuned to a\n"
-    "   check hides the defect from every later check.\n"
-    "3. Each write reports syntax errors",
-)
-TEST_SEAMS = (
-    "\n   Leave out the same path",
-    "\n   Test through the interface the user or the calling code uses, mocking only what the\n"
-    "   project does not own (network, clock, randomness), and write each expected value as a\n"
-    "   literal from the spec or worked out by hand, never recomputed the way the code computes it.\n"
-    "   Leave out the same path",
-)
+# The Worker's `tests-and-general` (P5 and P7) won on tamagotchi, 50 x 51 stories (rework 48% x
+# 65%, Inspector fails 0.56 x 0.96), and is part of `worker.SYSTEM` since 02/11/2026. The
+# Architect's `tracer` tied (p 0.64): the founder kept the current prompt; it stays registered.
 TRACER = (
     "   Tests: new tests for this story go in exactly ONE new test file of its own",
     "   Order the tasks as a tracer bullet when the story crosses layers (data, logic, what the user\n"
@@ -74,27 +61,6 @@ TRACER = (
 VARIANTS: dict[tuple[str, str], PromptVariant] = {
     (v.prompt, v.name): v
     for v in (
-        PromptVariant(
-            "worker.SYSTEM",
-            "general-solution",
-            "Worker: a lógica geral, não o valor que passa na checagem (P5)",
-            (GENERAL_SOLUTION,),
-            "retrabalho, reprovação do Inspector, bloqueios",
-        ),
-        PromptVariant(
-            "worker.SYSTEM",
-            "test-seams",
-            "Worker: testar pela interface, com valor esperado independente (P7)",
-            (TEST_SEAMS,),
-            "achados TEST do Inspector, retrabalho",
-        ),
-        PromptVariant(
-            "worker.SYSTEM",
-            "tests-and-general",
-            "Worker: P5 e P7 juntos",
-            (TEST_SEAMS, GENERAL_SOLUTION),
-            "achados TEST, retrabalho, reprovação do Inspector",
-        ),
         PromptVariant(
             "architect.SYSTEM",
             "tracer",

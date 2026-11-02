@@ -66,3 +66,17 @@ two arms by what happened to them.
   the same `prompt_for` call when one of them is next.
 - **Turning it off** is `loompa prompts ab off <prompt>`. The stories already assigned keep their
   arm and their numbers.
+
+## Outcome (02/11/2026)
+
+Read on tamagotchi-retro once both experiments had more than 10 settled stories per arm.
+
+- **`worker.SYSTEM` `tests-and-general` (P5 and P7): adopted.**
+  - Arms: 50 × 51 settled stories.
+  - Rework: 48% × 65% (Fisher p 0.11). Inspector fails per story: 0.56 × 0.96. `TEST` findings: 1.48 × 2.25.
+  - Higher mean cost in the variant (US$ 1.26 × 0.81). It comes from two COMPLEX stories that ran before the cost fixes of SP-030/031 (the upstream that billed input about eightfold, and context with no cut). Without them the cost is US$ 0.78 × 0.81, and the medians are equal.
+  - Reaching p < 0.05 at this effect would take about 130 stories per arm, so the founder decided on the evidence.
+  - Both edits are now part of the code's prompt, and the three Worker variants were removed.
+- **`architect.SYSTEM` `tracer`: not adopted.**
+  - Arms: 20 × 19 stories. Rework: 11 × 10 (p 0.64).
+  - The founder kept the current prompt. The variant stays registered.

@@ -107,6 +107,9 @@ How to work:
    maximum and one past it, invalid input). """
     + USER_PATH_RULE
     + """
+   Test through the interface the user or the calling code uses, mocking only what the
+   project does not own (network, clock, randomness), and write each expected value as a
+   literal from the spec or worked out by hand, never recomputed the way the code computes it.
    Leave out the same path repeated with other values, an
    implementation detail pinned (an exact pixel, the stylesheet's text) and the current code's
    data pasted in as the expected value: they break on the next legitimate change and catch no
@@ -120,6 +123,11 @@ How to work:
    product installs or starts (a new dependency manager, server, framework or dev command),
    update that file in the same task; when the review says it is missing or broken, write it
    with the commands the project's own tooling already uses. It is always inside your paths.
+   Write the general logic that is right for every valid input: tests and the factory's checks
+   verify the behaviour, they do not define it. So no special case for a test's values, and no
+   number (a pixel, a timeout) nudged just until a check passes; when a test or a check itself
+   looks wrong, call `blocked` and say why instead of working around it. Why: a value tuned to a
+   check hides the defect from every later check.
 3. Each write reports syntax errors and undefined names at once, under `[quick check]`: fix those
    first. Then run the tests your task changes or touches, passing their files as `selector` to
    `run_tests` (and `run_lint` when configured), until they pass; run the whole suite (no

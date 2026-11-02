@@ -41,33 +41,33 @@ def _ctx(entries: list[PromptAB]) -> SimpleNamespace:
 
 
 def test_a_story_keeps_the_arm_it_drew_and_the_split_follows_the_share():
-    template = registry.get("worker.SYSTEM").template
+    template = registry.get("architect.SYSTEM").template
     off = _ctx([])
     state = StoryState(story_id="S-1", title="t")
-    assert prompt_ab.prompt_for(off, state, "worker.SYSTEM", template) == (template, "")
-    on = _ctx([PromptAB(prompt="worker.SYSTEM", variant="test-seams", share=1.0)])
-    text, arm = prompt_ab.prompt_for(on, state, "worker.SYSTEM", template)
-    assert arm == "variant" and "Test through the interface" in text
+    assert prompt_ab.prompt_for(off, state, "architect.SYSTEM", template) == (template, "")
+    on = _ctx([PromptAB(prompt="architect.SYSTEM", variant="tracer", share=1.0)])
+    text, arm = prompt_ab.prompt_for(on, state, "architect.SYSTEM", template)
+    assert arm == "variant" and "tracer bullet" in text
     # the share drops to 0 while the story runs: it keeps its arm, and is announced once
     on.config.schedule.prompt_ab[0].share = 0.0001
-    assert prompt_ab.prompt_for(on, state, "worker.SYSTEM", template)[1] == "variant"
+    assert prompt_ab.prompt_for(on, state, "architect.SYSTEM", template)[1] == "variant"
     assert [k for k, _ in on.emitted] == ["prompt.ab"]
     assert on.emitted[0][1] == {
         "story_id": "S-1",
-        "prompt": "worker.SYSTEM",
-        "variant": "test-seams",
+        "prompt": "architect.SYSTEM",
+        "variant": "tracer",
         "arm": "variant",
     }
     # a story already under way when the experiment began stays out, for good
     started = StoryState(story_id="S-2", title="t", commits=["abc1234"])
-    assert prompt_ab.prompt_for(on, started, "worker.SYSTEM", template) == (template, "")
+    assert prompt_ab.prompt_for(on, started, "architect.SYSTEM", template) == (template, "")
     started.commits = []
-    assert prompt_ab.prompt_for(on, started, "worker.SYSTEM", template) == (template, "")
+    assert prompt_ab.prompt_for(on, started, "architect.SYSTEM", template) == (template, "")
     assert len(on.emitted) == 1
     # another prompt is not in the experiment
-    plan = registry.get("architect.SYSTEM").template
-    assert prompt_ab.prompt_for(on, state, "architect.SYSTEM", plan) == (plan, "")
-    arms = [prompt_ab.draw(f"S-{i}", "worker.SYSTEM", "test-seams", 0.5) for i in range(400)]
+    work = registry.get("worker.SYSTEM").template
+    assert prompt_ab.prompt_for(on, state, "worker.SYSTEM", work) == (work, "")
+    arms = [prompt_ab.draw(f"S-{i}", "architect.SYSTEM", "tracer", 0.5) for i in range(400)]
     assert 160 < arms.count("variant") < 240
 
 
@@ -114,16 +114,37 @@ def test_finding_prefixes_count_each_kind():
     assert prompt_ab.finding_prefixes(findings) == {"TEST": 2, "SEC": 1}
 
 
-async def test_the_worker_reads_the_variant_and_every_task_says_its_arm(factory: Factory):  # noqa: F811
+def test_the_worker_prompt_carries_the_adopted_variant():
+    """tests-and-general (P5 and P7) won the live A/B on tamagotchi and was adopted on 02/11."""
+    template = registry.get("worker.SYSTEM").template
+    assert "Test through the interface" in template and "Write the general logic" in template
+
+
+async def test_the_worker_reads_the_variant_and_every_task_says_its_arm(
+    factory: Factory,  # noqa: F811
+    monkeypatch,
+):
+    probe = prompt_ab.PromptVariant(
+        "worker.SYSTEM",
+        "probe",
+        "Worker: probe",
+        (
+            (
+                "3. Each write reports syntax errors",
+                "PROBE RULE.\n3. Each write reports syntax errors",
+            ),
+        ),
+        "retrabalho",
+    )
+    monkeypatch.setitem(prompt_ab.VARIANTS, ("worker.SYSTEM", "probe"), probe)
     factory.config.schedule.prompt_ab = [
-        PromptAB(prompt="worker.SYSTEM", variant="tests-and-general", share=1.0)
+        PromptAB(prompt="worker.SYSTEM", variant="probe", share=1.0)
     ]
     ctx, sid, prompts = run_story(
         factory, lambda msgs: [ToolCall(f"d{len(msgs)}", "done", {"summary": "pronto"})]
     )
     await Scheduler(ctx).run(until_idle=True)
-    assert prompts and all("Test through the interface" in p[0].content for p in prompts)
-    assert all("Write the general logic" in p[0].content for p in prompts)
+    assert prompts and all("PROBE RULE." in p[0].content for p in prompts)
     events = [e for e in ctx.store.events_since(0, limit=5000) if e["story_id"] == sid]
     assert [e["payload"]["arm"] for e in events if e["type"] == "prompt.ab"] == ["variant"]
     tasks = [e["payload"] for e in events if e["type"] == "worker.task"]
@@ -138,13 +159,13 @@ def test_the_arms_stay_balanced_within_each_complexity():
     ctx = SimpleNamespace(
         config=default_config(), emit=lambda *a, **kw: None, store=store, slug="f"
     )
-    ctx.config.schedule.prompt_ab = [PromptAB(prompt="worker.SYSTEM", variant="test-seams")]
-    template = registry.get("worker.SYSTEM").template
+    ctx.config.schedule.prompt_ab = [PromptAB(prompt="architect.SYSTEM", variant="tracer")]
+    template = registry.get("architect.SYSTEM").template
     arms: dict[str, list[str]] = {"COMPLEX": [], "SIMPLE": []}
     for i in range(12):
         complexity = "COMPLEX" if i % 3 == 0 else "SIMPLE"
         state = StoryState(story_id=f"S-{i:03d}", title="t", complexity=complexity)
-        _, arm = prompt_ab.prompt_for(ctx, state, "worker.SYSTEM", template)
+        _, arm = prompt_ab.prompt_for(ctx, state, "architect.SYSTEM", template)
         arms[complexity].append(arm)
         store.upsert_story(
             {
