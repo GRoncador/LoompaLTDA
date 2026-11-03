@@ -260,6 +260,16 @@ async def test_a_part_left_for_later_becomes_a_card_on_the_founders_yes(factory:
     await ctx.aclose()
 
 
+def test_a_part_that_names_a_card_already_filed_is_not_the_founders_to_place():
+    """SF-059 (SP-039): the spec left "SF-058 — cartão do apelido… (pré-requisito)" for later, a
+    card of the same sprint it depends on, and the founder was asked whether to file it again."""
+    st = StoryState(story_id="SF-059", title="Fazer a festa de aniversário")
+    parts = [{"title": "SF-058 — cartão do apelido com dia e mês (pré-requisito)", "why": ""},
+             {"title": "Finais feliz e triste", "why": ""}]
+    known = record_deferred(st, parts, [], {"SF-058", "SF-059"})
+    assert [d["title"] for d in known] == ["Finais feliz e triste"]
+
+
 @pytest.mark.parametrize("key", ["leave_out", "drop"])
 async def test_leaving_a_part_out_never_cancels_the_story(factory: Factory, key: str):
     """SF-034 (SP-028, 23/10): "Deixar de fora, sem card" shared the key "drop" with "cancel this

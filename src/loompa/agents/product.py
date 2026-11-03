@@ -220,10 +220,13 @@ def _deferred_key(title: str) -> str:
     return " ".join(_CARD_PREFIX.sub("", title).lower().split())
 
 
-def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -> list[dict]:
+def record_deferred(
+    state: StoryState, declared: Any, out_of_scope: list[str], cards_open: set[str] = frozenset()
+) -> list[dict]:
     """Keep what the spec left for later in the story, each part once, as `proposed` until the
     founder decides. Declared parts come first; an out-of-scope line naming a slice of this story
-    counts too. A part already decided is not asked again on a rewrite."""
+    counts too. A part already decided is not asked again on a rewrite, and a part that names a
+    card already filed (`cards_open`) is that card's work, not the founder's to place."""
     found: list[dict[str, str]] = []
     for item in declared if isinstance(declared, list) else []:
         if isinstance(item, dict) and str(item.get("title") or "").strip():
@@ -243,6 +246,10 @@ def record_deferred(state: StoryState, declared: Any, out_of_scope: list[str]) -
     # a part already made a card, named again by it: SF-042 (SP-035) declared "SF-052 — Estender
     # a troca…" after the founder unfolded it into SF-052, and was asked a second time
     cards = {str(d["card"]) for d in known if d.get("card")}
+    # ...or a card filed on its own: SF-059 (SP-039) left "SF-058 — cartão do apelido com dia e mês
+    # (pré-requisito)" for later, a card of the same sprint it depends on, and the founder was asked
+    # whether to file it again
+    cards |= {c for c in cards_open if c != state.story_id}
     # once the founder said "all of it here", a rewrite that words a cut part differently is not
     # asked again: tamagotchi SF-030 (20/10) got the same question twice, the second time for
     # the card's own core. Only that answer counts: a part the card's title asks for, or one part
@@ -385,7 +392,12 @@ class ProductAgent(LoompaAgent):
             encoding="utf-8",
         )
         state.acceptance = artifacts.acceptance
-        record_deferred(state, data.get("deferred"), artifacts.out_of_scope)
+        open_cards = {
+            str(r["id"])
+            for r in self.ctx.store.list_stories(self.ctx.slug)
+            if r["stage"] not in ("DONE", "CANCELLED")
+        }
+        record_deferred(state, data.get("deferred"), artifacts.out_of_scope, open_cards)
         state.spec_ready = True
         self.set_state("IDLE")
         return AgentResult(
