@@ -305,6 +305,17 @@ _TEST_PATH = re.compile(r"[\w./-]+\.\w{1,5}")
 
 _TRACE_LINE = re.compile(r"^\W*Crit[ée]rio (\d+) → (.+)$", re.M)
 _QUOTED_NAME = re.compile(r"[`'\"“]([^`'\"”\n]{4,160})[`'\"”]")
+# A model writing Portuguese now and then slips a Cyrillic look-alike into a word: SF-059's plan
+# named "festа" with a Cyrillic а, a name no test written in Latin letters could ever carry, and
+# the Worker was sent back three times to add a test that was already there.
+_LOOK_ALIKES = str.maketrans("аеорсухіјѕАВЕКМНОРСТХІЈЅ", "aeopcyxijsABEKMHOPCTXIJS")
+# What a task runs to check itself is not what it writes: "— verificação: node --test x.test.js"
+# names a test file the task only runs (the Architect writes the clause, architect._task_lines).
+_VERIFY_CLAUSE = " — verificação:"
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.translate(_LOOK_ALIKES).split()).lower()
 
 
 def untraced(
@@ -317,7 +328,8 @@ def untraced(
     checked at the last task that writes the file, not before."""
     from loompa.hygiene import is_test_path
 
-    named = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(task_text)} - set(deferred)
+    writes = task_text.split(_VERIFY_CLAUSE, 1)[0]
+    named = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(writes)} - set(deferred)
     missing: list[str] = []
     for m in _TRACE_LINE.finditer(plan):
         for ref in m.group(2).split(";"):
@@ -332,9 +344,9 @@ def untraced(
                     "does not exist yet"
                 )
                 continue
-            body = " ".join(path.read_text(encoding="utf-8", errors="replace").split()).lower()
+            body = _plain(path.read_text(encoding="utf-8", errors="replace"))
             for name in _QUOTED_NAME.findall(ref.replace(file, "")):
-                if " ".join(name.split()).lower() not in body:
+                if _plain(name) not in body:
                     missing.append(
                         f"Traceability: the plan proves criterion {m.group(1)} with the test "
                         f"“{name}” in {file}, and that file has no test with that name"
@@ -343,16 +355,17 @@ def untraced(
 
 
 def later_tests(tasks_md: str, number: int) -> dict[str, int]:
-    """Test files the open tasks after `number` name and task `number` does not: their failures
-    belong to those tasks (SP-025, finding 88). The first later task that names a file owns it."""
+    """Test files the other open tasks name and task `number` writes nowhere but in its check:
+    their failures belong to those tasks (SP-025, finding 88). The first open task that names a
+    file owns it; an earlier one still open counts too (SF-059: tasks 8 and 9 ran before 4-7)."""
     from loompa.hygiene import is_test_path
 
     tasks = tasks_from_markdown(tasks_md)
-    mine = next((t.text for t in tasks if t.number == number), "")
+    mine = next((t.text for t in tasks if t.number == number), "").split(_VERIFY_CLAUSE, 1)[0]
     own = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(mine)}
     owners: dict[str, int] = {}
     for t in tasks:
-        if t.number <= number or t.done:
+        if t.number == number or t.done:
             continue
         for p in (m.strip("`'\".,;:()") for m in _TEST_PATH.findall(t.text)):
             if is_test_path(p) and p not in own:
@@ -428,15 +441,18 @@ LAST_PASS_KEY = "last_pass_T{number}"  # how the previous pass of a task ended, 
 
 
 def shared_later(tasks_md: str, number: int) -> set[str]:
-    """Test files an open task after `number` names, whether or not task `number` names them too.
+    """Test files another open task names, whether or not task `number` names them too.
     SF-038 (SP-031, 27/10): all nine tasks wrote tests/escolha_ovo.test.js, so task 1 (a pure
     module) was held to the plan's 31 criterion tests, page tests of tasks 5-7 included; it was
-    sent back nine times, spread over eleven files trying to do the whole story, and never ended."""
+    sent back nine times, spread over eleven files trying to do the whole story, and never ended.
+    An open task with a smaller number counts too: SF-059 (SP-039) ran tasks 8 and 9, added to
+    adapt old tests, before the unfinished 4 and the untouched 5-7 that write tests/festa.test.js,
+    and task 9 was held to their planned tests three times until the story stopped."""
     from loompa.hygiene import is_test_path
 
     out: set[str] = set()
     for t in tasks_from_markdown(tasks_md):
-        if t.number <= number or t.done:
+        if t.number == number or t.done:
             continue
         out |= {p for m in _TEST_PATH.findall(t.text) if is_test_path(p := m.strip("`'\".,;:()"))}
     return out

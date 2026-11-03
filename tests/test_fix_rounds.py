@@ -114,8 +114,38 @@ def test_a_test_file_every_task_writes_is_held_to_the_plan_only_at_its_last_task
     assert deferred == {"tests/historico.test.js"}
     assert untraced(PLAN, "Criar tests/historico.test.js", tmp_path, deferred) == []
     # at the last task that writes it, the whole plan is checked
-    assert shared_later(tasks, 2) == set()
-    assert len(untraced(PLAN, "testes em tests/historico.test.js", tmp_path, shared_later(tasks, 2))) == 2
+    done = tasks.replace("- [ ] T1", "- [x] T1")
+    assert shared_later(done, 2) == set()
+    assert len(untraced(PLAN, "testes em tests/historico.test.js", tmp_path, shared_later(done, 2))) == 2
+
+
+def test_a_task_run_before_an_open_one_is_not_held_to_its_tests(tmp_path: Path):
+    """SF-059 (SP-039): tasks 8 and 9, added to adapt old tests, ran before the unfinished task 4
+    and the untouched 5-7 that write tests/festa.test.js; task 9 only ran that file in its check
+    and was held to their planned tests three times until the story stopped."""
+    from loompa.agents.worker import later_tests, shared_later
+
+    tasks = (
+        "- [x] T1: [STANDARD] Criar src/festa.js e tests/historico.test.js com os casos de unidade\n"
+        "- [ ] T2: [STANDARD] Fechar em tests/historico.test.js os casos de página\n"
+        "- [ ] T3: Adaptar tests/velho.test.js — verificação: node --test tests/velho.test.js "
+        "tests/historico.test.js\n"
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "historico.test.js").write_text("it('unidade')\n")
+    assert shared_later(tasks, 3) == {"tests/historico.test.js"}
+    assert later_tests(tasks, 3) == {"tests/historico.test.js": 2}
+    # a file the task only runs in its check is not one it writes, whoever else names it
+    alone = "- [ ] T3: Adaptar tests/velho.test.js — verificação: node --test tests/historico.test.js\n"
+    assert untraced(PLAN, alone[6:], tmp_path, shared_later(alone, 3)) == []
+
+
+def test_a_planned_name_with_a_cyrillic_look_alike_matches_the_test_in_latin(tmp_path: Path):
+    """SF-059's plan named "festа no dia" with a Cyrillic а: no test in Latin letters matched."""
+    plan = "## Rastreabilidade\n- Critério 1 → tests/festa.test.js — 'festа no dia do aniversário'\n"
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "festa.test.js").write_text("it('Festa no dia do aniversário')\n")
+    assert untraced(plan, "Criar tests/festa.test.js", tmp_path) == []
 
 
 # ------------------------------------------------------------ 6. failures a later task owns
