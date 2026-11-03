@@ -28,11 +28,60 @@ As etapas são E0…E8 para não colidir com a numeração das fases do plano me
 
 - **Tela base 640×384** (40×24 ladrilhos de 16 px), quase o tamanho de hoje (648×432): o bloco do painel não muda.
 - **Mesões**: Produto (PO, Analyst, Storyteller, Metrics) e Código (Architect, Worker, Inspector); o Deployer fica no console da doca, ao lado da esteira.
-- **Acessórios** (todos presos à cabeça, para seguir a animação sem desenhar mão por quadro): Diretor gravata vermelha + óculos; PO prancheta presa ao bolso (ícone no peito); Analyst óculos redondos; Architect capacete amarelo; Worker fone de ouvido; Inspector óculos de proteção na testa; Deployer boné; Storyteller boina; Metrics viseira verde de contador.
-- **Cores do macacão** = as cores que cada papel já tem no painel (`ROLE_COLORS`), para a gaveta, o rótulo e o boneco combinarem. O cabelo varia em tons de verde; o Diretor é verde quase branco.
+- ~~Acessórios por papel~~ — **descartado no piloto (03/11)**: ficaram difíceis de reconhecer e só atrapalhavam. Quem distingue os papéis é o **penteado** (ver 1.1).
+- **Cores do macacão** = as cores que cada papel já tem no painel (`ROLE_COLORS`), para a gaveta, o rótulo e o boneco combinarem. Exceção: o Diretor (o âmbar se confundia com a pele).
 - **Wonka** em quadro de 32×48: adulto, mais alto que os Oompas, de cartola, casaco roxo e bengala, com desenho próprio e sem copiar figurino de filme.
 - **Engrenagens**: até 3 lado a lado; a partir de 4, três engrenagens e um "+N" em dígito de pixel.
 - **TESTING** deixa de ter lâmpada de laboratório: o Inspector testando mostra engrenagem como qualquer tarefa, e o monitor dele exibe a tela de testes.
+
+### 1.1 Piloto antes da E0 (02-03/11): o elenco aprovado
+
+Antes de construir a ferramenta, um piloto testou até onde o método de grade de texto chega. A cena
+noturna da primeira rodada foi aprovada como está ("a cena está perfeita, siga nesse tom"). O boneco
+passou por três rodadas até a aprovação. Os arquivos ficam em `art/office/pilot/`: `base.py` (o
+esqueleto), `roles.py` (penteados e roupas) e as prévias `cast.png` / `cast_walk.gif`.
+
+**Boneco base (aprovado em 03/11).** É a cabeça e o corpo da primeira rodada, tirados da referência
+`art/office/refs/oompa-ref.png`, com estas correções:
+- pele `#ffb300` / `#ff8f00` igual para todos;
+- mãos cor de pele em bloco 3×2;
+- a gola cinza virou parte da camisa;
+- macacão maior na frente e nas costas, com calça branca até o sapato;
+- perfil um pouco mais redondo;
+- braços que balançam nas 4 direções (de perfil, manga de 4 px e mão 3×2; no balanço para trás a mão vai 3 px).
+
+Estilo cartunesco à Pokémon Emerald, não humanoide.
+
+**Descartado no piloto (não tentar de novo):**
+- cabeças montadas com formas 3D renderizadas (proporção e cabeça mudavam, o boneco ficava "lego/Roblox");
+- tons de pele variados (pareciam pele humana);
+- acessórios (chapéu, óculos, fone).
+
+**Cabelo.** Um verde só para todos (`#33691e` / `#558b2f` / `#7cb342`); apenas o Diretor é grisalho. A
+diferença está na forma do penteado, sempre da família "capacete Oompa", cobrindo a orelha e com a
+mesma silhueta na frente, nas costas e no perfil. Cada penteado é uma cabeça inteira desenhada como
+grade de texto em cada vista (S, N, W; o E sai do W). Dois deles (black power e moicano) são gerados
+por uma função a partir da forma, porque a textura é repetitiva.
+
+**Camisa.** Quanto mais alto no organograma, mais escura a camisa; quanto mais operacional, mais clara.
+É regra branda.
+
+| Papel | Penteado | Macacão | Camisa |
+|---|---|---|---|
+| Diretor (Master) | o da referência, grisalho | cobre `#b45309` | chocolate `#3e2723` |
+| Product Owner | colmeia de dois rolos | violeta `#a78bfa` | azul-marinho `#2c3a5e` |
+| Analyst | chanel "pajem" com franja reta | turquesa `#2dd4bf` | coral `#e2675a` |
+| Architect | topete inclinado (pompadour) | azul `#60a5fa` | chocolate `#4e342e` |
+| Worker | arrepiado em toda a volta | esmeralda `#34d399` | amarelo-claro `#f3e09a` |
+| Inspector | black power | azul-céu `#38bdf8` | ardósia `#5f6f80` |
+| Deployer | moicano | rosa `#f472b6` | azul-claro `#bcd7f5` |
+| Storyteller | dois coques laterais em espiral | rosa-coral `#fb7185` | creme `#efe6d2` |
+| Metrics | rabo de cavalo alto | cinza `#94a3b8` | mostarda `#d4a24a` |
+
+**Engrenagem.** A primeira versão não agradou. A segunda tem dentes retos, aro, furo e 4 quadros de
+rotação; com 2 tarefas, uma engrenagem grande e uma pequena encaixada giram em sentidos opostos. Essa
+segunda versão ainda não passou pela revisão do Gustavo. Mãos digitando: o braço inteiro vai até o
+teclado e as mãos alternam.
 
 ## 2. Layout proposto
 
@@ -228,9 +277,8 @@ ponto `hand_r` do andar; não pedem quadro novo.
 
 | ID | O que | Quantidade |
 |---|---|---|
-| RL-01 | `roles.yaml`: 9 rampas de cabelo + 9 de macacão | dados |
-| AC-01…09 | acessório de cabeça por papel, nas vistas S, N e W (~12×8 px) | 27 grades pequenas |
-| AC-10 | gravata do Diretor no corpo (vistas S e W) | 2 |
+| RL-01 | `roles.yaml`: cabelo (verde ou grisalho), macacão e camisa de cada papel | dados |
+| HS-01…09 | penteado por papel: cabeça inteira nas vistas S, N e W, até 6 linhas acima da cabeça e 2 colunas além dela | 27 grades (já feitas no piloto, ver 1.1) |
 
 ### 5.3 Wonka (32×48)
 
@@ -378,4 +426,17 @@ Gratuitos considerados e descartados como fonte principal:
 
 ## Onde retomar
 
-Próximo passo: **E0** (ferramenta `scripts/office_art.py` + formato + testes). Nada foi produzido ainda.
+O piloto (1.1) adiantou boa parte de E1 e E2:
+- **E1:** o clima noturno da cena está aprovado.
+- **E2:** o boneco base e a fila dos 9 papéis estão aprovados, nas 4 vistas, parados e andando.
+
+Próximo passo: **E0**. A ferramenta `scripts/office_art.py`, o formato e os testes devem absorver o que
+o piloto provou:
+- grade de texto por cabeça inteira em cada vista;
+- folga de linhas e colunas para cabelo maior que a cabeça;
+- contorno que só preenche o que falta, sem engrossar;
+- troca de cor de cabelo, macacão e camisa por letra.
+
+Depois disso, converter `art/office/pilot/` para o formato definitivo sem mudar nenhum pixel (conferir
+pela comparação de imagens) e seguir para a E3 (cenário). Ainda falta a aprovação do Gustavo para a
+engrenagem nova.
