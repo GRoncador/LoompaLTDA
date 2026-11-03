@@ -10,7 +10,8 @@ import { roleOfName } from "../names";
 
 /** Every role the office has a desk for; the Analyst writing a spec records itself as `product`. */
 export const ROLES = [
-  "master", "product_owner", "product_manager", "analyst", "storyteller", "metrics", "ux", "designer", "architect", "worker", "inspector", "deployer",
+  "master", "product_owner", "product_manager", "analyst", "compliance", "storyteller", "metrics", "ux", "designer", "architect", "worker",
+  "inspector", "deployer",
 ];
 const LOOK: Record<string, string> = { product: "analyst" };
 

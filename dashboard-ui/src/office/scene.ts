@@ -274,7 +274,7 @@ export class OfficeScene extends Phaser.Scene {
     };
   }
 
-  /** Walk to the tile beside another Loompa's chair, turn to it and run `onArrive`. */
+  /** Walk to the tile beside another Loompa's place, turn to it and run `onArrive`. */
   private visitBeside(to: Actor, onArrive: () => void): Action[] {
     const spot = to.seat ? besideSeat(this.map.walk, to.seat) : { tile: to.tile(), face: "S" as Facing };
     return [{ kind: "walk", to: spot.tile }, { kind: "face", dir: spot.face }, { kind: "call", fn: onArrive }];

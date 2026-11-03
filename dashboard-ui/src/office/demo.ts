@@ -10,7 +10,7 @@ const NAMES: Record<string, string> = {
   master: "Master Loompa", product_owner: "Product Owner Loompa", analyst: "Analyst Loompa",
   architect: "Architect Loompa", worker: "Worker Loompa", inspector: "Inspector Loompa",
   deployer: "Deployer Loompa", storyteller: "Storyteller Loompa", metrics: "Metrics Loompa",
-  product_manager: "Product Manager Loompa", ux: "UX Loompa", designer: "Designer Loompa",
+  product_manager: "Product Manager Loompa", ux: "UX Loompa", designer: "Designer Loompa", compliance: "Compliance Loompa",
 };
 
 interface Step {
@@ -30,6 +30,7 @@ const TODO = ["SF-101", "SB-102", "ST-103", "SR-104", "SX-105"];
 const STEPS: Step[] = [
   { todo: TODO },
   { tasks: { analyst: ["SF-101"] }, todo: ["SB-102", "ST-103", "SR-104", "SX-105"] },
+  { tasks: { compliance: ["SF-101"] }, todo: ["SB-102", "ST-103", "SR-104", "SX-105"] },
   { tasks: { architect: ["SF-101"], worker: ["SB-102"] }, todo: ["ST-103", "SR-104", "SX-105"] },
   { tasks: { worker: ["SB-102", "SF-101"], inspector: ["ST-103"], storyteller: ["SR-104"] }, todo: ["SX-105"] },
   { tasks: { worker: ["SF-101"], inspector: ["ST-103"], storyteller: ["SR-104"] }, todo: ["SX-105"], awaiting: ["SB-102"], notes: [{ id: "n1", sender: "Worker Loompa" }] },

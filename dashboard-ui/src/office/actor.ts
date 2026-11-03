@@ -278,7 +278,7 @@ export class Actor {
     if (walking) return `${this.key}.walk_${this.facing}`;
     if (this.pose) return `${this.key}.${this.pose}`;
     const side = this.seated && this.seat && this.seat.face !== "S" ? this.seat.face : null;
-    if (side) return `${this.key}.${this.napping ? "nap" : this.typing ? "work" : "seat"}_${side}`;
+    if (side) return `${this.key}.${this.napping ? "nap" : this.typing ? "work" : "idle"}_${side}`; // standing at a long table
     if (this.napping && this.seated) return `${this.key}.nap_S`;
     return `${this.key}.idle_${this.seated ? "S" : this.facing}`;
   }

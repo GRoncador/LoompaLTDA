@@ -486,7 +486,7 @@ def _ponytail_side():
 MT_SIDE = _ponytail_side()
 
 
-# The three styles added with the UX, the Designer and the Product Manager (03/11): painted over the
+# The styles added with the UX, the Designer, the Product Manager and the Compliance (03/11): painted over the
 # bald head padded to 23 columns (the outline is closed by the box), rows -3..19 (index = row + 3).
 def _canvas(view):
     head = {"S": oompa.HEAD_S, "N": oompa.HEAD_N, "W": oompa.HEAD_W}[view]
@@ -593,6 +593,32 @@ def crew_cut(view):
     rows[-2 + 3][5:18] = list("GvGvGvGvGvGvG")
     return _done(rows)
 
+
+def side_part(view):
+    """Compliance: short and neat, combed over from a part on one side, the sides trimmed above the ears."""
+    rows, paint = _canvas(view)
+    for y, (a, b) in zip(range(-1, 2), ((6, 16), (4, 18), (3, 19)), strict=True):
+        paint(y, range(a, b + 1))
+    if view == "S":
+        for y in range(2, 7):
+            paint(y, range(3, 20))
+        for y in range(7, 10):  # trimmed sides
+            paint(y, list(range(3, 5)) + list(range(18, 20)))
+        for y in range(-1, 5):  # the part, and the hair combed over from it
+            rows[y + 3][7] = "h"
+        paint(5, range(8, 13), "h")
+        return _done(rows, [(0, 10), (0, 11), (1, 9), (1, 12)])
+    if view == "N":
+        for y in range(2, 12):
+            paint(y, range(3, 20))
+        for y in range(-1, 5):
+            rows[y + 3][15] = "h"
+        return _done(rows, [(0, 8), (1, 7)])
+    for y, a in zip(range(2, 11), (3, 3, 3, 4, 8, 11, 13, 15, 16), strict=True):
+        paint(y, range(a, 21))
+    paint(0, range(9, 15), "h")  # the part, running back from the front
+    return _done(rows, [(1, 6), (1, 7), (2, 5)])
+
 STYLES = {
     "ref": {"S": cells(REF_FRONT), "N": cells(REF_BACK), "W": full(REF_SIDE)},
     "beehive": {"S": full(PO_FRONT, -6), "N": full(PO_BACK, -6), "W": full(PO_SIDE, -6)},
@@ -606,4 +632,5 @@ STYLES = {
     "long": {v: long_hair(v) for v in "SNW"},
     "swoop": {v: swoop(v) for v in "SNW"},
     "crew": {v: crew_cut(v) for v in "SNW"},
+    "side_part": {v: side_part(v) for v in "SNW"},
 }

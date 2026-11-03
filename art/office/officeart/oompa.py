@@ -405,14 +405,8 @@ def hands_type(k):
     return ["".join(r) for r in cells]
 
 
-# Seated beside a long table, in profile: the upper body drops 2 rows and the lap goes forward under the
-# table's edge (the feet are hidden under it). The arm works on the box in front: the hand on the table.
-LEGS["W"]["sit"] = g("""
-..KUUUUUUUUUuK.....
-..KKKKKKKKKKKK.....
-""")
-
-
+# At a long table they work standing, in profile, facing it (as at the counters of the classic games):
+# the near arm forward, the hand on the box in front.
 def work_arm(k):
     """The near arm forward onto the table, the hand on the box: k 0 rests, 1 and 2 move it (working)."""
     hx, hy = {0: (1, 0), 1: (0, -1), 2: (1, -1)}[k]
@@ -448,10 +442,8 @@ def all_anims(hair):
     crouch = frame32(box("S", hair=hair, dy=1))
     up = frame32(box("S", hair=hair, arms=clear_hands, overlay=raise_arms, face=mouth_open))
     a["celebrate_S"] = [crouch, up, up, frame32(box("S", hair=hair, reach=(-1, -1)))]
-    for v in "WE":  # beside a long table: sitting, working on the box, napping on the table
-        a[f"seat_{v}"] = [frame32(box(v, "sit", dy=2, hair=hair, arms=work_arm(0))),
-                          frame32(box(v, "sit", dy=2, head_dy=1, hair=hair, arms=work_arm(0)))]
-        a[f"work_{v}"] = [frame32(box(v, "sit", dy=2, hair=hair, arms=work_arm(k))) for k in (0, 1, 2, 1)]
-        a[f"nap_{v}"] = [frame32(box(v, "sit", dy=2, head_dy=2, hair=hair, arms=work_arm(0), face=eyes_closed)),
-                         frame32(box(v, "sit", dy=2, head_dy=3, hair=hair, arms=work_arm(0), face=eyes_closed))]
+    for v in "WE":  # at a long table, standing: working on the box, dozing with the head down
+        a[f"work_{v}"] = [frame32(box(v, hair=hair, arms=work_arm(k))) for k in (0, 1, 2, 1)]
+        a[f"nap_{v}"] = [frame32(box(v, head_dy=1, hair=hair, arms=work_arm(0), face=eyes_closed)),
+                         frame32(box(v, dy=1, head_dy=1, hair=hair, arms=work_arm(0), face=eyes_closed))]
     return a

@@ -509,22 +509,26 @@ Tudo abaixo está feito e testado; os portões ficaram para a revisão no fim (v
 
 **Nova planta (03/11, esboço do Gustavo)**
 - Sala do Diretor no canto superior esquerdo, com o Kanban na parede da frente, virado para a mesa do PM.
-- Mesa do PM embaixo dela. A esteira sai da mesa do Deployer e vai até um portão na parede esquerda.
-- A parede esquerda e o vidro da sala aparecem em 45 graus, para o portão aparecer.
-- Duas mesas compridas no meio, com cadeiras dos lados: os Loompas sentam de perfil, virados para a mesa.
+- Embaixo dela, as mesas do Product Owner e do Product Manager, separadas e lado a lado. A esteira sai da mesa do Deployer e vai até um portão na parede esquerda.
+- As paredes que vão para o fundo (a esquerda e o vidro da sala) aparecem só pelo topo, vistas de cima, como nos jogos clássicos:
+  - o portão é uma porta que desliza para dentro da parede, com faixas de alerta no chão;
+  - a porta de vidro é uma folha que desliza para dentro do caixilho.
+  - Primeiro tentei em 45 graus, mas ficou ruim (Gustavo, 03/11).
+- Duas mesas compridas no meio, sem cadeiras: os Loompas trabalham em pé, de perfil e virados para a mesa, como nos balcões dos jogos do Pokémon. Sentados de perfil não ficavam bons.
 - Lounge no canto inferior direito; porta do Wonka no alto à direita.
 - **Caixinhas no lugar dos computadores:** cada card é uma caixa com o ícone do tipo, o mesmo do Kanban (estrela para funcionalidade, inseto para correção, e assim por diante).
-- Os cards do sprint que esperam ficam empilhados na mesa do PM. Cada Loompa busca a sua ali e, ao passar a história adiante, leva a caixa à mesa do próximo.
+- Os cards do sprint que esperam ficam empilhados no canto da mesa do Product Owner. Cada Loompa busca a sua ali e, ao passar a história adiante, leva a caixa à mesa do próximo.
 - Um card parado vai para a mesa do Diretor e é buscado de volta quando o fundador responde.
 - Uma entrega vai para o Deployer, que põe a caixa na esteira; o portão abre e ela sai.
 - As engrenagens continuam sobre quem está trabalhando, com metade do tamanho (pedido do Gustavo, 03/11): as caixas mostram os cards, e as engrenagens só mostram que o Loompa está trabalhando.
-- Entraram os três Loompas que faltavam (pergunta do Gustavo, 03/11), cada um com penteado próprio:
-  - **Product Manager:** cabelo baixo de topo reto, macacão fúcsia; senta ao lado do Product Owner na mesa do PM, que ficou mais comprida.
+- Entraram os quatro Loompas que faltavam (pedido do Gustavo, 03/11), cada um com penteado próprio:
+  - **Product Manager:** cabelo baixo de topo reto, macacão fúcsia; na mesa dele, ao lado da do Product Owner.
+  - **Compliance:** cabelo curto com risca de lado, camisa branca, macacão cinza-claro; de frente para o Analista.
   - **UX:** cabelo comprido repartido no meio, macacão índigo.
   - **Designer:** franja de lado cobrindo um olho, gola alta preta, macacão laranja.
   - UX e Designer ficam frente a frente na segunda mesa: a área de Design.
-- Cadeiras nas mesas compridas: a primeira mesa tem Analyst, Architect, Worker e Inspector (de frente para o Worker); a segunda, Storyteller e Metrics frente a frente e, embaixo, UX e Designer. Quatro cadeiras ficam vagas.
-- Compliance continua sem boneco, assim como os serviços ocultos (ops, finanças, kaizen).
+- Lugares nas mesas compridas: a primeira mesa tem Analyst e Compliance frente a frente, Architect, e Worker e Inspector frente a frente; a segunda, Storyteller e Metrics frente a frente e, embaixo, UX e Designer. Três lugares ficam vagos.
+- Os serviços ocultos (ops, finanças, kaizen) continuam sem boneco.
 
 ## Onde retomar
 

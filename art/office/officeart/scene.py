@@ -355,19 +355,6 @@ CHAIR_FRONT = g("""
 ..KzK......KzK..
 """)
 
-def side_chair() -> Grid:
-    """An office chair seen from the side, for someone sitting at a long table facing right (E):
-    the back on the left, the seat, the column and the base; 16 x 18. Mirrored for facing left."""
-    cv = Cv(16, 18)
-    cv.rect(1, 0, 3, 11, "z")
-    cv.vline(1, 0, 11, "Z")
-    cv.rect(1, 8, 13, 3, "Z")
-    cv.hline(1, 8, 13, "x")
-    cv.rect(7, 11, 2, 4, "z")
-    cv.rect(2, 15, 12, 2, "z")
-    return cv.grid()
-
-
 def long_table(w: int, h: int) -> Grid:
     """A long table running away from the camera, seen from above: the top with the grain along it,
     the short front face and two legs; w x h."""
@@ -543,27 +530,28 @@ def belt(phase: int) -> Grid:
     return cv.grid(outline=False)
 
 
-def gate(phase: int) -> tuple[Grid, int, int]:
-    """The shipping gate in the left wall, where the belt goes out: a rolling shutter seen at 45
-    degrees like the wall, its slats going up (0 shut, 1 half, 2 open). Returns the grid and its
-    top-left corner on the map."""
-    s0, d, h = GATE["s"], GATE["d"], GATE["h"]
-    x0, y0 = SIDE - h, s0 - h
-    cv = Cv(h + 1, d + h)
-    open_to = {0: 0, 1: (h - 4) // 2, 2: h - 7}[phase]
-    for hh in range(h):
-        for s in range(s0, s0 + d):
-            x, y = SIDE - 1 - hh - x0, s - hh - y0
-            if hh >= h - 4:  # the lintel with the hazard stripes
-                ch = "5" if (s - hh) % 6 < 3 else "k"
-            elif s in (s0, s0 + 1, s0 + 2, s0 + d - 3, s0 + d - 2, s0 + d - 1):  # the frame
-                ch = "z" if s in (s0, s0 + d - 1) else "Z"
-            elif hh < open_to:
-                ch = "k"
-            else:
-                ch = "x" if hh % 3 == 0 else ("Z" if hh % 3 == 1 else "z")
-            cv.px(x, y, ch)
-    return cv.grid(outline=False), x0, y0
+def gate(phase: int) -> Grid:
+    """The shipping gate in the left wall, seen from above like the wall: a steel frame with posts at
+    both ends, and the door sliding down into the wall to open (0 shut, 1 half, 2 open) onto the dark
+    outside; hazard stripes on the floor in front of it. GATE["w"] x GATE["d"], at (0, GATE["s"])."""
+    w, d = GATE["w"], GATE["d"]
+    cv = Cv(w, d)
+    belt = range(BELT_Y - GATE["s"], BELT_Y + 12 - GATE["s"])
+    for y in range(d):  # the stripes on the floor beside the wall, round the belt
+        for x in range(SIDE, w):
+            if y not in belt:
+                cv.px(x, y, "5" if (x + y) % 6 < 3 else "k")
+    post = 4
+    cv.rect(0, 0, SIDE, post, "z")
+    cv.rect(0, d - post, SIDE, post, "z")
+    cv.hline(0, 0, SIDE, "x")
+    cv.hline(0, d - post, SIDE, "x")
+    gap = {0: 0, 1: (d - 2 * post) // 2, 2: d - 2 * post}[phase]
+    for y in range(post, d - post):
+        open_ = y < post + gap
+        for x in range(SIDE):
+            cv.px(x, y, "k" if open_ else ("x" if x == SIDE - 2 else ("Z" if (y - gap) % 3 else "z")))
+    return cv.grid(outline=False)
 
 
 def wonka_door(phase: int) -> Grid:
@@ -602,36 +590,28 @@ def room_wall(w: int) -> Grid:
     return join(rows)
 
 
-def partition(open_: bool) -> tuple[Grid, int, int]:
-    """The glass side of the Diretor's room seen at 45 degrees (like the left wall): wood at the
-    floor and on top, glass with reflections between, posts, and the door (glass, or open). Its floor
-    line is x = PARTITION_X from the back wall to the front wall. Returns the grid and its corner."""
-    h, X = PARTITION_H, PARTITION_X
-    s_top, s_end = WALL_H, _t(11)
-    x0, y0 = X - h, s_top - h
-    cv = Cv(h + 1, s_end - y0)
-    d0, d1 = _t(DOOR_ROWS[0]), _t(DOOR_ROWS[1] + 1)
-    hidden = _t(11) - ROOM_WALL_H  # below this the room's front wall is in front of the glass
-    for hh in range(h):
-        for s in range(s_top, s_end):
-            if s - hh >= hidden:
-                continue
-            door = d0 <= s < d1
-            post = s in (d0, d0 + 1, d0 + 2, d1 - 3, d1 - 2, d1 - 1) or (not door and (s - s_top) % 32 in (0, 1))
-            if hh >= h - 3:
-                ch = "r" if hh == h - 2 else "j"
-            elif post:
-                ch = "j"
+def partition(open_: bool) -> Grid:
+    """The glass side of the Diretor's room seen from above, like the wall tops: a slim wooden frame
+    with glass between, posts every two tiles, and the door: a lighter glass leaf with a gold handle
+    that slides into the wall when someone comes. PARTITION_W wide, from the back wall to the front
+    wall, its left edge at PARTITION_X - PARTITION_W."""
+    w, h = PARTITION_W, _t(11) - ROOM_WALL_H - WALL_H
+    cv = Cv(w, h)
+    d0, d1 = _t(DOOR_ROWS[0]) - WALL_H, _t(DOOR_ROWS[1] + 1) - WALL_H
+    for y in range(h):
+        door = d0 <= y < d1
+        post = y in (d0, d0 + 1, d1 - 2, d1 - 1) or (not door and y % 32 in (0, 1))
+        for x in range(w):
+            if x in (0, w - 1) or post:
+                ch = "j" if post or x == w - 1 else "r"
             elif door and open_:
                 continue
-            elif hh < 3:
-                ch = "e" if hh else "j"
-            elif door:  # the door's glass is lighter, with a gold handle
-                ch = "D" if s in (d0 + 5, d0 + 6) and 9 <= hh <= 12 else ("Y" if (s - hh) % 11 in (0, 1) else "X")
+            elif door:
+                ch = "D" if y in (d0 + 6, d0 + 7) else ("Y" if (y - d0) % 9 == 3 else "X")
             else:
-                ch = "Y" if (s + hh) % 23 in (0, 1) else ("X" if (s + hh) % 23 == 3 else "W")
-            cv.px(X - 1 - hh - x0, s - hh - y0, ch)
-    return cv.grid(outline=False), x0, y0
+                ch = "Y" if y % 23 in (5, 6) else "W"
+            cv.px(x, y, ch)
+    return cv.grid(outline=False)
 
 
 def pipe_glass(phase: int) -> Grid:
@@ -723,27 +703,27 @@ MAP = """
 ########################################
 ########################################
 ########################################
-WWW..............|......................
-WWW.rrrrrrrrrrrr.|......................
-WWW.rrrrrrrrrrrr.|......................
-WWW.rrrrrrrrrrrr.d......................
-WWW.rrrrrrrrrrrr.d......................
-WWW.rrrrrrrrrrrr.|......................
-WWW===============......................
-WWW===============......................
-WWW.....................................
-WWW.....................................
-WWW.....................................
-WWW.....................................
-WWW.....................................
-WWW...................llllllllllllllll..
-WWW...................llllllllllllllll..
-WWW...................llllllllllllllll..
-WWW...................llllllllllllllll..
-WWW...................llllllllllllllll..
-WWW...................llllllllllllllll..
-WWW...................llllllllllllllll..
-WWW.....................................
+W................|......................
+W...rrrrrrrrrrrr.|......................
+W...rrrrrrrrrrrr.|......................
+W...rrrrrrrrrrrr.d......................
+W...rrrrrrrrrrrr.d......................
+W...rrrrrrrrrrrr.|......................
+W=================......................
+W=================......................
+W.......................................
+W.......................................
+W.......................................
+W.......................................
+W.......................................
+W.....................llllllllllllllll..
+W.....................llllllllllllllll..
+W.....................llllllllllllllll..
+W.....................llllllllllllllll..
+W.....................llllllllllllllll..
+W.....................llllllllllllllll..
+W.....................llllllllllllllll..
+W.......................................
 """
 
 
@@ -757,13 +737,14 @@ def map_rows() -> list[str]:
 # (row 31), `stand` the tile it walks to, `face` the way it sits, `box` where the cards it holds stand
 # on its desk: [x of the pile's centre, y of the lowest box's bottom, depth].
 DIRECTOR_DESK = {"x": _t(8) + 4, "top": _t(5)}
-PM_DESK = {"x": _t(5), "top": _t(13), "w": 144}
+PO_DESK = {"x": _t(5), "top": _t(13), "w": 80}
+PM_DESK = {"x": _t(11), "top": _t(13), "w": 64}
 CONSOLE = {"x": _t(14), "top": _t(18), "w": 48}
 TABLES = [{"x": _t(22), "top": _t(4) + 6, "w": 48}, {"x": _t(29), "top": _t(4) + 6, "w": 48}]
 TABLE_H = _t(13) - _t(4) - 6 + 4
 CHAIR_ROWS = (5, 8, 11)
 BELT_Y = CONSOLE["top"] + 1
-QUEUE = {"x": PM_DESK["x"] + 9, "piles": 2}  # the cards waiting for a Loompa, on the PM's desk
+QUEUE = {"x": PO_DESK["x"] + 9, "piles": 2}  # the cards waiting for a Loompa, on the Product Owner's desk
 
 
 def _seat(cx: int, top: int, box_dx: int, desk_h: int) -> dict:
@@ -772,37 +753,37 @@ def _seat(cx: int, top: int, box_dx: int, desk_h: int) -> dict:
             "hands": [cx - 16, top + 2], "box": [cx + box_dx, top + 9, top + desk_h + 1]}
 
 
-def _side_seat(table: dict, row: int, face: str) -> dict:
+def _side_place(table: dict, row: int, face: str) -> dict:
     edge = table["x"] if face == "E" else table["x"] + table["w"]
-    x = edge - 10 if face == "E" else edge + 12
+    x = edge - 9 if face == "E" else edge + 11
     y = _t(row) + 13
     return {"x": x, "y": y, "stand": [x // TILE, row], "depth": y, "face": face, "hands": None,
-            "box": [edge + 9 if face == "E" else edge - 9, y - 4, table["top"] + 1]}
+            "box": [edge + 9 if face == "E" else edge - 9, y - 1, table["top"] + 1]}
 
 
-def chairs() -> list[tuple[str | None, dict]]:
-    """The twelve chairs at the long tables and who sits in each: the stories go down the first table
-    (Analyst, Architect, Worker, the Inspector across from the Worker); at the second the Storyteller
-    and the Metrics face each other, and the Design area (the UX and the Designer) under them; the
-    empty chairs are for the team to grow."""
-    who = {(0, 5, "E"): "analyst", (0, 8, "E"): "architect", (0, 11, "E"): "worker",
+def places() -> list[tuple[str | None, dict]]:
+    """The twelve places at the long tables, where the Loompas work standing, and who stands at each:
+    the stories go down the first table (Analyst, the Compliance across from it, Architect, Worker, the
+    Inspector across from the Worker); at the second the Storyteller and the Metrics face each other,
+    and the Design area (the UX and the Designer) under them; the free places are for the team to grow."""
+    who = {(0, 5, "E"): "analyst", (0, 5, "W"): "compliance", (0, 8, "E"): "architect", (0, 11, "E"): "worker",
            (0, 11, "W"): "inspector", (1, 5, "E"): "storyteller", (1, 5, "W"): "metrics",
            (1, 8, "E"): "ux", (1, 8, "W"): "designer"}
-    return [(who.get((k, row, face)), _side_seat(t, row, face))
+    return [(who.get((k, row, face)), _side_place(t, row, face))
             for k, t in enumerate(TABLES) for face in "EW" for row in CHAIR_ROWS]
 
 
 def layout() -> dict:
     """Where everything is, in pixels; props carry their frame id(s) and the depth they sort at."""
-    dd, pm, co = DIRECTOR_DESK, PM_DESK, CONSOLE
+    dd, po, pm, co = DIRECTOR_DESK, PO_DESK, PM_DESK, CONSOLE
     seats = {
         "master": _seat(dd["x"] + 36, dd["top"], -22, 26),
-        "product_owner": _seat(pm["x"] + 56, pm["top"], 22, 22),
-        "product_manager": _seat(pm["x"] + 112, pm["top"], 22, 22),
+        "product_owner": _seat(po["x"] + 48, po["top"], 22, 22),
+        "product_manager": _seat(pm["x"] + 32, pm["top"], 18, 22),
         "deployer": _seat(co["x"] + 24, co["top"], -14, 22),
     }
     seats["master"]["hands"] = None  # the Diretor reads, he doesn't type
-    seats.update({role: s for role, s in chairs() if role})
+    seats.update({role: s for role, s in places() if role})
     props: list[dict] = []
 
     def prop(pid, frame, x, y, depth=None, h=None, anim=None, block=None, **extra):
@@ -816,7 +797,8 @@ def layout() -> dict:
         props.append(p)
 
     prop("desk_director", "props/director_desk", dd["x"], dd["top"], h=26, block=[8, 5, 5, 2])
-    prop("desk_pm", "props/desk_pm", pm["x"], pm["top"], h=22, block=[5, 13, 9, 2])
+    prop("desk_po", "props/desk_po", po["x"], po["top"], h=22, block=[5, 13, 5, 2])
+    prop("desk_pm", "props/desk_pm", pm["x"], pm["top"], h=22, block=[11, 13, 4, 2])
     prop("console", "props/console_0", co["x"], co["top"], h=22, anim="props.console", block=[14, 18, 3, 2])
     for k, t in enumerate(TABLES):  # under whoever sits beside it: drawn before anyone south of its top
         prop(f"table_{k}", "props/long_table", t["x"], t["top"], depth=t["top"] + 1,
@@ -829,15 +811,9 @@ def layout() -> dict:
         else:
             prop(f"chair_{role}", "props/chair_front", cx - 8, top + 13, depth=s["depth"] - 1,
                  block=[*s["stand"], 1, 1])
-    for k, (role, s) in enumerate(chairs()):
-        x = s["x"] - 13 if s["face"] == "E" else s["x"] - 3
-        prop(f"chair_{role or k}", f"props/chair_side_{s['face']}", x, s["y"] - 14, depth=s["depth"] - 1,
-             block=[*s["stand"], 1, 1])
     prop("room_wall", "props/room_wall", SIDE, _t(11) - ROOM_WALL_H, depth=_t(11), board=True)
-    px, py = partition(False)[1:]
-    prop("partition", "props/partition_0", px, py, depth=5000, door=True)
-    gx, gy = gate(0)[1:]
-    prop("gate", "props/gate_0", gx, gy, depth=1, gate=True)
+    prop("partition", "props/partition_0", PARTITION_X - PARTITION_W, WALL_H, depth=1, door=True)
+    prop("gate", "props/gate_0", 0, GATE["s"], depth=BELT_Y + 13, gate=True)
     prop("door_wonka", "props/wonka_door_0", WONKA_DOOR_X, 4, depth=0, anim="props.wonka_door")
     prop("pipe_glass", "props/pipe_glass_0", _t(25), 4, depth=0, anim="props.pipe_glass")
     for k, x in enumerate(WINDOWS):
@@ -847,8 +823,8 @@ def layout() -> dict:
     prop("lamp_director", "props/lamp_on", _t(3.2), _t(8) - 25, h=25, block=[3, 7, 1, 1], light="warm")
     prop("mailbox", "props/mailbox_down", _t(18) + 1, _t(11) - 30, h=30, block=[18, 10, 1, 1], mailbox=True)
     prop("plant_pm", "props/plant", _t(3.1), _t(12) - 19, h=19, block=[3, 11, 1, 1])
-    prop("lamp_pm", "props/lamp_on", _t(15.2), _t(14) - 25, h=25, block=[15, 13, 1, 1], light="warm")
-    prop("bin_pm", "props/trash_bin", _t(14.4), _t(15) - 8, h=8, block=[14, 14, 1, 1])
+    prop("lamp_pm", "props/lamp_on", _t(15.6), _t(14) - 25, h=25, block=[15, 13, 1, 1], light="warm")
+    prop("bin_pm", "props/trash_bin", _t(10.2), _t(15) - 8, h=8, block=[10, 14, 1, 1])
     prop("plant_hall", "props/plant", _t(18.2), _t(4) - 19, h=19, block=[18, 3, 1, 1])
     prop("plant_wonka", "props/plant", _t(32.2), _t(4) - 19, h=19, block=[32, 3, 1, 1])
     prop("candy", "props/candy_table", _t(36) - 2, _t(9) - 20, h=20, block=[36, 8, 2, 1])
@@ -858,7 +834,7 @@ def layout() -> dict:
     prop("machine", "props/machine_0", _t(33), _t(21) - 35, h=35, anim="props.machine", block=[33, 19, 2, 2])
     prop("lamp_lounge", "props/lamp_on", _t(24.6), _t(20) - 25, h=25, block=[24, 19, 1, 1], light="warm")
     prop("plant_lounge", "props/plant", _t(38.1), _t(23) - 19, h=19, block=[38, 22, 1, 1])
-    for tx in range(SIDE // TILE, co["x"] // TILE):
+    for tx in range(0, co["x"] // TILE):  # from the console out through the gate
         prop(f"belt_{tx}", "props/belt_0", _t(tx), BELT_Y, h=12, anim="props.belt", block=[tx, 18, 1, 1])
 
     pois = {
@@ -872,7 +848,7 @@ def layout() -> dict:
         "wonka_visit": [7, 6],  # the Wonka beside the desk, facing him from the side
         "queue": [6, 15],  # in front of the PM's desk, where the waiting cards are picked up
         "room_door": [PARTITION_X // TILE - 1, DOOR_ROWS[0]],  # the glass door's tile
-        "belt": [[co["x"] - 2, BELT_Y + 7], [SIDE + 2, BELT_Y + 7]],  # a box's bottom centre, in and out
+        "belt": [[co["x"] - 2, BELT_Y + 7], [SIDE + 4, BELT_Y + 7]],  # a box's bottom centre, in and out
         "candy": [36, 9],
         "window": [21, 3],
     }
@@ -880,13 +856,13 @@ def layout() -> dict:
     return {"seats": seats, "props": props, "pois": pois, "queue": queue, "lights": _lights(props)}
 
 
-SIDE = 48  # the left wall's face, seen at 45 degrees: its floor line is x = SIDE
+SIDE = 8  # the left wall's top, seen from above like the other walls' tops
 ROOM_WALL_H = 40  # the Diretor's room's front wall, seen from the camera like the back wall
-PARTITION_H = 24  # the room's glass side, seen at 45 degrees like the left wall
+PARTITION_W = 6  # the room's glass side, seen from above
 PARTITION_X = _t(18)  # its floor line
 DOOR_ROWS = (6, 7)
-GATE = {"s": 262, "d": 44, "h": 40}  # the shipping gate: along the left wall's floor line, width, height
-BOARD = {"x": SIDE + 104, "y": _t(11) - ROOM_WALL_H + 4, "w": 120, "h": 30}
+GATE = {"s": _t(17) + 12, "d": 36, "w": 16}  # the shipping gate in the left wall: top, length, width
+BOARD = {"x": 152, "y": _t(11) - ROOM_WALL_H + 4, "w": 120, "h": 30}
 WONKA_DOOR_X = _t(33.5)
 WINDOWS = (_t(9.5), _t(20) - 6, _t(28) - 6)
 
@@ -913,12 +889,15 @@ def walk_grid() -> list[list[int]]:
     """1 = a character can stand here. Walls and every prop's block are 0; the room's door is 1."""
     rows = map_rows()
     grid = [[1 if ch in ".rld" else 0 for ch in row] for row in rows]
-    for p in layout()["props"]:
+    lay = layout()
+    for p in lay["props"]:
         if "block" in p:
             tx, ty, w, h = p["block"]
             for y in range(ty, ty + h):
                 for x in range(tx, tx + w):
                     grid[y][x] = 0
+    for s in lay["seats"].values():  # where someone works standing is taken too
+        grid[s["stand"][1]][s["stand"][0]] = 0
     return grid
 
 
@@ -927,16 +906,15 @@ def walk_grid() -> list[list[int]]:
 
 def prop_frames() -> list[Frame]:
     frames = [
+        ("props/desk_po", table(PO_DESK["w"], 22)),
         ("props/desk_pm", table(PM_DESK["w"], 22)),
         ("props/director_desk", director_desk()),
         ("props/chair_front", CHAIR_FRONT),
-        ("props/chair_side_E", side_chair()),
-        ("props/chair_side_W", [r[::-1] for r in side_chair()]),
         ("props/long_table", long_table(TABLES[0]["w"], TABLE_H)),
         ("props/armchair", armchair()),
         ("props/room_wall", room_wall(PARTITION_X - SIDE)),
-        ("props/partition_0", partition(False)[0]),
-        ("props/partition_1", partition(True)[0]),
+        ("props/partition_0", partition(False)),
+        ("props/partition_1", partition(True)),
         ("props/bookshelf", bookshelf()),
         ("props/big_plant", big_plant()),
         ("props/plant", PLANT),
@@ -955,7 +933,7 @@ def prop_frames() -> list[Frame]:
     frames += [(f"props/console_{k}", console(k)) for k in range(2)]
     frames += [(f"props/machine_{k}", machine(k)) for k in range(3)]
     frames += [(f"props/belt_{k}", belt(k)) for k in range(4)]
-    frames += [(f"props/gate_{k}", gate(k)[0]) for k in range(3)]
+    frames += [(f"props/gate_{k}", gate(k)) for k in range(3)]
     frames += [(f"props/wonka_door_{k}", wonka_door(k)) for k in range(3)]
     frames += [(f"props/pipe_glass_{k}", pipe_glass(k)) for k in range(4)]
     return [Frame(fid, gr, PAL, "prop", details="LzR5DXY") for fid, gr in frames]
@@ -1028,22 +1006,12 @@ def _rug(im: Image.Image, x0: int, y0: int, w: int, h: int, dark: str, base: str
 
 
 def _left_wall(im: Image.Image) -> None:
-    """The left wall's face at 45 degrees: the back wall's own paper, rail and wainscot sheared, so a
-    pixel at height h above the floor line x = SIDE, a distance s along it, lands at (SIDE - h, s - h).
-    Below its front edge is the dark outside the office."""
-    paper = wall(WIDTH)
+    """The left wall's top, seen from above like the back wall's cap, from the top of the map down,
+    with its contact shadow on the floor."""
     px = im.load()
-    for x in range(SIDE):
-        h = SIDE - 1 - x
-        for y in range(HEIGHT):
-            s = y + h
-            if s < WALL_H:  # above the corner's diagonal: the back wall
-                continue
-            px[x, y] = rgba(PAL["k"] if s >= HEIGHT else PAL[paper[WALL_H - 1 - h][s % WIDTH]])
-    for y in range(WALL_H, HEIGHT):  # the corner and the wall's contact shadow on the floor
-        px[SIDE, y] = rgba(PAL["f"])
-    for k in range(SIDE):
-        px[k, k] = rgba(PAL["k"])
+    for y in range(HEIGHT):
+        for x, ch in enumerate("kzZZzk" + "kf"):
+            px[x, y] = rgba(PAL[ch])
 
 
 def background() -> Image.Image:
@@ -1071,7 +1039,7 @@ def background() -> Image.Image:
     for x in range(SIDE, PARTITION_X):  # and the room's front wall's
         im.putpixel((x, _t(11)), rgba(PAL["f"]))
     _left_wall(im)
-    sizes = {"props/desk_pm": (PM_DESK["w"], 22), "props/director_desk": (72, 26), "props/sofa": (80, 30),
+    sizes = {"props/desk_po": (PO_DESK["w"], 22), "props/desk_pm": (PM_DESK["w"], 22), "props/director_desk": (72, 26), "props/sofa": (80, 30),
              "props/long_table": (TABLES[0]["w"], TABLE_H)}
     for p in layout()["props"]:
         fid = p["frame"]

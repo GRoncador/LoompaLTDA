@@ -51,7 +51,7 @@ def office_night(state: dict | None = None, t: int = 0, wonka_at: tuple[int, int
     for role, s in lay["seats"].items():
         st = state.get(role, {})
         side = s["face"] != "S"
-        name = ("work" if st.get("typing") else "seat") + f"_{s['face']}" if side else "idle_S"
+        name = ("work" if st.get("typing") else "idle") + f"_{s['face']}" if side else "idle_S"
         spr = _oompa(role, name, t % (4 if name.startswith("work") else 2))
         fx, fy = s["x"] - 16, s["y"] - 31
         draws.append((s["depth"], len(draws), spr, fx, fy))

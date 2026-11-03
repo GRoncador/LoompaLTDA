@@ -156,7 +156,7 @@ def gate() -> list[Path]:
     paths += [PREVIEWS / "office_night.png", PREVIEWS / "office_night.gif"]
 
     poses = [("talk_S", 0), ("talk_W", 0), ("talk_N", 0), ("nap_S", 0), ("sofa_S", 0), ("celebrate_S", 1),
-             ("seat_E", 0), ("work_E", 1), ("nap_W", 0)]
+             ("work_E", 0), ("work_E", 1), ("nap_W", 0)]
     scale = 4
     cw = 32 * scale + 4
     im = Image.new("RGB", (110 + len(poses) * cw, 18 + len(looks.ROLES) * cw), BG)

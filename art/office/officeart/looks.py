@@ -31,13 +31,15 @@ ROLES = {
     "metrics": {"label": "Metrics", "style": "ponytail", "hair": GREEN,
                 "U": "#94a3b8", "u": "#475569", "s": "#d4a24a", "b": "#9c7430"},
     # added 03/11: the Product Manager (no panel colour: fuchsia, beside the Product Owner's violet), the
-    # UX and the Designer (the Designer in a black turtleneck)
+    # UX, the Designer (in a black turtleneck) and the Compliance (white shirt, slate overall)
     "product_manager": {"label": "Product Manager", "style": "crew", "hair": GREEN,
                         "U": "#e879f9", "u": "#a21caf", "s": "#2e2a4a", "b": "#1f1c33"},
     "ux": {"label": "UX", "style": "long", "hair": GREEN,
            "U": "#818cf8", "u": "#4338ca", "s": "#e0e7ff", "b": "#a5b4fc"},
     "designer": {"label": "Designer", "style": "swoop", "hair": GREEN,
                  "U": "#fb923c", "u": "#c2410c", "s": "#262626", "b": "#171717"},
+    "compliance": {"label": "Compliance", "style": "side_part", "hair": GREEN,
+                   "U": "#cbd5e1", "u": "#64748b", "s": "#f8fafc", "b": "#cbd5e1"},
 }
 
 

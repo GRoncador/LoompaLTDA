@@ -29,16 +29,20 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
    and lights; the panel reads it as `map.json` and the static night render draws the same numbers.
    What is always behind the characters is baked into one background; what they pass in front of or
    behind is a sprite sorted by its base line. The plan is the founder's sketch (03/11): the
-   Diretor's room top left, its front wall carrying the Kanban; the PM's desk under it; the belt
-   from the Deployer's desk out through a gate in the left wall (the left wall and the room's glass
-   side are drawn at 45 degrees, so the gate shows); two long tables in the middle with chairs at
-   the sides, where the Loompas sit in profile facing the table; the lounge bottom right; the
-   Wonka's door top right. Twelve Loompas: the pilot's nine plus the Product Manager (beside the
-   Product Owner at the PM's desk), the UX and the Designer (face to face, the Design area). At the Diretor's, the PM's and the Deployer's desks they sit behind,
+   Diretor's room top left, its front wall carrying the Kanban; the Product Owner's and the Product
+   Manager's desks side by side under it; the belt from the Deployer's desk out through a gate in the
+   left wall; two long tables in the middle, where the Loompas work standing in profile facing the
+   table, as at the counters of the classic games (seated in profile read badly); the lounge bottom
+   right; the Wonka's door top right. Walls running away from the camera (the left wall, the room's
+   glass side) show only their top, like the classic games: the gate is a door sliding into the wall
+   with hazard stripes on the floor, the glass door a leaf sliding into the frame (a 45-degree face
+   was tried and read badly). Thirteen Loompas: the pilot's nine plus the Product Manager, the
+   Compliance (across from the Analyst), the UX and the Designer (face to face, the Design area). At
+   the Diretor's, the Product Owner's, the Product Manager's and the Deployer's desks they sit behind,
    facing the camera.
 4. **Every card is a box** with its kind's glyph (the Kanban's: the star of a feature, the bug of a
-   correction, ...). Desks hold boxes instead of computers: the sprint's waiting cards on the PM's
-   desk, each running card on the desk of the Loompa at work on it (piled when there are several),
+   correction, ...). Desks hold boxes instead of computers: the sprint's waiting cards on the Product
+   Owner's desk, each running card on the desk of the Loompa at work on it (piled when there are several),
    a stopped one on the Diretor's. A Loompa fetches its card at the PM's desk, carries it to the
    next desk when it hands the story on, takes it to the Diretor when it stops, fetches it back when
    the founder answers; a merged delivery goes to the Deployer, who puts it on the belt and out of

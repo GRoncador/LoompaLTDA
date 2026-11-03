@@ -69,7 +69,7 @@ export function tileOf(x: number, y: number, tile = 16): Tile {
   return [Math.floor(x / tile), Math.floor((y - 1) / tile)];
 }
 
-/** Where to stand to reach someone in a seat (to hand over a box, to talk): beside the chair, behind
+/** Where to stand to reach someone at its place (to hand over a box, to talk): beside the chair, behind
  * the one at a long table, and the way to face it. */
 export function besideSeat(walk: string[], seat: Seat): { tile: Tile; face: "S" | "N" | "W" | "E" } {
   const [x, y] = seat.stand;
