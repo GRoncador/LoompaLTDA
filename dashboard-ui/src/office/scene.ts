@@ -16,7 +16,17 @@ import { leave, visit } from "./wonka";
 const POSTIT = [0x94a3b8, 0x60a5fa, 0xfbbf24, 0xa78bfa, 0x34d399]; // TODO, SPEC, DEV, AWAITING, DONE
 const CONFETTI = [0xf2c14e, 0xe0454c, 0x4fd1e8, 0x5fb04a, 0xa78bfa, 0xfb7185];
 
-export interface Hover { role: string; x: number; y: number }
+export interface Hover { role: string; x: number; y: number } // x, y in the canvas's pixels
+
+/** The office fills the block it is in: the camera zooms the whole map in as far as it fits (any
+ * size, fullscreen included) and centres it; what is left around it is the night's dark. */
+export function fitCamera(scene: Phaser.Scene, w: number, h: number) {
+  const cam = scene.cameras.main;
+  const { width, height } = scene.scale.gameSize;
+  cam.setSize(width, height);
+  cam.setZoom(Math.max(0.25, Math.min(width / w, height / h)));
+  cam.centerOn(w / 2, h / 2);
+}
 
 export interface OfficeInit {
   onSelect: (role: string) => void;
@@ -81,7 +91,7 @@ export class OfficeScene extends Phaser.Scene {
       const a = new Actor(this, role, "oompa", this.animDefs, this.map.walk, this.map.seats[role] ?? null, this.reduced);
       a.sprite.setInteractive({ hitArea: new Phaser.Geom.Rectangle(6, 2, 20, 30), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
       a.sprite.on("pointerdown", () => this.onSelect(role));
-      a.sprite.on("pointerover", () => this.onHover({ role, x: a.x, y: a.y - 32 }));
+      a.sprite.on("pointerover", () => this.onHover({ role, ...this.toScreen(a.x, a.y - 32) }));
       a.sprite.on("pointerout", () => this.onHover(null));
       this.actors.set(role, a);
     }
@@ -89,8 +99,21 @@ export class OfficeScene extends Phaser.Scene {
     this.wonka.visible = false;
     this.drawClock();
     this.time.addEvent({ delay: 30_000, loop: true, callback: () => this.drawClock() });
+    fitCamera(this, this.map.width, this.map.height);
+    this.scale.on(Phaser.Scale.Events.RESIZE, () => fitCamera(this, this.map.width, this.map.height));
     this.ready = true;
     if (this.pending) this.sync(this.pending);
+  }
+
+  /** The stories a desk is at work on now, as the office shows them (one gear each). */
+  storiesOf(role: string): string[] {
+    return this.snap?.tasks[role] ?? [];
+  }
+
+  /** A point of the office in the canvas's own pixels (the camera zooms and centres the map). */
+  private toScreen(x: number, y: number): { x: number; y: number } {
+    const cam = this.cameras.main;
+    return { x: (x - cam.worldView.x) * cam.zoom, y: (y - cam.worldView.y) * cam.zoom };
   }
 
   // ------------------------------------------------------------------ the panel's state

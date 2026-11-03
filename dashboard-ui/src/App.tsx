@@ -169,7 +169,7 @@ export default function App() {
           </div>
           <Office
             input={overview ? {
-              factory: overview.factory.slug, agents: overview.agents, columns: overview.columns, inbox: overview.inbox,
+              factory: overview.factory.slug, inFlight: (overview.factory.in_flight ?? []).map((f) => f.story), agents: overview.agents, columns: overview.columns, inbox: overview.inbox,
               engineState: overview.factory.engine_state, engine: overview.factory.engine,
               exhausted: overview.finance.exhausted, wonka, sprint: overview.sprint?.id ?? null,
             } : null}

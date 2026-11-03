@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import type { AnimDef } from "./map";
+import { fitCamera } from "./scene";
 
 /** ?office=sandbox: the art's bench. Every animation of one group plays in a grid with its name;
  * a click moves to the next group (the nine roles, the Wonka, the icons and gears, the furniture). */
@@ -25,6 +26,8 @@ export class SandboxScene extends Phaser.Scene {
     }
     this.groups = [...new Set(Object.keys(defs).map((k) => k.split(".")[0]))];
     this.cameras.main.setBackgroundColor("#5d4036");
+    fitCamera(this, 640, 384);
+    this.scale.on(Phaser.Scale.Events.RESIZE, () => fitCamera(this, 640, 384));
     this.input.on("pointerdown", () => {
       this.at = (this.at + 1) % this.groups.length;
       this.show();

@@ -15,6 +15,13 @@ export function lookOf(role: string | null | undefined): string | null {
   return ROLES.includes(r) ? r : null;
 }
 
+/** The stories an agent is at work on: the overview's `tasks`, or, from a panel that predates it,
+ * the one story its state names while it isn't idle. */
+export function tasksOf(a: Agent): string[] {
+  if (a.tasks) return a.tasks.map((t) => t.story_id);
+  return a.state !== "IDLE" && a.story_id ? [a.story_id] : [];
+}
+
 export interface Snap {
   factory: string;
   tasks: Record<string, string[]>; // story ids each role is at work on
@@ -30,6 +37,7 @@ export interface Snap {
 
 export interface SnapInput {
   factory?: string; // another factory is a new first snapshot, not a stream of events
+  inFlight?: string[]; // the stories running now (overview.factory.in_flight)
   agents: Agent[];
   columns: Column[];
   inbox: Message[];
@@ -40,19 +48,32 @@ export interface SnapInput {
   sprint?: string | null;
 }
 
+// the desk a story's stage is worked at, when nothing names the agent (as STAGE_ROLES in app.py)
+const STAGE_ROLE: Record<string, string> = {
+  SPEC: "analyst", PLAN: "architect", DEV: "worker", TEST: "inspector", REVIEW: "inspector", AWAITING_FOUNDER: "master",
+};
+
 export function toSnap(input: SnapInput): Snap {
   const tasks: Record<string, string[]> = {};
   const holder: Record<string, string> = {};
+  const cards = input.columns.flatMap((c) => c.stories.map((s) => ({ ...s, column: c.key })));
+  const byId = Object.fromEntries(cards.map((c) => [c.id, c]));
+  const fromAgents: Record<string, string> = {};
   for (const a of input.agents) {
     const role = lookOf(a.role);
     if (!role) continue;
-    for (const t of a.tasks ?? []) {
-      (tasks[role] ??= []).includes(t.story_id) || tasks[role].push(t.story_id);
-      holder[t.story_id] = role;
-    }
-    if (a.story_id && !holder[a.story_id]) holder[a.story_id] = role;
+    for (const id of tasksOf(a)) fromAgents[id] ??= role;
+    if (a.story_id) holder[a.story_id] ??= role;
   }
-  const cards = input.columns.flatMap((c) => c.stories.map((s) => ({ ...s, column: c.key })));
+  // each running story on the Loompa its live activity names (what the Kanban card shows), else the
+  // agents' own record, else its stage's desk; without in_flight, the agents' record alone
+  for (const id of input.inFlight ?? Object.keys(fromAgents)) {
+    const card = byId[id];
+    const role = lookOf(roleOfName(card?.activity?.last_agent)) ?? fromAgents[id] ?? lookOf(STAGE_ROLE[card?.stage ?? ""]);
+    if (!role) continue;
+    (tasks[role] ??= []).includes(id) || tasks[role].push(id);
+    holder[id] = role;
+  }
   const blocked: Record<string, string> = {};
   for (const s of cards) {
     if (s.stage === "AWAITING_FOUNDER" || s.blocked_reason) blocked[s.id] = holder[s.id] ?? "master";
@@ -62,7 +83,7 @@ export function toSnap(input: SnapInput): Snap {
     if (role && a.state === "BLOCKED" && a.story_id) blocked[a.story_id] ??= role;
   }
   const done = cards.filter((s) => s.column === "DONE" && s.stage === "DONE" && !s.archived);
-  const running = input.engineState ? input.engineState === "running" || input.engineState === "pausing" : !!input.engine;
+  const engineOn = input.engineState ? input.engineState === "running" || input.engineState === "pausing" : !!input.engine;
   return {
     factory: input.factory ?? "",
     tasks,
@@ -72,7 +93,7 @@ export function toSnap(input: SnapInput): Snap {
       .map((m) => ({ id: m.id, role: lookOf(roleOfName(m.sender)) ?? "master" })),
     done: done.map((s) => s.id),
     merged: done.filter((s) => !!s.branch || !!s.pr_url).map((s) => s.id),
-    lightsOn: running && !input.exhausted,
+    lightsOn: engineOn && !input.exhausted,
     wonka: (input.wonka?.running ?? []).map((r) => r.id),
     sprint: input.sprint ?? null,
     board: input.columns.filter((c) => c.key !== "BACKLOG").map((c) => c.stories.filter((s) => !s.archived).length),

@@ -28,6 +28,20 @@ describe("choreography", () => {
     expect(diff(a, b)).toEqual([]);
   });
 
+  it("a panel without `tasks` still shows the story a busy agent's state names", () => {
+    const old = { ...agent("Worker Loompa", "worker"), state: "WORKING", story_id: "SF-056", tasks: undefined } as Agent;
+    expect(snap([old]).tasks).toEqual({ worker: ["SF-056"] });
+    expect(snap([{ ...old, state: "IDLE" } as Agent]).tasks).toEqual({});
+  });
+
+  it("a running story goes to the Loompa its live activity names, though the agents' record lags", () => {
+    const stale = { ...agent("Worker Loompa", "worker"), state: "WORKING", story_id: "SF-056", tasks: undefined } as Agent;
+    const cards = [card("SF-056", "TEST", { activity: { last_agent: "Inspector Loompa" } }), card("S-2", "SPEC")];
+    const s = toSnap({ agents: [stale], columns: columns(cards), inbox: [], inFlight: ["SF-056", "S-2"] });
+    expect(s.tasks).toEqual({ inspector: ["SF-056"], analyst: ["S-2"] });
+    expect(toSnap({ agents: [stale], columns: columns(cards), inbox: [], inFlight: [] }).tasks).toEqual({});
+  });
+
   it("a story that moves from the Architect to the Worker is a handoff", () => {
     const a = snap([agent("Architect Loompa", "architect", ["S-1"]), agent("Worker Loompa", "worker")]);
     const b = snap([agent("Architect Loompa", "architect"), agent("Worker Loompa", "worker", ["S-1"])]);
