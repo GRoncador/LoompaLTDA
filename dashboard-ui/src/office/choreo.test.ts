@@ -122,6 +122,10 @@ describe("choreography", () => {
     expect(diff(off, on)).toEqual([{ kind: "lights", on: true }]);
     const broke = toSnap({ agents: [], columns: columns([]), inbox: [], engineState: "running", exhausted: true });
     expect(broke.lightsOn).toBe(false);
+    // with the line stopped, an agent at work in the background (a meeting's turn) turns them on
+    const meeting = snap([agent("Product Owner Loompa", "product_owner", [], { calling: true })], [], [], "paused");
+    expect(meeting.lightsOn).toBe(true);
+    expect(diff(off, meeting)).toEqual([{ kind: "lights", on: true }]);
   });
 
   it("the Wonka comes in when an investigation starts and leaves when it ends; a closed sprint is a party", () => {

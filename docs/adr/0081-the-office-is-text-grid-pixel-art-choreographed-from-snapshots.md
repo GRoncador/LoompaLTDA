@@ -69,8 +69,10 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
    An agent whose model is being called is at work too, with or without a story (a meeting's or a
    brainstorm's turn, a consultation): the router counts the roles with a call in flight
    (`ModelRouter.calling`), the overview gives `agents[].calling`, and the office shows that Loompa
-   with a gear at its desk, awake for the call even with the lights down (Founder, 03/11: "se chamou
-   o modelo do agente, ele não está ocioso").
+   with a gear at its desk (Founder, 03/11: "se chamou o modelo do agente, ele não está ocioso").
+   The lights are up while there is any activity: the line running, or an agent at work in the
+   background with the line stopped (a meeting); they go down after a quiet minute with the line
+   stopped and nobody at work.
 7. **Light is additive** (3 hard bands baked as textures, Phaser ADD); the night is in the palette,
    and "lights down" is a dark layer plus the lamps going out.
 

@@ -22,6 +22,7 @@ const CONFETTI = [0xf2c14e, 0xe0454c, 0x4fd1e8, 0x5fb04a, 0xa78bfa, 0xfb7185];
 const BOX_STEP = 10; // a box on top of another (officeart/icons.py)
 const PILE_MAX = 5; // boxes shown in one pile on a desk
 const ERRAND_MS = 45_000; // a box not where it belongs after this goes there by itself
+const DIM_AFTER_MS = 60_000; // a quiet minute before the lights go down
 const AT_DESK = new Set(["product_owner", "product_manager", "master", "deployer"]); // their desk is their place, idle or not
 
 /** A card's box: where it stands (a role's desk, "queue" on the PM's desk, null while carried), who
@@ -69,6 +70,7 @@ export class OfficeScene extends Phaser.Scene {
   private zoneSet = new Set<string>();
   private boardShown: number[] | null = null; // the post-its as the Product Owner last put them up
   private boardTrip = 0; // since when the Product Owner is on the way to the board (0: not)
+  private dimming: Phaser.Time.TimerEvent | null = null; // the lights going down after a quiet minute
   private onSelect: (role: string) => void = () => {};
   private onHover: (h: Hover | null) => void = () => {};
 
@@ -175,22 +177,11 @@ export class OfficeScene extends Phaser.Scene {
     }
     for (const [role, a] of this.actors) {
       const had = a.tasks, hadAlert = a.alert;
-      // a model call in flight is work too, with or without a story (a meeting's turn): a gear and
-      // the desk; with the lights down it wakes for the call and dozes off again after
+      // a model call in flight is work too, with or without a story (a meeting's turn): a gear and the desk
       const calling = s.calling.includes(role);
       a.tasks = Math.max(s.tasks[role]?.length ?? 0, calling ? 1 : 0);
-      a.typing = a.tasks > 0 && (s.lightsOn || calling);
+      a.typing = a.tasks > 0;
       a.alert = role === "master" ? alerts(s) : 0;
-      if (!s.lightsOn && !first) {
-        if (calling && a.napping) {
-          a.napping = false;
-          this.leaveSeat(role);
-          a.clear();
-          a.enqueue(this.back(a, PACE.hurry), PRIO.handoff);
-        } else if (!calling && !a.napping && a.tasks === 0 && !a.busy) {
-          a.enqueue([...(a.seated ? [] : this.back(a)), { kind: "call", fn: () => (a.napping = true) }], PRIO.blocked);
-        }
-      }
       // a task (a block, for the Diretor) arrives while it is idle: it hurries back to the desk
       if ((a.tasks > had || a.alert > hadAlert) && a.strolling) {
         this.leaveSeat(role);
@@ -221,7 +212,7 @@ export class OfficeScene extends Phaser.Scene {
       const a = this.actors.get(r);
       return a && !a.napping ? a : undefined;
     };
-    if (e.kind === "lights") return this.setLights(e.on);
+    if (e.kind === "lights") return this.lightsTo(e.on);
     if (e.kind === "pickup") {
       const who = act(e.role);
       if (!who || e.role === "product_owner" || this.reduced) return this.put(e.story, e.role);
@@ -489,6 +480,21 @@ export class OfficeScene extends Phaser.Scene {
     }
   }
 
+  /** The lights follow the activity, but go down only after a quiet minute: a meeting has short gaps
+   * between its calls, and the office shouldn't blink through them. */
+  private lightsTo(on: boolean) {
+    this.dimming?.remove();
+    this.dimming = null;
+    if (on) {
+      if (!this.glow.on) this.setLights(true);
+      return;
+    }
+    this.dimming = this.time.delayedCall(DIM_AFTER_MS, () => {
+      this.dimming = null;
+      if (!this.snap?.lightsOn) this.setLights(false);
+    });
+  }
+
   private setLights(on: boolean) {
     this.glow.set(on);
     const actors = [...this.actors.values()];
@@ -562,7 +568,7 @@ export class OfficeScene extends Phaser.Scene {
     const s = this.snap, po = this.actors.get("product_owner");
     if (!s || !po || !this.boardShown || s.board.join() === this.boardShown.join()) return;
     if (this.boardTrip && this.time.now - this.boardTrip < ERRAND_MS * 2) return;
-    if (po.napping || !s.lightsOn) return;
+    if (po.napping || !this.glow.on) return;
     this.boardTrip = this.time.now;
     this.leaveSeat(po.key);
     po.enqueue([
@@ -629,7 +635,7 @@ export class OfficeScene extends Phaser.Scene {
    * the Product Manager, the Diretor and the Deployer stay at their desks and only now and then go out
    * for a short while. An idle one never involves one at work. */
   private idleLife(dt: number) {
-    if (this.reduced || !this.snap?.lightsOn) return;
+    if (this.reduced || !this.glow.on) return;
     this.idleIn -= dt;
     if (this.idleIn > 0) return;
     this.idleIn = 1;

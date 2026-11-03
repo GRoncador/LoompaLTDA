@@ -39,7 +39,7 @@ export interface Snap {
   unread: number; // notes the founder hasn't read yet: the mailbox's flag
   done: string[]; // stories delivered in the current sprint
   merged: string[]; // of those, the ones that went into the product (a package on the belt)
-  lightsOn: boolean;
+  lightsOn: boolean; // the line running, or any agent at work in the background (a meeting)
   wonka: number[]; // investigations running now
   sprint: string | null;
   board: number[]; // cards per Kanban column, for the sprint board's post-its
@@ -123,7 +123,10 @@ export function toSnap(input: SnapInput): Snap {
     unread: input.inbox.filter((m) => m.status !== "answered" && !m.read_at).length, // as the inbox counts them
     done: done.map((s) => s.id),
     merged: done.filter((s) => !!s.branch || !!s.pr_url).map((s) => s.id),
-    lightsOn: engineOn && !input.exhausted,
+    // the lights are up while there is any activity: the line running (and money left), or an agent
+    // whose model is being called with the line stopped (a meeting, a brainstorm); they go down only
+    // when the line is stopped and nobody is at work
+    lightsOn: (engineOn && !input.exhausted) || input.agents.some((a) => a.calling),
     wonka: (input.wonka?.running ?? []).map((r) => r.id),
     sprint: input.sprint ?? null,
     board: input.columns.filter((c) => c.key !== "BACKLOG").map((c) => c.stories.filter((s) => !s.archived).length),
