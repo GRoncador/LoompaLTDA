@@ -37,9 +37,11 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
    investigation runs). The first snapshot replays nothing. Each character has a queue of actions
    with priorities (block > handoff > celebration > idle life); a higher one interrupts idle life,
    never a conversation, and the queue speeds up when it grows.
-5. **The overview gains `agents[].tasks`** (`agent_tasks` in `dashboard/app.py`): each running
-   story on the agent its last event names, else the stage's role; the agent's single `story_id` let
-   stories in parallel overwrite each other. `agents[].room` is gone: the seat comes from the map.
+5. **A gear per running story, on the Loompa at work on it.** The office takes `factory.in_flight`
+   and puts each story on the Loompa its live activity names (what the Kanban card shows), else the
+   agents' record, else the stage's desk: the agents' record lags (the Worker kept a story while the
+   Inspector and then the Deployer worked on it). The overview also gains `agents[].tasks`
+   (`agent_tasks` in `dashboard/app.py`, the same rule from the events); `agents[].room` is gone.
 6. **Light is additive** (3 hard bands baked as textures, Phaser ADD); the night is in the palette,
    and "lights down" is a dark layer plus the lamps and screens going out.
 
@@ -47,7 +49,8 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
 
 - New art follows the recipe in `art/office/STYLE.md` and passes `check`; nothing from a generator
   reaches the panel without being redrawn as a grid.
-- The panel draws at whole-pixel zoom when the block fits it, limited to 20 frames per second
+- The canvas takes its block's size and the camera fits the whole map in it (maximized and
+  fullscreen too; the founder found a fixed 640 x 384 at whole zoom too small), limited to 20 frames per second
   (the art moves at 2-10 fps); `?office=sandbox` plays every animation and `?office=demo` runs a
   scripted day to review the mechanics without a live sprint. With reduced motion nobody strolls.
 - vitest joins the dashboard's dev dependencies (`npm test`).

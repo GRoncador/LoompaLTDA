@@ -483,7 +483,8 @@ Tudo abaixo está feito e testado; os portões ficaram para a revisão no fim (v
 - Backend: `agents[].tasks` (cada história em andamento vai para quem trabalha nela) no lugar de `room`.
 - Frontend: `dashboard-ui/src/office/` com `map`, `pathfind`, `actor`, `choreo`, `lights`, `wonka`,
   `scene`, `sandbox` e `demo`.
-- Zoom inteiro quando o bloco comporta e no máximo 20 quadros por segundo.
+- O escritório ocupa a área do bloco (maximizado e em tela cheia, com botão próprio) e roda a no máximo 20 quadros por segundo. Pedido do Gustavo em 03/11: o tamanho fixo com zoom inteiro ficava pequeno.
+- Engrenagens: cada história em andamento vai para o Loompa que o cartão do Kanban mostra trabalhando nela.
 - ADR-0081.
 
 **E6 — Coreografia** (`choreo.ts`, com testes)
