@@ -315,9 +315,27 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   /** After an errand: back to the desk if it works there (or always has its place there); the idle
-   * ones go on with their life. */
+   * ones go on with their life. Decided when the errand ends, not when it starts: work that came in
+   * the meantime left the Worker standing in a corner with its gear (Founder, 03/11). */
   private home(a: Actor): Action[] {
-    return a.tasks > 0 || a.alert > 0 || AT_DESK.has(a.key) ? this.back(a) : [];
+    return [{ kind: "call", fn: () => { if (this.belongsAtDesk(a)) a.enqueue(this.back(a), PRIO.handoff); } }];
+  }
+
+  private belongsAtDesk(a: Actor): boolean {
+    return a.tasks > 0 || a.alert > 0 || AT_DESK.has(a.key);
+  }
+
+  /** The rule, checked every second whatever path led here: who works, and isn't on its way
+   * somewhere, sits at its desk; an idle walk or seat gives way to the work. */
+  private keepAtWork() {
+    if (this.reduced || !this.glow.on) return;
+    for (const a of this.actors.values()) {
+      const working = a.tasks > 0 || a.alert > 0;
+      if (a.napping || !a.visible || a.seated || !a.seat) continue;
+      if (working ? a.busy && !a.strolling : a.busy || !AT_DESK.has(a.key)) continue;
+      this.leaveSeat(a.key);
+      a.enqueue(this.back(a, working ? PACE.hurry : undefined), PRIO.handoff);
+    }
   }
 
   /** To the desk and sit down, as part of an errand (the box is put on the desk after). */
@@ -616,6 +634,7 @@ export class OfficeScene extends Phaser.Scene {
       this.tidyIn = 1;
       this.tidy();
       this.boardRound();
+      this.keepAtWork();
     }
   }
 
