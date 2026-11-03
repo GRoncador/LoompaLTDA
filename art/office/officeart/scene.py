@@ -757,7 +757,7 @@ def map_rows() -> list[str]:
 # (row 31), `stand` the tile it walks to, `face` the way it sits, `box` where the cards it holds stand
 # on its desk: [x of the pile's centre, y of the lowest box's bottom, depth].
 DIRECTOR_DESK = {"x": _t(8) + 4, "top": _t(5)}
-PM_DESK = {"x": _t(6), "top": _t(13), "w": 96}
+PM_DESK = {"x": _t(5), "top": _t(13), "w": 144}
 CONSOLE = {"x": _t(14), "top": _t(18), "w": 48}
 TABLES = [{"x": _t(22), "top": _t(4) + 6, "w": 48}, {"x": _t(29), "top": _t(4) + 6, "w": 48}]
 TABLE_H = _t(13) - _t(4) - 6 + 4
@@ -782,10 +782,12 @@ def _side_seat(table: dict, row: int, face: str) -> dict:
 
 def chairs() -> list[tuple[str | None, dict]]:
     """The twelve chairs at the long tables and who sits in each: the stories go down the first table
-    (Analyst, Architect, Worker, the Inspector across from the Worker), the Storyteller and the Metrics
-    face each other at the second; the empty chairs are for the team to grow."""
+    (Analyst, Architect, Worker, the Inspector across from the Worker); at the second the Storyteller
+    and the Metrics face each other, and the Design area (the UX and the Designer) under them; the
+    empty chairs are for the team to grow."""
     who = {(0, 5, "E"): "analyst", (0, 8, "E"): "architect", (0, 11, "E"): "worker",
-           (0, 11, "W"): "inspector", (1, 5, "E"): "storyteller", (1, 5, "W"): "metrics"}
+           (0, 11, "W"): "inspector", (1, 5, "E"): "storyteller", (1, 5, "W"): "metrics",
+           (1, 8, "E"): "ux", (1, 8, "W"): "designer"}
     return [(who.get((k, row, face)), _side_seat(t, row, face))
             for k, t in enumerate(TABLES) for face in "EW" for row in CHAIR_ROWS]
 
@@ -795,7 +797,8 @@ def layout() -> dict:
     dd, pm, co = DIRECTOR_DESK, PM_DESK, CONSOLE
     seats = {
         "master": _seat(dd["x"] + 36, dd["top"], -22, 26),
-        "product_owner": _seat(pm["x"] + 48, pm["top"], 22, 22),
+        "product_owner": _seat(pm["x"] + 56, pm["top"], 22, 22),
+        "product_manager": _seat(pm["x"] + 112, pm["top"], 22, 22),
         "deployer": _seat(co["x"] + 24, co["top"], -14, 22),
     }
     seats["master"]["hands"] = None  # the Diretor reads, he doesn't type
@@ -813,12 +816,12 @@ def layout() -> dict:
         props.append(p)
 
     prop("desk_director", "props/director_desk", dd["x"], dd["top"], h=26, block=[8, 5, 5, 2])
-    prop("desk_pm", "props/desk_pm", pm["x"], pm["top"], h=22, block=[6, 13, 6, 2])
+    prop("desk_pm", "props/desk_pm", pm["x"], pm["top"], h=22, block=[5, 13, 9, 2])
     prop("console", "props/console_0", co["x"], co["top"], h=22, anim="props.console", block=[14, 18, 3, 2])
     for k, t in enumerate(TABLES):  # under whoever sits beside it: drawn before anyone south of its top
         prop(f"table_{k}", "props/long_table", t["x"], t["top"], depth=t["top"] + 1,
              block=[t["x"] // TILE, 4, 3, 9])
-    for role in ("master", "product_owner", "deployer"):
+    for role in ("master", "product_owner", "product_manager", "deployer"):
         s = seats[role]
         cx, top = s["x"], s["y"] - 31
         if role == "master":
@@ -844,8 +847,8 @@ def layout() -> dict:
     prop("lamp_director", "props/lamp_on", _t(3.2), _t(8) - 25, h=25, block=[3, 7, 1, 1], light="warm")
     prop("mailbox", "props/mailbox_down", _t(18) + 1, _t(11) - 30, h=30, block=[18, 10, 1, 1], mailbox=True)
     prop("plant_pm", "props/plant", _t(3.1), _t(12) - 19, h=19, block=[3, 11, 1, 1])
-    prop("lamp_pm", "props/lamp_on", _t(13.2), _t(14) - 25, h=25, block=[13, 13, 1, 1], light="warm")
-    prop("bin_pm", "props/trash_bin", _t(12.4), _t(15) - 8, h=8, block=[12, 14, 1, 1])
+    prop("lamp_pm", "props/lamp_on", _t(15.2), _t(14) - 25, h=25, block=[15, 13, 1, 1], light="warm")
+    prop("bin_pm", "props/trash_bin", _t(14.4), _t(15) - 8, h=8, block=[14, 14, 1, 1])
     prop("plant_hall", "props/plant", _t(18.2), _t(4) - 19, h=19, block=[18, 3, 1, 1])
     prop("plant_wonka", "props/plant", _t(32.2), _t(4) - 19, h=19, block=[32, 3, 1, 1])
     prop("candy", "props/candy_table", _t(36) - 2, _t(9) - 20, h=20, block=[36, 8, 2, 1])
@@ -867,7 +870,7 @@ def layout() -> dict:
         "mailbox": [19, 10],
         "director_visit": [10, 7],  # a Loompa in front of the Diretor's desk, facing him
         "wonka_visit": [7, 6],  # the Wonka beside the desk, facing him from the side
-        "queue": [7, 15],  # in front of the PM's desk, where the waiting cards are picked up
+        "queue": [6, 15],  # in front of the PM's desk, where the waiting cards are picked up
         "room_door": [PARTITION_X // TILE - 1, DOOR_ROWS[0]],  # the glass door's tile
         "belt": [[co["x"] - 2, BELT_Y + 7], [SIDE + 2, BELT_Y + 7]],  # a box's bottom centre, in and out
         "candy": [36, 9],

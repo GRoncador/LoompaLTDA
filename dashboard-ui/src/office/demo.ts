@@ -10,6 +10,7 @@ const NAMES: Record<string, string> = {
   master: "Master Loompa", product_owner: "Product Owner Loompa", analyst: "Analyst Loompa",
   architect: "Architect Loompa", worker: "Worker Loompa", inspector: "Inspector Loompa",
   deployer: "Deployer Loompa", storyteller: "Storyteller Loompa", metrics: "Metrics Loompa",
+  product_manager: "Product Manager Loompa", ux: "UX Loompa", designer: "Designer Loompa",
 };
 
 interface Step {
@@ -35,8 +36,8 @@ const STEPS: Step[] = [
   { tasks: { worker: ["SF-101"], deployer: ["ST-103"], metrics: ["SR-104"] }, todo: ["SX-105"], awaiting: ["SB-102"], notes: [{ id: "n1", sender: "Worker Loompa" }] },
   { tasks: { worker: ["SF-101"], metrics: ["SR-104"] }, todo: ["SX-105"], awaiting: ["SB-102"], done: ["ST-103"], notes: [{ id: "n1", sender: "Worker Loompa" }] },
   { tasks: { worker: ["SF-101"], metrics: ["SR-104"] }, todo: ["SX-105"], awaiting: ["SB-102"], done: ["ST-103"], wonka: [1] },
-  { tasks: { worker: ["SF-101", "SB-102"], analyst: ["SX-105"] }, done: ["ST-103"], wonka: [1] },
-  { tasks: { worker: ["SF-101", "SB-102"], architect: ["SX-105"] }, done: ["ST-103", "SR-104"], wonka: [1] },
+  { tasks: { worker: ["SF-101", "SB-102"], ux: ["SX-105"] }, done: ["ST-103"], wonka: [1] },
+  { tasks: { worker: ["SF-101", "SB-102"], designer: ["SX-105"] }, done: ["ST-103", "SR-104"], wonka: [1] },
   { tasks: { inspector: ["SF-101"], worker: ["SB-102", "SX-105"] }, done: ["ST-103", "SR-104"] },
   { tasks: { inspector: ["SF-101"] }, done: ["ST-103", "SR-104"], engine: "paused" },
   { tasks: { inspector: ["SF-101"] }, done: ["ST-103", "SR-104"], engine: "paused" },

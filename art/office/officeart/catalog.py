@@ -25,7 +25,7 @@ def oompa_set(role: str) -> tuple[list[Frame], list[Anim]]:
         ids = []
         for i, gr in enumerate(grids):
             fid = f"{role}/{name}_{i}"
-            frames.append(Frame(fid, gr, pal, "character", OOMPA_ANCHOR, max_colors=14, details="uvw"))
+            frames.append(Frame(fid, gr, pal, "character", OOMPA_ANCHOR, max_colors=14, details="uvwqo"))
             ids.append(fid)
         kind = _anim_name(name)
         anims.append(Anim(f"{role}.{name}", ids, FPS.get(kind, 4), 0 if kind == "celebrate" else -1,

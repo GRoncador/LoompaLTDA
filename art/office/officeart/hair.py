@@ -485,6 +485,114 @@ def _ponytail_side():
 
 MT_SIDE = _ponytail_side()
 
+
+# The three styles added with the UX, the Designer and the Product Manager (03/11): painted over the
+# bald head padded to 23 columns (the outline is closed by the box), rows -3..19 (index = row + 3).
+def _canvas(view):
+    head = {"S": oompa.HEAD_S, "N": oompa.HEAD_N, "W": oompa.HEAD_W}[view]
+    rows = [["."] * 23 for _ in range(3)] + [list(".." + r + "..") for r in head] + [["."] * 23 for _ in range(4)]
+
+    def paint(y, xs, ch="G"):
+        for x in xs:
+            rows[y + 3][x] = ch
+    return rows, paint
+
+
+def _shade(rows):
+    """Hair next to skin or to the outline takes the shade, so the hair's edge reads."""
+    out = [r[:] for r in rows]
+    for y, r in enumerate(rows):
+        for x, ch in enumerate(r):
+            if ch != "G":
+                continue
+            near = [rows[y + dy][x + dx] for dx, dy in ((1, 0), (-1, 0), (0, 1)) if 0 <= y + dy < len(rows) and 0 <= x + dx < 23]
+            if any(c in "Oo." for c in near):
+                out[y][x] = "h"
+    return out
+
+
+def _done(rows, highlights=()):
+    rows = _shade(rows)
+    for y, x in highlights:
+        rows[y + 3][x] = "v"
+    return ("full", {(y - 3, x - 2): ch for y, r in enumerate(rows) for x, ch in enumerate(r) if ch != "."})
+
+
+def long_hair(view):
+    """UX: long straight hair parted in the middle, falling past the face to the shoulders."""
+    rows, paint = _canvas(view)
+    crown = [(9, 13), (6, 16), (4, 18), (3, 19), (2, 20)]
+    for y, (a, b) in enumerate(crown, start=-2):
+        paint(y, range(a, b + 1))
+    if view == "S":
+        for y in range(3, 8):  # the forehead opens under the part
+            paint(y, [x for x in range(2, 21) if abs(x - 11) >= y - 2])
+        for y in range(8, 16):
+            paint(y, list(range(1, 6)) + list(range(17, 22)))
+        for y, (a, b) in zip(range(16, 19), ((2, 6), (2, 6), (3, 5)), strict=True):
+            paint(y, list(range(a, b + 1)) + list(range(22 - b, 23 - a)))
+        paint(-1, range(11, 12), "h")
+        paint(0, range(11, 12), "h")
+        return _done(rows, [(0, 7), (1, 6), (1, 7), (2, 5)])
+    if view == "N":
+        for y in range(3, 16):
+            paint(y, range(2, 21))
+        for y, (a, b) in zip(range(16, 19), ((3, 19), (3, 19), (5, 17)), strict=True):
+            paint(y, range(a, b + 1))
+        for x in (7, 11, 15):  # strands
+            for y in range(5, 18):
+                rows[y + 3][x] = "h"
+        return _done(rows, [(0, 8), (1, 7), (1, 8)])
+    for y, a in zip(range(3, 16), (3, 3, 5, 7, 9, 11, 12, 12, 12, 12, 12, 12, 12), strict=True):
+        paint(y, range(a, 21))
+    for y, (a, b) in zip(range(16, 18), ((13, 19), (14, 18)), strict=True):  # behind, clear of the arm
+        paint(y, range(a, b + 1))
+    return _done(rows, [(0, 8), (1, 7), (1, 8)])
+
+
+def swoop(view):
+    """Designer: short at the back and sides, a long fringe swept across the forehead and over one eye."""
+    rows, paint = _canvas(view)
+    for y, (a, b) in zip(range(-3, 3), ((5, 9), (4, 13), (3, 17), (3, 19), (2, 20), (2, 20)), strict=True):
+        paint(y, range(a, b + 1))
+    if view == "S":
+        for y in range(3, 14):  # the fringe slants down from the left temple over the right eye
+            side = list(range(2, 4)) if y < 10 else []
+            paint(y, side + list(range(4 + max(0, y - 5) * 9 // 7 if y >= 5 else 2, 21 if y < 13 else 20)))
+        return _done(rows, [(-2, 6), (-1, 5), (-1, 6), (0, 4)])
+    if view == "N":
+        for y in range(3, 13):
+            paint(y, range(2, 21))
+        return _done(rows, [(-2, 6), (-1, 5), (0, 4)])
+    for y, a in zip(range(3, 13), (2, 2, 2, 3, 3, 9, 12, 13, 14, 15), strict=True):
+        paint(y, range(a, 21))
+    paint(7, range(1, 4))  # the fringe's tip in front of the forehead
+    paint(8, range(1, 3))
+    return _done(rows, [(-2, 6), (-1, 5), (0, 4)])
+
+
+def crew_cut(view):
+    """Product Manager: a flat top, short and square, the sideburns down to the ears."""
+    rows, paint = _canvas(view)
+    for y, (a, b) in zip(range(-2, 1), ((5, 17), (4, 18), (3, 19)), strict=True):
+        paint(y, range(a, b + 1))
+    if view == "S":
+        for y in range(1, 6):
+            paint(y, range(3, 20))
+        for y in range(6, 10):
+            paint(y, list(range(3, 5)) + list(range(18, 20)))
+        rows[-2 + 3][5:18] = list("GvGvGvGvGvGvG")  # the brushed top
+        return _done(rows)
+    if view == "N":
+        for y in range(1, 13):
+            paint(y, range(3, 20))
+        rows[-2 + 3][5:18] = list("GvGvGvGvGvGvG")
+        return _done(rows)
+    for y, a in zip(range(1, 12), (3, 3, 3, 4, 7, 10, 12, 13, 15, 15, 16), strict=True):
+        paint(y, range(a, 21))
+    rows[-2 + 3][5:18] = list("GvGvGvGvGvGvG")
+    return _done(rows)
+
 STYLES = {
     "ref": {"S": cells(REF_FRONT), "N": cells(REF_BACK), "W": full(REF_SIDE)},
     "beehive": {"S": full(PO_FRONT, -6), "N": full(PO_BACK, -6), "W": full(PO_SIDE, -6)},
@@ -495,4 +603,7 @@ STYLES = {
     "mohawk": {"S": full(mohawk("S"), -6), "N": full(mohawk("N"), -6), "W": full(mohawk("W"), -6)},
     "buns": {"S": full(ST_FRONT, 0), "N": full(ST_BACK, 0), "W": full(ST_SIDE, 0)},
     "ponytail": {"S": full(MT_FRONT, -2), "N": full(MT_BACK, -2), "W": full(MT_SIDE, -2)},
+    "long": {v: long_hair(v) for v in "SNW"},
+    "swoop": {v: swoop(v) for v in "SNW"},
+    "crew": {v: crew_cut(v) for v in "SNW"},
 }

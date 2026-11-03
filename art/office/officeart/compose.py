@@ -15,6 +15,7 @@ DEFAULT_STATE = {
     "inspector": {"tasks": 3, "typing": True, "boxes": ["feature", "docs", "security"]},
     "architect": {"tasks": 1, "typing": True, "boxes": ["design"]},
     "master": {"alert": 1, "boxes": ["infra"]},
+    "ux": {"tasks": 1, "typing": True, "boxes": ["design"]},
     "queue": {"boxes": ["feature", "bugfix", "upkeep", "debt", "feature"]},
 }
 

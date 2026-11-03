@@ -30,6 +30,14 @@ ROLES = {
                     "U": "#fb7185", "u": "#be123c", "s": "#efe6d2", "b": "#c8b99a"},
     "metrics": {"label": "Metrics", "style": "ponytail", "hair": GREEN,
                 "U": "#94a3b8", "u": "#475569", "s": "#d4a24a", "b": "#9c7430"},
+    # added 03/11: the Product Manager (no panel colour: fuchsia, beside the Product Owner's violet), the
+    # UX and the Designer (the Designer in a black turtleneck)
+    "product_manager": {"label": "Product Manager", "style": "crew", "hair": GREEN,
+                        "U": "#e879f9", "u": "#a21caf", "s": "#2e2a4a", "b": "#1f1c33"},
+    "ux": {"label": "UX", "style": "long", "hair": GREEN,
+           "U": "#818cf8", "u": "#4338ca", "s": "#e0e7ff", "b": "#a5b4fc"},
+    "designer": {"label": "Designer", "style": "swoop", "hair": GREEN,
+                 "U": "#fb923c", "u": "#c2410c", "s": "#262626", "b": "#171717"},
 }
 
 

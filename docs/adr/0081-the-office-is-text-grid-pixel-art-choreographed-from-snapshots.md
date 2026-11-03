@@ -33,7 +33,8 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
    from the Deployer's desk out through a gate in the left wall (the left wall and the room's glass
    side are drawn at 45 degrees, so the gate shows); two long tables in the middle with chairs at
    the sides, where the Loompas sit in profile facing the table; the lounge bottom right; the
-   Wonka's door top right. At the Diretor's, the PM's and the Deployer's desks they sit behind,
+   Wonka's door top right. Twelve Loompas: the pilot's nine plus the Product Manager (beside the
+   Product Owner at the PM's desk), the UX and the Designer (face to face, the Design area). At the Diretor's, the PM's and the Deployer's desks they sit behind,
    facing the camera.
 4. **Every card is a box** with its kind's glyph (the Kanban's: the star of a feature, the bug of a
    correction, ...). Desks hold boxes instead of computers: the sprint's waiting cards on the PM's

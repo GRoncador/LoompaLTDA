@@ -518,7 +518,13 @@ Tudo abaixo está feito e testado; os portões ficaram para a revisão no fim (v
 - Um card parado vai para a mesa do Diretor e é buscado de volta quando o fundador responde.
 - Uma entrega vai para o Deployer, que põe a caixa na esteira; o portão abre e ela sai.
 - As engrenagens continuam sobre quem está trabalhando.
-- Doze cadeiras para seis Loompas de mesa: a primeira mesa tem Analyst, Architect, Worker e Inspector (de frente para o Worker); a segunda, Storyteller e Metrics, um de frente para o outro.
+- Entraram os três Loompas que faltavam (pergunta do Gustavo, 03/11), cada um com penteado próprio:
+  - **Product Manager:** cabelo baixo de topo reto, macacão fúcsia; senta ao lado do Product Owner na mesa do PM, que ficou mais comprida.
+  - **UX:** cabelo comprido repartido no meio, macacão índigo.
+  - **Designer:** franja de lado cobrindo um olho, gola alta preta, macacão laranja.
+  - UX e Designer ficam frente a frente na segunda mesa: a área de Design.
+- Cadeiras nas mesas compridas: a primeira mesa tem Analyst, Architect, Worker e Inspector (de frente para o Worker); a segunda, Storyteller e Metrics frente a frente e, embaixo, UX e Designer. Quatro cadeiras ficam vagas.
+- Compliance continua sem boneco, assim como os serviços ocultos (ops, finanças, kaizen).
 
 ## Onde retomar
 

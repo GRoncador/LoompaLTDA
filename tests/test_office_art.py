@@ -36,9 +36,14 @@ def _digest_anims(anims: dict, pal: dict, h) -> None:
     h.update(repr(sorted(pal.items())).encode())
 
 
+# the nine roles of the pilot; the Product Manager, the UX and the Designer came after (03/11)
+PILOT_ROLES = ("master", "product_owner", "analyst", "architect", "worker", "inspector", "deployer",
+               "storyteller", "metrics")
+
+
 def test_the_approved_frames_have_not_changed():
     h = hashlib.sha256()
-    for role in looks.ROLES:
+    for role in PILOT_ROLES:
         a = oompa.walk_anims(hair.STYLES[looks.ROLES[role]["style"]])
         _digest_anims(a, looks.palette(role), h)
     assert h.hexdigest() == APPROVED["oompa"]
