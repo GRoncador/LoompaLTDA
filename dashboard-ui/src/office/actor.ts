@@ -11,8 +11,8 @@ import { findPath, nearestWalkable } from "./pathfind";
 export type Facing = "S" | "N" | "W" | "E";
 
 export type Action =
-  | { kind: "walk"; to: Tile; back?: boolean }
-  | { kind: "walkPx"; to: [number, number] }
+  | { kind: "walk"; to: Tile; back?: boolean; pace?: number }
+  | { kind: "walkPx"; to: [number, number]; pace?: number }
   | { kind: "face"; dir: Facing; back?: boolean }
   | { kind: "play"; anim: string; ms: number; icon?: string }
   | { kind: "pose"; anim: string }
@@ -30,6 +30,8 @@ export const PRIO = { idle: 0, celebrate: 1, handoff: 2, blocked: 3, wonka: 4 } 
 interface Queued { a: Action; prio: number; talk: boolean }
 
 const SPEED = 42; // px per second
+/** Walking paces: the idle stroll calmly, whoever goes back to work hurries. */
+export const PACE = { stroll: 0.55, hurry: 1.6 } as const;
 const GROUP_W = 23; // a gear group's canvas (officeart/gears.py)
 const OVERLAP = 2; // groups side by side share this many columns
 const GEARS_ABOVE = 8; // the gears' canvas top, above the frame's top: the big gear just over the head
@@ -223,7 +225,7 @@ export class Actor {
     switch (a.kind) {
       case "walk":
       case "walkPx": {
-        let left = SPEED * this.speedUp * dt;
+        let left = SPEED * this.speedUp * (a.pace ?? 1) * dt;
         while (left > 0 && this.path.length) {
           const [tx, ty] = this.path[0];
           const dx = tx - this.x, dy = ty - this.y;
@@ -300,6 +302,9 @@ export class Actor {
       s.play(key);
       this.hop = this.anims[key]?.hop ?? null;
     }
+    // the legs keep time with the pace: slow when strolling, quick when hurrying
+    const a = this.current?.a;
+    s.anims.timeScale = a && (a.kind === "walk" || a.kind === "walkPx") ? a.pace ?? 1 : 1;
     const hopIndex = (s.getData("hopIndex") as number | undefined) ?? 0;
     const lift = this.hop ? this.hop[hopIndex] ?? 0 : 0;
     s.setPosition(Math.round(this.x), Math.round(this.y) + 1 + lift);

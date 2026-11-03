@@ -90,6 +90,13 @@ describe("choreography", () => {
     expect(diff(back, snap([agent("Worker Loompa", "worker")], []))).toEqual([{ kind: "gone", story: "SF-1" }]);
   });
 
+  it("the mailbox's flag is up only while a note is unread", () => {
+    const read = { ...note("m1", "Worker Loompa"), read_at: "2026-11-03T10:00:00" } as Message;
+    expect(snap([], [], [read]).unread).toBe(0);
+    expect(snap([], [], [read, note("m2", "Worker Loompa")]).unread).toBe(1);
+    expect(snap([], [], [note("m3", "Worker Loompa", "answered")]).unread).toBe(0);
+  });
+
   it("a new pending note goes to the mailbox with its writer, the Diretor when it names none", () => {
     const a = snap([], [], [note("m1", "Inspector Loompa", "answered")]);
     const b = snap([], [], [note("m1", "Inspector Loompa", "answered"), note("m2", "Inspector Loompa"), note("m3", "Loompa")]);

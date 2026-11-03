@@ -523,6 +523,17 @@ Tudo abaixo está feito e testado; os portões ficaram para a revisão no fim (v
   - uma mesinha de centro entre eles;
   - a parte de baixo do tapete fica livre para andar.
 - Porta do Wonka no alto à direita.
+
+**Vida no escritório (03/11)**
+- Só fica na mesa quem está trabalhando. Os ociosos vão para o lounge e para as bordas direita e de baixo do escritório; o meio e o lado esquerdo ficam para quem trabalha. Lá eles:
+  - sentam no sofá ou na poltrona por até 5 minutos;
+  - conversam entre si, sempre com outro ocioso;
+  - ficam parados num canto, pegam chocolate na máquina ou passeiam devagar.
+- Quando chega trabalho, o Loompa volta andando mais rápido.
+- Product Owner, Product Manager, Diretor e Deployer ficam quase sempre na mesa: só de vez em quando dão uma volta curta e logo voltam.
+- Um ocioso nunca envolve na animação um Loompa que está trabalhando.
+- Os cards do Kanban do escritório só mudam de coluna quando o Product Owner vai até o quadro.
+- A bandeira da caixa de correio só sobe quando há mensagem não lida na caixa de entrada.
 - **Caixinhas no lugar dos computadores:** cada card é uma caixa com o ícone do tipo, o mesmo do Kanban (estrela para funcionalidade, inseto para correção, e assim por diante).
 - Os cards do sprint que esperam ficam empilhados no canto da mesa do Product Owner. Cada Loompa busca a sua ali e, ao passar a história adiante, leva a caixa à mesa do próximo.
 - Um card parado vai para a mesa do Diretor e é buscado de volta quando o fundador responde.

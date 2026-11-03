@@ -35,6 +35,7 @@ export interface Snap {
   kinds: Record<string, string>; // story id -> its kind (the glyph on its box)
   blocked: Record<string, string>; // story id -> the role that had it when it stopped
   notes: { id: string; role: string }[]; // pending inbox notes and who wrote them
+  unread: number; // notes the founder hasn't read yet: the mailbox's flag
   done: string[]; // stories delivered in the current sprint
   merged: string[]; // of those, the ones that went into the product (a package on the belt)
   lightsOn: boolean;
@@ -117,6 +118,7 @@ export function toSnap(input: SnapInput): Snap {
     notes: input.inbox
       .filter((m) => m.status === "pending")
       .map((m) => ({ id: m.id, role: lookOf(roleOfName(m.sender)) ?? "master" })),
+    unread: input.inbox.filter((m) => m.status !== "answered" && !m.read_at).length, // as the inbox counts them
     done: done.map((s) => s.id),
     merged: done.filter((s) => !!s.branch || !!s.pr_url).map((s) => s.id),
     lightsOn: engineOn && !input.exhausted,

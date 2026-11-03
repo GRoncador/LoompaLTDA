@@ -53,6 +53,9 @@ export interface OfficeMap {
   pois: {
     wonka_door: Tile; machine: Tile; sofa: Tile[]; sofa_seats: [number, number][]; board: Tile; mailbox: Tile;
     director_visit: Tile; wonka_visit: Tile; queue: Tile; room_door: Tile; belt: [number, number][]; candy: Tile; window: Tile;
+    idle_areas: [number, number, number, number][]; // where the idle ones go: tile rectangles, inclusive
+    corners: Tile[]; // corners of those areas to stand in
+    armchair_seat: [number, number]; // the lounge's armchair, as a point to sit at
   };
   queue: [number, number, number, number]; // the waiting cards on the PM's desk: x, bottom, depth, piles
   lights: Light[];

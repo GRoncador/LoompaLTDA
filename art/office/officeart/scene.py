@@ -859,7 +859,7 @@ def layout() -> dict:
         "machine": [35, 21],
         "sofa": [[27, 18], [28, 18], [30, 18], [31, 18], [32, 18]],  # in front of the sofa
         "sofa_seats": [[sofa_x + 19 + 22 * k, _t(18) - 2] for k in range(SOFA_SEATS)],
-        "board": [13, 11],
+        "board": [(BOARD["x"] + BOARD["w"] // 2) // TILE, 11],  # before the Kanban, where the PO moves the cards
         "mailbox": [19, 10],
         "director_visit": [10, 7],  # a Loompa in front of the Diretor's desk, facing him
         "wonka_visit": [7, 6],  # the Wonka beside the desk, facing him from the side
@@ -868,6 +868,12 @@ def layout() -> dict:
         "belt": [[co["x"] - 2, BELT_Y + 7], [SIDE + 4, BELT_Y + 7]],  # a box's bottom centre, in and out
         "candy": [36, 9],
         "window": [21, 3],
+        # where the idle ones spend their time, out of the way of those at work: the lounge, the right
+        # and the bottom edges of the office ([x0, y0, x1, y1] in tiles, inclusive); its corners to stand
+        # in; the lounge's armchair to sit in
+        "idle_areas": [[22, 15, 37, 22], [34, 3, 39, 23], [17, 21, 39, 23]],
+        "corners": [[39, 3], [39, 14], [39, 23], [17, 23], [21, 15]],
+        "armchair_seat": [_t(22.4) + 14, _t(21) - 6],
     }
     queue = [QUEUE["x"], pm["top"] + 9, pm["top"] + 23, QUEUE["piles"]]
     return {"seats": seats, "props": props, "pois": pois, "queue": queue, "lights": _lights(props)}
@@ -1124,10 +1130,10 @@ def check_map() -> list[str]:
         if not any((x + dx, y + dy) in seen for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))):
             errors.append(f"seat {role}: standing tile {s['stand']} is not reachable")
     for name, pt in lay["pois"].items():
-        if name in ("belt", "sofa_seats"):
+        if name in ("belt", "sofa_seats", "idle_areas", "armchair_seat"):
             continue
         if isinstance(pt[0], int) and tuple(pt) not in seen:
             errors.append(f"point {name} {pt} is not reachable")
-        elif name == "sofa":
-            errors += [f"sofa spot {p} is not reachable" for p in pt if tuple(p) not in seen]
+        elif name in ("sofa", "corners"):
+            errors += [f"{name} spot {p} is not reachable" for p in pt if tuple(p) not in seen]
     return errors

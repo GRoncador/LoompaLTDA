@@ -1,8 +1,8 @@
 import Phaser from "phaser";
-import { Actor, PRIO, type Action, type Facing } from "./actor";
+import { Actor, PACE, PRIO, type Action, type Facing } from "./actor";
 import { alerts, diff, ROLES, toSnap, type OfficeEvent, type Snap, type SnapInput } from "./choreo";
 import { Lights } from "./lights";
-import { besideSeat, type AnimDef, type OfficeMap } from "./map";
+import { besideSeat, type AnimDef, type OfficeMap, type Tile } from "./map";
 import { leave, visit } from "./wonka";
 
 /**
@@ -11,7 +11,10 @@ import { leave, visit } from "./wonka";
  * desk for every card it holds, and the choreography from the difference between two snapshots of the
  * panel (choreo.ts): a card picked up at the PM's desk, carried to the next desk, taken to the
  * Diretor, shipped down the belt and out of the gate; notes to the mailbox, the lights, the Wonka's
- * visit. Idle Loompas have a life of their own; with reduced motion nobody strolls.
+ * visit. Only who works stays at a desk: the idle ones live in the lounge and along the right and
+ * bottom edges of the office, and hurry back when work comes (the Product Owner, the Product Manager,
+ * the Diretor and the Deployer keep to their desks and only go out for a short while); with reduced
+ * motion nobody strolls.
  */
 
 const POSTIT = [0x94a3b8, 0x60a5fa, 0xfbbf24, 0xa78bfa, 0x34d399]; // TODO, SPEC, DEV, AWAITING, DONE
@@ -19,6 +22,7 @@ const CONFETTI = [0xf2c14e, 0xe0454c, 0x4fd1e8, 0x5fb04a, 0xa78bfa, 0xfb7185];
 const BOX_STEP = 10; // a box on top of another (officeart/icons.py)
 const PILE_MAX = 5; // boxes shown in one pile on a desk
 const ERRAND_MS = 45_000; // a box not where it belongs after this goes there by itself
+const AT_DESK = new Set(["product_owner", "product_manager", "master", "deployer"]); // their desk is their place, idle or not
 
 /** A card's box: where it stands (a role's desk, "queue" on the PM's desk, null while carried), who
  * carries it, and since when an errand is moving it (0: none). */
@@ -60,6 +64,11 @@ export class OfficeScene extends Phaser.Scene {
   private reduced = false;
   private idleIn = 4;
   private sofa: (string | null)[] = []; // who sits in each of the sofa's places
+  private armchair: string | null = null; // who sits in the lounge's armchair
+  private zone: Tile[] = []; // the tiles the idle ones walk on
+  private zoneSet = new Set<string>();
+  private boardShown: number[] | null = null; // the post-its as the Product Owner last put them up
+  private boardTrip = 0; // since when the Product Owner is on the way to the board (0: not)
   private onSelect: (role: string) => void = () => {};
   private onHover: (h: Hover | null) => void = () => {};
 
@@ -107,6 +116,13 @@ export class OfficeScene extends Phaser.Scene {
     }
     this.wonka = new Actor(this, "wonka", "office", this.animDefs, this.map.walk, null, this.reduced);
     this.sofa = this.map.pois.sofa_seats.map(() => null);
+    for (const [x0, y0, x1, y1] of this.map.pois.idle_areas) {
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (this.map.walk[y]?.[x] !== "1" || this.zoneSet.has(`${x},${y}`)) continue;
+        this.zone.push([x, y]);
+        this.zoneSet.add(`${x},${y}`);
+      }
+    }
     this.wonka.visible = false;
     this.drawClock();
     this.time.addEvent({ delay: 30_000, loop: true, callback: () => this.drawClock() });
@@ -162,18 +178,24 @@ export class OfficeScene extends Phaser.Scene {
       a.tasks = s.tasks[role]?.length ?? 0;
       a.typing = a.tasks > 0 && s.lightsOn;
       a.alert = role === "master" ? alerts(s) : 0;
-      // a task (a block, for the Diretor) arrives while it strolls: back to the desk
+      // a task (a block, for the Diretor) arrives while it is idle: it hurries back to the desk
       if ((a.tasks > had || a.alert > hadAlert) && a.strolling) {
-        if (this.sofa.includes(role)) this.sofa[this.sofa.indexOf(role)] = null;
-        a.enqueue(this.back(a), PRIO.handoff);
+        this.leaveSeat(role);
+        a.enqueue(this.back(a, PACE.hurry), PRIO.handoff);
+      }
+      // on the first look, the idle ones are already out in the lounge and round the edges
+      if (first && s.lightsOn && !this.reduced && a.tasks === 0 && a.alert === 0 && !AT_DESK.has(role)) {
+        const t = this.zoneTile(false);
+        if (t) a.placeAt(t);
       }
     }
     const mailbox = this.props.get("mailbox");
     if (mailbox) {
-      if (s.notes.length && mailbox.anims.currentAnim?.key !== "props.mailbox_up") mailbox.play("props.mailbox_up");
-      if (!s.notes.length) mailbox.stop().setFrame("props/mailbox_down");
+      if (s.unread && mailbox.anims.currentAnim?.key !== "props.mailbox_up") mailbox.play("props.mailbox_up");
+      if (!s.unread) mailbox.stop().setFrame("props/mailbox_down");
     }
-    this.drawBoard(s.board);
+    // the cards move on the office's Kanban only when the Product Owner goes to the board (boardRound)
+    if (first || this.reduced || !this.boardShown) this.showBoard(s.board);
     if (first) {
       this.glow.set(s.lightsOn, true);
       if (!s.lightsOn) for (const a of this.actors.values()) a.napping = true;
@@ -191,9 +213,10 @@ export class OfficeScene extends Phaser.Scene {
       const who = act(e.role);
       if (!who || e.role === "product_owner" || this.reduced) return this.put(e.story, e.role);
       this.errand(e.story, who);
+      this.leaveSeat(e.role);
       who.enqueue([
-        { kind: "walk", to: this.map.pois.queue }, { kind: "face", dir: "N" }, this.take(who, e.story),
-        ...this.toSeat(who), this.putAction(who, e.story, e.role),
+        { kind: "walk", to: this.map.pois.queue, pace: PACE.hurry }, { kind: "face", dir: "N" }, this.take(who, e.story),
+        ...this.toSeat(who, PACE.hurry), this.putAction(who, e.story, e.role),
       ], PRIO.handoff, true);
       return;
     }
@@ -202,10 +225,11 @@ export class OfficeScene extends Phaser.Scene {
       if (e.from === "master") {  // the founder answered: the box is fetched from the Diretor's desk
         if (!to || this.reduced) return this.put(e.story, e.to);
         this.errand(e.story, to);
+        this.leaveSeat(e.to);
         to.enqueue([
-          { kind: "walk", to: this.map.pois.director_visit }, { kind: "face", dir: "N" },
+          { kind: "walk", to: this.map.pois.director_visit, pace: PACE.hurry }, { kind: "face", dir: "N" },
           { kind: "call", fn: () => from?.bubble("talk", 1800) }, this.take(to, e.story),
-          ...this.toSeat(to), this.putAction(to, e.story, e.to),
+          ...this.toSeat(to, PACE.hurry), this.putAction(to, e.story, e.to),
         ], PRIO.handoff, true);
         return;
       }
@@ -216,7 +240,7 @@ export class OfficeScene extends Phaser.Scene {
       this.errand(e.story, from);
       from.enqueue([
         this.take(from, e.story), ...this.visitBeside(to, () => to.bubble("talk", 2600)),
-        this.putAction(from, e.story, e.to), { kind: "bubble", icon: "talk", ms: 2600 }, ...this.back(from),
+        this.putAction(from, e.story, e.to), { kind: "bubble", icon: "talk", ms: 2600 }, ...this.home(from),
       ], PRIO.handoff, true);
       return;
     }
@@ -231,7 +255,7 @@ export class OfficeScene extends Phaser.Scene {
         this.putAction(who, e.story, "master"),
         { kind: "call", fn: () => boss?.bubble("talk", 2600) },
         { kind: "play", anim: "talk_N", ms: 2600 },
-        ...this.back(who),
+        ...this.home(who),
       ], PRIO.blocked, true);
       return;
     }
@@ -244,7 +268,7 @@ export class OfficeScene extends Phaser.Scene {
         { kind: "face", dir: "E" },
         { kind: "wait", ms: 700 },
         { kind: "carry", item: null },
-        ...this.back(who),
+        ...this.home(who),
       ], PRIO.handoff);
       return;
     }
@@ -282,14 +306,32 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   /** Back to the desk and sit down: dropped when a new errand comes first (it ends with its own). */
-  private back(a: Actor): Action[] {
-    return this.toSeat(a).map((x) => ({ ...x, back: true }) as Action);
+  private back(a: Actor, pace?: number): Action[] {
+    return this.toSeat(a, pace).map((x) => ({ ...x, back: true }) as Action);
+  }
+
+  /** After an errand: back to the desk if it works there (or always has its place there); the idle
+   * ones go on with their life. */
+  private home(a: Actor): Action[] {
+    return a.tasks > 0 || a.alert > 0 || AT_DESK.has(a.key) ? this.back(a) : [];
   }
 
   /** To the desk and sit down, as part of an errand (the box is put on the desk after). */
-  private toSeat(a: Actor): Action[] {
+  private toSeat(a: Actor, pace?: number): Action[] {
     if (!a.seat) return [];
-    return [{ kind: "walk", to: a.seat.stand }, { kind: "face", dir: a.seat.face }, { kind: "sit" }];
+    return [{ kind: "walk", to: a.seat.stand, pace }, { kind: "face", dir: a.seat.face }, { kind: "sit" }];
+  }
+
+  /** Whoever gets up from the sofa or the armchair frees the place. */
+  private leaveSeat(role: string) {
+    this.sofa = this.sofa.map((k) => (k === role ? null : k));
+    if (this.armchair === role) this.armchair = null;
+  }
+
+  /** A random tile of the idle areas; with `pair`, one whose right neighbour is in them too (a chat). */
+  private zoneTile(pair: boolean): Tile | null {
+    const pool = pair ? this.zone.filter(([x, y]) => this.zoneSet.has(`${x + 1},${y}`)) : this.zone;
+    return pool.length ? ([...pool[Math.floor(Math.random() * pool.length)]] as Tile) : null;
   }
 
   // ------------------------------------------------------------------ the boxes
@@ -368,7 +410,7 @@ export class OfficeScene extends Phaser.Scene {
     who.enqueue([
       this.take(who, story), ...this.visitBeside(dep, () => dep.bubble("talk", 1800)),
       { kind: "call", fn: () => { who.carry(null); this.put(story, "deployer", true); dep.enqueue(ship, PRIO.handoff, true); } },
-      ...this.back(who),
+      ...this.home(who),
     ], PRIO.handoff, true);
   }
 
@@ -458,11 +500,13 @@ export class OfficeScene extends Phaser.Scene {
         }
       }
     } else {
-      for (const a of actors) {
+      for (const a of actors) {  // who works (or keeps a desk) goes back; the idle ones wake where they are
         a.napping = false;
-        if (this.sofa.includes(a.key)) a.enqueue(this.back(a), PRIO.blocked);
+        if (this.sofa.includes(a.key) && (a.tasks > 0 || a.alert > 0 || AT_DESK.has(a.key))) {
+          this.leaveSeat(a.key);
+          a.enqueue(this.back(a, PACE.hurry), PRIO.blocked);
+        }
       }
-      this.sofa = this.map.pois.sofa_seats.map(() => null);
     }
     for (const b of this.boxes.values()) {  // what was in the hands goes where it belongs
       if (!b.carrier) continue;
@@ -492,6 +536,27 @@ export class OfficeScene extends Phaser.Scene {
         duration: 1400 + Math.random() * 900, ease: "Quad.easeIn", onComplete: () => bit.destroy(),
       });
     }
+  }
+
+  private showBoard(counts: number[]) {
+    this.drawBoard(counts);
+    this.boardShown = [...counts];
+  }
+
+  /** The Kanban on the wall is the Product Owner's: when the cards have moved, it walks to the board,
+   * moves the post-its, and goes back to its desk. */
+  private boardRound() {
+    const s = this.snap, po = this.actors.get("product_owner");
+    if (!s || !po || !this.boardShown || s.board.join() === this.boardShown.join()) return;
+    if (this.boardTrip && this.time.now - this.boardTrip < ERRAND_MS * 2) return;
+    if (po.napping || !s.lightsOn) return;
+    this.boardTrip = this.time.now;
+    this.leaveSeat(po.key);
+    po.enqueue([
+      { kind: "walk", to: this.map.pois.board }, { kind: "face", dir: "N" }, { kind: "wait", ms: 1200 },
+      { kind: "call", fn: () => { this.showBoard(this.snap?.board ?? []); this.boardTrip = 0; } },
+      { kind: "wait", ms: 500 }, ...this.back(po),
+    ], PRIO.handoff);
   }
 
   private drawBoard(counts: number[]) {
@@ -531,6 +596,7 @@ export class OfficeScene extends Phaser.Scene {
     if (this.tidyIn <= 0) {
       this.tidyIn = 1;
       this.tidy();
+      this.boardRound();
     }
   }
 
@@ -544,40 +610,76 @@ export class OfficeScene extends Phaser.Scene {
     wall.setFrame(near ? "props/room_wall_1" : "props/room_wall_0");
   }
 
-  /** Now and then an idle Loompa gets up: the chocolate machine, the sofa, the window, the sweets,
-   * or a chat with another idle one; then back to the desk. */
+  /** The idle ones keep out of the way of those at work: they sit on the sofa or in the armchair for
+   * a while (up to five minutes), chat with another idle one, stand in a corner, get a chocolate, or
+   * stroll calmly round the lounge and the right and bottom edges of the office. The Product Owner,
+   * the Product Manager, the Diretor and the Deployer stay at their desks and only now and then go out
+   * for a short while. An idle one never involves one at work. */
   private idleLife(dt: number) {
     if (this.reduced || !this.snap?.lightsOn) return;
     this.idleIn -= dt;
     if (this.idleIn > 0) return;
-    this.idleIn = 5 + Math.random() * 7;
-    // a sofa place is free again once whoever took it is busy with something else
-    this.sofa = this.sofa.map((k) => (k && this.actors.get(k)?.strolling ? k : null));
-    const free = [...this.actors.values()].filter((a) => a.idleFree && a.seated && a.alert === 0);
-    if (!free.length) return;
-    const a = free[Math.floor(Math.random() * free.length)];
-    const p = this.map.pois;
-    const pick = Math.random();
-    let outing: Action[];
-    if (pick < 0.25) {
-      outing = [{ kind: "walk", to: p.machine }, { kind: "face", dir: "N" }, { kind: "wait", ms: 2800 }];
-    } else if (pick < 0.45) {
-      const i = this.sofa.findIndex((s) => s === null);
-      if (i < 0) return;
-      this.sofa[i] = a.key;
-      outing = [
-        { kind: "walkPx", to: p.sofa_seats[i] }, { kind: "face", dir: "S" }, { kind: "play", anim: "sit_S", ms: 6000 + Math.random() * 4000 },
-        { kind: "call", fn: () => (this.sofa[i] = null) },
-      ];
-    } else if (pick < 0.6) {
-      outing = [{ kind: "walk", to: p.window }, { kind: "face", dir: "N" }, { kind: "wait", ms: 3200 }];
-    } else if (pick < 0.75) {
-      outing = [{ kind: "walk", to: p.candy }, { kind: "face", dir: "N" }, { kind: "wait", ms: 1600 }];
-    } else {
-      const other = free.filter((b) => b !== a)[0];
-      if (!other) return;
-      outing = [...this.visitBeside(other, () => other.bubble("talk", 3000)), { kind: "bubble", icon: "talk", ms: 3000 }];
+    this.idleIn = 1;
+    // a seat is free again once whoever took it is off doing something else
+    const sitting = (k: string | null) => (k && this.actors.get(k)?.strolling ? k : null);
+    this.sofa = this.sofa.map(sitting);
+    this.armchair = sitting(this.armchair);
+    const free = [...this.actors.values()].filter((a) => a.idleFree && a.alert === 0);
+    for (const a of free) {
+      if (a.busy) continue; // a chat may have taken it already
+      if (Math.random() > (AT_DESK.has(a.key) ? 0.01 : 0.5)) continue; // not all at once; the desk ones seldom
+      a.enqueue(this.outing(a, free.filter((b) => !AT_DESK.has(b.key))), PRIO.idle);
     }
-    a.enqueue([...outing, ...this.back(a)], PRIO.idle);
+  }
+
+  private outing(a: Actor, free: Actor[]): Action[] {
+    const p = this.map.pois, pace = PACE.stroll;
+    const desk = AT_DESK.has(a.key);  // out for a short while, then back to the desk
+    const long = desk ? 60_000 : 300_000;
+    const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
+    const ret = desk ? this.back(a) : [];
+    const sit = (to: [number, number], release: () => void): Action[] => [
+      { kind: "walkPx", to, pace }, { kind: "face", dir: "S" },
+      { kind: "play", anim: "sit_S", ms: rand(20_000, long) }, { kind: "call", fn: release }, ...ret,
+    ];
+    const pick = Math.random();
+    if (pick < 0.25) {
+      const i = this.sofa.indexOf(null);
+      if (i >= 0) {
+        this.sofa[i] = a.key;
+        return sit(p.sofa_seats[i], () => this.leaveSeat(a.key));
+      }
+    } else if (pick < 0.35) {
+      if (this.armchair === null) {
+        this.armchair = a.key;
+        return sit(p.armchair_seat, () => this.leaveSeat(a.key));
+      }
+    } else if (pick < 0.55 && !desk) {
+      // a chat, only ever with another idle one away from a desk
+      const b = free.find((o) => o !== a && !o.busy), spot = this.zoneTile(true);
+      if (b && spot) {
+        const [x, y] = spot;
+        const lines = (opens: boolean): Action[] => [0, 1, 2, 3].map((k) =>
+          (k % 2 === 0) === opens ? { kind: "bubble", icon: "talk", ms: 3000 } : { kind: "wait", ms: 3000 });
+        b.enqueue([{ kind: "walk", to: [x + 1, y], pace }, { kind: "face", dir: "W" }, ...lines(false)], PRIO.idle);
+        return [{ kind: "walk", to: [x, y], pace }, { kind: "face", dir: "E" }, ...lines(true)];
+      }
+    } else if (pick < 0.7) {
+      const corner = p.corners[Math.floor(Math.random() * p.corners.length)];
+      const faces: Facing[] = ["S", "W", "N", "E"];
+      return [
+        { kind: "walk", to: corner, pace }, { kind: "face", dir: faces[Math.floor(Math.random() * 4)] },
+        { kind: "wait", ms: rand(desk ? 8_000 : 20_000, desk ? 20_000 : 90_000) }, ...ret,
+      ];
+    } else if (pick < 0.78) {
+      return [{ kind: "walk", to: p.machine, pace }, { kind: "face", dir: "N" }, { kind: "wait", ms: 3000 }, ...ret];
+    }
+    // a calm walk: a few spots of the areas, a pause at each
+    const walk: Action[] = [];
+    for (let k = 0; k < (desk ? 1 : 2 + Math.floor(Math.random() * 3)); k++) {
+      const t = this.zoneTile(false);
+      if (t) walk.push({ kind: "walk", to: t, pace }, { kind: "wait", ms: rand(1500, 6000) });
+    }
+    return [...walk, ...ret];
   }
 }

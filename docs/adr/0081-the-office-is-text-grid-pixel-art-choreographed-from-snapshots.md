@@ -54,7 +54,13 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
    replays nothing. Each character has a queue of actions with priorities (block > handoff >
    celebration > idle life); a higher one interrupts idle life, never a conversation or a box being
    carried, and the queue speeds up when it grows. A box whose errand was cut short (the lights went
-   down, the carrier fell asleep) goes where the state says by itself.
+   down, the carrier fell asleep) goes where the state says by itself. Only who works stays at a
+   desk: the idle ones live in the lounge and along the right and bottom edges (the sofa or the
+   armchair for up to five minutes, a chat with another idle one, a corner, a calm stroll) and hurry
+   back when work comes; the Product Owner, the Product Manager, the Diretor and the Deployer keep to
+   their desks and only go out for a short while. An idle one never involves one at work. The
+   office's Kanban changes only when the Product Owner walks to it, and the mailbox's flag is up only
+   while a note is unread.
 6. **A gear per running story, on the Loompa at work on it** (half the pilot's size since the boxes came: the boxes show the cards, the gears only that someone is at work). The office takes `factory.in_flight`
    and puts each story on the Loompa its live activity names (what the Kanban card shows), else the
    agents' record, else the stage's desk: the agents' record lags (the Worker kept a story while the
