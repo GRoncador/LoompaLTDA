@@ -51,7 +51,7 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
    celebration > idle life); a higher one interrupts idle life, never a conversation or a box being
    carried, and the queue speeds up when it grows. A box whose errand was cut short (the lights went
    down, the carrier fell asleep) goes where the state says by itself.
-6. **A gear per running story, on the Loompa at work on it.** The office takes `factory.in_flight`
+6. **A gear per running story, on the Loompa at work on it** (half the pilot's size since the boxes came: the boxes show the cards, the gears only that someone is at work). The office takes `factory.in_flight`
    and puts each story on the Loompa its live activity names (what the Kanban card shows), else the
    agents' record, else the stage's desk: the agents' record lags (the Worker kept a story while the
    Inspector and then the Deployer worked on it). The overview also gains `agents[].tasks`

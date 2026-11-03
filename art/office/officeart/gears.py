@@ -2,25 +2,27 @@
 
 Meshing is computed, not drawn: same tooth pitch on both gears, centres one pitch-radius sum apart, the
 small one turning the other way at the tooth ratio, its gap kept on the big one's tooth. Both turn one
-tooth in 4 frames, so the loop is seamless. Approved in the pilot (03/11).
+tooth in 4 frames, so the loop is seamless. Approved in the pilot (03/11); halved at the founder's
+request the same day (the boxes on the desks now show the cards, the gears only that someone works):
+at this size a gear is a flat fill lit on its top-left edge, without the hub's rings.
 """
 
 import math
 
-from PIL import Image
+from officeart.kit import fill_outline
 
-from officeart.kit import fill_outline, render
+PAL = {"K": "#1d1720", "g": "#56616f", "G": "#8f9cad", "L": "#dfe6ee"}
 
-PAL = {"K": "#1d1720", "g": "#56616f", "G": "#8f9cad", "L": "#dfe6ee", "d": "#3c4450"}
-
-BIG = dict(size=17, teeth=9)
-SMALL = dict(size=12, teeth=6)
-DUTY = 0.48
+BIG = dict(size=10, teeth=7)
+SMALL = dict(size=7, teeth=5)
+DUTY = 0.5
+DEPTH = 1.5  # the teeth's height
 NPHASE = 4
 
 
 def _radii(size):
-    tip, root = size / 2 - 0.2, size / 2 - 2.1
+    tip = size / 2 - 0.1
+    root = tip - DEPTH
     return tip, root, (tip + root) / 2  # pitch radius in between
 
 
@@ -31,8 +33,7 @@ def _inside(gear, x, y):
     r = math.hypot(dx, dy)
     step = 2 * math.pi / teeth
     a = ((math.atan2(dy, dx) - rot) % step) / step
-    hole = 1.6 if size > 14 else 1.2
-    return hole < r <= (tip if abs(a - 0.5) < DUTY / 2 else root)
+    return 0.9 < r <= (tip if abs(a - 0.5) < DUTY / 2 else root)
 
 
 def group(n, t):
@@ -82,20 +83,8 @@ def raster(gears, w, h, ox, oy):
                               for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
                 row += "K"
                 continue
-            gear = gears[gi]
-            r = math.hypot(x - (gear["cx"] + ox), y - (gear["cy"] + oy))
             lit, dark = other(-1, 0) or other(0, -1), other(1, 0) or other(0, 1)
-            hub = 3.0 if gear["size"] > 14 else 2.3
-            if r <= hub:
-                row += "L" if dark and not lit else ("d" if lit else "G")
-            elif abs(r - (hub + 1.2)) < 0.5:
-                row += "g"
-            elif lit and not dark:
-                row += "L"
-            elif dark and not lit:
-                row += "g"
-            else:
-                row += "G"
+            row += "L" if lit and not dark else ("g" if dark else "G")
         rows.append(row)
     return fill_outline(rows)
 
@@ -108,14 +97,5 @@ def groups_for(n):
     return out
 
 
-GROUP_W, GROUP_H, OX, OY = 41, 26, 20, 10  # canvas of one group, big gear centre inside it
-
-
-def render_tasks(n, t):
-    """All gears for n tasks at frame t, groups side by side."""
-    sizes = groups_for(n)
-    im = Image.new("RGBA", (GROUP_W * len(sizes) - 4 * (len(sizes) - 1), GROUP_H), (0, 0, 0, 0))
-    for i, k in enumerate(sizes):
-        grid = raster(group(k, t + i), GROUP_W, GROUP_H, OX, OY)
-        im.alpha_composite(render(grid, PAL), (i * (GROUP_W - 4), 0))
-    return im
+GROUP_W, GROUP_H, OX, OY = 23, 15, 11, 6  # canvas of one group, big gear centre inside it
+OVERLAP = 2  # groups side by side share this many columns

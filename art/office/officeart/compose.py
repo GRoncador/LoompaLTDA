@@ -20,6 +20,9 @@ DEFAULT_STATE = {
 }
 
 
+GEARS_ABOVE = 8  # the gears' canvas top above the frame's top: the big gear just over the head (actor.ts)
+
+
 def _oompa(role: str, name: str, i: int = 0) -> Image.Image:
     grids = oompa.all_anims(hair.STYLES[looks.ROLES[role]["style"]])[name]
     return render(grids[i], looks.palette(role))
@@ -61,11 +64,11 @@ def office_night(state: dict | None = None, t: int = 0, wonka_at: tuple[int, int
         n = st.get("tasks", 0)
         if n:
             sizes = gears.groups_for(n)
-            total = gears.GROUP_W * len(sizes) - 4 * (len(sizes) - 1)
+            total = gears.GROUP_W * len(sizes) - gears.OVERLAP * (len(sizes) - 1)
             x0 = s["x"] - total // 2
             for k, size in enumerate(sizes):
                 grid = gears.raster(gears.group(size, t + k), gears.GROUP_W, gears.GROUP_H, gears.OX, gears.OY)
-                overlays.append((render(grid, gears.PAL), x0 + k * (gears.GROUP_W - 4) + (gears.OX - 20), fy - 18))
+                overlays.append((render(grid, gears.PAL), x0 + k * (gears.GROUP_W - gears.OVERLAP), fy - GEARS_ABOVE))
         if st.get("alert"):
             overlays.append((render(icons.ALERT[t % 2], icons.PAL), s["x"] - 5, fy - 6))
     if wonka_at:

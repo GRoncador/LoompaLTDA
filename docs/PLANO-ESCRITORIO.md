@@ -517,7 +517,7 @@ Tudo abaixo está feito e testado; os portões ficaram para a revisão no fim (v
 - Os cards do sprint que esperam ficam empilhados na mesa do PM. Cada Loompa busca a sua ali e, ao passar a história adiante, leva a caixa à mesa do próximo.
 - Um card parado vai para a mesa do Diretor e é buscado de volta quando o fundador responde.
 - Uma entrega vai para o Deployer, que põe a caixa na esteira; o portão abre e ela sai.
-- As engrenagens continuam sobre quem está trabalhando.
+- As engrenagens continuam sobre quem está trabalhando, com metade do tamanho (pedido do Gustavo, 03/11): as caixas mostram os cards, e as engrenagens só mostram que o Loompa está trabalhando.
 - Entraram os três Loompas que faltavam (pergunta do Gustavo, 03/11), cada um com penteado próprio:
   - **Product Manager:** cabelo baixo de topo reto, macacão fúcsia; senta ao lado do Product Owner na mesa do PM, que ficou mais comprida.
   - **UX:** cabelo comprido repartido no meio, macacão índigo.

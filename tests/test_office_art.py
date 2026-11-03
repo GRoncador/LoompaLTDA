@@ -25,7 +25,7 @@ from officeart import gears, hair, kit, looks, oompa, scene, wonka  # noqa: E402
 APPROVED = {
     "oompa": "3eb4d0921771cf31c8bde6b802bec2bc35c6a5c811b78a885cde4218a6f98788",
     "wonka": "e689e3747db1ba07504c5a71764dd7a372614403c87eafe50248358b5a6e13b7",
-    "gears": "ae825672ea5f061d21d006f3699c68a1cef019657f0eb83fb9ba2c4ca2186a26",
+    "gears": "769b85b230ace3bbbe8b2f603d33b9c1414a8613764d59c5dd70d16d1cfbf103",  # halved by the founder, 03/11
 }
 
 

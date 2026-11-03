@@ -30,8 +30,9 @@ export const PRIO = { idle: 0, celebrate: 1, handoff: 2, blocked: 3, wonka: 4 } 
 interface Queued { a: Action; prio: number; talk: boolean }
 
 const SPEED = 42; // px per second
-const GROUP_W = 41; // a gear group's canvas (officeart/gears.py)
-const GEARS_ABOVE = 18; // the gears' canvas top, above the frame's top
+const GROUP_W = 23; // a gear group's canvas (officeart/gears.py)
+const OVERLAP = 2; // groups side by side share this many columns
+const GEARS_ABOVE = 8; // the gears' canvas top, above the frame's top: the big gear just over the head
 const BODY_H = 31; // the feet's row in a 32 px frame; 47 in the Wonka's 48
 
 export function gearGroups(n: number): number[] {
@@ -318,9 +319,9 @@ export class Actor {
       });
       this.gearCount = n;
     }
-    const total = GROUP_W * this.gears.length - 4 * Math.max(0, this.gears.length - 1);
+    const total = GROUP_W * this.gears.length - OVERLAP * Math.max(0, this.gears.length - 1);
     this.gears.forEach((g, k) => {
-      g.setPosition(Math.round(this.x) - Math.floor(total / 2) + k * (GROUP_W - 4), top - GEARS_ABOVE);
+      g.setPosition(Math.round(this.x) - Math.floor(total / 2) + k * (GROUP_W - OVERLAP), top - GEARS_ABOVE);
       g.setDepth(9000);
       g.setVisible(true);
     });
@@ -335,7 +336,7 @@ export class Actor {
     this.icon.setVisible(!!want);
     if (want && this.icon.anims.currentAnim?.key !== `icons.${want}`) this.icon.play(`icons.${want}`);
     const iconY = top + (this.gears.length ? -GEARS_ABOVE + 4 : 6);
-    this.icon.setPosition(Math.round(this.x) + (this.gears.length ? 20 : 0), iconY).setDepth(9001);
+    this.icon.setPosition(Math.round(this.x) + (this.gears.length ? 14 : 0), iconY).setDepth(9001);
     const showDigit = this.alert > 1 && this.icon.visible && this.icon.anims.currentAnim?.key === "icons.alert";
     this.digit.setVisible(showDigit);
     if (showDigit) {
