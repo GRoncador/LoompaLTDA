@@ -7,13 +7,15 @@ from PIL import Image
 from officeart import gears, hair, icons, looks, oompa, scene, wonka
 from officeart.kit import render
 
-# who is doing what in the default render: three at work (gears and hands), the rest idle at the desk
+# who is doing what in the default render: four at work (gears, hands, the cards on the desk), the rest
+# idle; a card waits for the Diretor and three on the PM's desk
 DEFAULT_STATE = {
-    "worker": {"tasks": 2, "typing": True},
-    "analyst": {"tasks": 1, "typing": True},
-    "inspector": {"tasks": 3, "typing": True},
-    "architect": {"tasks": 1, "typing": True},
-    "master": {"alert": 1},
+    "worker": {"tasks": 2, "typing": True, "boxes": ["feature", "bugfix"]},
+    "analyst": {"tasks": 1, "typing": True, "boxes": ["research"]},
+    "inspector": {"tasks": 3, "typing": True, "boxes": ["feature", "docs", "security"]},
+    "architect": {"tasks": 1, "typing": True, "boxes": ["design"]},
+    "master": {"alert": 1, "boxes": ["infra"]},
+    "queue": {"boxes": ["feature", "bugfix", "upkeep", "debt", "feature"]},
 }
 
 
@@ -36,11 +38,22 @@ def office_night(state: dict | None = None, t: int = 0, wonka_at: tuple[int, int
             fid = ids[t % len(ids)]
         draws.append((p["depth"], len(draws), props[fid], p["x"], p["y"]))
     overlays = []
+    box = {k: f.image() for k in icons.KINDS for f in [icons.Frame("", icons.card_box(k), {**icons.PAL, "1": icons.KINDS[k][0]})]}
+    qx, qy, qdepth, piles = lay["queue"]
+    for i, kind in enumerate(state.get("queue", {}).get("boxes", [])):
+        pile, level = i % piles, i // piles
+        draws.append((qdepth, len(draws), box[kind], qx + pile * (icons.BOX_W + 1) - icons.BOX_W // 2,
+                      qy - icons.BOX_H - level * icons.BOX_STEP))
     for role, s in lay["seats"].items():
         st = state.get(role, {})
-        spr = _oompa(role, "idle_S", t % 2)
+        side = s["face"] != "S"
+        name = ("work" if st.get("typing") else "seat") + f"_{s['face']}" if side else "idle_S"
+        spr = _oompa(role, name, t % (4 if name.startswith("work") else 2))
         fx, fy = s["x"] - 16, s["y"] - 31
         draws.append((s["depth"], len(draws), spr, fx, fy))
+        bx, by, bdepth = s["box"]
+        for level, kind in enumerate(st.get("boxes", [])):
+            draws.append((bdepth, len(draws), box[kind], bx - icons.BOX_W // 2, by - icons.BOX_H - level * icons.BOX_STEP))
         if st.get("typing") and s["hands"]:
             hands = render(oompa.hands_type(t % 3), oompa.PAL)
             draws.append((s["depth"] + 30, len(draws), hands, s["hands"][0], s["hands"][1]))

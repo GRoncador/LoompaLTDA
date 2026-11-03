@@ -1,8 +1,11 @@
-// What changed between two snapshots of the panel, as things the office shows: a story handed from
-// one Loompa to the next, a block taken to the Diretor, a note to the mailbox, a delivery, the
-// lights, the Wonka's visit. Pure: the scene turns these events into walks and animations.
+// What changed between two snapshots of the panel, as things the office shows. Every card of the
+// sprint is a box with its kind on it: waiting on the PM's desk, on the desk of the Loompa at work on
+// it, on the Diretor's while it waits for the founder. A box picked up at the PM's desk, carried to
+// the next desk, taken to the Diretor, shipped down the belt; a note to the mailbox, the lights, the
+// Wonka's visit. Pure: the scene turns these events into walks and animations.
 
 import type { Agent, Column, Message, WonkaActivity } from "../types";
+import { kindKey } from "../kinds";
 import { roleOfName } from "../names";
 
 /** Every role the office has a desk for; the Analyst writing a spec records itself as `product`. */
@@ -24,7 +27,9 @@ export function tasksOf(a: Agent): string[] {
 
 export interface Snap {
   factory: string;
-  tasks: Record<string, string[]>; // story ids each role is at work on
+  tasks: Record<string, string[]>; // story ids each role is at work on (a gear each)
+  boxes: Record<string, string>; // story id -> where its box is: a role's desk, or "queue" (the PM's desk)
+  kinds: Record<string, string>; // story id -> its kind (the glyph on its box)
   blocked: Record<string, string>; // story id -> the role that had it when it stopped
   notes: { id: string; role: string }[]; // pending inbox notes and who wrote them
   done: string[]; // stories delivered in the current sprint
@@ -56,6 +61,7 @@ const STAGE_ROLE: Record<string, string> = {
 export function toSnap(input: SnapInput): Snap {
   const tasks: Record<string, string[]> = {};
   const holder: Record<string, string> = {};
+  const at: Record<string, string> = {}; // the running stories and the Loompa at work on each
   const cards = input.columns.flatMap((c) => c.stories.map((s) => ({ ...s, column: c.key })));
   const byId = Object.fromEntries(cards.map((c) => [c.id, c]));
   const fromAgents: Record<string, string> = {};
@@ -73,6 +79,7 @@ export function toSnap(input: SnapInput): Snap {
     if (!role) continue;
     (tasks[role] ??= []).includes(id) || tasks[role].push(id);
     holder[id] = role;
+    at[id] = role;
   }
   const blocked: Record<string, string> = {};
   for (const s of cards) {
@@ -82,11 +89,27 @@ export function toSnap(input: SnapInput): Snap {
     const role = lookOf(a.role);
     if (role && a.state === "BLOCKED" && a.story_id) blocked[a.story_id] ??= role;
   }
+  // a box for every card of the sprint not delivered yet: stopped, on the Diretor's desk; running, on
+  // the desk of the Loompa at work on it; waiting for a slot, on the PM's desk ("A fazer") or on the
+  // desk of the stage it waits in
+  const boxes: Record<string, string> = {};
+  const kinds: Record<string, string> = {};
+  for (const s of cards) {
+    if (s.column === "BACKLOG" || s.column === "DONE" || s.archived) continue;
+    kinds[s.id] = kindKey(s);
+    boxes[s.id] = s.id in blocked ? "master" : at[s.id] ?? (s.column === "TODO" ? "queue" : lookOf(STAGE_ROLE[s.stage]) ?? "queue");
+  }
+  for (const [id, role] of Object.entries(at)) {
+    boxes[id] ??= role;
+    kinds[id] ??= kindKey({ id });
+  }
   const done = cards.filter((s) => s.column === "DONE" && s.stage === "DONE" && !s.archived);
   const engineOn = input.engineState ? input.engineState === "running" || input.engineState === "pausing" : !!input.engine;
   return {
     factory: input.factory ?? "",
     tasks,
+    boxes,
+    kinds,
     blocked,
     notes: input.inbox
       .filter((m) => m.status === "pending")
@@ -101,19 +124,16 @@ export function toSnap(input: SnapInput): Snap {
 }
 
 export type OfficeEvent =
-  | { kind: "handoff"; from: string; to: string; story: string }
-  | { kind: "blocked"; role: string; story: string }
+  | { kind: "pickup"; role: string; story: string } // a waiting card taken from the PM's desk
+  | { kind: "handoff"; from: string; to: string; story: string } // desk to desk; from the Diretor, fetched
+  | { kind: "blocked"; role: string; story: string } // taken to the Diretor's desk
   | { kind: "note"; role: string; id: string }
-  | { kind: "done"; role: string; story: string; merged: boolean }
+  | { kind: "done"; role: string; story: string; merged: boolean } // role: the desk it left from
+  | { kind: "gone"; story: string } // out of the sprint without a delivery
   | { kind: "sprint_closed" }
   | { kind: "lights"; on: boolean }
   | { kind: "wonka_in"; id: number }
   | { kind: "wonka_out"; id: number };
-
-function holderOf(s: Snap, story: string): string | null {
-  for (const [role, ids] of Object.entries(s.tasks)) if (ids.includes(story)) return role;
-  return null;
-}
 
 /** The events between two snapshots, in the order the office plays them. None on the first one:
  * the office opens on the state as it is, without replaying the past. */
@@ -121,22 +141,26 @@ export function diff(prev: Snap | null, next: Snap): OfficeEvent[] {
   if (!prev || prev.factory !== next.factory) return [];
   const out: OfficeEvent[] = [];
   if (prev.lightsOn !== next.lightsOn) out.push({ kind: "lights", on: next.lightsOn });
-  for (const [role, ids] of Object.entries(next.tasks)) {
-    for (const story of ids) {
-      const before = holderOf(prev, story);
-      if (before && before !== role) out.push({ kind: "handoff", from: before, to: role, story });
-    }
-  }
-  for (const [story, role] of Object.entries(next.blocked)) {
-    if (!(story in prev.blocked)) out.push({ kind: "blocked", role: holderOf(prev, story) ?? role, story });
+  // the boxes that moved; one nobody had yet is brought from the PM's desk
+  for (const [story, to] of Object.entries(next.boxes)) {
+    const from = prev.boxes[story];
+    if (from === to || to === "queue") continue;
+    const desk = from === undefined || from === "queue" ? null : from;
+    if (to === "master") out.push({ kind: "blocked", role: desk ?? "product_owner", story });
+    else if (desk) out.push({ kind: "handoff", from: desk, to, story });
+    else out.push({ kind: "pickup", role: to, story });
   }
   const known = new Set(prev.notes.map((n) => n.id));
   for (const n of next.notes) if (!known.has(n.id)) out.push({ kind: "note", role: n.role, id: n.id });
   const wasDone = new Set(prev.done);
   for (const story of next.done) {
     if (!wasDone.has(story)) {
-      out.push({ kind: "done", role: holderOf(prev, story) ?? "deployer", story, merged: next.merged.includes(story) });
+      const from = prev.boxes[story];
+      out.push({ kind: "done", role: !from || from === "queue" ? "deployer" : from, story, merged: next.merged.includes(story) });
     }
+  }
+  for (const story of Object.keys(prev.boxes)) {
+    if (!(story in next.boxes) && !next.done.includes(story)) out.push({ kind: "gone", story });
   }
   if (prev.sprint && prev.sprint !== next.sprint) out.push({ kind: "sprint_closed" });
   const wonkaBefore = new Set(prev.wonka);

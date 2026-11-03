@@ -1,6 +1,7 @@
-// A scripted day for ?office=demo: snapshots that walk through every mechanic (a story going from
-// desk to desk, a block taken to the Diretor, a note, a delivery down the belt, the Wonka's visit,
-// lights down and up, a sprint closing), so the office can be reviewed without a live sprint.
+// A scripted day for ?office=demo: snapshots that walk through every mechanic (cards waiting on the
+// PM's desk and picked up, a box going from desk to desk, a block taken to the Diretor and fetched
+// back, a note, a delivery down the belt and out of the gate, the Wonka's visit, lights down and up,
+// a sprint closing), so the office can be reviewed without a live sprint.
 
 import type { Agent, Column, Message, WonkaActivity } from "../types";
 import type { SnapInput } from "./choreo";
@@ -13,6 +14,7 @@ const NAMES: Record<string, string> = {
 
 interface Step {
   tasks?: Record<string, string[]>;
+  todo?: string[];
   awaiting?: string[];
   done?: string[];
   notes?: { id: string; sender: string }[];
@@ -21,22 +23,26 @@ interface Step {
   sprint?: string | null;
 }
 
+// a feature, a correction, a debt, a research and a design card
+const IDS = ["SF-101", "SB-102", "ST-103", "SR-104", "SX-105"];
+const TODO = ["SF-101", "SB-102", "ST-103", "SR-104", "SX-105"];
 const STEPS: Step[] = [
-  {},
-  { tasks: { analyst: ["S-1"], product_owner: ["S-4"] } },
-  { tasks: { architect: ["S-1"], worker: ["S-2"], product_owner: ["S-4"] } },
-  { tasks: { worker: ["S-2", "S-1"], inspector: ["S-3"], storyteller: ["S-4"] } },
-  { tasks: { worker: ["S-1"], inspector: ["S-3"], storyteller: ["S-4"] }, awaiting: ["S-2"], notes: [{ id: "n1", sender: "Worker Loompa" }] },
-  { tasks: { worker: ["S-1"], deployer: ["S-3"], metrics: ["S-4"] }, awaiting: ["S-2"], notes: [{ id: "n1", sender: "Worker Loompa" }] },
-  { tasks: { worker: ["S-1"], metrics: ["S-4"] }, awaiting: ["S-2"], done: ["S-3"], notes: [{ id: "n1", sender: "Worker Loompa" }] },
-  { tasks: { worker: ["S-1"], metrics: ["S-4"] }, awaiting: ["S-2"], done: ["S-3"], wonka: [1] },
-  { tasks: { worker: ["S-1", "S-2"], inspector: [] }, done: ["S-3"], wonka: [1] },
-  { tasks: { worker: ["S-1", "S-2"] }, done: ["S-3"], wonka: [1] },
-  { tasks: { inspector: ["S-1"], worker: ["S-2"] }, done: ["S-3"] },
-  { done: ["S-3"], engine: "paused" },
-  { done: ["S-3"], engine: "paused" },
-  { tasks: { inspector: ["S-1"] }, done: ["S-3"] },
-  { done: ["S-3", "S-1"], sprint: null },
+  { todo: TODO },
+  { tasks: { analyst: ["SF-101"] }, todo: ["SB-102", "ST-103", "SR-104", "SX-105"] },
+  { tasks: { architect: ["SF-101"], worker: ["SB-102"] }, todo: ["ST-103", "SR-104", "SX-105"] },
+  { tasks: { worker: ["SB-102", "SF-101"], inspector: ["ST-103"], storyteller: ["SR-104"] }, todo: ["SX-105"] },
+  { tasks: { worker: ["SF-101"], inspector: ["ST-103"], storyteller: ["SR-104"] }, todo: ["SX-105"], awaiting: ["SB-102"], notes: [{ id: "n1", sender: "Worker Loompa" }] },
+  { tasks: { worker: ["SF-101"], deployer: ["ST-103"], metrics: ["SR-104"] }, todo: ["SX-105"], awaiting: ["SB-102"], notes: [{ id: "n1", sender: "Worker Loompa" }] },
+  { tasks: { worker: ["SF-101"], metrics: ["SR-104"] }, todo: ["SX-105"], awaiting: ["SB-102"], done: ["ST-103"], notes: [{ id: "n1", sender: "Worker Loompa" }] },
+  { tasks: { worker: ["SF-101"], metrics: ["SR-104"] }, todo: ["SX-105"], awaiting: ["SB-102"], done: ["ST-103"], wonka: [1] },
+  { tasks: { worker: ["SF-101", "SB-102"], analyst: ["SX-105"] }, done: ["ST-103"], wonka: [1] },
+  { tasks: { worker: ["SF-101", "SB-102"], architect: ["SX-105"] }, done: ["ST-103", "SR-104"], wonka: [1] },
+  { tasks: { inspector: ["SF-101"], worker: ["SB-102", "SX-105"] }, done: ["ST-103", "SR-104"] },
+  { tasks: { inspector: ["SF-101"] }, done: ["ST-103", "SR-104"], engine: "paused" },
+  { tasks: { inspector: ["SF-101"] }, done: ["ST-103", "SR-104"], engine: "paused" },
+  { tasks: { deployer: ["SF-101"], inspector: ["SB-102", "SX-105"] }, done: ["ST-103", "SR-104"] },
+  { tasks: { deployer: ["SB-102", "SX-105"] }, done: ["ST-103", "SR-104", "SF-101"] },
+  { done: IDS, sprint: null },
 ];
 
 function agents(tasks: Record<string, string[]>): Agent[] {
@@ -48,11 +54,10 @@ function agents(tasks: Record<string, string[]>): Agent[] {
 }
 
 function columns(s: Step): Column[] {
-  const ids = ["S-1", "S-2", "S-3", "S-4"];
-  const stage = (id: string) => (s.done?.includes(id) ? "DONE" : s.awaiting?.includes(id) ? "AWAITING_FOUNDER" : "DEV");
+  const stage = (id: string) => (s.done?.includes(id) ? "DONE" : s.awaiting?.includes(id) ? "AWAITING_FOUNDER" : s.todo?.includes(id) ? "TODO" : "DEV");
   const card = (id: string) => ({ id, stage: stage(id), blocked_reason: null, archived: false, branch: `story/${id}`, pr_url: null });
   return ["BACKLOG", "TODO", "SPEC", "DEV", "AWAITING_FOUNDER", "DONE"].map((key) => ({
-    key, label: key, stories: ids.filter((id) => stage(id) === key).map(card) as never,
+    key, label: key, stories: IDS.filter((id) => stage(id) === key).map(card) as never,
   }));
 }
 
@@ -62,7 +67,7 @@ export function demoInputs(): SnapInput[] {
     columns: columns(s),
     inbox: (s.notes ?? []).map((n) => ({ id: n.id, sender: n.sender, status: "pending" }) as unknown as Message),
     engineState: s.engine ?? "running",
-    wonka: { running: (s.wonka ?? []).map((id) => ({ id, story_id: "S-2", at: "", why: "", asked: false, cost_usd: 0 })), failed: [], finished: [] } as WonkaActivity,
+    wonka: { running: (s.wonka ?? []).map((id) => ({ id, story_id: "SB-102", at: "", why: "", asked: false, cost_usd: 0 })), failed: [], finished: [] } as WonkaActivity,
     sprint: s.sprint === undefined ? "SP-1" : s.sprint,
   }));
 }

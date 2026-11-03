@@ -507,12 +507,25 @@ Tudo abaixo está feito e testado; os portões ficaram para a revisão no fim (v
 - Desempenho medido: ~2,4% de um núcleo para a página inteira num Chrome sem GPU; com GPU deve
   ficar abaixo.
 
+**Nova planta (03/11, esboço do Gustavo)**
+- Sala do Diretor no canto superior esquerdo, com o Kanban na parede da frente, virado para a mesa do PM.
+- Mesa do PM embaixo dela. A esteira sai da mesa do Deployer e vai até um portão na parede esquerda.
+- A parede esquerda e o vidro da sala aparecem em 45 graus, para o portão aparecer.
+- Duas mesas compridas no meio, com cadeiras dos lados: os Loompas sentam de perfil, virados para a mesa.
+- Lounge no canto inferior direito; porta do Wonka no alto à direita.
+- **Caixinhas no lugar dos computadores:** cada card é uma caixa com o ícone do tipo, o mesmo do Kanban (estrela para funcionalidade, inseto para correção, e assim por diante).
+- Os cards do sprint que esperam ficam empilhados na mesa do PM. Cada Loompa busca a sua ali e, ao passar a história adiante, leva a caixa à mesa do próximo.
+- Um card parado vai para a mesa do Diretor e é buscado de volta quando o fundador responde.
+- Uma entrega vai para o Deployer, que põe a caixa na esteira; o portão abre e ela sai.
+- As engrenagens continuam sobre quem está trabalhando.
+- Doze cadeiras para seis Loompas de mesa: a primeira mesa tem Analyst, Architect, Worker e Inspector (de frente para o Worker); a segunda, Storyteller e Metrics, um de frente para o outro.
+
 ## Onde retomar
 
 Todas as etapas estão construídas. Faltam só os portões do Gustavo, que ficaram para o fim:
 
-1. **E3 — layout e clima:** `art/office/previews/office_night.png` e `.gif`. A mudança "todos de
-   frente para a câmera" também precisa do aval dele.
+1. **E3 — layout e clima:** `art/office/previews/office_night.png` e `.gif`, já na planta do esboço
+   de 03/11, e as caixinhas (`previews/icons.png`, segunda linha).
 2. **E4 — animações:** `previews/poses.png`, `poses.gif` e `icons.png`; no painel, `?office=sandbox`.
 3. **E5/E6 — motor e coreografia:** no painel, `?office=demo` (um dia simulado); depois, um sprint
    de verdade assistido no painel.

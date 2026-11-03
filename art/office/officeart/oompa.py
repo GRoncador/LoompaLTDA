@@ -405,6 +405,30 @@ def hands_type(k):
     return ["".join(r) for r in cells]
 
 
+# Seated beside a long table, in profile: the upper body drops 2 rows and the lap goes forward under the
+# table's edge (the feet are hidden under it). The arm works on the box in front: the hand on the table.
+LEGS["W"]["sit"] = g("""
+..KUUUUUUUUUuK.....
+..KKKKKKKKKKKK.....
+""")
+
+
+def work_arm(k):
+    """The near arm forward onto the table, the hand on the box: k 0 rests, 1 and 2 move it (working)."""
+    hx, hy = {0: (1, 0), 1: (0, -1), 2: (1, -1)}[k]
+
+    def arms(cells, view, top):
+        for i, x0 in enumerate((6, 4)):  # the sleeve from the shoulder down and forward
+            for j, ch in enumerate("ssbb"):
+                cells[18 + i + top][x0 + j] = ch
+        for i, row in enumerate(("OOO", "oOO")):
+            y = 19 + i + top + hy
+            for j, ch in enumerate(row):
+                cells[y][hx + j] = ch
+            cells[y][hx + 3] = cells[y][hx + 3] if cells[y][hx + 3] not in ".K" else "K"
+    return arms
+
+
 def all_anims(hair):
     """Every animation of one role: walking (walk_anims) plus sitting, typing, talking, napping and
     celebrating. Names are <anim>_<view>."""
@@ -424,4 +448,10 @@ def all_anims(hair):
     crouch = frame32(box("S", hair=hair, dy=1))
     up = frame32(box("S", hair=hair, arms=clear_hands, overlay=raise_arms, face=mouth_open))
     a["celebrate_S"] = [crouch, up, up, frame32(box("S", hair=hair, reach=(-1, -1)))]
+    for v in "WE":  # beside a long table: sitting, working on the box, napping on the table
+        a[f"seat_{v}"] = [frame32(box(v, "sit", dy=2, hair=hair, arms=work_arm(0))),
+                          frame32(box(v, "sit", dy=2, head_dy=1, hair=hair, arms=work_arm(0)))]
+        a[f"work_{v}"] = [frame32(box(v, "sit", dy=2, hair=hair, arms=work_arm(k))) for k in (0, 1, 2, 1)]
+        a[f"nap_{v}"] = [frame32(box(v, "sit", dy=2, head_dy=2, hair=hair, arms=work_arm(0), face=eyes_closed)),
+                         frame32(box(v, "sit", dy=2, head_dy=3, hair=hair, arms=work_arm(0), face=eyes_closed))]
     return a

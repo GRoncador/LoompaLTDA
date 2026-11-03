@@ -3,20 +3,21 @@
 // by Loompas), the magnifier out with a "?", back to the Diretor with the report, and out.
 
 import type { Action } from "./actor";
-import type { OfficeMap, Tile } from "./map";
+import { besideSeat, type OfficeMap, type Tile } from "./map";
 
 export interface VisitStop { tile: Tile; face: "S" | "N" | "W" | "E"; role: string | null }
 
-/** The stops of one visit: above the belt, before the board, then beside up to two Loompas at work. */
+/** The stops of one visit: above the middle of the belt, before the Kanban, then beside up to two
+ * Loompas at work. */
 export function stops(map: OfficeMap, working: string[]): VisitStop[] {
-  const [bx, by] = map.pois.belt[0];
+  const [[x0, y], [x1]] = map.pois.belt;
   const out: VisitStop[] = [
-    { tile: [Math.floor(bx / map.tile) + 12, Math.floor(by / map.tile) - 1], face: "S", role: null },
+    { tile: [Math.floor((x0 + x1) / 2 / map.tile), Math.floor(y / map.tile) - 1], face: "S", role: null },
     { tile: map.pois.board, face: "N", role: null },
   ];
   for (const role of working.filter((r) => r !== "master" && map.seats[r]).slice(0, 2)) {
-    const seat = map.seats[role];
-    out.push({ tile: [seat.stand[0] + 1, seat.stand[1]], face: "W", role });
+    const spot = besideSeat(map.walk, map.seats[role]);
+    out.push({ tile: spot.tile, face: spot.face, role });
   }
   return out;
 }

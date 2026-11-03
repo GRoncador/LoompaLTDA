@@ -2,19 +2,27 @@ import Phaser from "phaser";
 import { Actor, PRIO, type Action, type Facing } from "./actor";
 import { alerts, diff, ROLES, toSnap, type OfficeEvent, type Snap, type SnapInput } from "./choreo";
 import { Lights } from "./lights";
-import type { AnimDef, OfficeMap, Tile } from "./map";
+import { besideSeat, type AnimDef, type OfficeMap } from "./map";
 import { leave, visit } from "./wonka";
 
 /**
  * The night office (docs/PLANO-ESCRITORIO.md): the art built by scripts/office_art.py into
- * public/office/, one Loompa per role at its desk, gears for the stories it works on, and the
- * choreography from the difference between two snapshots of the panel (choreo.ts): handoffs,
- * blocks taken to the Diretor, notes to the mailbox, deliveries, the lights, the Wonka's visit.
- * Idle Loompas have a life of their own; with reduced motion nobody strolls.
+ * public/office/, one Loompa per role at its desk, gears for the stories it works on, a box on the
+ * desk for every card it holds, and the choreography from the difference between two snapshots of the
+ * panel (choreo.ts): a card picked up at the PM's desk, carried to the next desk, taken to the
+ * Diretor, shipped down the belt and out of the gate; notes to the mailbox, the lights, the Wonka's
+ * visit. Idle Loompas have a life of their own; with reduced motion nobody strolls.
  */
 
 const POSTIT = [0x94a3b8, 0x60a5fa, 0xfbbf24, 0xa78bfa, 0x34d399]; // TODO, SPEC, DEV, AWAITING, DONE
 const CONFETTI = [0xf2c14e, 0xe0454c, 0x4fd1e8, 0x5fb04a, 0xa78bfa, 0xfb7185];
+const BOX_STEP = 10; // a box on top of another (officeart/icons.py)
+const PILE_MAX = 5; // boxes shown in one pile on a desk
+const ERRAND_MS = 45_000; // a box not where it belongs after this goes there by itself
+
+/** A card's box: where it stands (a role's desk, "queue" on the PM's desk, null while carried), who
+ * carries it, and since when an errand is moving it (0: none). */
+interface Box { story: string; kind: string; place: string | null; img: Phaser.GameObjects.Image; moving: number; carrier: Actor | null }
 
 export interface Hover { role: string; x: number; y: number } // x, y in the canvas's pixels
 
@@ -45,6 +53,8 @@ export class OfficeScene extends Phaser.Scene {
   private board!: Phaser.GameObjects.Graphics;
   private clock!: Phaser.GameObjects.Graphics;
   private snap: Snap | null = null;
+  private boxes = new Map<string, Box>();
+  private tidyIn = 0;
   private pending: SnapInput | null = null;
   private ready = false;
   private reduced = false;
@@ -80,11 +90,11 @@ export class OfficeScene extends Phaser.Scene {
     this.add.image(0, 0, "officeBg").setOrigin(0, 0).setDepth(-10);
     for (const p of this.map.props) {
       const s = this.add.sprite(p.x, p.y, "office", p.frame).setOrigin(0, 0).setDepth(p.depth);
-      const stateDriven = p.door || p.dock || p.mailbox || p.anim === "props.wonka_door";
+      const stateDriven = p.door || p.gate || p.mailbox || p.anim === "props.wonka_door";
       if (p.anim && !stateDriven) s.play({ key: p.anim, startFrame: Math.floor(Math.random() * (this.animDefs[p.anim]?.frames.length ?? 1)) });
       this.props.set(p.id, s);
     }
-    this.board = this.add.graphics().setDepth(1);
+    this.board = this.add.graphics().setDepth(this.map.board.depth);
     this.clock = this.add.graphics().setDepth(1);
     this.glow = new Lights(this, this.map.lights, this.map.width, this.map.height);
     for (const role of ROLES) {
@@ -126,25 +136,36 @@ export class OfficeScene extends Phaser.Scene {
     const next = toSnap(input);
     const events = diff(this.snap, next);
     const first = this.snap === null || this.snap.factory !== next.factory;
+    if (first) {
+      this.boxes.forEach((b) => b.img.destroy());
+      this.boxes.clear();
+    }
     this.snap = next;
     this.steady(next, first);
     for (const e of events) this.play(e);
+    this.tidy();
   }
 
-  /** What follows straight from the state: gears, typing, the Diretor's "!", the mailbox's flag,
-   * the board's post-its, the lights. */
+  /** What follows straight from the state: gears, typing, the Diretor's "!", the boxes, the
+   * mailbox's flag, the board's post-its, the lights. */
   private steady(s: Snap, first: boolean) {
+    // a new card's box appears on the PM's desk (a pickup event carries it from there), or, on the
+    // first look, where it is
+    for (const [story, place] of Object.entries(s.boxes)) {
+      if (this.boxes.has(story)) continue;
+      const img = this.add.image(0, 0, "office", `boxes/${s.kinds[story] ?? "feature"}`).setOrigin(0.5, 1);
+      this.boxes.set(story, { story, kind: s.kinds[story] ?? "feature", place: first ? place : "queue", img, moving: 0, carrier: null });
+    }
     for (const [role, a] of this.actors) {
-      const had = a.tasks;
+      const had = a.tasks, hadAlert = a.alert;
       a.tasks = s.tasks[role]?.length ?? 0;
-      // a task arrives while it strolls: back to the desk
-      if (a.tasks > had && a.strolling) {
+      a.typing = a.tasks > 0 && s.lightsOn;
+      a.alert = role === "master" ? alerts(s) : 0;
+      // a task (a block, for the Diretor) arrives while it strolls: back to the desk
+      if ((a.tasks > had || a.alert > hadAlert) && a.strolling) {
         if (this.sofa.includes(role)) this.sofa[this.sofa.indexOf(role)] = null;
         a.enqueue(this.back(a), PRIO.handoff);
       }
-      a.typing = a.tasks > 0 && s.lightsOn;
-      a.alert = role === "master" ? alerts(s) : 0;
-      this.glow.screen(role, s.lightsOn && a.seated && !a.napping);
     }
     const mailbox = this.props.get("mailbox");
     if (mailbox) {
@@ -165,22 +186,48 @@ export class OfficeScene extends Phaser.Scene {
       return a && !a.napping ? a : undefined;
     };
     if (e.kind === "lights") return this.setLights(e.on);
+    if (e.kind === "pickup") {
+      const who = act(e.role);
+      if (!who || e.role === "product_owner" || this.reduced) return this.put(e.story, e.role);
+      this.errand(e.story, who);
+      who.enqueue([
+        { kind: "walk", to: this.map.pois.queue }, { kind: "face", dir: "N" }, this.take(who, e.story),
+        ...this.toSeat(who), this.putAction(who, e.story, e.role),
+      ], PRIO.handoff, true);
+      return;
+    }
     if (e.kind === "handoff") {
       const from = act(e.from), to = act(e.to);
-      if (!from || !to || this.reduced) {
-        from?.bubble("talk", 2500);
-        to?.bubble("talk", 2500);
+      if (e.from === "master") {  // the founder answered: the box is fetched from the Diretor's desk
+        if (!to || this.reduced) return this.put(e.story, e.to);
+        this.errand(e.story, to);
+        to.enqueue([
+          { kind: "walk", to: this.map.pois.director_visit }, { kind: "face", dir: "N" },
+          { kind: "call", fn: () => from?.bubble("talk", 1800) }, this.take(to, e.story),
+          ...this.toSeat(to), this.putAction(to, e.story, e.to),
+        ], PRIO.handoff, true);
         return;
       }
-      from.enqueue([...this.visitBeside(to, () => to.bubble("talk", 2600)), { kind: "bubble", icon: "talk", ms: 2600 }, ...this.back(from)], PRIO.handoff, true);
+      if (!from || !to || this.reduced) {
+        to?.bubble("talk", 2500);
+        return this.put(e.story, e.to);
+      }
+      this.errand(e.story, from);
+      from.enqueue([
+        this.take(from, e.story), ...this.visitBeside(to, () => to.bubble("talk", 2600)),
+        this.putAction(from, e.story, e.to), { kind: "bubble", icon: "talk", ms: 2600 }, ...this.back(from),
+      ], PRIO.handoff, true);
       return;
     }
     if (e.kind === "blocked") {
       const who = act(e.role), boss = act("master");
-      if (!who || e.role === "master" || this.reduced) return;
+      if (!who || this.reduced) return this.put(e.story, "master");
+      this.errand(e.story, who);
       who.enqueue([
+        this.take(who, e.story),
         { kind: "walk", to: this.map.pois.director_visit },
         { kind: "face", dir: "N" },
+        this.putAction(who, e.story, "master"),
         { kind: "call", fn: () => boss?.bubble("talk", 2600) },
         { kind: "play", anim: "talk_N", ms: 2600 },
         ...this.back(who),
@@ -191,7 +238,7 @@ export class OfficeScene extends Phaser.Scene {
       const who = act(e.role);
       if (!who || this.reduced) return;
       who.enqueue([
-        { kind: "carry", item: "envelope" },
+        { kind: "carry", item: "icons/envelope" },
         { kind: "walk", to: this.map.pois.mailbox },
         { kind: "face", dir: "E" },
         { kind: "wait", ms: 700 },
@@ -200,11 +247,8 @@ export class OfficeScene extends Phaser.Scene {
       ], PRIO.handoff);
       return;
     }
-    if (e.kind === "done") {
-      act(e.role)?.enqueue([{ kind: "play", anim: "celebrate_S", ms: 1500 }], PRIO.celebrate);
-      if (e.merged) this.package();
-      return;
-    }
+    if (e.kind === "done") return this.deliver(e.story, e.role, e.merged);
+    if (e.kind === "gone") return this.drop(e.story);
     if (e.kind === "sprint_closed") {
       for (const a of this.actors.values()) a.enqueue([{ kind: "play", anim: "celebrate_S", ms: 2400 }], PRIO.celebrate);
       this.confetti();
@@ -232,15 +276,161 @@ export class OfficeScene extends Phaser.Scene {
 
   /** Walk to the tile beside another Loompa's chair, turn to it and run `onArrive`. */
   private visitBeside(to: Actor, onArrive: () => void): Action[] {
-    const stand = to.seated && to.seat ? to.seat.stand : to.tile();
-    const spot: Tile = [stand[0] + 1, stand[1]];
-    return [{ kind: "walk", to: spot }, { kind: "face", dir: "W" as Facing }, { kind: "call", fn: onArrive }];
+    const spot = to.seat ? besideSeat(this.map.walk, to.seat) : { tile: to.tile(), face: "S" as Facing };
+    return [{ kind: "walk", to: spot.tile }, { kind: "face", dir: spot.face }, { kind: "call", fn: onArrive }];
   }
 
-  /** Back to the desk and sit down. */
+  /** Back to the desk and sit down: dropped when a new errand comes first (it ends with its own). */
   private back(a: Actor): Action[] {
+    return this.toSeat(a).map((x) => ({ ...x, back: true }) as Action);
+  }
+
+  /** To the desk and sit down, as part of an errand (the box is put on the desk after). */
+  private toSeat(a: Actor): Action[] {
     if (!a.seat) return [];
-    return [{ kind: "walk", to: a.seat.stand, back: true }, { kind: "face", dir: "S", back: true }, { kind: "sit", back: true }];
+    return [{ kind: "walk", to: a.seat.stand }, { kind: "face", dir: a.seat.face }, { kind: "sit" }];
+  }
+
+  // ------------------------------------------------------------------ the boxes
+
+  /** A box is on its way: `a` will carry it, so it stays where it is until `a` takes it (and goes
+   * where it belongs by itself if `a` drops the errand). */
+  private errand(story: string, a: Actor) {
+    const b = this.boxes.get(story);
+    if (!b) return;
+    b.moving = this.time.now;
+    b.carrier = a;
+  }
+
+  /** Take a box into the hands, from wherever it stands. */
+  private take(a: Actor, story: string): Action {
+    return {
+      kind: "call", fn: () => {
+        const b = this.boxes.get(story);
+        if (!b) return;
+        this.errand(story, a);
+        b.place = null;
+        a.carry(`boxes/${b.kind}`);
+        this.tidy();
+      },
+    };
+  }
+
+  private putAction(a: Actor, story: string, place: string): Action {
+    return { kind: "call", fn: () => { a.carry(null); this.put(story, place); } };
+  }
+
+  /** Stand a box on a desk ("queue": the PM's); the errand that moved it is over, unless it goes on
+   * (a delivery waiting for the Deployer to ship it). */
+  private put(story: string, place: string, goesOn = false) {
+    const b = this.boxes.get(story);
+    if (!b) return;
+    b.place = place;
+    b.carrier = null;
+    b.moving = goesOn ? this.time.now : 0;
+    this.tidy();
+  }
+
+  /** A box out of the sprint without a delivery: it fades where it is. */
+  private drop(story: string) {
+    const b = this.boxes.get(story);
+    if (!b) return;
+    this.boxes.delete(story);
+    if (this.reduced) return void b.img.destroy();
+    this.tweens.add({ targets: b.img, alpha: 0, y: b.img.y - 6, duration: 700, onComplete: () => b.img.destroy() });
+  }
+
+  /** A delivered card. Merged, its box goes to the Deployer (fetched from the Diretor's desk if it
+   * waited there), down the belt and out of the gate, and the Deployer celebrates; else whoever had it
+   * celebrates and the box fades. */
+  private deliver(story: string, from: string, merged: boolean) {
+    const who = this.actors.get(from), dep = this.actors.get("deployer");
+    const b = this.boxes.get(story);
+    if (!merged || !b || this.reduced || !dep || dep.napping) {
+      if (who && !who.napping) who.enqueue([{ kind: "play", anim: "celebrate_S", ms: 1500 }], PRIO.celebrate);
+      return this.drop(story);
+    }
+    const carrier = from === "deployer" || from === "master" || !who || who.napping ? dep : who;
+    this.errand(story, carrier);
+    const ship: Action[] = [
+      this.take(dep, story), { kind: "wait", ms: 300 }, { kind: "call", fn: () => { dep.carry(null); this.ship(story); } },
+      { kind: "play", anim: "celebrate_S", ms: 1500 },
+    ];
+    if (from === "deployer") return dep.enqueue(ship, PRIO.handoff, true);
+    if (from === "master" || !who || who.napping) {
+      dep.enqueue([
+        { kind: "walk", to: this.map.pois.director_visit }, { kind: "face", dir: "N" }, this.take(dep, story),
+        ...this.toSeat(dep), { kind: "call", fn: () => { dep.carry(null); this.put(story, "deployer", true); } }, ...ship,
+      ], PRIO.handoff, true);
+      return;
+    }
+    who.enqueue([
+      this.take(who, story), ...this.visitBeside(dep, () => dep.bubble("talk", 1800)),
+      { kind: "call", fn: () => { who.carry(null); this.put(story, "deployer", true); dep.enqueue(ship, PRIO.handoff, true); } },
+      ...this.back(who),
+    ], PRIO.handoff, true);
+  }
+
+  /** The box runs down the belt to the left wall, the gate's shutter goes up and takes it. */
+  private ship(story: string) {
+    const b = this.boxes.get(story);
+    if (!b) return;
+    this.boxes.delete(story);
+    const [[x0, y], [x1]] = this.map.pois.belt;
+    b.img.setPosition(x0, y).setDepth(y + 6).setVisible(true);
+    const gate = this.props.get("gate");
+    this.time.delayedCall(2600, () => gate?.play("props.gate_open"));
+    this.tweens.add({
+      targets: b.img, x: x1 + 4, duration: 3600, ease: "Linear",
+      onComplete: () => {
+        this.tweens.add({ targets: b.img, alpha: 0, duration: 250, onComplete: () => b.img.destroy() });
+        this.time.delayedCall(900, () => gate?.playReverse("props.gate_open"));
+      },
+    });
+  }
+
+  /** Every box where it belongs: on its desk's pile, in order; one whose errand never ended (the
+   * carrier fell asleep, the lights went down) goes there by itself, and one out of the sprint goes. */
+  private tidy() {
+    const target = this.snap?.boxes ?? {};
+    const now = this.time.now;
+    for (const b of [...this.boxes.values()]) {
+      if (b.moving) {
+        const dropped = b.carrier !== null && !b.carrier.busy; // its errand was cut short
+        if (!dropped && now - b.moving < ERRAND_MS) continue;
+        b.carrier?.carry(null);
+        b.carrier = null;
+        b.moving = 0;
+      }
+      if (!(b.story in target)) {
+        this.boxes.delete(b.story);
+        b.img.destroy();
+      } else {
+        b.place = target[b.story];
+      }
+    }
+    const piles = new Map<string, Box[]>();
+    for (const b of this.boxes.values()) {
+      b.img.setVisible(b.place !== null);
+      if (b.place !== null) (piles.get(b.place) ?? piles.set(b.place, []).get(b.place)!).push(b);
+    }
+    for (const [place, list] of piles) {
+      if (place === "queue") {
+        const [qx, qy, depth, n] = this.map.queue;
+        list.forEach((b, i) => {
+          const level = Math.floor(i / n);
+          b.img.setVisible(level < PILE_MAX - 1);
+          b.img.setPosition(qx + (i % n) * 14, qy - level * BOX_STEP).setDepth(depth + level * 0.01);
+        });
+        continue;
+      }
+      const spot = this.map.seats[place]?.box;
+      if (!spot) continue;
+      list.forEach((b, i) => {
+        b.img.setVisible(i < PILE_MAX);
+        b.img.setPosition(spot[0], spot[1] - i * BOX_STEP).setDepth(spot[2] + i * 0.01);
+      });
+    }
   }
 
   private setLights(on: boolean) {
@@ -253,6 +443,7 @@ export class OfficeScene extends Phaser.Scene {
       this.sofa = [null, null, null];
       for (const a of [this.actors.get("master")!, ...order]) {
         a.clear();
+        a.carry(null);
         const i = this.sofa.indexOf(null);
         const nap: Action = { kind: "call", fn: () => (a.napping = true) };
         if (a.key !== "master" && i >= 0 && !this.reduced) {
@@ -272,6 +463,12 @@ export class OfficeScene extends Phaser.Scene {
       }
       this.sofa = [null, null, null];
     }
+    for (const b of this.boxes.values()) {  // what was in the hands goes where it belongs
+      if (!b.carrier) continue;
+      b.carrier = null;
+      b.moving = 0;
+    }
+    this.tidy();
   }
 
   // ------------------------------------------------------------------ props driven by events
@@ -282,22 +479,6 @@ export class OfficeScene extends Phaser.Scene {
     if (open) door.play("props.wonka_door");
     else door.playReverse("props.wonka_door");
     this.glow.door(open);
-  }
-
-  /** A package with a bow runs down the belt and the dock's shutter takes it. */
-  private package() {
-    if (this.reduced) return;
-    const [[x0, y], [x1]] = this.map.pois.belt;
-    const box = this.add.image(x0, y, "office", "icons/package").setOrigin(0, 1).setDepth(y + 12);
-    this.tweens.add({
-      targets: box, x: x1 - 6, duration: 4200, ease: "Linear",
-      onComplete: () => {
-        const dock = this.props.get("dock");
-        dock?.play("props.dock_open");
-        this.time.delayedCall(400, () => box.destroy());
-        this.time.delayedCall(1000, () => dock?.playReverse("props.dock_open"));
-      },
-    });
   }
 
   private confetti() {
@@ -341,22 +522,25 @@ export class OfficeScene extends Phaser.Scene {
   update(_time: number, delta: number) {
     if (!this.ready) return;
     const dt = Math.min(delta, 100) / 1000;
-    for (const a of this.actors.values()) {
-      a.update(dt);
-      this.glow.screen(a.key, (this.snap?.lightsOn ?? true) && a.seated && !a.napping);
-    }
+    for (const a of this.actors.values()) a.update(dt);
     this.wonka.update(dt);
     this.glassDoor();
     this.idleLife(dt);
+    this.tidyIn -= dt;
+    if (this.tidyIn <= 0) {
+      this.tidyIn = 1;
+      this.tidy();
+    }
   }
 
-  /** The Diretor's glass door opens while someone is in it. */
+  /** The glass door of the Diretor's room opens while someone is at it. */
   private glassDoor() {
-    const door = this.props.get("door_director");
+    const door = this.props.get("partition");
     if (!door) return;
-    const dx = door.x, dy = door.y + 24;
-    const near = [...this.actors.values(), this.wonka].some((a) => a.visible && a.x > dx - 4 && a.x < dx + 36 && a.y > dy - 26 && a.y < dy + 18);
-    door.setFrame(near ? "props/glass_door_1" : "props/glass_door_0");
+    const [tx, ty] = this.map.pois.room_door, t = this.map.tile;
+    const cx = (tx + 1) * t, cy = (ty + 1) * t + 6;
+    const near = [...this.actors.values(), this.wonka].some((a) => a.visible && Math.abs(a.x - cx) < 22 && Math.abs(a.y - cy) < 24);
+    door.setFrame(near ? "props/partition_1" : "props/partition_0");
   }
 
   /** Now and then an idle Loompa gets up: the chocolate machine, the sofa, the window, the sweets,

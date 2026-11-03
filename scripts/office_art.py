@@ -155,7 +155,8 @@ def gate() -> list[Path]:
     big[0].save(PREVIEWS / "office_night.gif", save_all=True, append_images=big[1:], duration=150, loop=0)
     paths += [PREVIEWS / "office_night.png", PREVIEWS / "office_night.gif"]
 
-    poses = [("talk_S", 0), ("talk_W", 0), ("talk_N", 0), ("nap_S", 0), ("sofa_S", 0), ("celebrate_S", 1)]
+    poses = [("talk_S", 0), ("talk_W", 0), ("talk_N", 0), ("nap_S", 0), ("sofa_S", 0), ("celebrate_S", 1),
+             ("seat_E", 0), ("work_E", 1), ("nap_W", 0)]
     scale = 4
     cw = 32 * scale + 4
     im = Image.new("RGB", (110 + len(poses) * cw, 18 + len(looks.ROLES) * cw), BG)
@@ -173,7 +174,7 @@ def gate() -> list[Path]:
 
     # the poses moving: talk, celebrate (with the hop the panel adds), nap, three roles
     roles = ("worker", "storyteller", "master")
-    names = ("talk_S", "celebrate_S", "nap_S", "sofa_S", "walk_E")
+    names = ("talk_S", "celebrate_S", "nap_S", "sofa_S", "walk_E", "work_E", "nap_W")
     gif = []
     for t in range(16):
         fr = Image.new("RGBA", (len(names) * 36 + 4, len(roles) * 38 + 4), BG)
@@ -201,14 +202,18 @@ def gate() -> list[Path]:
     im.save(PREVIEWS / "wonka_poses.png")
     paths.append(PREVIEWS / "wonka_poses.png")
 
-    items = [*icons.ALERT, *icons.TALK, *icons.ZZZ, *icons.QUESTION, icons.ENVELOPE, icons.REPORT, icons.PACKAGE]
-    items += [icons._digit(ch) for ch in icons.DIGITS]
+    items = [(gr, icons.PAL) for gr in (*icons.ALERT, *icons.TALK, *icons.ZZZ, *icons.QUESTION, icons.ENVELOPE, icons.REPORT)]
+    items += [(icons._digit(ch), icons.PAL) for ch in icons.DIGITS]
+    boxes = [(icons.card_box(k), {**icons.PAL, "1": color}) for k, (color, _) in icons.KINDS.items()]
     x, scale = 6, 8
-    im = Image.new("RGB", (sum(len(gr[0]) * scale + 8 for gr in items) + 6, 12 * scale + 12), BG)
-    for gr in items:
-        spr = _zoom(kit.render(gr, icons.PAL), scale)
-        im.paste(spr, (x, 6), spr)
-        x += spr.width + 8
+    rows = (items, boxes)
+    im = Image.new("RGB", (max(sum(len(gr[0]) * scale + 8 for gr, _ in r) for r in rows) + 6, 2 * (18 * scale + 12)), BG)
+    for k, row in enumerate(rows):  # the bubbles and digits, then a card's box of every kind
+        x = 6
+        for gr, pal in row:
+            spr = _zoom(kit.render(gr, pal), scale)
+            im.paste(spr, (x, 6 + k * (18 * scale + 12)), spr)
+            x += spr.width + 8
     im.save(PREVIEWS / "icons.png")
     paths.append(PREVIEWS / "icons.png")
 

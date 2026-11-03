@@ -20,7 +20,7 @@ export class Lights {
     this.dim = scene.add.rectangle(0, 0, width, height, 0x05030a, 0).setOrigin(0, 0).setDepth(9400);
   }
 
-  /** Lamps, screens and the console go out and the room darkens; the moon stays. */
+  /** Lamps and the console go out and the room darkens; the moon stays. */
   set(on: boolean, instant = false): void {
     if (this.on === on) return;
     this.on = on;
@@ -28,13 +28,6 @@ export class Lights {
     for (const { light, img } of this.pools) {
       if (light.kind === "moon" || light.door) continue;
       this.scene.tweens.add({ targets: img, alpha: on ? light.a : 0, duration: instant ? 0 : 900 });
-    }
-  }
-
-  /** A screen glows while its Loompa sits at it with the lights on. */
-  screen(role: string, lit: boolean): void {
-    for (const { light, img } of this.pools) {
-      if (light.screen === role) img.setAlpha(lit && this.on ? light.a : 0);
     }
   }
 

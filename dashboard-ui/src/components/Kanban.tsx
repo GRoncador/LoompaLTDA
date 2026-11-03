@@ -4,6 +4,7 @@ import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryRe
 import { Icon, type IconName } from "./Icon";
 import { MarkerBadge } from "./MarkerBadge";
 import { loompaName } from "../names";
+import { kindOfCard } from "../kinds";
 import { PASS_NAME, busyNow, currentRound, hm, loopsTip, nowState } from "../live";
 
 const TONE_BAR: Record<string, string> = {
@@ -305,34 +306,6 @@ function working(s: StoryCard, live: Record<string, StoryActivity>, now: number,
   // been silent (Founder, 27/10: a long test run turned the card off)
   if (a.live || a.tool_running) return true;
   return (now - Date.parse(a.last_at)) / 1000 <= 300;
-}
-
-// one fixed glyph and color per kind, left of the id, like an issue-type icon
-export const KIND_ICON: Record<string, { icon: IconName; label: string; color: string }> = {
-  feature: { icon: "sparkles", label: "funcionalidade", color: "text-emerald-400" },
-  bugfix: { icon: "bug", label: "correção", color: "text-rose-400" },
-  research: { icon: "search", label: "pesquisa", color: "text-violet-400" },
-  debt: { icon: "wrench", label: "débito técnico", color: "text-amber-400" },
-  infra: { icon: "settings", label: "infraestrutura", color: "text-cyan-400" },
-  design: { icon: "palette", label: "design / UX", color: "text-pink-400" },
-  security: { icon: "shield", label: "segurança", color: "text-red-400" },
-  docs: { icon: "clipboard", label: "documentação", color: "text-blue-400" },
-  upkeep: { icon: "refresh", label: "manutenção", color: "text-teal-400" },
-};
-
-export function kindOfCard(s: Pick<StoryCard, "id"> & { kind?: string | null }): { icon: IconName; label: string; color: string } {
-  if (s.kind && KIND_ICON[s.kind]) return KIND_ICON[s.kind];
-  const p = s.id?.split("-")[0]?.toUpperCase();
-  if (p === "SF") return KIND_ICON.feature;
-  if (p === "SB") return KIND_ICON.bugfix;
-  if (p === "SR") return KIND_ICON.research;
-  if (p === "ST") return KIND_ICON.debt;
-  if (p === "SI") return KIND_ICON.infra;
-  if (p === "SX") return KIND_ICON.design;
-  if (p === "SS") return KIND_ICON.security;
-  if (p === "SD") return KIND_ICON.docs;
-  if (p === "SU") return KIND_ICON.upkeep;
-  return KIND_ICON.feature;
 }
 
 const SEVERITY = ["low", "medium", "high"]; // worst last: the chip names the worst one

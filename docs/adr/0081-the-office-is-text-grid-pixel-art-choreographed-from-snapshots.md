@@ -28,22 +28,35 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
 3. **One layout, two readers.** `officeart/scene.py` places furniture, seats, points of interest
    and lights; the panel reads it as `map.json` and the static night render draws the same numbers.
    What is always behind the characters is baked into one background; what they pass in front of or
-   behind is a sprite sorted by its base line. Everyone sits facing the camera, so faces read and the
-   gears float over the aisle.
-4. **Choreography is a pure diff** (`dashboard-ui/src/office/choreo.ts`, tested with vitest): two
-   consecutive snapshots become events (a story handed from one role to another, a block taken to
-   the Diretor, a note to the mailbox, a delivery and its package down the belt, a closed sprint,
-   lights down when the engine stops or the budget runs out, the Wonka's visit while an
-   investigation runs). The first snapshot replays nothing. Each character has a queue of actions
-   with priorities (block > handoff > celebration > idle life); a higher one interrupts idle life,
-   never a conversation, and the queue speeds up when it grows.
-5. **A gear per running story, on the Loompa at work on it.** The office takes `factory.in_flight`
+   behind is a sprite sorted by its base line. The plan is the founder's sketch (03/11): the
+   Diretor's room top left, its front wall carrying the Kanban; the PM's desk under it; the belt
+   from the Deployer's desk out through a gate in the left wall (the left wall and the room's glass
+   side are drawn at 45 degrees, so the gate shows); two long tables in the middle with chairs at
+   the sides, where the Loompas sit in profile facing the table; the lounge bottom right; the
+   Wonka's door top right. At the Diretor's, the PM's and the Deployer's desks they sit behind,
+   facing the camera.
+4. **Every card is a box** with its kind's glyph (the Kanban's: the star of a feature, the bug of a
+   correction, ...). Desks hold boxes instead of computers: the sprint's waiting cards on the PM's
+   desk, each running card on the desk of the Loompa at work on it (piled when there are several),
+   a stopped one on the Diretor's. A Loompa fetches its card at the PM's desk, carries it to the
+   next desk when it hands the story on, takes it to the Diretor when it stops, fetches it back when
+   the founder answers; a merged delivery goes to the Deployer, who puts it on the belt and out of
+   the gate.
+5. **Choreography is a pure diff** (`dashboard-ui/src/office/choreo.ts`, tested with vitest): two
+   consecutive snapshots become events (a box picked up, handed on, taken to the Diretor, delivered
+   or gone from the sprint; a note to the mailbox; a closed sprint; lights down when the engine
+   stops or the budget runs out; the Wonka's visit while an investigation runs). The first snapshot
+   replays nothing. Each character has a queue of actions with priorities (block > handoff >
+   celebration > idle life); a higher one interrupts idle life, never a conversation or a box being
+   carried, and the queue speeds up when it grows. A box whose errand was cut short (the lights went
+   down, the carrier fell asleep) goes where the state says by itself.
+6. **A gear per running story, on the Loompa at work on it.** The office takes `factory.in_flight`
    and puts each story on the Loompa its live activity names (what the Kanban card shows), else the
    agents' record, else the stage's desk: the agents' record lags (the Worker kept a story while the
    Inspector and then the Deployer worked on it). The overview also gains `agents[].tasks`
    (`agent_tasks` in `dashboard/app.py`, the same rule from the events); `agents[].room` is gone.
-6. **Light is additive** (3 hard bands baked as textures, Phaser ADD); the night is in the palette,
-   and "lights down" is a dark layer plus the lamps and screens going out.
+7. **Light is additive** (3 hard bands baked as textures, Phaser ADD); the night is in the palette,
+   and "lights down" is a dark layer plus the lamps going out.
 
 ## Consequences
 

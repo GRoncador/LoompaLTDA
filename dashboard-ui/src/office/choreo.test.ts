@@ -61,9 +61,33 @@ describe("choreography", () => {
     const b = snap([agent("Worker Loompa", "worker")], [card("S-1", "AWAITING_FOUNDER"), card("S-9", "DEV", { blocked_reason: "question" })]);
     const ev = diff(a, b);
     expect(ev).toContainEqual({ kind: "blocked", role: "worker", story: "S-1" });
-    expect(ev).toContainEqual({ kind: "blocked", role: "master", story: "S-9" });
+    // a card nobody had yet is brought from the PM's desk
+    expect(ev).toContainEqual({ kind: "blocked", role: "product_owner", story: "S-9" });
+    expect(b.boxes).toEqual({ "S-1": "master", "S-9": "master" });
     expect(alerts(b)).toBe(2);
     expect(diff(b, b)).toEqual([]);
+  });
+
+  it("every card of the sprint is a box: waiting on the PM's desk, at work on the desk of who works on it", () => {
+    const col = (key: string, ...cs: ReturnType<typeof card>[]) => ({ key, label: key, stories: cs as never });
+    const s = toSnap({
+      agents: [], inbox: [], inFlight: ["SB-2"],
+      columns: [col("BACKLOG", card("SF-5", "BACKLOG")), col("TODO", card("SF-1", "SPEC")), col("SPEC", card("SR-3", "SPEC", { kind: "research" })),
+        col("DEV", card("SB-2", "DEV")), col("DONE", card("SF-4", "DONE"))],
+    });
+    expect(s.boxes).toEqual({ "SF-1": "queue", "SB-2": "worker", "SR-3": "analyst" });
+    expect(s.kinds).toEqual({ "SF-1": "feature", "SB-2": "bugfix", "SR-3": "research" });
+  });
+
+  it("a waiting card is picked up at the PM's desk, one fetched back from the Diretor is a handoff, one dropped from the sprint goes", () => {
+    const todo = (id: string) => ({ key: "TODO", label: "", stories: [card(id, "SPEC")] as never });
+    const a = toSnap({ agents: [], columns: [todo("SF-1")], inbox: [] });
+    const b = toSnap({ agents: [agent("Analyst Loompa", "product", ["SF-1"])], columns: [{ key: "SPEC", label: "", stories: [card("SF-1", "SPEC")] as never }], inbox: [] });
+    expect(diff(a, b)).toEqual([{ kind: "pickup", role: "analyst", story: "SF-1" }]);
+    const waiting = snap([], [card("SF-1", "AWAITING_FOUNDER")]);
+    const back = snap([agent("Worker Loompa", "worker", ["SF-1"])], [card("SF-1", "DEV")]);
+    expect(diff(waiting, back)).toEqual([{ kind: "handoff", from: "master", to: "worker", story: "SF-1" }]);
+    expect(diff(back, snap([agent("Worker Loompa", "worker")], []))).toEqual([{ kind: "gone", story: "SF-1" }]);
   });
 
   it("a new pending note goes to the mailbox with its writer, the Diretor when it names none", () => {

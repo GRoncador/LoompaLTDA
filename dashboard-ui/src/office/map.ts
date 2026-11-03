@@ -8,7 +8,9 @@ export interface Seat {
   y: number; // the feet's row (frame row 31)
   stand: Tile; // the chair's tile: where a character walks to before sitting
   depth: number;
+  face: "S" | "E" | "W"; // behind a desk facing the camera, or in profile at a long table
   hands: [number, number] | null; // the typing hands' overlay, on the desk top
+  box: [number, number, number]; // its cards' pile on the desk: centre x, the lowest box's bottom, depth
 }
 
 export interface Prop {
@@ -24,7 +26,7 @@ export interface Prop {
   board?: boolean;
   door?: boolean;
   mailbox?: boolean;
-  dock?: boolean;
+  gate?: boolean;
 }
 
 export interface Light {
@@ -34,7 +36,6 @@ export interface Light {
   r: number;
   a: number;
   lamp?: string;
-  screen?: string;
   door?: string;
 }
 
@@ -45,14 +46,15 @@ export interface OfficeMap {
   width: number;
   height: number;
   walk: string[];
-  board: { x: number; y: number; w: number; h: number; columns: number };
+  board: { x: number; y: number; w: number; h: number; columns: number; depth: number };
   clock: { x: number; y: number };
   seats: Record<string, Seat>;
   props: Prop[];
   pois: {
-    wonka_door: Tile; machine: Tile; sofa: Tile[]; sofa_seats: [number, number][]; board: Tile;
-    mailbox: Tile; director_visit: Tile; wonka_visit: Tile; dock: Tile; belt: [number, number][]; candy: Tile; window: Tile;
+    wonka_door: Tile; machine: Tile; sofa: Tile[]; sofa_seats: [number, number][]; board: Tile; mailbox: Tile;
+    director_visit: Tile; wonka_visit: Tile; queue: Tile; room_door: Tile; belt: [number, number][]; candy: Tile; window: Tile;
   };
+  queue: [number, number, number, number]; // the waiting cards on the PM's desk: x, bottom, depth, piles
   lights: Light[];
 }
 
@@ -65,4 +67,16 @@ export function tileFeet(t: Tile, tile = 16): [number, number] {
 
 export function tileOf(x: number, y: number, tile = 16): Tile {
   return [Math.floor(x / tile), Math.floor((y - 1) / tile)];
+}
+
+/** Where to stand to reach someone in a seat (to hand over a box, to talk): beside the chair, behind
+ * the one at a long table, and the way to face it. */
+export function besideSeat(walk: string[], seat: Seat): { tile: Tile; face: "S" | "N" | "W" | "E" } {
+  const [x, y] = seat.stand;
+  const order: Tile[] = seat.face === "E" ? [[x - 1, y], [x, y - 1], [x, y + 1]]
+    : seat.face === "W" ? [[x + 1, y], [x, y - 1], [x, y + 1]]
+    : [[x + 1, y], [x - 1, y], [x, y - 1]];
+  const tile = order.find(([tx, ty]) => walk[ty]?.[tx] === "1") ?? order[0];
+  const face = tile[0] > x ? "W" : tile[0] < x ? "E" : tile[1] < y ? "S" : "N";
+  return { tile, face };
 }

@@ -1,6 +1,7 @@
 // One character on the office floor: a sprite placed by its feet, a queue of actions (walk, face,
-// sit, play, bubble, wait), and what floats over it (gears, the "!" with its count, a bubble, the
-// typing hands on the desk). Depth is the feet's row, so it passes in front of and behind furniture.
+// sit, play, bubble, wait), what floats over it (gears, the "!" with its count, a bubble, the typing
+// hands on the desk) and what it carries (a card's box, a note). Depth is the feet's row, so it passes
+// in front of and behind furniture.
 
 import Phaser from "phaser";
 import type { AnimDef, Seat, Tile } from "./map";
@@ -17,7 +18,7 @@ export type Action =
   | { kind: "pose"; anim: string }
   | { kind: "bubble"; icon: string; ms: number }
   | { kind: "sit"; back?: boolean }
-  | { kind: "carry"; item: string | null }
+  | { kind: "carry"; item: string | null } // a frame of the office atlas held in the hands
   | { kind: "wait"; ms: number }
   | { kind: "call"; fn: () => void }
   | { kind: "hide" }
@@ -142,13 +143,19 @@ export class Actor {
     this.x = this.seat.x;
     this.y = this.seat.y;
     this.seated = true;
-    this.facing = "S";
+    this.facing = this.seat.face;
     this.pose = null;
   }
 
   placeAt(t: Tile): void {
     [this.x, this.y] = tileFeet(t);
     this.seated = false;
+  }
+
+  /** Hold a frame of the office atlas in the hands (a card's box, a note), or nothing. */
+  carry(item: string | null): void {
+    this.item.setVisible(!!item);
+    if (item) this.item.setFrame(item);
   }
 
   /** A bubble over it for `ms`; between bubbles it shows its state's: the "!" or the Zzz. */
@@ -192,8 +199,7 @@ export class Actor {
     } else if (a.kind === "bubble") {
       this.bubble(a.icon, a.ms);
     } else if (a.kind === "carry") {
-      this.item.setVisible(!!a.item);
-      if (a.item) this.item.setFrame(`icons/${a.item}`);
+      this.carry(a.item);
     } else if (a.kind === "call") {
       a.fn();
     } else if (a.kind === "hide") {
@@ -270,6 +276,8 @@ export class Actor {
     const walking = this.current && (this.current.a.kind === "walk" || this.current.a.kind === "walkPx") && this.path.length;
     if (walking) return `${this.key}.walk_${this.facing}`;
     if (this.pose) return `${this.key}.${this.pose}`;
+    const side = this.seated && this.seat && this.seat.face !== "S" ? this.seat.face : null;
+    if (side) return `${this.key}.${this.napping ? "nap" : this.typing ? "work" : "seat"}_${side}`;
     if (this.napping && this.seated) return `${this.key}.nap_S`;
     return `${this.key}.idle_${this.seated ? "S" : this.facing}`;
   }
@@ -334,7 +342,12 @@ export class Actor {
       this.digit.setFrame(`icons/digit_${this.alert > 9 ? "plus" : this.alert}`);
       this.digit.setPosition(Math.round(this.x) + 3, iconY - 4).setDepth(9002);
     }
-    if (this.item.visible) this.item.setPosition(Math.round(this.x) + (this.facing === "W" ? -8 : 8), Math.round(this.y) - 6).setDepth(depth + 0.5);
+    if (this.item.visible) {
+      // held in front: before the belly facing the camera, behind the back walking away, at the side in profile
+      const dx = this.facing === "W" ? -8 : this.facing === "E" ? 8 : 0;
+      this.item.setPosition(Math.round(this.x) + dx, Math.round(this.y) - (this.facing === "N" ? 10 : 5));
+      this.item.setDepth(depth + (this.facing === "N" ? -0.5 : 0.5));
+    }
   }
 
   destroy(): void {

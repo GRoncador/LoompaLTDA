@@ -9,7 +9,7 @@ OOMPA_ANCHOR = (16, 31)
 WONKA_ANCHOR = (15, 47)
 
 # frame rates (PLANO-ESCRITORIO §4.5)
-FPS = {"idle": 2, "walk": 8, "type": 10, "talk": 4, "nap": 1.5, "celebrate": 10, "sit": 1}
+FPS = {"idle": 2, "walk": 8, "type": 10, "talk": 4, "nap": 1.5, "celebrate": 10, "sit": 1, "seat": 2, "work": 6}
 
 
 def _anim_name(name: str) -> str:

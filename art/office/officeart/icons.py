@@ -15,9 +15,38 @@ PAL = {
     "Y": "#ffd27a", "y": "#d9a441",  # Wonka's question mark: gold
     "E": "#efe6d2", "e": "#b9ab8c",  # envelope paper
     "Q": "#f7f3e8", "q": "#b9b2a0",  # report paper
-    "B": "#a0623a", "b": "#6b3a22",  # package box (chocolate)
     "D": "#f2c14e", "d": "#b8862b",  # ribbon gold
+    "T": "#d9a868", "C": "#b07c48", "c": "#7a5530", "L": "#f4efe2",  # card box: top, front, edge, label
 }
+
+# A card is a small cardboard box with its kind's glyph on a label, in the Kanban's colour for the kind
+# (KIND_ICON in dashboard-ui/src/kinds.ts): the star of a feature, the bug of a correction, ...
+KINDS = {
+    "feature": ("#10b981", ["..X..", ".XXX.", "XXXXX", ".XXX.", ".X.X."]),
+    "bugfix": ("#e11d48", ["X...X", ".XXX.", "XXXXX", ".XXX.", "X...X"]),
+    "research": ("#7c3aed", ["XXX..", "X.X..", "XXX..", "...X.", "....X"]),
+    "debt": ("#d97706", [".X.X.", ".XXX.", "..X..", "..X..", "..X.."]),
+    "infra": ("#0891b2", ["X.X.X", ".XXX.", "XX.XX", ".XXX.", "X.X.X"]),
+    "design": ("#db2777", [".XXX.", "X.X.X", "XXXXX", "XX...", ".XXX."]),
+    "security": ("#dc2626", ["XXXXX", "X.X.X", "X.X.X", ".X.X.", "..X.."]),
+    "docs": ("#2563eb", ["XXXX.", "X..XX", "X...X", "X...X", "XXXXX"]),
+    "upkeep": ("#0d9488", [".XXX.", "X...X", "X.XXX", "X..X.", ".XX.."]),
+}
+BOX_W, BOX_H, BOX_STEP = 13, 13, 10  # a box on top of another sits BOX_STEP higher
+
+
+def card_box(kind):
+    """13 x 13: the lid seen from above, the front with a 7 x 7 label and the kind's 5 x 5 glyph."""
+    rows = [".KKKKKKKKKKK.", "KTTTTTcTTTTTK", "KTTTTTcTTTTTK", "KcccccccccccK"]
+    glyph = KINDS[kind][1]
+    for y in range(8):
+        if y == 7:
+            rows.append("KCCCCCCCCCCCK")
+            continue
+        label = "LLLLLLL" if y in (0, 6) else "L" + glyph[y - 1].replace("X", "1").replace(".", "L") + "L"
+        rows.append("KCC" + label + "CCK")
+    rows.append("KKKKKKKKKKKKK")
+    return rows
 
 ALERT = [
     g("""
@@ -130,19 +159,6 @@ KQQQQQK
 KKKKKKK
 """)
 
-PACKAGE = g("""
-...KK..KK...
-..KDdKKdDK..
-...KKDDKK...
-KKKKKDDKKKKK
-KBBBBDDBBBBK
-KBBBBDDBBBBK
-KDDDDDDDDDDK
-KbbbbDDbbbbK
-KbbbbDDbbbbK
-KKKKKKKKKKKK
-""")
-
 DIGITS = {
     "0": ["WWW", "W.W", "W.W", "W.W", "WWW"],
     "1": [".W.", "WW.", ".W.", ".W.", "WWW"],
@@ -187,8 +203,10 @@ def icon_set() -> tuple[list[Frame], list[Anim]]:
     add("zzz", ZZZ, 2)
     add("question", QUESTION, 3)
     add("hands_type", [oompa.hands_type(k) for k in (0, 1, 2, 1)], 10, oompa.PAL)
-    for name, grid in (("envelope", ENVELOPE), ("report", REPORT), ("package", PACKAGE)):
+    for name, grid in (("envelope", ENVELOPE), ("report", REPORT)):
         frames.append(Frame(f"icons/{name}", grid, PAL, "icon"))
+    for kind, (color, _) in KINDS.items():
+        frames.append(Frame(f"boxes/{kind}", card_box(kind), {**PAL, "1": color}, "icon", details="1"))
     for ch in DIGITS:
         frames.append(Frame(f"icons/digit_{'plus' if ch == '+' else ch}", _digit(ch), PAL, "icon"))
     return frames, anims

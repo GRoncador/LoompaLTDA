@@ -8,7 +8,7 @@ import { Icon } from "./Icon";
 import { ChatText } from "./Markdown";
 import type { Instruction } from "../types";
 import { loompaName } from "../names";
-import { kindOfCard } from "./Kanban";
+import { kindOfCard } from "../kinds";
 import { TestThis } from "./StoryDrawer";
 
 const KIND: Record<Message["kind"], { label: string; cls: string }> = {
