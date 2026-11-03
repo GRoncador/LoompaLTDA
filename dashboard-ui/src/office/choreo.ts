@@ -16,6 +16,7 @@ export function lookOf(role: string | null | undefined): string | null {
 }
 
 export interface Snap {
+  factory: string;
   tasks: Record<string, string[]>; // story ids each role is at work on
   blocked: Record<string, string>; // story id -> the role that had it when it stopped
   notes: { id: string; role: string }[]; // pending inbox notes and who wrote them
@@ -28,6 +29,7 @@ export interface Snap {
 }
 
 export interface SnapInput {
+  factory?: string; // another factory is a new first snapshot, not a stream of events
   agents: Agent[];
   columns: Column[];
   inbox: Message[];
@@ -62,6 +64,7 @@ export function toSnap(input: SnapInput): Snap {
   const done = cards.filter((s) => s.column === "DONE" && s.stage === "DONE" && !s.archived);
   const running = input.engineState ? input.engineState === "running" || input.engineState === "pausing" : !!input.engine;
   return {
+    factory: input.factory ?? "",
     tasks,
     blocked,
     notes: input.inbox
@@ -94,7 +97,7 @@ function holderOf(s: Snap, story: string): string | null {
 /** The events between two snapshots, in the order the office plays them. None on the first one:
  * the office opens on the state as it is, without replaying the past. */
 export function diff(prev: Snap | null, next: Snap): OfficeEvent[] {
-  if (!prev) return [];
+  if (!prev || prev.factory !== next.factory) return [];
   const out: OfficeEvent[] = [];
   if (prev.lightsOn !== next.lightsOn) out.push({ kind: "lights", on: next.lightsOn });
   for (const [role, ids] of Object.entries(next.tasks)) {

@@ -168,11 +168,11 @@ export default function App() {
             <h2 className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold"><Icon name="building" className="h-4 w-4 text-slate-400" />Escritório</h2>
           </div>
           <Office
-            input={{
-              agents: overview?.agents ?? [], columns: overview?.columns ?? [], inbox: overview?.inbox ?? [],
-              engineState: overview?.factory.engine_state, engine: overview?.factory.engine,
-              exhausted: overview?.finance.exhausted, wonka, sprint: overview?.sprint?.id ?? null,
-            }}
+            input={overview ? {
+              factory: overview.factory.slug, agents: overview.agents, columns: overview.columns, inbox: overview.inbox,
+              engineState: overview.factory.engine_state, engine: overview.factory.engine,
+              exhausted: overview.finance.exhausted, wonka, sprint: overview.sprint?.id ?? null,
+            } : null}
             live={live}
             onSelect={setAgentName}
           />

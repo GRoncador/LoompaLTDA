@@ -22,6 +22,12 @@ describe("choreography", () => {
     expect(diff(null, snap([agent("Worker Loompa", "worker", ["S-1"])]))).toEqual([]);
   });
 
+  it("another factory opens on its state too, without its notes and tasks looking new", () => {
+    const a = toSnap({ factory: "a", agents: [], columns: columns([]), inbox: [] });
+    const b = toSnap({ factory: "b", agents: [agent("Worker Loompa", "worker", ["S-1"])], columns: columns([]), inbox: [note("m1", "Worker Loompa")] });
+    expect(diff(a, b)).toEqual([]);
+  });
+
   it("a story that moves from the Architect to the Worker is a handoff", () => {
     const a = snap([agent("Architect Loompa", "architect", ["S-1"]), agent("Worker Loompa", "worker")]);
     const b = snap([agent("Architect Loompa", "architect"), agent("Worker Loompa", "worker", ["S-1"])]);

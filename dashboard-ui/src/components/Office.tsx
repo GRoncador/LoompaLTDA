@@ -14,12 +14,14 @@ const W = 640, H = 384;
 // mechanic can be seen without a live sprint
 const MODE = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("office");
 
-export default function Office({ input, live, onSelect }: { input: SnapInput; live: Record<string, StoryActivity>; onSelect: (name: string) => void }) {
+/** `input` is null until the panel has loaded the factory: an empty first state would make the
+ * real one look like news (every pending note walked to the mailbox again). */
+export default function Office({ input, live, onSelect }: { input: SnapInput | null; live: Record<string, StoryActivity>; onSelect: (name: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const game = useRef<Phaser.Game | null>(null);
   const scene = useRef<OfficeScene | null>(null);
-  const latest = useRef(input);
-  latest.current = input;
+  const latest = useRef<SnapInput>(input ?? { agents: [], columns: [], inbox: [] });
+  if (input) latest.current = input;
   const select = useRef(onSelect);
   select.current = onSelect;
   const [hover, setHover] = useState<Hover | null>(null);
@@ -72,7 +74,7 @@ export default function Office({ input, live, onSelect }: { input: SnapInput; li
   }, []);
 
   useEffect(() => {
-    if (MODE === "demo") return;
+    if (MODE === "demo" || !input) return;
     scene.current?.sync(input);
   }, [input]);
 

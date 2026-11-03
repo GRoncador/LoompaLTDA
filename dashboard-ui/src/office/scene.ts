@@ -102,7 +102,7 @@ export class OfficeScene extends Phaser.Scene {
     }
     const next = toSnap(input);
     const events = diff(this.snap, next);
-    const first = this.snap === null;
+    const first = this.snap === null || this.snap.factory !== next.factory;
     this.snap = next;
     this.steady(next, first);
     for (const e of events) this.play(e);
@@ -136,7 +136,11 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private play(e: OfficeEvent) {
-    const act = (r: string) => this.actors.get(r);
+    // with the lights down the Loompas sleep through what little still happens
+    const act = (r: string) => {
+      const a = this.actors.get(r);
+      return a && !a.napping ? a : undefined;
+    };
     if (e.kind === "lights") return this.setLights(e.on);
     if (e.kind === "handoff") {
       const from = act(e.from), to = act(e.to);
