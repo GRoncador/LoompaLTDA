@@ -106,6 +106,10 @@ DEFAULT_AGENTS = [
     ("Deployer Loompa", "deployer"),
     ("Storyteller Loompa", "storyteller"),
     ("Metrics Loompa", "metrics"),
+    ("Product Manager Loompa", "product_manager"),
+    ("UX Loompa", "ux"),
+    ("Designer Loompa", "designer"),
+    ("Compliance Loompa", "compliance"),
 ]
 
 
@@ -768,8 +772,10 @@ def create_app(
                 },
             )
         tasks = agent_tasks(hub.in_flight(slug), rows, agents)
+        calling = getattr(ctx.router, "calling", {})
         for a in agents.values():
             a["tasks"] = tasks.get(a["name"], [])  # one gear each over its head in the office
+            a["calling"] = bool(calling.get(a["role"]))  # a model call in flight: at work there too
             a["cost_usd"] = _agent_cost(ctx, a["name"])
         # the inbox keeps what was answered or withdrawn, as history; only "arquivar" takes a
         # note out of it

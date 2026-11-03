@@ -31,6 +31,7 @@ export function tasksOf(a: Agent): string[] {
 export interface Snap {
   factory: string;
   tasks: Record<string, string[]>; // story ids each role is at work on (a gear each)
+  calling: string[]; // roles whose model is being called now: at work even with no story (a meeting)
   boxes: Record<string, string>; // story id -> where its box is: a role's desk, or "queue" (the PM's desk)
   kinds: Record<string, string>; // story id -> its kind (the glyph on its box)
   blocked: Record<string, string>; // story id -> the role that had it when it stopped
@@ -112,6 +113,7 @@ export function toSnap(input: SnapInput): Snap {
   return {
     factory: input.factory ?? "",
     tasks,
+    calling: [...new Set(input.agents.filter((a) => a.calling).map((a) => lookOf(a.role)).filter((r): r is string => !!r))],
     boxes,
     kinds,
     blocked,

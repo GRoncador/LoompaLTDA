@@ -420,6 +420,28 @@ async def test_router_falls_through_and_meters_cost():
     assert rc3.candidate.model == "deepseek-reasoner" and rc3.tier == "tier1"
 
 
+async def test_the_router_knows_which_roles_are_in_a_call():
+    """The office shows an agent at work while its model is called, a meeting's turn included."""
+    cfg = single_provider_config()
+    seen: list[dict[str, int]] = []
+
+    def during(model, messages, tools):
+        seen.append(dict(router.calling))
+        return "ok"
+
+    router = ModelRouter(cfg, providers={"deepseek": MockProvider("deepseek", script=during)})
+    await router.complete("compliance", [Message("user", "x")])
+    assert seen == [{"compliance": 1}] and not router.calling
+    failing = ModelRouter(
+        cfg,
+        providers={"deepseek": MockProvider("deepseek", script=lambda *a: LLMError("boom"))},
+        max_retries=0,
+    )
+    with pytest.raises(LLMError):
+        await failing.complete("ux", [Message("user", "x")])
+    assert not failing.calling
+
+
 async def test_router_all_fail_raises():
     cfg = single_provider_config()
     router = ModelRouter(

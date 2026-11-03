@@ -8,6 +8,7 @@ export interface Agent {
   model: string;
   detail: string;
   tasks?: { story_id: string; stage: string }[]; // the stories it is at work on now: a gear each in the office
+  calling?: boolean; // its model is being called now (a story's step, a meeting's turn): at work in the office
   cost_usd: number;
   updated_at: string;
 }

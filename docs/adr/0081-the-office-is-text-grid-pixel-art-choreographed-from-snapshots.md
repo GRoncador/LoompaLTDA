@@ -66,6 +66,11 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
    agents' record, else the stage's desk: the agents' record lags (the Worker kept a story while the
    Inspector and then the Deployer worked on it). The overview also gains `agents[].tasks`
    (`agent_tasks` in `dashboard/app.py`, the same rule from the events); `agents[].room` is gone.
+   An agent whose model is being called is at work too, with or without a story (a meeting's or a
+   brainstorm's turn, a consultation): the router counts the roles with a call in flight
+   (`ModelRouter.calling`), the overview gives `agents[].calling`, and the office shows that Loompa
+   with a gear at its desk, awake for the call even with the lights down (Founder, 03/11: "se chamou
+   o modelo do agente, ele não está ocioso").
 7. **Light is additive** (3 hard bands baked as textures, Phaser ADD); the night is in the palette,
    and "lights down" is a dark layer plus the lamps going out.
 

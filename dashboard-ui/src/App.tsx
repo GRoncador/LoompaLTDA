@@ -95,6 +95,8 @@ export default function App() {
     if (["meeting.proposal_ready", "conversation.ready", "story.stage", "story.created", "inbox.new", "inbox.answered", "inbox.reviewed", "inbox.instruction", "inbox.instructed", "agent.state", "llm.call", "story.merged", "engine.started", "engine.stopped", "engine.pausing", "engine.paused", "engine.resumed", "story.paused", "scheduler.dispatch", "kaizen.learning", "story.promoted", "scheduler.paused", "settings.updated", "sprint.started", "sprint.done", "sprint.closing", "sprint.report", "finding.decided", "inbox.decided", "conversation.opened", "conversation.turn", "conversation.committed", "conversation.discarded", "backlog.status", "backlog.priority", "backlog.pinned", "backlog.reranked", "sprint.proposed", "sprint.planned", "sprint.adjusted", "sprint.cancelled", "meeting.mode", "story.withdrawn", "story.restarted", "story.stalled"].includes(e.type)) {
       refresh();
     }
+    // a call starting or ending: who is at work changes in the office (the overview's `calling`)
+    if (e.type === "llm.live" && (e.payload?.phase === "start" || e.payload?.phase === "end")) refresh();
   }, [refresh]);
   const connected = useSocket(slug, onEvent);
   const panels = usePanels();

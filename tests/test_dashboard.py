@@ -74,7 +74,12 @@ def test_factories_and_overview(client: TestClient):
         "AWAITING_FOUNDER",
         "DONE",
     ]
-    assert len(ov["agents"]) >= 9 and all(a["tasks"] == [] for a in ov["agents"])
+    assert len(ov["agents"]) >= 9 and all(a["tasks"] == [] and not a["calling"] for a in ov["agents"])
+    # a model call in flight (a meeting's turn too) shows its agent at work in the office
+    client.app.state.hub.get("demo-hq").ctx.router.calling["compliance"] += 1
+    ov = client.get("/api/factories/demo-hq/overview").json()
+    assert [a["role"] for a in ov["agents"] if a["calling"]] == ["compliance"]
+    client.app.state.hub.get("demo-hq").ctx.router.calling.clear()
     # one Analyst writes specs and researches; no second "Product" or "Spec" figure (ADR-0045)
     names = {a["name"] for a in ov["agents"]}
     assert "Analyst Loompa" in names and not names & {"Product Loompa", "Spec Loompa"}

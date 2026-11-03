@@ -175,9 +175,22 @@ export class OfficeScene extends Phaser.Scene {
     }
     for (const [role, a] of this.actors) {
       const had = a.tasks, hadAlert = a.alert;
-      a.tasks = s.tasks[role]?.length ?? 0;
-      a.typing = a.tasks > 0 && s.lightsOn;
+      // a model call in flight is work too, with or without a story (a meeting's turn): a gear and
+      // the desk; with the lights down it wakes for the call and dozes off again after
+      const calling = s.calling.includes(role);
+      a.tasks = Math.max(s.tasks[role]?.length ?? 0, calling ? 1 : 0);
+      a.typing = a.tasks > 0 && (s.lightsOn || calling);
       a.alert = role === "master" ? alerts(s) : 0;
+      if (!s.lightsOn && !first) {
+        if (calling && a.napping) {
+          a.napping = false;
+          this.leaveSeat(role);
+          a.clear();
+          a.enqueue(this.back(a, PACE.hurry), PRIO.handoff);
+        } else if (!calling && !a.napping && a.tasks === 0 && !a.busy) {
+          a.enqueue([...(a.seated ? [] : this.back(a)), { kind: "call", fn: () => (a.napping = true) }], PRIO.blocked);
+        }
+      }
       // a task (a block, for the Diretor) arrives while it is idle: it hurries back to the desk
       if ((a.tasks > had || a.alert > hadAlert) && a.strolling) {
         this.leaveSeat(role);

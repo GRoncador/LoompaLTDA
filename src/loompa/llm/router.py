@@ -214,6 +214,9 @@ class ModelRouter:
         # `(phase, *, story_id, agent, **payload)`: the call in flight, for the panel only (not
         # stored): "start" with model, tier and effort, "tokens" while it streams, "end".
         self.on_live: Callable[..., None] | None = None
+        # roles with a model call in flight right now, for the office: an agent whose model is
+        # called is at work there, a story's step or a meeting's turn alike (Founder, 03/11)
+        self.calling: collections.Counter[str] = collections.Counter()
         # `(provider, what it said)`: a 402, the account has no credit. The engine turns it into
         # one inbox note per provider (loompa.models_sync.ModelWatch.billing_refused).
         self.on_billing = on_billing
@@ -920,6 +923,7 @@ class ModelRouter:
                     attempt["ignored_upstreams"] = skip
                 # each call sets its own wait: nothing to reset
                 token_wait.set(self.token_wait(key) if streamed else 0.0)
+                self.calling[role] += 1
                 try:
                     # A streamed call has no wall-clock limit: it fails on silence and its output
                     # room ends a runaway (ADR-0016 §4); the others keep `call_timeout_s`.
@@ -1065,6 +1069,9 @@ class ModelRouter:
                     break
                 finally:
                     self._live("end", story_id, who)  # answered, failed or cancelled
+                    self.calling[role] -= 1
+                    if self.calling[role] <= 0:
+                        del self.calling[role]
                 cost = self._record(resp, cand, tier, role, agent, story_id)
                 calls.spent += cost
                 if getattr(prov, "routes_upstreams", False) and overcounted(

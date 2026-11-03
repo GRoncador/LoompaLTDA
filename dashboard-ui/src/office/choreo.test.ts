@@ -90,6 +90,12 @@ describe("choreography", () => {
     expect(diff(back, snap([agent("Worker Loompa", "worker")], []))).toEqual([{ kind: "gone", story: "SF-1" }]);
   });
 
+  it("an agent whose model is being called is at work, a meeting's turn included", () => {
+    const s = snap([agent("Compliance Loompa", "compliance", [], { calling: true }), agent("Analyst Loompa", "product", [], { calling: true }), agent("UX Loompa", "ux")]);
+    expect(s.calling.sort()).toEqual(["analyst", "compliance"]);
+    expect(s.tasks).toEqual({});
+  });
+
   it("the mailbox's flag is up only while a note is unread", () => {
     const read = { ...note("m1", "Worker Loompa"), read_at: "2026-11-03T10:00:00" } as Message;
     expect(snap([], [], [read]).unread).toBe(0);

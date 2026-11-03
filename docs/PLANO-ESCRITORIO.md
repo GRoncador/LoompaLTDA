@@ -530,6 +530,7 @@ Tudo abaixo está feito e testado; os portões ficaram para a revisão no fim (v
   - conversam entre si, sempre com outro ocioso;
   - ficam parados num canto, pegam chocolate na máquina ou passeiam devagar.
 - Quando chega trabalho, o Loompa volta andando mais rápido.
+- Reunião também é trabalho: quem tem o modelo chamado (numa reunião, num brainstorm, numa consulta ou numa história) aparece ocupado, com engrenagem e na mesa. Com as luzes apagadas, acorda para a chamada e depois volta a cochilar (Gustavo, 03/11).
 - Product Owner, Product Manager, Diretor e Deployer ficam quase sempre na mesa: só de vez em quando dão uma volta curta e logo voltam.
 - Um ocioso nunca envolve na animação um Loompa que está trabalhando.
 - Os cards do Kanban do escritório só mudam de coluna quando o Product Owner vai até o quadro.
