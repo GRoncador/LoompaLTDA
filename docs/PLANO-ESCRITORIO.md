@@ -78,10 +78,28 @@ por uma função a partir da forma, porque a textura é repetitiva.
 | Storyteller | dois coques laterais em espiral | rosa-coral `#fb7185` | creme `#efe6d2` |
 | Metrics | rabo de cavalo alto | cinza `#94a3b8` | mostarda `#d4a24a` |
 
-**Engrenagem.** A primeira versão não agradou. A segunda tem dentes retos, aro, furo e 4 quadros de
-rotação; com 2 tarefas, uma engrenagem grande e uma pequena encaixada giram em sentidos opostos. Essa
-segunda versão ainda não passou pela revisão do Gustavo. Mãos digitando: o braço inteiro vai até o
-teclado e as mãos alternam.
+**Engrenagens (aprovadas em 03/11, `gears.py`).** Cinza metálico, com dentes retos, aro e furo. A grande
+tem 9 dentes e 17 px; a pequena, 6 dentes e 12 px.
+
+O encaixe é calculado, e não desenhado:
+- as duas têm o mesmo passo de dente;
+- a distância entre os centros é a soma dos raios primitivos;
+- a pequena gira ao contrário, na razão dos dentes, sempre com o vão diante de um dente da grande;
+- cada uma gira um dente em 4 quadros, então o ciclo fecha.
+
+Conjuntos possíveis: 1 (só a grande), 2 (grande + uma pequena) ou 3 (grande + uma pequena de cada lado).
+Acima de 3 tarefas, os grupos ficam lado a lado, primeiro os de 3 e depois o resto (4 = 3+1, 5 = 3+2,
+7 = 3+3+1). Isso substitui o "+N" de antes.
+
+Mãos digitando: o braço inteiro vai até o teclado e as mãos alternam.
+
+**Wonka (aprovado em 03/11, `wonka.py`, quadro de 32×48).**
+- Cartola alta ameixa com fita vermelha, cuja aba esconde o rosto (aparecem só o queixo, o sorriso e, no perfil, a ponta do nariz), e cachos ruivos escapando.
+- Fraque roxo com colete creme e gravata-borboleta.
+- Luvas e bengala com castão dourado.
+- De perfil, as pernas abrem a partir da cintura; os braços não balançam, porque ele passeia com a mão na bengala.
+
+Com isso, o desenho da E7 está pronto e falta só o roteiro da visita.
 
 ## 2. Layout proposto
 
@@ -438,5 +456,5 @@ o piloto provou:
 - troca de cor de cabelo, macacão e camisa por letra.
 
 Depois disso, converter `art/office/pilot/` para o formato definitivo sem mudar nenhum pixel (conferir
-pela comparação de imagens) e seguir para a E3 (cenário). Ainda falta a aprovação do Gustavo para a
-engrenagem nova.
+pela comparação de imagens) e seguir para a E3 (cenário). O Wonka e as engrenagens também já estão
+aprovados (ver 1.1).
