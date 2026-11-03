@@ -515,7 +515,14 @@ Tudo abaixo está feito e testado; os portões ficaram para a revisão no fim (v
   - a porta de vidro é uma folha que desliza para dentro do caixilho.
   - Primeiro tentei em 45 graus, mas ficou ruim (Gustavo, 03/11).
 - Duas mesas compridas no meio, sem cadeiras: os Loompas trabalham em pé, de perfil e virados para a mesa, como nos balcões dos jogos do Pokémon. Sentados de perfil não ficavam bons.
-- Lounge no canto inferior direito; porta do Wonka no alto à direita.
+- O Kanban fica mais à esquerda da parede da frente da sala do Diretor.
+- A porta da sala fica nessa mesma parede, no canto direito, perto da caixa de correio. A lateral da sala virou uma parede comum, que vai até o teto.
+- Lounge no canto inferior direito, arrumado em volta do tapete:
+  - o sofá (agora com 5 lugares) em cima, no meio;
+  - a poltrona à esquerda e a máquina de chocolate à direita;
+  - uma mesinha de centro entre eles;
+  - a parte de baixo do tapete fica livre para andar.
+- Porta do Wonka no alto à direita.
 - **Caixinhas no lugar dos computadores:** cada card é uma caixa com o ícone do tipo, o mesmo do Kanban (estrela para funcionalidade, inseto para correção, e assim por diante).
 - Os cards do sprint que esperam ficam empilhados no canto da mesa do Product Owner. Cada Loompa busca a sua ali e, ao passar a história adiante, leva a caixa à mesa do próximo.
 - Um card parado vai para a mesa do Diretor e é buscado de volta quando o fundador responde.

@@ -35,8 +35,8 @@ precisely and can look at a PNG; image generators miss the pixel grid and the pa
    table, as at the counters of the classic games (seated in profile read badly); the lounge bottom
    right; the Wonka's door top right. Walls running away from the camera (the left wall, the room's
    glass side) show only their top, like the classic games: the gate is a door sliding into the wall
-   with hazard stripes on the floor, the glass door a leaf sliding into the frame (a 45-degree face
-   was tried and read badly). Thirteen Loompas: the pilot's nine plus the Product Manager, the
+   with hazard stripes on the floor (a 45-degree face was tried and read badly); the room's door is in
+   its front wall, by the Kanban, a hole in the wall's sprite when it opens. Thirteen Loompas: the pilot's nine plus the Product Manager, the
    Compliance (across from the Analyst), the UX and the Designer (face to face, the Design area). At
    the Diretor's, the Product Owner's, the Product Manager's and the Deployer's desks they sit behind,
    facing the camera.

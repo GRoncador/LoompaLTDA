@@ -59,7 +59,7 @@ export class OfficeScene extends Phaser.Scene {
   private ready = false;
   private reduced = false;
   private idleIn = 4;
-  private sofa: (string | null)[] = [null, null, null];
+  private sofa: (string | null)[] = []; // who sits in each of the sofa's places
   private onSelect: (role: string) => void = () => {};
   private onHover: (h: Hover | null) => void = () => {};
 
@@ -106,6 +106,7 @@ export class OfficeScene extends Phaser.Scene {
       this.actors.set(role, a);
     }
     this.wonka = new Actor(this, "wonka", "office", this.animDefs, this.map.walk, null, this.reduced);
+    this.sofa = this.map.pois.sofa_seats.map(() => null);
     this.wonka.visible = false;
     this.drawClock();
     this.time.addEvent({ delay: 30_000, loop: true, callback: () => this.drawClock() });
@@ -437,10 +438,10 @@ export class OfficeScene extends Phaser.Scene {
     this.glow.set(on);
     const actors = [...this.actors.values()];
     if (!on) {
-      // up to three nap on the sofa (the idle ones first), the rest with the head on the desk; the
+      // as many as the sofa seats nap on it (the idle ones first), the rest at their desk; the
       // Zzz starts when each one is in place
       const order = actors.filter((a) => a.key !== "master").sort((a, b) => a.tasks - b.tasks);
-      this.sofa = [null, null, null];
+      this.sofa = this.map.pois.sofa_seats.map(() => null);
       for (const a of [this.actors.get("master")!, ...order]) {
         a.clear();
         a.carry(null);
@@ -461,7 +462,7 @@ export class OfficeScene extends Phaser.Scene {
         a.napping = false;
         if (this.sofa.includes(a.key)) a.enqueue(this.back(a), PRIO.blocked);
       }
-      this.sofa = [null, null, null];
+      this.sofa = this.map.pois.sofa_seats.map(() => null);
     }
     for (const b of this.boxes.values()) {  // what was in the hands goes where it belongs
       if (!b.carrier) continue;
@@ -524,7 +525,7 @@ export class OfficeScene extends Phaser.Scene {
     const dt = Math.min(delta, 100) / 1000;
     for (const a of this.actors.values()) a.update(dt);
     this.wonka.update(dt);
-    this.glassDoor();
+    this.roomDoor();
     this.idleLife(dt);
     this.tidyIn -= dt;
     if (this.tidyIn <= 0) {
@@ -533,14 +534,14 @@ export class OfficeScene extends Phaser.Scene {
     }
   }
 
-  /** The glass door of the Diretor's room opens while someone is at it. */
-  private glassDoor() {
-    const door = this.props.get("partition");
-    if (!door) return;
+  /** The door of the Diretor's room, in its front wall, opens while someone is at it. */
+  private roomDoor() {
+    const wall = this.props.get("room_wall");
+    if (!wall) return;
     const [tx, ty] = this.map.pois.room_door, t = this.map.tile;
-    const cx = (tx + 1) * t, cy = (ty + 1) * t + 6;
-    const near = [...this.actors.values(), this.wonka].some((a) => a.visible && Math.abs(a.x - cx) < 22 && Math.abs(a.y - cy) < 24);
-    door.setFrame(near ? "props/partition_1" : "props/partition_0");
+    const cx = tx * t + 8;
+    const near = [...this.actors.values(), this.wonka].some((a) => a.visible && Math.abs(a.x - cx) < 14 && a.y > (ty - 2) * t && a.y < (ty + 2) * t);
+    wall.setFrame(near ? "props/room_wall_1" : "props/room_wall_0");
   }
 
   /** Now and then an idle Loompa gets up: the chocolate machine, the sofa, the window, the sweets,
