@@ -27,12 +27,12 @@ As etapas são E0…E8 para não colidir com a numeração das fases do plano me
 ### Decisões tomadas por padrão (mude se quiser)
 
 - **Tela base 640×384** (40×24 ladrilhos de 16 px), quase o tamanho de hoje (648×432): o bloco do painel não muda.
-- **Mesões**: Produto (PO, Analyst, Storyteller, Metrics) e Código (Architect, Worker, Inspector); o Deployer fica no console da doca, ao lado da esteira.
+- **Mesões**: Produto (PO, Analyst, Storyteller, Metrics) e Código (Architect, Worker, Inspector); o Deployer fica no console perto da esteira. **Mudado na execução (03/11):** todos sentam de frente para a câmera, numa fileira por mesão (ver 10).
 - ~~Acessórios por papel~~ — **descartado no piloto (03/11)**: ficaram difíceis de reconhecer e só atrapalhavam. Quem distingue os papéis é o **penteado** (ver 1.1).
 - **Cores do macacão** = as cores que cada papel já tem no painel (`ROLE_COLORS`), para a gaveta, o rótulo e o boneco combinarem. Exceção: o Diretor (o âmbar se confundia com a pele).
 - **Wonka** em quadro de 32×48: adulto, mais alto que os Oompas, de cartola, casaco roxo e bengala, com desenho próprio e sem copiar figurino de filme.
 - **Engrenagens**: até 3 lado a lado; a partir de 4, três engrenagens e um "+N" em dígito de pixel.
-- **TESTING** deixa de ter lâmpada de laboratório: o Inspector testando mostra engrenagem como qualquer tarefa, e o monitor dele exibe a tela de testes.
+- **TESTING** deixa de ter lâmpada de laboratório: o Inspector testando mostra engrenagem como qualquer tarefa. ~~O monitor dele exibe a tela de testes~~: com todos de frente para a câmera, os monitores aparecem de costas (ver 10).
 
 ### 1.1 Piloto antes da E0 (02-03/11): o elenco aprovado
 
@@ -442,19 +442,79 @@ Gratuitos considerados e descartados como fonte principal:
 - **ComfyUI + LoRA de pixel art (FLUX.2 Klein, Apache-2.0):** só tem modelos de 4 direções, é lento no Mac e precisa limpar a grade em toda saída.
 - **Pacotes CC0 da Kenney:** não há um de escritório em 16 px, e o estilo não casaria com o nosso. Servem só de referência.
 
+## 10. Execução (03/11): o que foi construído
+
+O Gustavo pediu para seguir o plano até o fim e deixar para o final tudo que precisa de aprovação.
+Tudo abaixo está feito e testado; os portões ficaram para a revisão no fim (ver "Onde retomar").
+
+**E0 — Ferramenta** (`scripts/office_art.py`, `art/office/officeart/`, `tests/test_office_art.py`)
+- Comandos: `check`, `build`, `sheet`, `preview`, `gate` (as imagens de aprovação), `quantize` e `import`.
+- O formato não é YAML, como previa a 4.2: são módulos Python com as grades. O piloto mostrou que os
+  personagens são montados (penteado de cabeça inteira sobre o boneco, black power e moicano gerados,
+  engrenagens calculadas), e um formato de remendos não expressa isso.
+- O piloto foi convertido sem mudar nenhum pixel (conferido quadro a quadro, 0 diferenças). Os
+  scripts do piloto saíram; as folhas aprovadas foram para `art/office/refs/approved/`.
+- Os quadros aprovados (parado e andando dos 9, o Wonka, as engrenagens) estão travados por um
+  resumo no teste: mudar qualquer um deles passa a ser uma decisão, e não um acidente.
+
+**E1 — Estilo**
+- `art/office/STYLE.md`: guia, gabarito do boneco e a receita para a IA.
+- A paleta da cena é a do piloto aprovado (`previews/palette.png`).
+
+**E3 — Cenário** (`officeart/scene.py`)
+- Mapa 40×24 com a sala do Diretor (tapete, estante, planta grande, poltrona, divisória de vidro
+  com porta), dois mesões, o console do Deployer, a esteira até a doca, o canto do lounge (sofá,
+  máquina de chocolate, tapete) e a parede do fundo (porta roxa do Wonka, janelas noturnas, quadro do
+  sprint, relógio e cano de chocolate com trecho de vidro).
+- **Mudança de layout:** todos sentam de frente para a câmera, numa fileira por mesão. Com metade
+  sentada de costas, as engrenagens de quem estava de costas caíam em cima do colega da frente e o
+  rosto e o penteado não apareciam. Por isso os monitores aparecem de costas e a "tela de testes"
+  do Inspector saiu.
+- Render estático: `art/office/previews/office_night.png` (e `.gif`, com a cena se mexendo).
+
+**E4 — Animações**
+- Falar (S, N, W, E), cochilar na mesa, sentar e cochilar no sofá, comemorar (o pulo é feito pelo
+  painel, porque os penteados mais altos já tocam o topo do quadro), mãos digitando sobre a mesa.
+- Ícones: "!" só do Diretor (com número a partir de 2 bloqueios), "…", Zzz, "?" do Wonka, envelope,
+  relatório, pacote com laço e dígitos.
+- Bancada no painel: `?office=sandbox` (clique para trocar de grupo).
+
+**E5 — Motor**
+- Backend: `agents[].tasks` (cada história em andamento vai para quem trabalha nela) no lugar de `room`.
+- Frontend: `dashboard-ui/src/office/` com `map`, `pathfind`, `actor`, `choreo`, `lights`, `wonka`,
+  `scene`, `sandbox` e `demo`.
+- Zoom inteiro quando o bloco comporta e no máximo 20 quadros por segundo.
+- ADR-0081.
+
+**E6 — Coreografia** (`choreo.ts`, com testes)
+- Passagem de bastão, bloqueio levado ao Diretor, nota levada à caixa de correio (a bandeira sobe e
+  pisca), entrega com comemoração e pacote na esteira até a doca, sprint fechado com todos
+  comemorando e confete.
+- Luzes baixam com o motor parado ou o orçamento esgotado: até 3 cochilam no sofá, os demais na
+  mesa. Vida ociosa: máquina de chocolate, sofá, janela, doces, conversa com outro ocioso.
+- `?office=demo` roda um dia simulado com tudo isso, sem precisar de sprint.
+
+**E7 — Wonka**
+- Gestos: falar, examinar com a lupa, entregar o relatório.
+- Roteiro da visita: porta → Diretor → esteira → quadro → ao lado de Loompas trabalhando →
+  Diretor com o relatório → porta. Se a investigação termina antes, ele encurta o caminho.
+
+**E8 — Acabamento**
+- Feito: cano com chocolate correndo, máquina pingando, estrelas piscando, relógio com a hora real,
+  console piscando, movimento reduzido (ninguém passeia), pausa com a aba oculta (padrão do Phaser)
+  e o escritório antigo removido.
+- Desempenho medido: ~2,4% de um núcleo para a página inteira num Chrome sem GPU; com GPU deve
+  ficar abaixo.
+
 ## Onde retomar
 
-O piloto (1.1) adiantou boa parte de E1 e E2:
-- **E1:** o clima noturno da cena está aprovado.
-- **E2:** o boneco base e a fila dos 9 papéis estão aprovados, nas 4 vistas, parados e andando.
+Todas as etapas estão construídas. Faltam só os portões do Gustavo, que ficaram para o fim:
 
-Próximo passo: **E0**. A ferramenta `scripts/office_art.py`, o formato e os testes devem absorver o que
-o piloto provou:
-- grade de texto por cabeça inteira em cada vista;
-- folga de linhas e colunas para cabelo maior que a cabeça;
-- contorno que só preenche o que falta, sem engrossar;
-- troca de cor de cabelo, macacão e camisa por letra.
+1. **E3 — layout e clima:** `art/office/previews/office_night.png` e `.gif`. A mudança "todos de
+   frente para a câmera" também precisa do aval dele.
+2. **E4 — animações:** `previews/poses.png`, `poses.gif` e `icons.png`; no painel, `?office=sandbox`.
+3. **E5/E6 — motor e coreografia:** no painel, `?office=demo` (um dia simulado); depois, um sprint
+   de verdade assistido no painel.
+4. **E7 — Wonka:** `previews/wonka_poses.png` e a visita dentro do `?office=demo`.
 
-Depois disso, converter `art/office/pilot/` para o formato definitivo sem mudar nenhum pixel (conferir
-pela comparação de imagens) e seguir para a E3 (cenário). O Wonka e as engrenagens também já estão
-aprovados (ver 1.1).
+O que ele rejeitar volta pela receita do `STYLE.md` (no máximo 3 rodadas por asset).

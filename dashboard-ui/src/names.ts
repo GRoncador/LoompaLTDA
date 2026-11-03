@@ -58,3 +58,10 @@ export function loompaName(name: string | null | undefined): string {
   return (role ? ROLE_NAME[role] : base) + (m ? m[2] : "");
 }
 
+
+/** "Inspector Loompa" → "inspector"; null for a name that is not a Loompa role. */
+export function roleOfName(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const m = name.match(/^(.*?) Loompa/);
+  return BY_DISPLAY[m ? m[1] : name] ?? null;
+}

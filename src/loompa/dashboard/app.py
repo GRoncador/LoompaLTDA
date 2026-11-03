@@ -64,19 +64,38 @@ from loompa.story_history import story_history
 log = logging.getLogger("loompa.dashboard")
 STATIC_DIR = Path(__file__).parent / "static"
 
-OFFICE_ROOMS = {
-    "master": "meeting",
-    "product": "meeting",  # the Analyst writing a spec (ADR-0045)
-    "product_owner": "meeting",
-    "analyst": "meeting",
-    "architect": "meeting",
-    "worker": "dev",
-    "inspector": "qa",
-    "deployer": "dev",
-    "compliance": "lounge",
-    "metrics": "lounge",
-    "storyteller": "lounge",
+# the role whose desk a story's stage is worked at, when its last event doesn't name the agent
+STAGE_ROLES = {
+    "SPEC": "analyst",
+    "PLAN": "architect",
+    "DEV": "worker",
+    "TEST": "inspector",
+    "REVIEW": "inspector",
+    "AWAITING_FOUNDER": "master",
 }
+
+
+def agent_tasks(
+    in_flight: list[dict[str, Any]], rows: dict[str, dict[str, Any]], agents: dict[str, dict[str, Any]]
+) -> dict[str, list[dict[str, str]]]:
+    """Each running story on the agent at work on it, keyed by agent name: the one its last event
+    names, else the first agent of the stage's role. The office shows one gear per task, so stories
+    in parallel no longer overwrite each other the way the agent's single story_id does."""
+    first_of_role: dict[str, str] = {}
+    for name, a in sorted(agents.items()):
+        first_of_role.setdefault(a.get("role", ""), name)
+    out: dict[str, list[dict[str, str]]] = {}
+    for f in in_flight:
+        sid = f["story"]
+        stage = str((rows.get(sid) or {}).get("stage", ""))
+        parts = str(f.get("doing", "")).split(" · ")
+        name = parts[1] if len(parts) > 1 and parts[1] in agents else None
+        name = name or first_of_role.get(STAGE_ROLES.get(stage, ""))
+        if name:
+            out.setdefault(name, []).append({"story_id": sid, "stage": stage})
+    return out
+
+
 DEFAULT_AGENTS = [
     ("Master Loompa", "master"),
     ("Product Owner Loompa", "product_owner"),
@@ -748,8 +767,9 @@ def create_app(
                     "updated_at": "",
                 },
             )
+        tasks = agent_tasks(hub.in_flight(slug), rows, agents)
         for a in agents.values():
-            a["room"] = OFFICE_ROOMS.get(a["role"], "lounge")
+            a["tasks"] = tasks.get(a["name"], [])  # one gear each over its head in the office
             a["cost_usd"] = _agent_cost(ctx, a["name"])
         # the inbox keeps what was answered or withdrawn, as history; only "arquivar" takes a
         # note out of it

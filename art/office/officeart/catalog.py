@@ -28,7 +28,8 @@ def oompa_set(role: str) -> tuple[list[Frame], list[Anim]]:
             frames.append(Frame(fid, gr, pal, "character", OOMPA_ANCHOR, max_colors=14, details="uvw"))
             ids.append(fid)
         kind = _anim_name(name)
-        anims.append(Anim(f"{role}.{name}", ids, FPS.get(kind, 4), 0 if kind == "celebrate" else -1))
+        anims.append(Anim(f"{role}.{name}", ids, FPS.get(kind, 4), 0 if kind == "celebrate" else -1,
+                          oompa.HOP if kind == "celebrate" else None))
     return frames, anims
 
 
@@ -62,7 +63,8 @@ def gear_set() -> tuple[list[Frame], list[Anim]]:
 def prop_set() -> tuple[list[Frame], list[Anim]]:
     frames = scene.prop_frames()
     frames += [Frame(k, [], {}, "light", raw=im) for k, im in scene.light_images().items()]
-    anims = [Anim(k, ids, fps) for k, (ids, fps) in scene.PROP_ANIMS.items()]
+    once = {"props.dock_open", "props.wonka_door"}  # played forwards to open, backwards to close
+    anims = [Anim(k, ids, fps, 0 if k in once else -1) for k, (ids, fps) in scene.PROP_ANIMS.items()]
     return frames, anims
 
 

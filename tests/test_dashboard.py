@@ -74,15 +74,35 @@ def test_factories_and_overview(client: TestClient):
         "AWAITING_FOUNDER",
         "DONE",
     ]
-    assert len(ov["agents"]) >= 9 and all(
-        a["room"] in ("dev", "meeting", "qa", "lounge") for a in ov["agents"]
-    )
+    assert len(ov["agents"]) >= 9 and all(a["tasks"] == [] for a in ov["agents"])
     # one Analyst writes specs and researches; no second "Product" or "Spec" figure (ADR-0045)
     names = {a["name"] for a in ov["agents"]}
     assert "Analyst Loompa" in names and not names & {"Product Loompa", "Spec Loompa"}
     assert ov["finance"]["cap_usd"] == 5.0 and ov["finance"]["period"] == "weekly"
     assert ov["inbox"] == []
     assert client.get("/api/factories/nope/overview").status_code == 404
+
+
+def test_each_running_story_is_a_task_of_the_agent_at_work_on_it():
+    from loompa.dashboard.app import agent_tasks
+
+    agents = {
+        "Worker Loompa": {"role": "worker"},
+        "Inspector Loompa": {"role": "inspector"},
+        "Analyst Loompa": {"role": "analyst"},
+    }
+    rows = {"S-1": {"stage": "DEV"}, "S-2": {"stage": "DEV"}, "S-3": {"stage": "SPEC"}, "S-4": {"stage": "DEV"}}
+    flight = [
+        {"story": "S-1", "doing": "tool.call · Worker Loompa"},
+        {"story": "S-2", "doing": "review.verdict · Inspector Loompa"},  # the event names its agent
+        {"story": "S-3", "doing": ""},  # nothing heard yet: the stage's role
+        {"story": "S-4", "doing": "cost · Finance Loompa"},  # a backend service: the stage's role
+    ]
+    assert agent_tasks(flight, rows, agents) == {
+        "Worker Loompa": [{"story_id": "S-1", "stage": "DEV"}, {"story_id": "S-4", "stage": "DEV"}],
+        "Inspector Loompa": [{"story_id": "S-2", "stage": "DEV"}],
+        "Analyst Loompa": [{"story_id": "S-3", "stage": "SPEC"}],
+    }
 
 
 def test_meeting_run_inbox_flow(client: TestClient):

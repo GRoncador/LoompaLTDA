@@ -7,7 +7,7 @@ export interface Agent {
   story_id: string | null;
   model: string;
   detail: string;
-  room: "dev" | "meeting" | "qa" | "lounge";
+  tasks?: { story_id: string; stage: string }[]; // the stories it is at work on now: a gear each in the office
   cost_usd: number;
   updated_at: string;
 }

@@ -167,7 +167,15 @@ export default function App() {
             <WindowButton on={panels.max === "office"} label="o Escritório" onClick={() => panels.toggle("office")} />
             <h2 className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold"><Icon name="building" className="h-4 w-4 text-slate-400" />Escritório</h2>
           </div>
-          <Office agents={overview?.agents ?? []} onSelect={setAgentName} />
+          <Office
+            input={{
+              agents: overview?.agents ?? [], columns: overview?.columns ?? [], inbox: overview?.inbox ?? [],
+              engineState: overview?.factory.engine_state, engine: overview?.factory.engine,
+              exhausted: overview?.finance.exhausted, wonka, sprint: overview?.sprint?.id ?? null,
+            }}
+            live={live}
+            onSelect={setAgentName}
+          />
           <PanelStrip active={panels.fold("office") === "strip"} icon="building" title="Escritório" label="o Escritório" onClick={() => panels.toggle("office")} />
         </section>
         <section ref={panels.refs.inbox} data-fold={panels.fold("inbox") ?? undefined} className="panel card relative flex min-h-[320px] flex-col overflow-hidden lg:min-h-0">

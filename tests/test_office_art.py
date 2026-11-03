@@ -130,7 +130,7 @@ def test_build_writes_what_the_panel_loads(tmp_path):
     assert len(m["walk"]) == 24 and all(len(r) == 40 for r in m["walk"])
     assert set(m["seats"]) == set(looks.ROLES)
     assert all(p["frame"] in frames for p in m["props"])
-    assert all(fid in frames for a in m["anims"].values() for fid in a["frames"])
+    assert all(p["anim"] in anims for p in m["props"] if "anim" in p)
     assert Image.open(tmp_path / "bg.png").size == (640, 384)
 
 

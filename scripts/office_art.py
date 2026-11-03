@@ -72,7 +72,8 @@ def build(out: Path = OUT) -> dict:
         summary[name] = {"frames": len(frames), "size": [im.width, im.height]}
     atlas_of = {f.id: name for name, frames in sets.items() for f in frames}
     (out / "anims.json").write_text(json.dumps({
-        a.key: {"atlas": atlas_of[a.frames[0]], "frames": a.frames, "fps": a.fps, "repeat": a.repeat}
+        a.key: {"atlas": atlas_of[a.frames[0]], "frames": a.frames, "fps": a.fps, "repeat": a.repeat,
+                **({"hop": a.hop} if a.hop else {})}
         for a in anims
     }))
     bg = scene.background()

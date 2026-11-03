@@ -826,7 +826,8 @@ def layout() -> dict:
         "sofa_seats": [[_t(2) + 18, _t(21) - 6], [_t(2) + 40, _t(21) - 6], [_t(2) + 62, _t(21) - 6]],
         "board": [13, 3],
         "mailbox": [34, 12],
-        "director_visit": [32, 9],
+        "director_visit": [32, 9],  # a Loompa in front of the Diretor's desk, facing him
+        "wonka_visit": [29, 7],  # the Wonka beside the desk, facing him from the side
         "dock": [35, 19],
         "belt": [[_t(15), belt_y + 2], [_t(36.5), belt_y + 2]],
         "candy": [21, 8],
@@ -1032,7 +1033,6 @@ def map_json() -> dict:
         "walk": ["".join(str(c) for c in row) for row in walk_grid()],
         "board": {"x": _t(10) + 3, "y": 11 + 3, "w": 96 - 6, "h": 34 - 6, "columns": BOARD_COLUMNS},
         "clock": {"x": _t(22) + 2 + 6, "y": 14 + 6},
-        "anims": {k: {"frames": v[0], "fps": v[1]} for k, v in PROP_ANIMS.items()},
         **lay,
     }
 

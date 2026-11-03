@@ -126,6 +126,7 @@ class Anim:
     frames: list[str]
     fps: float
     repeat: int = -1  # -1 loops forever
+    hop: list[int] | None = None  # the panel lifts the sprite by these pixels on each frame
 
 
 @dataclass
