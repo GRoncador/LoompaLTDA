@@ -1,14 +1,11 @@
 """Wonka (32x48): taller than the Oompas, a top hat whose brim hides the face, a tailcoat and a cane.
 
-Text grids 21 wide (frame columns 5..25), feet on the frame's bottom rows. E is W mirrored. Pilot.
+Approved in the pilot (03/11). Text grids 21 wide (frame columns 5..25), feet outlined on row 47; E is W
+mirrored. In profile the legs open from the hip and the arms don't swing: he strolls with the cane.
 """
 
-import base
-import pilot
-import roles
-from PIL import Image, ImageDraw
-
-OUT = base.OUT
+from officeart import kit
+from officeart.kit import fill_outline
 
 PAL = {
     "K": "#1d1720",
@@ -24,15 +21,14 @@ PAL = {
     "T": "#3b2a3d", "t": "#291c2b",  # trousers
     "c": "#2b1a12",  # shoes
     "B": "#3a2618",  # cane shaft
+    "Y": "#a9d8e6", "y": "#f4fbff",  # magnifier glass and its glint
+    "Q": "#f7f3e8", "q": "#b9b2a0",  # the report's paper and its lines
 }
 WW = 21
 
 
 def g(txt):
-    rows = txt.strip("\n").split("\n")
-    for i, r in enumerate(rows):
-        assert len(r) == WW, (i, len(r), r)
-    return rows
+    return kit.g(txt, WW)
 
 
 HAT = g("""
@@ -233,22 +229,11 @@ def frame(view, legs="stand", dy=0, lean=0):
         cane_front(cells, dy)
     elif v == "W":
         cane_side(cells, dy, lean)
-    grid = base.fill_outline(["".join(r) for r in cells])
+    grid = fill_outline(["".join(r) for r in cells])
     full = ["." * 5 + r + "." * 6 for r in grid]
     if view == "E":
         full = [r[::-1] for r in full]
     return full
-
-
-def render(grid, pal=PAL):
-    im = Image.new("RGBA", (len(grid[0]), len(grid)), (0, 0, 0, 0))
-    px = im.load()
-    for y, r in enumerate(grid):
-        for x, ch in enumerate(r):
-            if ch != ".":
-                hx = pal[ch]
-                px[x, y] = tuple(int(hx[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
-    return im
 
 
 def anims():
@@ -264,42 +249,70 @@ def anims():
     return a
 
 
-def lineup(path="wonka.png", scale=6):
-    """Wonka in four views next to two Oompas, to judge the scale."""
-    cell_w, cell_h = 32 * scale + 6, 48 * scale + 6
-    im = Image.new("RGB", (6 + 6 * cell_w, 30 + cell_h), "#5d4036")
-    d = ImageDraw.Draw(im)
-    for j, v in enumerate("SWNE"):
-        spr = render(frame(v)).resize((32 * scale, 48 * scale), Image.NEAREST)
-        im.paste(spr, (6 + j * cell_w, 24), spr)
-        d.text((6 + j * cell_w, 6), f"Wonka {v}", fill="#ffd27a")
-    for j, k in enumerate(("diretor", "worker")):
-        r = roles.ROLES[k]
-        spr = pilot.render(base.frame32(base.box("S", hair=roles.STYLES[r["style"]])), roles.palette(k, r["chosen"]))
-        spr = spr.resize((32 * scale, 32 * scale), Image.NEAREST)
-        im.paste(spr, (6 + (4 + j) * cell_w, 24 + 16 * scale), spr)
-        d.text((6 + (4 + j) * cell_w, 6), r["label"], fill="#ffffff")
-    im.save(OUT / path)
+# ---------------------------------------------------------------- gestures (E7): drawn on the 32 x 48 frame
+def _draw(grid, pixels):
+    cells = [list(r) for r in grid]
+    for y, x, ch in pixels:
+        cells[y][x] = ch
+    return fill_outline(["".join(r) for r in cells])
 
 
-def walk_gif(path="wonka_walk.gif", scale=5):
+def _mini(rows, y0, x0):
+    return [(y0 + i, x0 + j, ch) for i, r in enumerate(rows) for j, ch in enumerate(r) if ch != " "]
+
+
+MAGNIFIER = [" DDD ", "DYyYD", "DYYYD", "DYYYD", " DDD ", "   d ", "   d "]
+PAPER = ["QQQQ", "QqqQ", "QQQQ", "QqqQ", "QQQQ"]
+
+
+def _free_arm_off(grid, dy):
+    """The free arm (the viewer's right in S) taken off the body, the coat's edge closed."""
+    px = [(y, x, ".") for y in range(24 + dy, 31 + dy) for x in (23, 24)]
+    return px + [(y, 22, "K") for y in range(24 + dy, 31 + dy)]
+
+
+def talk_s(dy, raised):
+    grid = frame("S", dy=dy)
+    if not raised:
+        return grid
+    px = _free_arm_off(grid, dy)
+    px += [(y + dy, x, "P") for y, x in ((22, 23), (21, 23), (21, 24), (20, 24), (20, 25), (19, 25))]
+    px += _mini(["WW", "wW"], 17 + dy, 25)
+    return _draw(grid, px)
+
+
+def examine(view, k):
+    """The magnifier held up: in front of the chest facing the camera, before the brim in profile;
+    k shifts it a pixel, as if scanning."""
+    grid = frame(view)
+    if view == "S":
+        px = _free_arm_off(grid, 0) + _mini(MAGNIFIER, 22, 18 + k) + _mini(["WW", "wW"], 28, 20 + k)
+    else:
+        px = [(y, x, "p") for y in (21, 22) for x in (9, 10, 11)]
+        px += _mini(MAGNIFIER, 14 - k, 3) + _mini(["WW", "wW"], 21 - k, 7)
+    return _draw(grid, px)
+
+
+def report(view, k):
+    """Handing over the report: the arm out with the paper, half (k=0) then all the way (k=1)."""
+    grid = frame(view)
+    if view == "S":
+        px = _free_arm_off(grid, 0)
+        reach = 1 + k
+        px += [(23, 23 + i, "P") for i in range(reach + 1)] + [(24, 23 + i, "p") for i in range(reach + 1)]
+        px += _mini(PAPER, 19, 24 + reach) + _mini(["WW", "wW"], 23, 24 + reach)
+    else:
+        px = [(y, x, "p") for y in (23, 24) for x in range(8 - k, 12)]
+        px += _mini(PAPER, 19, 4 - k) + _mini(["WW", "wW"], 23, 6 - k)
+    return _draw(grid, px)
+
+
+def all_anims():
     a = anims()
-    frames = []
-    for t in range(8):
-        im = Image.new("RGBA", (4 * 34 + 2, 50), "#5d4036")
-        for j, v in enumerate("SWNE"):
-            im.alpha_composite(render(a[f"walk_{v}"][t % 4]), (2 + j * 34, 1))
-        frames.append(im.convert("RGB").resize((im.width * scale, im.height * scale), Image.NEAREST))
-    frames[0].save(OUT / path, save_all=True, append_images=frames[1:], duration=150, loop=0)
-    sheet = Image.new("RGB", (4 * 34 * 6, 4 * 50 * 6), "#5d4036")
-    for f in range(4):
-        for j, v in enumerate("SWNE"):
-            spr = render(a[f"walk_{v}"][f]).resize((32 * 6, 48 * 6), Image.NEAREST)
-            sheet.paste(spr, (f * 34 * 6, j * 50 * 6), spr)
-    sheet.save(OUT / "wonka_walk_frames.png")
-
-
-if __name__ == "__main__":
-    lineup()
-    walk_gif()
-    print("ok")
+    a["talk_S"] = [talk_s(0, True), talk_s(0, False)]
+    for v in "SW":
+        a[f"examine_{v}"] = [examine(v, 0), examine(v, 1)]
+        a[f"report_{v}"] = [report(v, 0), report(v, 1)]
+    a["examine_E"] = [[r[::-1] for r in f] for f in a["examine_W"]]
+    a["report_E"] = [[r[::-1] for r in f] for f in a["report_W"]]
+    return a

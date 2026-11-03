@@ -2,15 +2,15 @@
 
 Meshing is computed, not drawn: same tooth pitch on both gears, centres one pitch-radius sum apart, the
 small one turning the other way at the tooth ratio, its gap kept on the big one's tooth. Both turn one
-tooth in 4 frames, so the loop is seamless. Pilot.
+tooth in 4 frames, so the loop is seamless. Approved in the pilot (03/11).
 """
 
 import math
 
-import base
-from PIL import Image, ImageDraw
+from PIL import Image
 
-OUT = base.OUT
+from officeart.kit import fill_outline, render
+
 PAL = {"K": "#1d1720", "g": "#56616f", "G": "#8f9cad", "L": "#dfe6ee", "d": "#3c4450"}
 
 BIG = dict(size=17, teeth=9)
@@ -97,7 +97,7 @@ def raster(gears, w, h, ox, oy):
             else:
                 row += "G"
         rows.append(row)
-    return base.fill_outline(rows)
+    return fill_outline(rows)
 
 
 def groups_for(n):
@@ -117,44 +117,5 @@ def render_tasks(n, t):
     im = Image.new("RGBA", (GROUP_W * len(sizes) - 4 * (len(sizes) - 1), GROUP_H), (0, 0, 0, 0))
     for i, k in enumerate(sizes):
         grid = raster(group(k, t + i), GROUP_W, GROUP_H, OX, OY)
-        im.alpha_composite(_img(grid), (i * (GROUP_W - 4), 0))
+        im.alpha_composite(render(grid, PAL), (i * (GROUP_W - 4), 0))
     return im
-
-
-def _img(grid):
-    im = Image.new("RGBA", (len(grid[0]), len(grid)), (0, 0, 0, 0))
-    px = im.load()
-    for y, r in enumerate(grid):
-        for x, ch in enumerate(r):
-            if ch != ".":
-                hx = PAL[ch]
-                px[x, y] = tuple(int(hx[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
-    return im
-
-
-def preview(scale=8):
-    counts = (1, 2, 3, 4, 5)
-    frames = []
-    for t in range(NPHASE * 2):
-        tiles = [render_tasks(n, t) for n in counts]
-        wmax = max(tl.width for tl in tiles)
-        im = Image.new("RGB", (wmax + 40, sum(tl.height + 6 for tl in tiles) + 6), "#5d4036")
-        y = 6
-        d = ImageDraw.Draw(im)
-        for n, tl in zip(counts, tiles, strict=True):
-            im.paste(tl, (34, y), tl)
-            d.text((2, y + 6), f"{n}", fill="#ffffff")
-            y += tl.height + 6
-        frames.append(im.resize((im.width * scale, im.height * scale), Image.NEAREST))
-    frames[0].save(OUT / "gears.gif", save_all=True, append_images=frames[1:], duration=125, loop=0)
-    # the 4 frames of the 3-gear group side by side, to check the meshing without the gif
-    sheet = Image.new("RGB", (4 * (GROUP_W + 4) * 10, (GROUP_H + 4) * 10), "#5d4036")
-    for t in range(NPHASE):
-        g3 = _img(raster(group(3, t), GROUP_W, GROUP_H, OX, OY)).resize((GROUP_W * 10, GROUP_H * 10), Image.NEAREST)
-        sheet.paste(g3, (t * (GROUP_W + 4) * 10, 20), g3)
-    sheet.save(OUT / "gears_frames.png")
-
-
-if __name__ == "__main__":
-    preview()
-    print("ok")

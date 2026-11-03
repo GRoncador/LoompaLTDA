@@ -1,0 +1,38 @@
+"""Each role's look: hairstyle, hair ramp, overall and shirt (approved in the pilot, 03/11).
+
+One green for everyone, only the Diretor grey: the hairstyle tells the roles apart. The overall is
+the role's colour on the panel (ROLE_COLORS in the dashboard), except the Diretor, whose amber read as
+skin. The shirt is darker higher up the org chart, lighter for the operational roles (a soft rule).
+Letters: h/G/v hair (shade, base, light), U/u overall (base, shade), s/b shirt (base, shade).
+"""
+
+from officeart import oompa
+
+GREEN = {"h": "#33691e", "G": "#558b2f", "v": "#7cb342"}
+GREY = {"h": "#8fae92", "G": "#c5dac6", "v": "#f0f7ef"}
+
+ROLES = {
+    "master": {"label": "Diretor", "style": "ref", "hair": GREY,
+               "U": "#b45309", "u": "#7c2d12", "s": "#3e2723", "b": "#2a1a16"},
+    "product_owner": {"label": "Product Owner", "style": "beehive", "hair": GREEN,
+                      "U": "#a78bfa", "u": "#6d28d9", "s": "#2c3a5e", "b": "#1d2742"},
+    "analyst": {"label": "Analyst", "style": "pageboy", "hair": GREEN,
+                "U": "#2dd4bf", "u": "#0f766e", "s": "#e2675a", "b": "#a8433a"},
+    "architect": {"label": "Architect", "style": "pompadour", "hair": GREEN,
+                  "U": "#60a5fa", "u": "#1d4ed8", "s": "#4e342e", "b": "#3e2723"},
+    "worker": {"label": "Worker", "style": "spiky", "hair": GREEN,
+               "U": "#34d399", "u": "#047857", "s": "#f3e09a", "b": "#c9b25e"},
+    "inspector": {"label": "Inspector", "style": "afro", "hair": GREEN,
+                  "U": "#38bdf8", "u": "#0369a1", "s": "#5f6f80", "b": "#424e5b"},
+    "deployer": {"label": "Deployer", "style": "mohawk", "hair": GREEN,
+                 "U": "#f472b6", "u": "#be185d", "s": "#bcd7f5", "b": "#87aedb"},
+    "storyteller": {"label": "Storyteller", "style": "buns", "hair": GREEN,
+                    "U": "#fb7185", "u": "#be123c", "s": "#efe6d2", "b": "#c8b99a"},
+    "metrics": {"label": "Metrics", "style": "ponytail", "hair": GREEN,
+                "U": "#94a3b8", "u": "#475569", "s": "#d4a24a", "b": "#9c7430"},
+}
+
+
+def palette(role: str) -> dict[str, str]:
+    r = ROLES[role]
+    return {**oompa.PAL, **r["hair"], **{k: r[k] for k in "Uusb"}}

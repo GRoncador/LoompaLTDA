@@ -1,15 +1,37 @@
-"""Per-role look on top of the approved base: hairstyle (S, N, W grids) + hair, shirt and overall colours.
+"""Hairstyles: one per role, each a whole head (hair and face) drawn per view S, N and W (E mirrors W).
 
-One role at a time; each role shows a few clothing variants for the founder to pick from. Throwaway pilot.
+Approved in the pilot (03/11). A style maps a view to ("full", {(row, col): letter}), a head that
+replaces the bald one, with row 0 = the bald head's top and col 0 = the box's left edge (negative =
+hair above or beside the head); or, for the reference hairstyle, a plain layer over the bald head.
+The afro and the mohawk are generated from their shape, because their texture repeats.
 """
 
-import base
-import pilot
-from PIL import Image, ImageDraw
+import math
 
-OUT = base.OUT
+from officeart import oompa
+from officeart.kit import g
 
-REF_BACK = base.g("""
+# the reference hairstyle (art/office/refs/oompa-ref.png), front: also the source of the face
+REF_FRONT = g("""
+.......KKKKK.......
+...KKKKhhhhhKKKK...
+..KGGhhhhhhhhhGGK..
+.KGvGhhhhhhhGhGGGK.
+.KGGGhhhGhhhGhGGGK.
+KGGGGhhhGGGGGhGGGGK
+KGGGGhhhhhhhhhGGGGK
+KGGGhhhhhhhhhhhGGGK
+KGGhhhooooooohhhGGK
+KhhhhoOOOOOOOohhhhK
+KhhhhwwOOOOOwwhhhhK
+.KhhhOOOOOOOOOhhhK.
+KGGhhOKOOOOOKOhhGGK
+KhhhOoKOOoOOKoOhhhK
+.KhOOOOOOOOOOOOOhK.
+..KKOOOOOOOOOOOKK..
+""")
+
+REF_BACK = g("""
 .......KKKKK.......
 ...KKKKhhhhhKKKK...
 ..KGGhhhhhhhhhGGK..
@@ -30,7 +52,7 @@ KhhhhhhhhhhhhhhhhhK
 
 
 # profile drawn as a whole head: same flat top and side lobes as the front, ears covered, face in front
-REF_SIDE = base.g("""
+REF_SIDE = g("""
 .......KKKKK.......
 ...KKKKhhhhhKKKK...
 ..KhhGhhhhGGGGGhK..
@@ -62,7 +84,7 @@ def cells(grid, top=0):
 
 
 # Product Owner: a beehive of two rolls stacked on the reference helmet
-PO_FRONT = base.g("""
+PO_FRONT = g("""
 .......KKKKK.......
 .....KKGvGGhKK.....
 ....KGvGGGGGhhK....
@@ -86,7 +108,7 @@ KhhhOoKOOoOOKoOhhhK
 .KhOOOOOOOOOOOOOhK.
 ..KKOOOOOOOOOOOKK..
 """)
-PO_BACK = base.g("""
+PO_BACK = g("""
 .......KKKKK.......
 .....KKGvGGhKK.....
 ....KGvGGGGGhhK....
@@ -110,7 +132,7 @@ KhhhhhhhhhhhhhhhhhK
 .KhhhhhhhhhhhhhhhK.
 ..KKKhhhhhhhhhKKK..
 """)
-PO_SIDE = base.g("""
+PO_SIDE = g("""
 ........KKKKK......
 ......KKGvGGhKK....
 .....KGvGGGGhhK....
@@ -138,7 +160,7 @@ KOOKOOOOOOOhhhhhhhK
 
 # the reference hairstyle: front as drawn in the reference, back with the same side lobes and a crown whorl
 # Analyst: a sixties pageboy bob - smooth round dome, side part, blunt fringe, straight sides turned under
-AN_FRONT = base.g("""
+AN_FRONT = g("""
 ......KKKKKKK......
 ....KKGGvGGGhKK....
 ...KGvGGGGGGGhhK...
@@ -158,7 +180,7 @@ KGhhOoKOOoOOKoOhhGK
 KGhOOOOOOOOOOOOOhGK
 KhhKOOOOOOOOOOOKhhK
 """)
-AN_BACK = base.g("""
+AN_BACK = g("""
 ......KKKKKKK......
 ....KKGGvGGGhKK....
 ...KGvGGGGGGGhhK...
@@ -178,7 +200,7 @@ KhhhGGGGhGGGGhhhhhK
 KhhhhhhhhhhhhhhhhhK
 KhhhhhhhhhhhhhhhhhK
 """)
-AN_SIDE = base.g("""
+AN_SIDE = g("""
 .......KKKKKK......
 .....KKGGvGGhKK....
 ....KGvGGGGGGhhK...
@@ -218,9 +240,9 @@ _SLICK = [
     "KGGGhhhhhhhhhhhGGGK",
     "KGGhhhhhhhhhhhhhGGK",
 ]
-AR_FRONT = base.g("\n".join(_AR_TOP + _SLICK + list(base.pilot.parse(base.pilot.S_BASE)[8:16])))
-AR_BACK = base.g("\n".join([r[::-1] for r in _AR_TOP] + _SLICK + REF_BACK[8:16]))
-AR_SIDE = base.g("""
+AR_FRONT = g("\n".join(_AR_TOP + _SLICK + list(REF_FRONT[8:16])))
+AR_BACK = g("\n".join([r[::-1] for r in _AR_TOP] + _SLICK + REF_BACK[8:16]))
+AR_SIDE = g("""
 ..KKKKK............
 .KGvvGGKK..........
 KGvGGGGGGKKK.......
@@ -250,9 +272,9 @@ _WK_TOP = [
     "KGhhhhhhhhhhhhhhhGK",
     "KGhhGhhGhhhGhhGhhGK",
 ]
-WK_FRONT = base.g("\n".join(_WK_TOP + ["KhhhhOhOOhOOhOhhhhK"] + list(base.pilot.parse(base.pilot.S_BASE)[10:16])))
-WK_BACK = base.g("\n".join(_WK_TOP + REF_BACK[9:15] + ["..KhKhhhKhhhKhhKK.."]))
-WK_SIDE = base.g("""
+WK_FRONT = g("\n".join(_WK_TOP + ["KhhhhOhOOhOOhOhhhhK"] + list(REF_FRONT[10:16])))
+WK_BACK = g("\n".join(_WK_TOP + REF_BACK[9:15] + ["..KhKhhhKhhhKhhKK.."]))
+WK_SIDE = g("""
 ......K...K...K....
 .....KGK.KGK.KGK...
 ...K.KGGKGvGKGGhK..
@@ -269,73 +291,9 @@ KhGhhGhhhhGGGGGhhhK
 .KOhOOhOhhhGGGGhhhK
 """ + "\n".join(REF_SIDE[10:16]))
 
-# Inspector: the sixties flip - bouffant crown, bangs swept to one side, shoulder length with the ends flipped out
-_IN_TOP = [
-    "......KKKKKKK......",
-    "....KKGGvGGGhKK....",
-    "...KGvGGGGGGGhhK...",
-    "..KGvGGGGGGGGGhhK..",
-    ".KGvGGGGGGGGGGGhhK.",
-    ".KGGGGGGGGGGGGGhhK.",
-    "KGGGGGGGGGGGGGGGhhK",
-    "KGGGGGGGGGGGGGGhhhK",
-]
-IN_FRONT = (_IN_TOP + [
-    "KGGGGGGGGGGGGGGhhhK",
-    "KGGGGGGGGhhhhGGhhhK",
-    "KGGGhhhhhhGGGGGhhhK",
-    "KGGhhhoooohhhhhhGGK",
-    "KhhhhoOOOOOOOhhhhhK",
-    "KhhhhwwOOOOOwwhhhhK",
-    ".KhhhOOOOOOOOOhhhK.",
-    "KGGhhOKOOOOOKOhhGGK",
-    "KhhhOoKOOoOOKoOhhhK",
-    "KhhOOOOOOOOOOOOOhhK",
-    "G.KhhKOOOOOOOOOOOKhhK.G",
-    "GGGhh.............hhGGG",
-])
-IN_BACK = (_IN_TOP + [
-    "KGGGGGGGGGGGGGGhhhK",
-    "KGGGGGGGGGGGGGGhhhK",
-    "KGGGhGGGGGGGGhGhhhK",
-    "KGGhhGGGGGGGGhhhGGK",
-    "KhhhhhhhhhhhhhhhhhK",
-    "KhhhhhhhhhhhhhhhhhK",
-    "KhhhhhhhhhhhhhhhhhK",
-    "KGGhhhhhhhhhhhhhGGK",
-    "KhhhhhhhhhhhhhhhhhK",
-    "KhhhhhhhhhhhhhhhhhK",
-    "G.KhhhhhhhhhhhhhhhhhK.G",
-    "GGGhhhhhhhhhhhhhhhhhGGG",
-])
-IN_SIDE = ("""
-.......KKKKKK......
-.....KKGGvGGhKK....
-....KGvGGGGGGhhK...
-...KGvGGGGGGGGhhK..
-..KGvGGGGGGGGGGhhK.
-.KGGGGGGGGGGGGGGhhK
-.KGGGGGGGGGGGGGGhhK
-KGGGGGGGGGGGGGGGhhK
-KGGGGGGGGGGGGGGGhhK
-KhhhhGGGGGGGGGGGhhK
-KhGGhhGGGGGGGGGGhhK
-KhoooohhhGGGGGGGhhK
-.KOOOOOOhhGGGGGGhhK
-.KwwOOOOOohGGGGGhhK
-.KOOOOOOOOhGGGGGhhK
-KOOKOOOOOOhGGGGGhhK
-KOOKOOOOOOOhGGGGhhK
-.KoOOOOOOOOhGGGGhhK
-....KKOOOOOOOKhGGGhhK.G
-............KhhhhhGGGGG
-""").strip("\n").split("\n")
-
 # Inspector: a big round afro - a lumpy disc wider than the head, curl clusters lit from the top left,
 # the face in the middle (the same disc in every view, so the silhouette can't drift between them)
 def afro(view, top=-6, bottom=15, width=None):
-    import math
-
     rows = bottom - top + 1
     # in profile the disc sits a step behind the face, on a wider canvas so its back stays round
     width = width or (25 if view == "W" else 23)
@@ -367,7 +325,7 @@ def afro(view, top=-6, bottom=15, width=None):
                     grid[y][x] = "G"
     # the face, cut from the reference views
     if view in ("S", "W"):
-        src = base.pilot.parse(base.pilot.S_BASE) if view == "S" else REF_SIDE
+        src = REF_FRONT if view == "S" else REF_SIDE
         off = (width - 19) // 2
         for y in range(8, 16):
             for x, ch in enumerate(src[y]):
@@ -384,7 +342,7 @@ def afro(view, top=-6, bottom=15, width=None):
 # running from the forehead to the nape. Built on the bald head so the cropped part hugs its outline.
 def mohawk(view):
     top = -6
-    bald = {"S": base.HEAD_S, "N": base.HEAD_N, "W": base.HEAD_W}[view]
+    bald = {"S": oompa.HEAD_S, "N": oompa.HEAD_N, "W": oompa.HEAD_W}[view]
     grid = [["."] * 19 for _ in range(-top)] + [list(r) for r in bald]
     face_side = {(y, x) for y in range(9, 16) for x, ch in enumerate(REF_SIDE[y]) if x <= 10 and ch in "oOwK"}
     for y in range(16):
@@ -462,7 +420,7 @@ def _with_buns(rows19, spots):
     return ["".join(r) for r in grid]
 
 
-ST_FRONT = _with_buns(_PARTED + base.pilot.parse(base.pilot.S_BASE)[8:16], [(2, 0), (2, 18)])
+ST_FRONT = _with_buns(_PARTED + REF_FRONT[8:16], [(2, 0), (2, 18)])
 ST_BACK = _with_buns(_PARTED + REF_BACK[8:16], [(2, 0), (2, 18)])
 ST_SIDE = _with_buns([REF_SIDE[0], REF_SIDE[1], "..KhhhhhhhGGGGGhK..", ".KhhhhhhhGvGGGGGhK.",
                       ".KhhhhhhhGGGGGGGhK."] + REF_SIDE[5:16], [(3, 13)])
@@ -480,7 +438,7 @@ _SLICKED = [
     "KGhGGGGGGGGGGGGGhGK",
     "KhGGGGGGGGGGGGGGGhK",
 ]
-MT_FRONT = _SLICKED + base.pilot.parse(base.pilot.S_BASE)[8:16]
+MT_FRONT = _SLICKED + REF_FRONT[8:16]
 
 
 def _ponytail_back():
@@ -528,214 +486,13 @@ def _ponytail_side():
 MT_SIDE = _ponytail_side()
 
 STYLES = {
-    "ref": {"S": base.HAIR["S"], "N": cells(REF_BACK), "W": full(REF_SIDE)},
+    "ref": {"S": cells(REF_FRONT), "N": cells(REF_BACK), "W": full(REF_SIDE)},
     "beehive": {"S": full(PO_FRONT, -6), "N": full(PO_BACK, -6), "W": full(PO_SIDE, -6)},
     "pageboy": {"S": full(AN_FRONT, -2), "N": full(AN_BACK, -2), "W": full(AN_SIDE, -2)},
     "pompadour": {"S": full(AR_FRONT, -6), "N": full(AR_BACK, -6), "W": full(AR_SIDE, -6)},
     "spiky": {"S": full(WK_FRONT, -4), "N": full(WK_BACK, -4), "W": full(WK_SIDE, -4)},
-    "flip": {"S": full(IN_FRONT, -3), "N": full(IN_BACK, -3), "W": full(IN_SIDE, -3)},
     "afro": {"S": full(afro("S"), -6), "N": full(afro("N"), -6), "W": full(afro("W"), -6)},
     "mohawk": {"S": full(mohawk("S"), -6), "N": full(mohawk("N"), -6), "W": full(mohawk("W"), -6)},
     "buns": {"S": full(ST_FRONT, 0), "N": full(ST_BACK, 0), "W": full(ST_SIDE, 0)},
     "ponytail": {"S": full(MT_FRONT, -2), "N": full(MT_BACK, -2), "W": full(MT_SIDE, -2)},
 }
-
-# one green family for everyone: the hairstyle carries the difference; only the Diretor is grey
-GREEN = {"h": "#33691e", "G": "#558b2f", "v": "#7cb342"}
-GREY = {"h": "#8fae92", "G": "#c5dac6", "v": "#f0f7ef"}
-
-ROLES = {
-    "diretor": {
-        "label": "Diretor (Master)",
-        "hair": GREY,
-        "style": "ref",  # the original reference hairstyle
-        "variants": {
-            "A - ambar do painel (f59e0b)": {"U": "#f59e0b", "u": "#b45309", "s": "#4e342e", "b": "#3e2723"},
-            "B - branco classico + camisa vinho": {"U": "#eeeeee", "u": "#c9c9c9", "s": "#8e2430", "b": "#5e1620"},
-            "C - grafite + camisa branca": {"U": "#475569", "u": "#2b3443", "s": "#eeeeee", "b": "#bdbdbd"},
-            "D - ambar fechado (b45309) + camisa chocolate": {"U": "#b45309", "u": "#7c2d12", "s": "#3e2723",
-                                                               "b": "#2a1a16"},
-        },
-        "chosen": "D - ambar fechado (b45309) + camisa chocolate",
-    },
-    "po": {
-        "label": "Product Owner",
-        "hair": GREEN,
-        "style": "beehive",
-        "variants": {
-            "A - violeta do painel + camisa chocolate": {"U": "#a78bfa", "u": "#6d28d9", "s": "#4e342e",
-                                                         "b": "#3e2723"},
-            "B - violeta + camisa creme": {"U": "#a78bfa", "u": "#6d28d9", "s": "#efe6d2", "b": "#c8b99a"},
-            "C - violeta + camisa azul-marinho": {"U": "#a78bfa", "u": "#6d28d9", "s": "#2c3a5e", "b": "#1d2742"},
-            "D - violeta fechado (7c3aed) + camisa lilas claro": {"U": "#7c3aed", "u": "#4c1d95", "s": "#ddd0fb",
-                                                                   "b": "#b19ee8"},
-        },
-        "chosen": "C - violeta + camisa azul-marinho",
-    },
-    "analyst": {
-        "label": "Analyst",
-        "hair": GREEN,
-        "style": "pageboy",
-        "variants": {
-            "A - turquesa do painel + camisa chocolate": {"U": "#2dd4bf", "u": "#0f766e", "s": "#4e342e",
-                                                          "b": "#3e2723"},
-            "B - turquesa + camisa mostarda": {"U": "#2dd4bf", "u": "#0f766e", "s": "#c48f2c", "b": "#8a6420"},
-            "C - turquesa + camisa creme": {"U": "#2dd4bf", "u": "#0f766e", "s": "#efe6d2", "b": "#c8b99a"},
-            "D - turquesa + camisa coral": {"U": "#2dd4bf", "u": "#0f766e", "s": "#e2675a", "b": "#a8433a"},
-        },
-        "chosen": "D - turquesa + camisa coral",
-    },
-    "architect": {
-        "label": "Architect",
-        "hair": GREEN,
-        "style": "pompadour",
-        "variants": {
-            "A - azul do painel + camisa chocolate": {"U": "#60a5fa", "u": "#1d4ed8", "s": "#4e342e",
-                                                      "b": "#3e2723"},
-            "B - azul + camisa amarela": {"U": "#60a5fa", "u": "#1d4ed8", "s": "#f2c14e", "b": "#b8862b"},
-            "C - azul + camisa branca": {"U": "#60a5fa", "u": "#1d4ed8", "s": "#eeeeee", "b": "#bdbdbd"},
-            "D - azul + camisa tijolo": {"U": "#60a5fa", "u": "#1d4ed8", "s": "#9c3b2a", "b": "#6b271c"},
-        },
-        "chosen": "A - azul do painel + camisa chocolate",
-    },
-    # shirts: darker for roles higher up the org chart, lighter for the operational ones (founder's guideline)
-    "worker": {
-        "label": "Worker",
-        "hair": GREEN,
-        "style": "spiky",
-        "variants": {
-            "A - esmeralda do painel + camisa creme": {"U": "#34d399", "u": "#047857", "s": "#efe6d2",
-                                                       "b": "#c8b99a"},
-            "B - esmeralda + camisa cinza-azulada": {"U": "#34d399", "u": "#047857", "s": "#cfd8dc", "b": "#98a6ad"},
-            "C - esmeralda + camisa amarelo-claro": {"U": "#34d399", "u": "#047857", "s": "#f3e09a", "b": "#c9b25e"},
-            "D - esmeralda + camisa caramelo": {"U": "#34d399", "u": "#047857", "s": "#c9935e", "b": "#946338"},
-        },
-        "chosen": "C - esmeralda + camisa amarelo-claro",
-    },
-    "inspector": {
-        "label": "Inspector",
-        "hair": GREEN,
-        "style": "afro",
-        "variants": {
-            "A - azul-ceu do painel + camisa ardosia": {"U": "#38bdf8", "u": "#0369a1", "s": "#5f6f80",
-                                                        "b": "#424e5b"},
-            "B - azul-ceu + camisa areia": {"U": "#38bdf8", "u": "#0369a1", "s": "#bfa77c", "b": "#8c7754"},
-            "C - azul-ceu + camisa oliva": {"U": "#38bdf8", "u": "#0369a1", "s": "#7a7a3a", "b": "#55552a"},
-            "D - azul-ceu + camisa framboesa": {"U": "#38bdf8", "u": "#0369a1", "s": "#a8436a", "b": "#76304b"},
-        },
-        "chosen": "A - azul-ceu do painel + camisa ardosia",
-    },
-    "deployer": {
-        "label": "Deployer",
-        "hair": GREEN,
-        "style": "mohawk",
-        "variants": {
-            "A - rosa do painel + camisa branco-gelo": {"U": "#f472b6", "u": "#be185d", "s": "#eef2f6",
-                                                        "b": "#c3ccd6"},
-            "B - rosa + camisa azul-claro": {"U": "#f472b6", "u": "#be185d", "s": "#bcd7f5", "b": "#87aedb"},
-            "C - rosa + camisa menta-claro": {"U": "#f472b6", "u": "#be185d", "s": "#cdeedd", "b": "#97c9af"},
-            "D - rosa + camisa lilas-claro": {"U": "#f472b6", "u": "#be185d", "s": "#e4d4f4", "b": "#b9a3d6"},
-        },
-        "chosen": "B - rosa + camisa azul-claro",
-    },
-    "storyteller": {
-        "label": "Storyteller",
-        "hair": GREEN,
-        "style": "buns",
-        "variants": {
-            "A - rosa-coral do painel + camisa creme": {"U": "#fb7185", "u": "#be123c", "s": "#efe6d2",
-                                                        "b": "#c8b99a"},
-            "B - rosa-coral + camisa mostarda": {"U": "#fb7185", "u": "#be123c", "s": "#d4a24a", "b": "#9c7430"},
-            "C - rosa-coral + camisa petroleo": {"U": "#fb7185", "u": "#be123c", "s": "#3f7f8c", "b": "#2b5a63"},
-            "D - rosa-coral + camisa lavanda": {"U": "#fb7185", "u": "#be123c", "s": "#b9a3d6", "b": "#8a74ab"},
-        },
-        "chosen": "A - rosa-coral do painel + camisa creme",
-    },
-    "metrics": {
-        "label": "Metrics",
-        "hair": GREEN,
-        "style": "ponytail",
-        "variants": {
-            "A - cinza do painel + camisa mostarda": {"U": "#94a3b8", "u": "#475569", "s": "#d4a24a",
-                                                      "b": "#9c7430"},
-            "B - cinza + camisa verde-musgo": {"U": "#94a3b8", "u": "#475569", "s": "#6b7a34", "b": "#4b5624"},
-            "C - cinza + camisa vinho": {"U": "#94a3b8", "u": "#475569", "s": "#7b2d3a", "b": "#561f29"},
-            "D - cinza + camisa azul-medio": {"U": "#94a3b8", "u": "#475569", "s": "#4a6fa5", "b": "#334e75"},
-        },
-        "chosen": "A - cinza do painel + camisa mostarda",
-    },
-}
-
-
-def cast(candidate=None, path="cast.png", scale=6):
-    """Approved Oompas (chosen clothes) and, to their right, the candidate in each clothing variant;
-    rows S W N E, so the new one is judged next to the cast it joins."""
-    cols = [(k, ROLES[k]["chosen"], ROLES[k]["label"]) for k, r in ROLES.items() if "chosen" in r and k != candidate]
-    if candidate:
-        cols += [(candidate, v, f"{ROLES[candidate]['label']} {v[0]}") for v in ROLES[candidate]["variants"]]
-    cell = 32 * scale + 6
-    gap = 24 if candidate else 0
-    n_ok = len(cols) - (len(ROLES[candidate]["variants"]) if candidate else 0)
-    im = Image.new("RGB", (6 + len(cols) * cell + gap, 24 + 4 * cell), "#5d4036")
-    d = ImageDraw.Draw(im)
-    if candidate:
-        x_sep = 6 + n_ok * cell + gap // 2 - 3
-        d.rectangle([x_sep - 1, 0, x_sep + 1, im.height], fill="#f5e6d0")
-    for i, (k, variant, label) in enumerate(cols):
-        x0 = 6 + i * cell + (gap if i >= n_ok else 0)
-        pal = palette(k, variant)
-        d.text((x0, 6), label, fill="#ffffff" if i < n_ok else "#ffd27a")
-        for j, v in enumerate("SWNE"):
-            spr = pilot.render(base.frame32(base.box(v, hair=STYLES[ROLES[k]["style"]])), pal)
-            spr = spr.resize((32 * scale, 32 * scale), Image.NEAREST)
-            im.paste(spr, (x0, 24 + j * cell), spr)
-    im.save(OUT / path)
-
-
-def palette(role, variant):
-    r = ROLES[role]
-    return {**base.PAL, **r["hair"], **r["variants"][variant]}
-
-
-def board(role, path, scale=8):
-    """Each clothing variant in a row: S, W, N, E at idle, with the role's hairstyle."""
-    r = ROLES[role]
-    names = list(r["variants"])
-    cell = 32 * scale + 8
-    im = Image.new("RGB", (4 * cell + 8, 28 + len(names) * (cell + 22)), "#5d4036")
-    d = ImageDraw.Draw(im)
-    d.text((8, 8), r["label"], fill="#ffffff")
-    for i, n in enumerate(names):
-        pal = palette(role, n)
-        y0 = 28 + i * (cell + 22)
-        d.text((8, y0), n, fill="#f5e6d0")
-        for j, v in enumerate("SWNE"):
-            spr = pilot.render(base.frame32(base.box(v, hair=STYLES[r["style"]])), pal)
-            spr = spr.resize((32 * scale, 32 * scale), Image.NEAREST)
-            im.paste(spr, (8 + j * cell, y0 + 16), spr)
-    im.save(OUT / path)
-
-
-def walk_gif(role, path, scale=6):
-    r = ROLES[role]
-    names = list(r["variants"])
-    a = base.anims(STYLES[r["style"]])
-    frames = []
-    for t in range(8):
-        im = Image.new("RGBA", (4 * 34 + 2, len(names) * 34 + 2), "#5d4036")
-        for i, n in enumerate(names):
-            pal = palette(role, n)
-            for j, v in enumerate("SWNE"):
-                im.alpha_composite(pilot.render(a[f"walk_{v}"][t % 4], pal), (2 + j * 34, 2 + i * 34))
-        frames.append(im.convert("RGB").resize((im.width * scale, im.height * scale), Image.NEAREST))
-    frames[0].save(OUT / path, save_all=True, append_images=frames[1:], duration=150, loop=0)
-
-
-if __name__ == "__main__":
-    import sys
-
-    role = sys.argv[1] if len(sys.argv) > 1 else "diretor"
-    board(role, f"{role}_variants.png")
-    walk_gif(role, f"{role}_walk.gif")
-    cast(None if "chosen" in ROLES[role] else role)
-    print("ok")
