@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -110,6 +111,41 @@ def tool_storm(calls: list[tuple[str, str]]) -> str:
     if n >= STORM_REPEATS:
         return f"the same tool call {n} times in one answer: {name} {args[:120]}"
     return ""
+
+
+GARBLE_MIN_CHARS = 150  # an answer shorter than this is not judged
+GARBLE_SHARE = 0.2  # past this share of characters the conversation never used, it is garbage
+
+
+def _char_kind(ch: str) -> str:
+    """The family a character belongs to: ASCII, or the first word of its Unicode name (LATIN,
+    CJK, IDEOGRAPHIC, CYRILLIC, FULLWIDTH…): a script for letters, a family for punctuation."""
+    if ord(ch) < 128:
+        return "ASCII"
+    try:
+        return unicodedata.name(ch).split()[0]
+    except ValueError:
+        return "?"
+
+
+def garbled(text: str, messages: list[Message]) -> str:
+    """Why an answer is garbage, or "": most of its characters belong to families the
+    conversation never used (Chinese commas and ideographs, Cyrillic, Cherokee in a talk in
+    Portuguese and English). Language-agnostic: a talk in Chinese has those in the request. SP-040:
+    MiMo Flash on one upstream answered the UX's screens with soups like "义不存在，指是一通常字",
+    three times in a row, and the round ended with no screen; 6,980 sound answers of tamagotchi's
+    traces have none past 2% (the three garbled ones: 23%, 43%, 44%)."""
+    chars = [c for c in text if not c.isspace()]
+    if len(chars) < GARBLE_MIN_CHARS:
+        return ""
+    seen = {_char_kind(c) for m in messages for c in (m.content or "") if not c.isspace()}
+    strange = [c for c in chars if _char_kind(c) not in seen]
+    share = len(strange) / len(chars)
+    if share < GARBLE_SHARE:
+        return ""
+    return f"{share:.0%} of the answer in characters the conversation never used: " + "".join(
+        strange[:40]
+    )
 
 
 def upstream_slug(served_by: str) -> str:

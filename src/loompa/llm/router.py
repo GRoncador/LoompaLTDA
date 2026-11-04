@@ -34,6 +34,7 @@ from loompa.llm.providers import (
     context_overflow,
     current_loop,
     current_session,
+    garbled,
     has_images,
     is_openrouter_endpoint,
     model_not_found,
@@ -947,12 +948,14 @@ class ModelRouter:
         story_id: str | None,
         who: str,
         stormed: bool,
+        kind: str = "storm",
     ) -> bool:
-        """An answer that was a tool-call storm (ADR-0036 §2). True: try the same model again
-        with the upstream that wrote it left out (OpenRouter serves it through others). False:
-        rest the model for this role and go to the next candidate, as for a loop."""
+        """An answer that was a tool-call storm (ADR-0036 §2), or garbage (`kind="garbled"`,
+        `providers.garbled`). True: try the same model again with the upstream that wrote it left
+        out (OpenRouter serves it through others). False: rest the model for this role and go to
+        the next candidate, as for a loop."""
         self._event(
-            "llm.storm",
+            f"llm.{kind}",
             story_id,
             who,
             model=key,
@@ -967,10 +970,10 @@ class ModelRouter:
             and getattr(prov, "routes_upstreams", False)
             and self._avoid_upstream(cand.provider, resp.served_by, story_id, who, key)
         ):
-            log.warning("%s: storm from %s; same model, another upstream", key, resp.served_by)
+            log.warning("%s: %s from %s; same model, another upstream", key, kind, resp.served_by)
             return True
-        self._event("llm.fallthrough", story_id, who, model=key, role=role, reason="storm")
-        self._rest(key, role, story_id, who, "storm")
+        self._event("llm.fallthrough", story_id, who, model=key, role=role, reason=kind)
+        self._rest(key, role, story_id, who, kind)
         return False
 
     def _no_credit(self, provider: str, detail: str, story_id: str | None, who: str) -> None:
@@ -1290,12 +1293,14 @@ class ModelRouter:
                 storm = tool_storm(
                     [(c.name, json.dumps(c.arguments, sort_keys=True)) for c in resp.tool_calls]
                 )
-                if not storm and not cut:
+                # garbage instead of an answer: the upstream, not the model's thinking
+                garbage = "" if storm or cut else garbled(resp.content or "", messages)
+                if not storm and not cut and not garbage:
                     self._answer_ms.setdefault(key, collections.deque(maxlen=30)).append(
                         resp.duration_ms or int((loop.time() - started) * 1000)
                     )
                 attempt.update(
-                    outcome="storm" if storm else "cut" if cut else "ok",
+                    outcome="storm" if storm else "cut" if cut else "garbled" if garbage else "ok",
                     finish_reason=resp.finish_reason,
                     input_tokens=resp.input_tokens,
                     output_tokens=resp.output_tokens,
@@ -1315,6 +1320,15 @@ class ModelRouter:
                     # a whole answer that is a storm (not streamed, or written in one chunk)
                     calls.errors.append(f"{key}: chamadas de ferramenta em massa ({storm})")
                     if self._stormed(resp, storm, prov, cand, key, role, story_id, who, stormed):
+                        stormed = True
+                        continue
+                    resp = None
+                    break
+                if garbage:
+                    calls.errors.append(f"{key}: resposta ilegível de {resp.served_by or key}")
+                    if self._stormed(
+                        resp, garbage, prov, cand, key, role, story_id, who, stormed, "garbled"
+                    ):
                         stormed = True
                         continue
                     resp = None

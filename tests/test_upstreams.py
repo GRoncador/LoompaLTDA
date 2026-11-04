@@ -315,3 +315,37 @@ def test_the_cost_report_tells_tries_first_pass_and_looking_rounds():
         {"type": "tool.call", "story_id": "SF-1", "agent": "Worker Loompa", "payload": {"tool": "edit_file"}},
     ]
     assert exploration(calls) == pytest.approx(0.75)
+
+
+def test_an_answer_in_characters_the_talk_never_used_is_garbage():
+    """SP-040: MiMo Flash on one upstream answered the UX with soups of Chinese commas and
+    ideographs, three times; 6,980 sound answers of tamagotchi's traces score under 2%."""
+    from loompa.llm.providers import garbled
+
+    talk = [Message("system", "Respond with JSON only."), Message("user", "Desenhe a festa: ação")]
+    soup = "2:是是义不存在，指是一通常字不存在义然：（不代表：：不存在：：：到到::::: to! @:异\": 这是一个致 " * 3
+    assert garbled(soup, talk)
+    assert not garbled('{"screens": [{"id": "festa", "title": "Festa de adoção"}]}' * 5, talk)
+    # pixel art is dots and hashes, all in the talk's own characters
+    assert not garbled("Row 11: '........##############........' = 30 ✓\n" * 6, talk + [Message("user", "✓")])
+    # a talk in Chinese answers in Chinese
+    zh = [Message("user", "请用中文回答，说明这个问题。")]
+    assert not garbled("这是一个关于界面的说明，包含按钮和文字。" * 12, zh)
+
+
+async def test_a_garbled_answer_is_asked_again_with_its_upstream_left_out():
+    prov = _Upstream()
+    prov.upstream = "DeepInfra"
+    answers = iter(["义不存在，指是一通常字不存在义然：（不代表：：不存在：：：到到" * 8, '{"ok": true}'])
+
+    async def complete(model, messages, **kw):  # type: ignore[no-untyped-def]
+        prov.ignored.append(list(kw.get("ignore_upstreams") or []))
+        return LLMResponse(next(answers), [], model, "openrouter", 2_000, 10, served_by="DeepInfra")
+
+    prov.complete = complete  # type: ignore[method-assign]
+    events: list[tuple[str, dict]] = []
+    router = _router(prov, events)
+    got = await router.complete("worker", [Message("user", "Responda em JSON.")])
+    assert got.response.content == '{"ok": true}'
+    assert [t for t, _ in events if t == "llm.garbled"] == ["llm.garbled"]
+    assert "deepinfra" in prov.ignored[-1]
