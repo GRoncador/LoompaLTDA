@@ -279,3 +279,11 @@ def test_a_new_test_comparing_a_whole_inventory_is_told_at_the_task_that_writes_
     assert closed_list_tests(tmp_path, present) == []
     data = pinned.replace("assert.deepEqual(ids, ", "const nomes = (").replace(");", ");")
     assert closed_list_tests(tmp_path, data) == []  # a fixture list, not a comparison
+
+
+def test_a_task_that_needs_a_file_a_later_task_creates_is_told_to_swap(tmp_path: Path):
+    """Cost analysis of November, F10: a task that depends on a file a later task creates."""
+    _repo(tmp_path, {"README.md": "x"})
+    tasks = ["Ajustar src/festa.js para a nova janela", "Criar src/festa.js com decidirFesta"]
+    (problem,) = edits_of_missing_files(tmp_path, tasks)
+    assert "task 2 creates later" in problem and "put task 2 first" in problem

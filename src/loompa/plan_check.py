@@ -216,6 +216,13 @@ def edits_of_missing_files(root: Path, tasks: list[str]) -> list[str]:
     change something already there count, and never one that says to leave a file alone."""
     out = []
     created: set[str] = set()
+    # who creates each file, to tell a task that runs before the one creating its file
+    # (cost analysis of November, F10: a task that depends on a later one)
+    creators: dict[str, int] = {}
+    for j, task in enumerate(tasks, 1):
+        if _ADD.search(task) or _CREATED.search(task):
+            for rel in PATH_REF.findall(task):
+                creators.setdefault(rel, j)
     for i, task in enumerate(tasks, 1):
         # A colon introduces what a clause is about ("create X and the two new tests: A and B"),
         # it does not end it: split there, the "create" and its paths fell in different clauses
@@ -234,6 +241,12 @@ def edits_of_missing_files(root: Path, tasks: list[str]) -> list[str]:
                 continue
             for rel in PATH_REF.findall(clause):
                 if rel.startswith(".loompa/") or rel in created or _exists(root, rel, task):
+                    continue
+                if creators.get(rel, 0) > i:
+                    out.append(
+                        f"task {i} changes {rel}, which task {creators[rel]} creates later: put "
+                        f"task {creators[rel]} first"
+                    )
                     continue
                 out.append(f"task {i} changes {rel}, which is not in the repository")
     return list(dict.fromkeys(out))
