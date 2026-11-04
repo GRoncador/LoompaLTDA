@@ -205,3 +205,18 @@ def test_the_tests_are_cut_at_the_last_open_task_and_again_when_the_first_cut_di
     assert not trim_due(done, 12, {TRIMMED_KEY: [1042]}, 900)  # it shrank: no second ask
     assert not trim_due(done, 12, {TRIMMED_KEY: [1042, 1582]}, 1600)  # two asks at most
     assert not trim_due(done, 12, {TRIMMED_KEY: True}, 1600)  # an older state: asked once
+
+
+def test_a_criterion_is_proven_by_its_number_not_by_the_wording_of_the_name(tmp_path: Path):
+    """Cost analysis of November, F6: 146 send-backs since 15/10 for names that differed by a
+    detail, or for quoted code taken for a name (`assert.deepEqual(erros, [])`, SF-045)."""
+    plan = (
+        "## Rastreabilidade\n"
+        "- Critério 1 → tests/a.test.js — 'festa no dia do aniversário com apelido'\n"
+        "- Critério 2 → tests/a.test.js `assert.deepEqual(erros, [])`\n"
+        "- Critério 3 → tests/a.test.js — 'sem registro não há festa'\n"
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "a.test.js").write_text("it('critério 1: a festa aparece no dia', () => {})\n")
+    got = untraced(plan, "Criar tests/a.test.js", tmp_path)
+    assert len(got) == 1 and "criterion 3" in got[0]  # 1 by its number, 2 is code, 3 is missing

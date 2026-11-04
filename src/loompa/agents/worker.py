@@ -52,6 +52,7 @@ from loompa.hygiene import (
     SOURCE_CHECKS_BLOCK,
     cited_criteria,
     covered,
+    criteria_in,
     new_files,
     planned_removals,
     scan_diff,
@@ -308,6 +309,7 @@ _TEST_PATH = re.compile(r"[\w./-]+\.\w{1,5}")
 
 
 _TRACE_LINE = re.compile(r"^\W*Crit[ée]rio (\d+) → (.+)$", re.M)
+_CODE_LIKE = re.compile(r"[()\[\]{}=;]|^\s*assert")  # a quoted piece of code, not a test name
 _QUOTED_NAME = re.compile(r"[`'\"“]([^`'\"”\n]{4,160})[`'\"”]")
 # a plan written before the model's answers were made Latin (`latin_words`) may still name a test
 # with a Cyrillic look-alike: compared in Latin letters on both sides
@@ -324,8 +326,12 @@ def untraced(
     plan: str, task_text: str, root: Path, deferred: set[str] | frozenset[str] = frozenset()
 ) -> list[str]:
     """The planned tests of the plan's traceability ("Critério N → file 'test name'") that live in
-    a file this task names and are not there: the file is missing, or no test in it carries the
-    quoted name. A name the plan did not quote is not checked: only what can be told for sure.
+    a file this task names and are not there: the file is missing, or nothing in it names the
+    criterion ("critério N") nor carries the quoted name. The criterion's number is the proof, not
+    the wording: a planned name that differed by a detail, or a quoted piece of code taken for a
+    name (`assert.deepEqual(erros, [])`), sent tasks back 146 times since 15/10 (cost analysis of
+    November, F6). A criterion the plan quoted no name for is not checked: only what can be told
+    for sure.
     `deferred`: test files a later open task also names (`shared_later`): their planned tests are
     checked at the last task that writes the file, not before."""
     from loompa.hygiene import is_test_path
@@ -346,8 +352,13 @@ def untraced(
                     "does not exist yet"
                 )
                 continue
-            body = _plain(path.read_text(encoding="utf-8", errors="replace"))
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if int(m.group(1)) in criteria_in(text):
+                continue
+            body = _plain(text)
             for name in _QUOTED_NAME.findall(ref.replace(file, "")):
+                if _CODE_LIKE.search(name):
+                    continue
                 if _plain(name) not in body:
                     missing.append(
                         f"Traceability: the plan proves criterion {m.group(1)} with the test "

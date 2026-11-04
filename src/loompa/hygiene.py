@@ -648,7 +648,20 @@ def tests_to_trim(diff: str) -> str:
     )
 
 
-_CRITERION = re.compile(r"crit[ée]rios?\s+(\d{1,3})(?:\s*[–-]\s*(\d{1,3}))?", re.I)
+_CRITERION = re.compile(
+    r"(?:crit[ée]rios?|criteri(?:on|a))\s+(\d{1,3})(?:\s*[–-]\s*(\d{1,3}))?", re.I
+)
+
+
+def criteria_in(text: str) -> set[int]:
+    """The acceptance criteria a text names by number ("critério 13", "critérios 9–10",
+    "criterion 4")."""
+    found: set[int] = set()
+    for a, b in _CRITERION.findall(text):
+        lo, hi = int(a), int(b or a)
+        if hi - lo <= 20:
+            found |= set(range(lo, hi + 1))
+    return found
 
 
 def cited_criteria(diff: str) -> set[int]:
@@ -660,10 +673,7 @@ def cited_criteria(diff: str) -> set[int]:
         if f.deleted or not is_test_path(f.path):
             continue
         for line in f.added or []:
-            for a, b in _CRITERION.findall(line):
-                lo, hi = int(a), int(b or a)
-                if hi - lo <= 20:
-                    found |= set(range(lo, hi + 1))
+            found |= criteria_in(line)
     return found
 
 

@@ -102,7 +102,9 @@ Plan in this order:
    comment, a document) gets no test that reads a source file as text: when the story edits only
    tests or documents, trace such a criterion to `review: <what the diff must show>`.
 4. Traceability. For EACH acceptance criterion, by its number in the spec, the test file and test
-   that will prove it (or `review: …`, above).
+   that will prove it (or `review: …`, above). The test's name cites the criterion by its number
+   ("critério 3: …", in the product's language), because code finds the test by that number
+   and not by the rest of the name; never quote a piece of code as a test name.
 5. Impact and rollback. `impact`: when existing code changes, what else uses it and how
    compatibility is kept; empty when the story only adds code. `rollback`: only when persisted
    data, a schema or a public contract changes, how to migrate and how to undo; otherwise empty.
@@ -192,7 +194,9 @@ Plan in this order:
    comment, a document) gets no test that reads a source file as text: when the story edits only
    tests or documents, trace such a criterion to `review: <what the diff must show>`.
 4. Traceability. For EACH acceptance criterion, by its number in the spec, the test file and test
-   that will prove it (or `review: …`, above). A criterion with no planned test is a plan the
+   that will prove it (or `review: …`, above). The test's name cites the criterion by its number
+   ("critério 3: …", in the product's language), because code finds the test by that number
+   and not by the rest of the name; never quote a piece of code as a test name. A criterion with no planned test is a plan the
    factory refuses, so there is no point leaving one out: if a criterion cannot be proved by a
    test or that review, this story is not simple.
 `not_simple` is true when the work turns out to need the full plan: it changes a schema, a
