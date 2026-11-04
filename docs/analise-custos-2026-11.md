@@ -554,7 +554,7 @@ conta**. **Métrica:** perda por upstream (% do gasto) e taxa de erro por modelo
 sprint.
 
 ### C1b — Compactação com folga e prefixo fixo
-- **Status:** compactação até 50% do orçamento feita (c732722). A troca do prompt de sistema no meio do laço não foi achada lendo o código: agora vira o evento `llm.system_changed` para achar onde acontece.
+- **Status:** compactação até 50% do orçamento feita (c732722). A troca do prompt de sistema no meio do laço não foi achada lendo o código: agora vira o evento `llm.system_changed` para achar onde acontece. Decisão de 04/11: corrigir só quando o evento aparecer e mostrar onde.
 - **Causa:** seção 2.6. A compactação corta o cache quase toda rodada depois do orçamento: 9% do
   gasto.
 - **O quê:**
@@ -597,7 +597,7 @@ por papel.
   (hoje 1,1). Meta: abaixo de 0,2.
 
 ### C4 — Parar de fabricar testes de lista fechada, e pagar a dívida
-- **Status:** 7da2895 tirou um falso positivo do portão. 2743988: a autoverificação avisa teste novo que compara um inventário inteiro, a caracterização do Pre-flight confere presença e o fechamento manda como dívida de teste um teste antigo ajustado 3 vezes. A edição só aditiva fora da cerca **não foi feita**: mexe na cerca de escrita e pede mais cuidado.
+- **Status:** 7da2895 tirou um falso positivo do portão. 2743988: a autoverificação avisa teste novo que compara um inventário inteiro, a caracterização do Pre-flight confere presença e o fechamento manda como dívida de teste um teste antigo ajustado 3 vezes. A edição só aditiva fora da cerca **não foi feita**: mexe na cerca de escrita e pede mais cuidado. Decisão de 04/11: construir só se, depois do sprint de medição, os ajustes de lista fechada continuarem acima de 1 por entrega (SP-039: 5,5).
 - **Causa:** F1.
 - **O quê:**
   - **Prevenção, na escrita:** o DoD do Worker recusa um teste **novo** que compare a lista
@@ -634,7 +634,7 @@ por papel.
   vindas do Worker.
 
 ### C6 — Explorar barato
-- **Status:** nada feito ainda; precisa de bancada.
+- **Status:** nada feito. Decisão de 04/11: é o próximo item depois do sprint de medição, com bancada (`--reproduce`) antes de ligar. Maior ganho que sobra (−10 a −20%).
 - **Causa:** F5 e o amplificador da seção 0.
 - **O quê:**
   - **Leitura estruturada:** um contorno do arquivo (símbolos e testes com número de linha) antes
@@ -664,7 +664,7 @@ por papel.
 - **Efeito:** −3 a −6%. **Métricas:** devoluções "Test size"; razão teste:produto da história.
 
 ### C8 — A tela aprovada declara o estado que retrata
-- **Status:** em parte. 62e7ece completa o setup da tela a partir do código construído, na revisão, e nunca manda essa ressalva ao Worker; a regra do setup completo está no prompt do UX. A checagem antes do DEV **não foi feita de propósito**: na versão atual do produto, um setup incompleto e uma função ainda não construída dão a mesma foto, então a checagem não distingue os dois casos.
+- **Status:** em parte. 62e7ece completa o setup da tela a partir do código construído, na revisão, e nunca manda essa ressalva ao Worker; a regra do setup completo está no prompt do UX. A checagem antes do DEV **não foi feita de propósito**: na versão atual do produto, um setup incompleto e uma função ainda não construída dão a mesma foto, então a checagem não distingue os dois casos. Decisão de 04/11: fica assim.
 - **Causa:** F3.
 - **O quê:**
   - no desenho, cada tela aprovada leva o estado necessário (semente ou fixture: dados salvos,
@@ -691,7 +691,7 @@ por papel.
   falham.
 
 ### C10 — Dividir histórias grandes (a P1 de 27/10, nunca feita)
-- **Status:** já existia: desde 28/10 a spec com mais de 15 critérios volta para ser dividida (`SLICE_AT`). O limiar é absoluto, não relativo à mediana da fábrica.
+- **Status:** já existia: desde 28/10 a spec com mais de 15 critérios volta para ser dividida (`SLICE_AT`). O limiar é absoluto, não relativo à mediana da fábrica. Decisão de 04/11: fica assim (trocar por limiar relativo é ajuste fino de pouco retorno).
 - **Causa:** cancelamentos e cauda. As histórias com 21 ou mais critérios custam 28,7% do gasto com
   8% das entregas (6 de 75).
 - **O quê:** a revisão da spec divide acima de um limiar relativo à mediana da fábrica (por exemplo
@@ -699,7 +699,7 @@ por papel.
 - **Efeito:** reduz a cauda, sem número confiável ainda. **Métrica:** p90 de US$ por entrega.
 
 ### C11 — A elevação por COMPLEX e o esforço de raciocínio, só com A/B
-- **Status:** nada feito; depois do resto, por decisão.
+- **Status:** nada feito. Decisão de 04/11: depois do C6, como A/B (a estrutura já existe). Liga-se ao C13: no SP-039, 28% do tempo de modelo foi em chamadas acima de 4 min.
 - **Contexto:** a saída é 35% do custo; no Worker, 28%. A elevação de etapas COMPLEX é 15,6 de
   US$ 45 do tier 1. A infraestrutura de A/B (ADR-0035, `effort_ab`, `prompt_ab`) já existe.
 - **O quê:** medir se elevar spec, revisões e Inspector reduz o retrabalho seguinte; testar esforço
@@ -781,7 +781,23 @@ Regras para não ajustar à tamagotchi:
 6. **C8, C9, C7, C10:** nessa ordem.
 7. **C11:** só com A/B, depois do resto.
 
-## 8. Pontos em aberto
+## 8. Próximos passos (decididos em 04/11)
+
+1. **Um sprint de medição.** C0, C1, C1b, C2, C3, C4 (sem a edição aditiva), C5, C7 e C9 mudaram
+   roteamento, compactação, sessão, rastreabilidade e a escada, e nada disso rodou ao vivo. O sprint
+   roda só com eles, para que um problema apareça sozinho, e o `loompa costs` é lido contra a seção 6.
+   Conferir também: a primeira chamada real com `preferred_min_throughput`, os eventos
+   `llm.upstream_avoided` com motivo `cache` e `llm.upstreams_priced`, e se aparece `llm.system_changed`.
+2. **C6**, com bancada antes de ligar.
+3. **C4, edição aditiva**, só se os ajustes de lista fechada passarem de 1 por entrega no sprint.
+4. **C11**, como A/B.
+5. Ficam como estão: C8 (checagem antes do DEV), C10 (limiar fixo) e o prompt de sistema trocado no
+   meio do laço até o evento mostrar onde.
+
+Riscos registrados: os prompts do Arquiteto mudaram no C3, no C4 (Pre-flight) e no C7 sem passar pela
+bancada; o parâmetro novo do OpenRouter foi usado só pela documentação.
+
+## 9. Pontos em aberto
 
 - O Haiku 5.5 mostra 15–18% de chamadas com zero cache pela Anthropic e pela AWS, mesmo com
   `cache_control` no topo; pelo Google, 5% (só 43 chamadas). Parece do upstream, e o C1 já
