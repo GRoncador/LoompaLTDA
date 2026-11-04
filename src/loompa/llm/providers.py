@@ -332,18 +332,32 @@ _session: ContextVar[str] = ContextVar("loompa_llm_session", default="")
 token_wait: ContextVar[float] = ContextVar("loompa_token_wait", default=0.0)
 
 
+# The tool loop a call belongs to. A session spans every loop of one agent on one story (cost
+# analysis of November, C2), so what must hold inside one loop (the system block unchanged, the
+# loops a cache miss happened on) is told by this one.
+_loop: ContextVar[str] = ContextVar("loompa_llm_loop", default="")
+
+
 def current_session() -> str:
     """The session the calls made here belong to ("" outside one)."""
     return _session.get()
 
 
+def current_loop() -> str:
+    """The tool loop the calls made here belong to ("" outside one)."""
+    return _loop.get()
+
+
 @contextmanager
-def llm_session(key: str) -> Iterator[None]:
-    """Calls made inside belong to the session `key` (at most 256 characters)."""
+def llm_session(key: str, loop: str = "") -> Iterator[None]:
+    """Calls made inside belong to the session `key` (at most 256 characters) and, when given,
+    to the tool loop `loop`."""
     token = _session.set(key[:256])
+    loop_token = _loop.set(loop)
     try:
         yield
     finally:
+        _loop.reset(loop_token)
         _session.reset(token)
 
 

@@ -32,6 +32,7 @@ from loompa.llm.providers import (
     QuotaExhausted,
     build_provider,
     context_overflow,
+    current_loop,
     current_session,
     has_images,
     is_openrouter_endpoint,
@@ -287,8 +288,8 @@ class ModelRouter:
         # model -> (upstreams dear in a loop, every upstream that serves it with tools, loop time
         # to read the prices again)
         self._priced: dict[str, tuple[dict[str, float], set[str], float]] = {}
-        # loop session -> the last call: (model, upstream, its messages as (hash, chars), time)
-        self._last_call: dict[str, tuple[str, str, list[tuple[int, int]], float]] = {}
+        # session -> its last call: (model, upstream, its messages as (hash, chars), time, loop)
+        self._last_call: dict[str, tuple[str, str, list[tuple[int, int]], float, str]] = {}
         self.cache_board = CACHE_BOARD
 
     def _resting_until(self, cand: ModelCandidate) -> float:
@@ -362,16 +363,19 @@ class ModelRouter:
         if not session or not upstream:
             return
         now = time.monotonic()
+        loop = current_loop() or session
         sent = [(_message_hash(m), _message_chars(m)) for m in messages]
         last = self._last_call.get(session)
-        self._last_call[session] = (cand.model, upstream, sent, now)
+        self._last_call[session] = (cand.model, upstream, sent, now, loop)
         if len(self._last_call) > 500:  # loops that ended: keep the newest
             for old in list(self._last_call)[:100]:
                 self._last_call.pop(old, None)
-        if last is not None and last[2] and sent and last[2][0] != sent[0]:
+        if last is not None and last[4] == loop and last[2] and sent and last[2][0] != sent[0]:
             # the system block changed inside one loop: the whole cache is lost (cost analysis
             # of November, 2.6: ~64 such calls of the PO, PM and Architect since 27/10, cause
-            # not found by reading the code); recorded to find where it happens
+            # not found by reading the code); recorded to find where it happens. Only inside one
+            # loop: the next loop of the same agent (same session, C2) may open with its own
+            # system block, as the Architect's plan, Pre-flight and diagnosis do.
             self._event("llm.system_changed", story_id, who, model=cand.model, session=session)
         if last is None or last[0] != cand.model or last[1] != upstream or now - last[3] > MAX_GAP_S:
             return
@@ -379,7 +383,9 @@ class ModelRouter:
         if reusable < MIN_REUSABLE:
             return
         missed = resp.cached_tokens < reusable / 2
-        self.cache_board.record(cand.model, upstream, session, missed=missed)
+        # misses counted by loop, not by session: one session holds every loop of an agent on a
+        # story, and "misses on 3 loops" would have needed 3 stories
+        self.cache_board.record(cand.model, upstream, loop, missed=missed)
         skip = set(self._skipped_upstreams(cand.provider, cand.model))
         if not missed or upstream in skip or not self.cache_board.bad(cand.model, upstream):
             return

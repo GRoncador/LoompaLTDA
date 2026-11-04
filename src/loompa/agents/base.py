@@ -458,7 +458,7 @@ class LoompaAgent:
             and not self.ctx.dry_run
             and bool(self.ctx.mcp.servers_for(self.role))
         )
-        with llm_session(key):
+        with llm_session(key, loop=uuid.uuid4().hex[:12]):
             if not browses:
                 return await self._tool_loop(messages, toolbox, **kw)
             async with self._web() as web:

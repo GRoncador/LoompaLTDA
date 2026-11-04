@@ -153,6 +153,30 @@ async def test_an_upstream_that_keeps_the_cache_is_never_left_out():
     assert prov.ignored[-1] == ["darkbloom"]  # only the one too dear in a loop
 
 
+async def test_one_session_over_many_loops_counts_its_loops_and_its_own_system_blocks():
+    """C2 made the session one per story and agent: the Architect's plan, Pre-flight and diagnosis
+    open their loops with their own system blocks in one session, and "misses on 3 loops" would
+    have needed 3 stories (verification of 04/11)."""
+    prov = _Upstream()
+    events: list[tuple[str, dict]] = []
+    router = _router(prov, events)
+    router.cache_board = CacheBoard()
+    for n in range(MIN_CALLS * 2):
+        if n % 8 == 0:
+            history = [Message("system", f"role {n // 8} " + "s" * 4000), Message("user", "u" * 4000)]
+        with llm_session("SF-1:Architect Loompa", loop=f"loop-{n // 8}"):
+            history.append(Message("assistant", f"step {n}"))
+            await router.complete("worker", list(history))
+        if any(t == "llm.upstream_avoided" for t, _ in events):
+            break
+    assert [kw for t, kw in events if t == "llm.upstream_avoided"]  # three loops, one session
+    assert not [t for t, _ in events if t == "llm.system_changed"]  # a new loop, its own block
+    with llm_session("SF-1:Architect Loompa", loop="loop-x"):
+        await router.complete("worker", [Message("system", "a"), Message("user", "u")])
+        await router.complete("worker", [Message("system", "b"), Message("user", "u")])
+    assert [t for t, _ in events if t == "llm.system_changed"] == ["llm.system_changed"]
+
+
 def test_a_cache_exclusion_survives_a_restart_for_its_own_days_and_model():
     router = _router(_Upstream())
     now = datetime.now(UTC)
