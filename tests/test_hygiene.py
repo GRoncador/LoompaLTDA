@@ -400,3 +400,44 @@ def test_a_delivery_with_two_new_test_files_is_called_out():
     assert not any(
         "new test files" in t for t in (f["text"] for f in weak_tests(new("tests/a.test.js")))
     )
+
+
+PAGE = "<p>" + " ".join(f"item{i}" for i in range(12)) + "</p>\n"
+READS_PAGE = "import re\n\nhtml = open('page.html').read()\n\n\ndef test_page():\n" + "".join(
+    f"    assert re.match(r'.*item{i}', html, re.S)\n" for i in range(12)
+)
+READS_PAGE_ONCE = "def test_page():\n    assert 'item0' in open('page.html').read()\n"
+
+
+async def test_the_worker_hears_of_a_test_that_checks_the_page_text_before_the_review(
+    factory: Factory,  # noqa: F811
+):
+    """SF-061 (SP-039): 24 checks of a page's text, against the rule; only the Inspector caught
+    them, a fix round later. The Worker's own check now uses the review's rule."""
+    rounds: list[str] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) != "worker" or not tools:
+            return dry_run_script(model, messages, tools)
+        task = next(m.content for m in messages if m.role == "user")
+        results = tool_results(messages)
+        if "Test hygiene:" in task:
+            if results:
+                return [ToolCall("d2", "done", {"summary": "um teste do comportamento"})]
+            rounds.append("fix")
+            return [ToolCall("w", "write_file", {"path": "tests/test_page.py", "content": READS_PAGE_ONCE})]
+        if not results and not rounds:
+            rounds.append("work")
+            return [
+                ToolCall("p", "write_file", {"path": "page.html", "content": PAGE}),
+                ToolCall("a", "write_file", {"path": "tests/test_page.py", "content": READS_PAGE}),
+            ]
+        return [ToolCall("d", "done", {"summary": "ok"})]
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Página de itens")
+    await Scheduler(ctx).run()
+    assert rounds == ["work", "fix"]
+    (asked,) = ctx.store.story_events(sid, ("worker.dod_incomplete",))[:1]
+    assert any("checks it 12 times" in m for m in asked["payload"]["missing"])
+    await ctx.aclose()

@@ -49,6 +49,7 @@ from loompa.duplication import ADVISORY, duplication_issues
 from loompa.engine.state import Autonomy, StoryKind, StoryState
 from loompa.finance.story_cap import over_cap, story_spent
 from loompa.hygiene import (
+    SOURCE_CHECKS_BLOCK,
     cited_criteria,
     covered,
     new_files,
@@ -56,6 +57,7 @@ from loompa.hygiene import (
     scan_diff,
     test_lines,
     tests_to_trim,
+    weak_tests,
     weakened_tests,
 )
 from loompa.llm import EnginePaused, Message
@@ -970,6 +972,13 @@ class WorkerAgent(LoompaAgent):
                 "worker.tests_trim", story_id=state.story_id, agent=self.name, task=number
             )
             missing.append(trim)
+        # a test that checks a page's text over and over, by the rule the review fails it with:
+        # SF-061 (SP-039) wrote 24 such checks and only the Inspector caught them, a fix round later
+        missing += [
+            f"Test hygiene: {w['text']}"
+            for w in weak_tests(task_diff)
+            if int(w.get("page_text_checks") or 0) > SOURCE_CHECKS_BLOCK
+        ][:2]
         # the plan's traceability, checked in code: a criterion's planned test in a file this task
         # writes is there by its end, not found missing by the judge on tier 1 (SP-025)
         if not reproducer and not self.ctx.dry_run:  # the simulation writes no planned test
