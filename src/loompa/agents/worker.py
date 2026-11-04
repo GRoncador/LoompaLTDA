@@ -631,6 +631,24 @@ def next_attempt(tried: int, data: dict[str, Any], *, refused: bool) -> int:
     return tried + 1
 
 
+def record_failed_try(
+    extra: dict[str, Any], number: int, data: dict[str, Any], *, refused: bool
+) -> None:
+    """A task's try did not finish: its next attempt number (`next_attempt`; a try on the base
+    tier that wrote nothing gets no second one there, SP-025: S-080's T4 ran 28 minutes twice on
+    tier 2 before climbing) and whether a structural cause stopped it, for the ladder to have the
+    Architect change what is in the way before the next try (`STRUCTURAL_TASKS_KEY`)."""
+    attempts = extra.setdefault("task_attempts", {})
+    tried = int(attempts.get(str(number), 1))
+    attempts[str(number)] = next_attempt(tried, data, refused=refused)
+    structural = extra.setdefault(STRUCTURAL_TASKS_KEY, [])
+    if structural_failure(data, refused=refused):
+        if str(number) not in structural:
+            structural.append(str(number))
+    elif str(number) in structural:
+        structural.remove(str(number))
+
+
 def ladder_tier(base: str, attempt: int) -> str:
     """A task's tier on its `attempt`-th try (ADR-0053 §5): its base twice, then one tier above,
     then two."""
@@ -731,20 +749,9 @@ class WorkerAgent(LoompaAgent):
                 # done. It stays pending for the next attempt, which reads the diagnosis, and a
                 # half-built story never reaches the Inspector (`contas` S-031 spent a tier-2
                 # attempt that way). The run stops here: later tasks usually build on this one.
-                task_attempts = state.extra.setdefault("task_attempts", {})
-                # a try on the base tier that wrote nothing gets no second one there: the next is
-                # the tier above (SP-025: S-080's T4 ran 28 minutes twice on tier 2 before
-                # climbing). Above the base, its tries go on as before.
-                tried = task_attempts.get(str(task.number), 1)
-                task_attempts[str(task.number)] = next_attempt(
-                    tried, result.data or {}, refused=bool(aci.fence_refused)
+                record_failed_try(
+                    state.extra, task.number, result.data or {}, refused=bool(aci.fence_refused)
                 )
-                structural = state.extra.setdefault(STRUCTURAL_TASKS_KEY, [])
-                if structural_failure(result.data or {}, refused=bool(aci.fence_refused)):
-                    if str(task.number) not in structural:
-                        structural.append(str(task.number))
-                elif str(task.number) in structural:
-                    structural.remove(str(task.number))
                 self._flush_learnings(state, aci)
                 self.set_state("IDLE")
                 state.worker_summary = "\n".join([*summaries, f"T{task.number}: não concluída"])

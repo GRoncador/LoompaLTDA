@@ -254,3 +254,22 @@ def test_the_next_try_climbs_on_a_capacity_failure_and_stays_on_a_structural_one
     assert next_attempt(1, {"writes": 5}, refused=True) == 2  # the fence was in the way
     assert next_attempt(1, {"writes": 5, STRUCTURAL_KEY: ["Traceability: …"]}, refused=False) == 2
     assert next_attempt(CLIMB_ATTEMPT, {"writes": 5}, refused=False) == CLIMB_ATTEMPT + 1
+
+
+def test_a_failed_try_records_its_next_attempt_and_whether_something_was_in_the_way():
+    """C9 with the verification of 04/11: the Worker marks a structural failure for the ladder,
+    and a later capacity failure of the same task clears the mark."""
+    from loompa.agents.worker import (
+        CLIMB_ATTEMPT,
+        STRUCTURAL_KEY,
+        STRUCTURAL_TASKS_KEY,
+        record_failed_try,
+    )
+
+    extra: dict = {}
+    record_failed_try(extra, 9, {"writes": 3, STRUCTURAL_KEY: ["Traceability: …"]}, refused=False)
+    assert extra["task_attempts"] == {"9": 2} and extra[STRUCTURAL_TASKS_KEY] == ["9"]
+    record_failed_try(extra, 4, {"writes": 3}, refused=True)  # the fence refused a file
+    assert extra["task_attempts"]["4"] == 2 and extra[STRUCTURAL_TASKS_KEY] == ["9", "4"]
+    record_failed_try(extra, 9, {"writes": 3}, refused=False)  # capacity this time
+    assert extra["task_attempts"]["9"] == CLIMB_ATTEMPT and extra[STRUCTURAL_TASKS_KEY] == ["4"]
