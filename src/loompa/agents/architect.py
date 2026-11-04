@@ -16,7 +16,7 @@ from loompa.comms.executive import clip
 from loompa.dependencies import delivered_brief
 from loompa.design import PLAN_SCREENS_ROOM, approved_html
 from loompa.engine.state import Complexity, Stage, StoryKind, StoryState
-from loompa.hygiene import TEST_DIRS, TEST_TRIM_RATIO, is_test_path
+from loompa.hygiene import TEST_DIRS, TEST_TRIM_ABSOLUTE, TEST_TRIM_RATIO, is_test_path
 from loompa.prompt_ab import prompt_for
 from loompa.reuse import REUSE_KEY, reuse_bullets, reuse_entries
 from loompa.risk import assess, render_matrix
@@ -102,8 +102,9 @@ Plan in this order:
    comment, a document) gets no test that reads a source file as text: when the story edits only
    tests or documents, trace such a criterion to `review: <what the diff must show>`.
    Budget the tests with the code: plan at most about """ + str(TEST_TRIM_RATIO) + """ lines of test for
-   each line of product the tasks change, fewer for code with no branches. Why: past that the
-   factory makes the Worker cut them at the end of the story, a whole extra pass.
+   each line of product the tasks change, fewer for code with no branches, and never more than
+   about """ + str(TEST_TRIM_ABSOLUTE) + """ new lines of test in the whole story, whatever its size. Why: past
+   either limit the factory makes the Worker cut them at the end of the story, a whole extra pass.
 4. Traceability. For EACH acceptance criterion, by its number in the spec, the test file and test
    that will prove it (or `review: …`, above). The test's name cites the criterion by its number
    ("critério 3: …", in the product's language), because code finds the test by that number
@@ -197,8 +198,9 @@ Plan in this order:
    comment, a document) gets no test that reads a source file as text: when the story edits only
    tests or documents, trace such a criterion to `review: <what the diff must show>`.
    Budget the tests with the code: plan at most about """ + str(TEST_TRIM_RATIO) + """ lines of test for
-   each line of product the tasks change, fewer for code with no branches. Why: past that the
-   factory makes the Worker cut them at the end of the story, a whole extra pass.
+   each line of product the tasks change, fewer for code with no branches, and never more than
+   about """ + str(TEST_TRIM_ABSOLUTE) + """ new lines of test in the whole story, whatever its size. Why: past
+   either limit the factory makes the Worker cut them at the end of the story, a whole extra pass.
 4. Traceability. For EACH acceptance criterion, by its number in the spec, the test file and test
    that will prove it (or `review: …`, above). The test's name cites the criterion by its number
    ("critério 3: …", in the product's language), because code finds the test by that number

@@ -441,3 +441,15 @@ async def test_the_worker_hears_of_a_test_that_checks_the_page_text_before_the_r
     (asked,) = ctx.store.story_events(sid, ("worker.dod_incomplete",))[:1]
     assert any("checks it 12 times" in m for m in asked["payload"]["missing"])
     await ctx.aclose()
+
+
+def test_the_plan_prompts_budget_tests_by_both_limits_the_worker_is_cut_by():
+    """Cost analysis of November, C7: SF-059 planned 1,042 test lines for 523 of product, a ratio
+    of 2, and was cut by the absolute limit the prompt did not name (verification of 04/11)."""
+    from loompa.agents.architect import SIMPLE_SYSTEM, SYSTEM
+    from loompa.hygiene import TEST_TRIM_ABSOLUTE, TEST_TRIM_RATIO
+
+    for prompt in (SYSTEM, SIMPLE_SYSTEM):
+        budget = prompt[prompt.index("Budget the tests") :][:500]
+        assert f"{TEST_TRIM_RATIO} lines of test" in budget
+        assert f"{TEST_TRIM_ABSOLUTE} new lines of test in the whole story" in budget
