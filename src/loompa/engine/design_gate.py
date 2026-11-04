@@ -418,7 +418,7 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     made = await _pieces(ctx, state, result)
     problems, shots = await _check_round(ctx, state, folder, result)
     problems += [f"piece {m['name']}: {pr}" for m in made for pr in m.get("problems") or []]
-    seen = await ux.look(state, shots) if shots else None
+    seen = await ux.look(state, shots, list(d.get("adjustments") or [])) if shots else None
     problems += [f"{i.get('screen')} ({i.get('state')}): {i.get('problem')}" for i in (seen or [])]
     tries = int(d.get("tries") or 0) + 1
     d["tries"] = tries

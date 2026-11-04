@@ -968,6 +968,10 @@ async def test_the_ux_looks_at_its_screens_next_to_the_references(web: Factory, 
     assert n == 2 and "departs from a reference" in system
     assert "siga o formato" in user and "2. the founder's reference picture" in user
     assert issues and issues[0]["problem"] == "egg is round"
+    # the founder's request on an earlier round goes with the criteria and wins over them
+    # (SF-058, SP-039: the help text the founder asked for was flagged against the old words)
+    await ux.look(state, [("home at computer width", shot)], ["Round 1: a frase de ajuda nova"])
+    assert "Round 1: a frase de ajuda nova" in seen[-1][2] and "founder's words win" in seen[-1][0]
     await ctx.aclose()
 
 
