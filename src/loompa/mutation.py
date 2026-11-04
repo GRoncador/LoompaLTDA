@@ -244,6 +244,22 @@ def queue_survivors(ctx: Any, sprint_id: str, sample: Sample) -> int:
 
 
 CLOSED_LIST_DEBT = 3  # adjustments of one old test by the plan's gate before it is test debt
+# The test file each rule's problem names (`plan_check`): "tests/x.test.js pins the whole list of
+# what …" and "the plan creates src/y.js, and tests/x.test.js lists its siblings one by one …".
+# Reading the first word took "the" for a test: every registry problem counted under it.
+_PINNING_TEST = (
+    re.compile(r"^(\S+) pins the whole list\b"),
+    re.compile(r", and (\S+) lists its siblings\b"),
+)
+
+
+def closed_list_test(problem: str) -> str:
+    """The test file a closed-list problem of the plan's gate names, or "" when it names none (a
+    product file that lists its siblings, like a service worker's cache list, is not test debt)."""
+    for pattern in _PINNING_TEST:
+        if (m := pattern.search(problem)) and is_test_path(m.group(1)):
+            return m.group(1)
+    return ""
 
 
 def queue_closed_lists(ctx: Any, sprint_id: str) -> int:
@@ -256,8 +272,10 @@ def queue_closed_lists(ctx: Any, sprint_id: str) -> int:
     seen: Counter[str] = Counter()
     for e in ctx.store.events_of_type(ctx.slug, "gate.outcome"):
         p = e.get("payload") or {}
-        if p.get("rule") in ("closed_set", "registry") and (problem := str(p.get("problem") or "")):
-            seen[problem.split(" ", 1)[0]] += 1
+        if p.get("rule") in ("closed_set", "registry") and (
+            test := closed_list_test(str(p.get("problem") or ""))
+        ):
+            seen[test] += 1
     known = {
         str(r["title"])
         for r in ctx.store._q("SELECT title FROM learnings WHERE kind = 'tech_debt'", ())
@@ -283,4 +301,3 @@ def queue_closed_lists(ctx: Any, sprint_id: str) -> int:
     if queued:
         ctx.emit("kaizen.queued", agent="Master", sprint_id=sprint_id, closed_lists=queued)
     return queued
-

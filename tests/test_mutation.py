@@ -102,3 +102,36 @@ def test_an_old_test_the_plan_adjusted_often_goes_to_the_closes_findings_once():
     (row,) = store.pending_learnings()
     assert row["kind"] == "tech_debt" and "tests/ids.test.js" in row["title"]
     assert queue_closed_lists(ctx, "SP-041") == 0  # once
+
+
+def test_the_closed_list_debt_reads_the_test_each_rule_names():
+    """The registry rule's problem starts with "the plan creates …": its first word was taken for
+    a test, and every registry problem counted under "the" (verification of 04/11)."""
+    from types import SimpleNamespace
+
+    from loompa.mutation import CLOSED_LIST_DEBT, closed_list_test, queue_closed_lists
+    from loompa.store import Store
+
+    registry = (
+        "the plan creates src/festa.js, and tests/metricas.test.js lists its siblings one by one "
+        "(18 of them): add tests/metricas.test.js to `files` and plan the new file into its list"
+    )
+    assert closed_list_test(registry) == "tests/metricas.test.js"
+    assert closed_list_test("tests/ids.test.js pins the whole list of what index.html has") == (
+        "tests/ids.test.js"
+    )
+    # a product file listing its siblings is a registry the plan keeps, not test debt
+    assert closed_list_test("the plan creates src/festa.js, and sw.js lists its siblings") == ""
+    store = Store(":memory:")
+    for i in range(CLOSED_LIST_DEBT):
+        store.emit("f", "gate.outcome", rule="registry", problem=registry.replace("festa", f"f{i}"))
+        store.emit(
+            "f",
+            "gate.outcome",
+            rule="registry",
+            problem=f"the plan creates src/g{i}.js, and sw.js lists its siblings",
+        )
+    ctx = SimpleNamespace(store=store, slug="f", emit=lambda t, **kw: None)
+    assert queue_closed_lists(ctx, "SP-040") == 1
+    (row,) = store.pending_learnings()
+    assert "tests/metricas.test.js" in row["title"] and " the " not in row["title"]
