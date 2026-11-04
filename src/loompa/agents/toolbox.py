@@ -597,9 +597,32 @@ def prune_tool_history(
     Fase 7 item 7.11): a re-read costs a whole round, which re-sends the full history.
 
     Results of web tools (`<external_data>`) stay verbatim too, newest first, up to
-    `KEEP_EXTERNAL_CHARS`."""
-    if budget_chars and sum(_size(m) for m in messages) <= budget_chars:
+    `KEEP_EXTERNAL_CHARS`.
+
+    Past the budget, it compacts down to `COMPACT_TO` of it, keeping fewer results and file reads
+    when the first cut is not enough. A cut that stopped just under the budget passed it again on
+    the next round, and the result that left the window of the last ones was rewritten there: the
+    history changed 7 messages back almost every round and the prompt cache was lost from there
+    (cost analysis of November, 2.6: 9% of the spend, a median of 13 rewrites per long loop)."""
+    total = sum(_size(m) for m in messages)
+    if budget_chars and total <= budget_chars:
         return 0
+    target = int(budget_chars * COMPACT_TO)
+    pruned = _prune_once(messages, keep_last, max_chars, keep_files_chars)
+    while target and sum(_size(m) for m in messages) > target and (
+        keep_last > 2 or keep_files_chars > 0
+    ):
+        keep_last, keep_files_chars = max(2, keep_last - 2), keep_files_chars // 2
+        pruned += _prune_once(messages, keep_last, max_chars, keep_files_chars)
+    return pruned
+
+
+COMPACT_TO = 0.5  # a compaction leaves the history at this share of its budget
+
+
+def _prune_once(
+    messages: list[Message], keep_last: int, max_chars: int, keep_files_chars: int
+) -> int:
     tool_idx = [i for i, m in enumerate(messages) if m.role == "tool"]
     older = tool_idx[:-keep_last] if keep_last else tool_idx
     if older:

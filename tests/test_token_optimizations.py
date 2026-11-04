@@ -200,3 +200,27 @@ async def test_a_task_out_of_calls_while_writing_goes_on_in_the_same_conversatio
     assert {"w1", "w2"} <= {m.tool_call_id for m in after if m.role == "tool"}
     assert "worker.continued" in [e["type"] for e in ctx.store.events_since(0, limit=1000)]
     await ctx.aclose()
+
+
+def test_a_compaction_leaves_room_so_the_next_rounds_keep_the_cache():
+    """Cost analysis of November (2.6): the cut stopped just under the budget, the next round
+    passed it again and rewrote a message 7 back, and the cache was lost almost every round."""
+    from loompa.agents.toolbox import COMPACT_TO, _size
+
+    def read(n: int) -> list[Message]:
+        call = ToolCall(f"r{n}", "read_file", {"path": f"f{n}.js"})
+        return [
+            Message("assistant", "", tool_calls=[call]),
+            Message("tool", f"conteúdo {n} " + "y" * 9_000, tool_call_id=f"r{n}", name="read_file"),
+        ]
+
+    msgs = [Message("system", "s"), Message("user", "task")]
+    for n in range(12):
+        msgs += read(n)
+    assert prune_tool_history(msgs, keep_last=6, keep_files_chars=25_000, budget_chars=100_000)
+    assert sum(_size(m) for m in msgs) <= COMPACT_TO * 100_000
+    before = [m.content for m in msgs]
+    for n in range(12, 16):  # a few more rounds: the history grows, nothing earlier changes
+        msgs += read(n)
+        assert prune_tool_history(msgs, keep_last=6, keep_files_chars=25_000, budget_chars=100_000) == 0
+    assert [m.content for m in msgs[: len(before)]] == before
