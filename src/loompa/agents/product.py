@@ -10,6 +10,7 @@ not the persona.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from loompa.agents.base import EXPLORE_HINT, AgentResult, LoompaAgent
@@ -221,12 +222,16 @@ def _deferred_key(title: str) -> str:
 
 
 def record_deferred(
-    state: StoryState, declared: Any, out_of_scope: list[str], cards_open: set[str] = frozenset()
+    state: StoryState,
+    declared: Any,
+    out_of_scope: list[str],
+    cards_open: Mapping[str, str] | set[str] = frozenset(),
 ) -> list[dict]:
     """Keep what the spec left for later in the story, each part once, as `proposed` until the
     founder decides. Declared parts come first; an out-of-scope line naming a slice of this story
     counts too. A part already decided is not asked again on a rewrite, and a part that names a
-    card already filed (`cards_open`) is that card's work, not the founder's to place."""
+    card already filed (`cards_open`, ids, or ids to titles) by its id or by its title is that
+    card's work, not the founder's to place."""
     found: list[dict[str, str]] = []
     for item in declared if isinstance(declared, list) else []:
         if isinstance(item, dict) and str(item.get("title") or "").strip():
@@ -260,9 +265,20 @@ def record_deferred(
     # "Corrigir no modelo de negócio a linha de custo 'domínio…'" after the founder had dropped
     # "Corrigir a linha 'domínio…' do modelo de negócio" (Wonka's reading)
     decided = [_words(d["title"]) for d in known if d.get("status") != "proposed"]
+    # ...by its title: SD-007 (SP-039) left "Declarar a contagem … na Privacidade" for later, "it
+    # comes from the card 'Medir no aparelho os cuidados esquecidos por tipo'" (SF-062), after the
+    # founder had answered that it goes in with that card, and was asked again
+    titles = [
+        _words(t)
+        for c, t in (cards_open.items() if isinstance(cards_open, Mapping) else [])
+        if c != state.story_id and len(_words(t)) >= 3
+    ]
     for d in found:
         key = _deferred_key(d["title"])
         if any(re.search(rf"\b{re.escape(c)}\b", d["title"]) for c in cards):
+            continue
+        said = _words(f"{d['title']} {d['why']}")
+        if any(len(said & t) >= 0.8 * len(t) for t in titles):
             continue
         if key not in seen and _reworded(_words(d["title"]), decided):
             continue
@@ -393,7 +409,7 @@ class ProductAgent(LoompaAgent):
         )
         state.acceptance = artifacts.acceptance
         open_cards = {
-            str(r["id"])
+            str(r["id"]): str(r.get("title") or "")
             for r in self.ctx.store.list_stories(self.ctx.slug)
             if r["stage"] not in ("DONE", "CANCELLED")
         }

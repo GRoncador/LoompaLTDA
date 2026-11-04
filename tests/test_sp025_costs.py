@@ -270,6 +270,21 @@ def test_a_part_that_names_a_card_already_filed_is_not_the_founders_to_place():
     assert [d["title"] for d in known] == ["Finais feliz e triste"]
 
 
+def test_a_part_that_names_a_card_by_its_title_is_that_cards_work():
+    """SD-007 (SP-039): the spec left "Declarar a contagem … na Privacidade" for later, saying it
+    comes from the card 'Medir no aparelho os cuidados esquecidos por tipo' (SF-062), after the
+    founder had answered that it goes in with that card, and asked again."""
+    st = StoryState(story_id="SD-007", title="Reescrever a página de Privacidade")
+    part = {
+        "title": "Declarar a contagem de cuidados esquecidos na Privacidade",
+        "why": "ela vem da carta própria 'Medir no aparelho os cuidados esquecidos por tipo'",
+    }
+    other = {"title": "Traduzir a página para o inglês", "why": "fora do pedido"}
+    cards = {"SF-062": "Medir no aparelho os cuidados esquecidos por tipo", "SD-007": "Privacidade"}
+    known = record_deferred(st, [part, other], [], cards)
+    assert [d["title"] for d in known] == ["Traduzir a página para o inglês"]
+
+
 @pytest.mark.parametrize("key", ["leave_out", "drop"])
 async def test_leaving_a_part_out_never_cancels_the_story(factory: Factory, key: str):
     """SF-034 (SP-028, 23/10): "Deixar de fora, sem card" shared the key "drop" with "cancel this
