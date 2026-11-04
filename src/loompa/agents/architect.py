@@ -676,7 +676,10 @@ and read the code it names with the read-only tools when a fact matters.
   (a test that pins a whole list, a page that shows the value) to what the change adds or alters.
   It goes after, because what it adapts to does not exist before the change.
   Skip a line that only shares the name. A characterization test pins behaviour the plan
-  KEEPS, never behaviour the plan changes on purpose: that test would fail by design. Do not add
+  KEEPS, never behaviour the plan changes on purpose: that test would fail by design. It checks
+  that what it needs is there (an item exists, has the right attribute), not that a whole list
+  equals today's: a test comparing a complete inventory breaks on every later story that adds
+  one item to it, legitimately. Do not add
   "run the suite" or "record the baseline": the engine already does both before the first commit.
 - `irreversible`: true only when the plan can destroy or corrupt existing data with no way back.
   Only then do `question` and 2-3 `options` ask the founder, in plain non-technical {language},

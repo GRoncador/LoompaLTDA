@@ -375,9 +375,10 @@ class MasterAgent(LoompaAgent):
         set_closing(self.ctx, sprint.id, "mutation")
         try:  # how many planted defects the tests catch (plan 20.18), before the report reads it;
             # first, so a defect the tests let through is judged with the findings (SP-037)
-            from loompa.mutation import sprint_sample
+            from loompa.mutation import queue_closed_lists, sprint_sample
 
             await sprint_sample(self.ctx, sprint.id)
+            queue_closed_lists(self.ctx, sprint.id)
         except (Exception, EnginePaused):  # noqa: BLE001 - never keeps a sprint without its report
             log.exception("could not plant the defect sample of %s", sprint.id)
         set_closing(self.ctx, sprint.id, "kaizen")

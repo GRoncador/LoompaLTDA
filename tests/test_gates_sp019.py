@@ -259,3 +259,23 @@ def test_a_test_pinning_a_files_whole_list_is_planned_when_the_plan_adds_to_it(t
     assert closed_sets_left_out(tmp_path, [kiki], ["index.html"])
     plan = "- 'Kiki' é dado de teste (apelido com caractere fora da fonte) e permanece como está."
     assert closed_sets_left_out(tmp_path, [kiki], ["index.html"], plan) == []
+
+
+def test_a_new_test_comparing_a_whole_inventory_is_told_at_the_task_that_writes_it(tmp_path: Path):
+    """Cost analysis of November, F1 (13.5% of the spend): the factory wrote tests that pin a
+    product file's whole list, and every later story that added one item broke them."""
+    from loompa.hygiene import closed_list_tests
+
+    _repo(tmp_path, {"index.html": '<p id="aviso"></p><p id="saudacao"></p><p id="diario"></p><p id="album"></p>'})
+    pinned = (
+        "diff --git a/tests/ids.test.js b/tests/ids.test.js\nnew file mode 100644\n"
+        "--- /dev/null\n+++ b/tests/ids.test.js\n@@ -0,0 +1,1 @@\n"
+        "+assert.deepEqual(ids, ['album', 'aviso', 'diario', 'saudacao']);\n"
+    )
+    (issue,) = closed_list_tests(tmp_path, pinned)
+    assert issue.rule == "closed_list" and not issue.blocking and "index.html" in issue.detail
+    present = pinned.replace("assert.deepEqual(ids, ['album', 'aviso', 'diario', 'saudacao'])",
+                             "assert.ok(ids.includes('album'))")
+    assert closed_list_tests(tmp_path, present) == []
+    data = pinned.replace("assert.deepEqual(ids, ", "const nomes = (").replace(");", ");")
+    assert closed_list_tests(tmp_path, data) == []  # a fixture list, not a comparison

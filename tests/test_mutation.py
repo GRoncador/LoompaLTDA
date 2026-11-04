@@ -82,3 +82,23 @@ def test_a_survivor_goes_to_the_closes_findings_once():
     assert "src/casca.js, linha 58" in row["title"] and "`a || b`" in row["detail"]
     assert queue_survivors(ctx, "SP-038", sample) == 0  # the same line is not queued twice
     assert events == ["kaizen.queued"]
+
+
+def test_an_old_test_the_plan_adjusted_often_goes_to_the_closes_findings_once():
+    """Cost analysis of November, C4: the plan's gate adjusted old tests that pin a whole list 257
+    times; one adjusted again and again is test debt the founder decides on."""
+    from types import SimpleNamespace
+
+    from loompa.mutation import CLOSED_LIST_DEBT, queue_closed_lists
+    from loompa.store import Store
+
+    store = Store(":memory:")
+    problem = "tests/ids.test.js pins the whole list of what index.html has (4 values …)"
+    for _ in range(CLOSED_LIST_DEBT):
+        store.emit("f", "gate.outcome", rule="closed_set", problem=problem)
+    store.emit("f", "gate.outcome", rule="closed_set", problem="tests/once.test.js pins …")
+    ctx = SimpleNamespace(store=store, slug="f", emit=lambda t, **kw: None)
+    assert queue_closed_lists(ctx, "SP-040") == 1
+    (row,) = store.pending_learnings()
+    assert row["kind"] == "tech_debt" and "tests/ids.test.js" in row["title"]
+    assert queue_closed_lists(ctx, "SP-041") == 0  # once

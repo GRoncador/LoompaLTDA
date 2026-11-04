@@ -629,6 +629,67 @@ def test_lines(diff: str) -> int:
     return _sizes([f for f in _files(diff) if not f.deleted])[0]
 
 
+_WHOLE_EQUAL = re.compile(
+    r"deepEqual|deepStrictEqual|toEqual|toStrictEqual|assertEqual|assertListEqual|assertCountEqual|"
+    r"assert\b[^\n]*==|\.equal\("
+)
+CLOSED_LIST_MIN = 4  # quoted values compared at once before a list reads as an inventory
+
+
+def closed_list_tests(root: Path, diff: str) -> list[HygieneIssue]:
+    """New test lines that compare a whole list of values a product file holds (every id of a
+    page, every key in storage), as `closed_sets_left_out` finds old ones in a plan. Each later
+    story that adds one item breaks them, and their file is outside its plan: SP-021 broke 17 such
+    tests with one key, and the plan's gate adjusted them 257 times since (cost analysis of
+    November, F1, 13.5% of the spend). A warning, told once per file: a criterion may ask for the
+    exact list."""
+    from loompa.plan_check import _ITEM, _LIST
+
+    found: list[HygieneIssue] = []
+    texts: dict[str, str] = {}
+
+    def product_texts() -> dict[str, str]:
+        if not texts:
+            for rel in _git_lines(root, "ls-files"):
+                path = root / rel
+                if is_test_path(rel) or rel.startswith(".loompa/") or not path.is_file():
+                    continue
+                try:
+                    if path.stat().st_size < 400_000:
+                        texts[rel] = path.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+        return texts
+
+    for f in _files(diff):
+        if f.deleted or not is_test_path(f.path):
+            continue
+        added = "\n".join(a for a in f.added or [] if _WHOLE_EQUAL.search(a))
+        for block in _LIST.findall(added):
+            items = list(dict.fromkeys(_ITEM.findall(block)))
+            if len(items) < CLOSED_LIST_MIN:
+                continue
+            owner = next(
+                (rel for rel, text in product_texts().items()
+                 if sum(1 for i in items if i in text) >= 0.8 * len(items)),
+                "",
+            )
+            if owner:
+                found.append(
+                    HygieneIssue(
+                        f.path,
+                        "closed_list",
+                        False,
+                        f"a new test compares the whole list of {len(items)} values {owner} "
+                        "holds; every later story that adds one breaks it. Check the items this "
+                        "behaviour needs (that each exists, with what it must have), not the "
+                        "complete inventory, unless a criterion asks for that exact list",
+                    )
+                )
+                break
+    return found
+
+
 def tests_to_trim(diff: str) -> str:
     """What the Worker hears when the story's tests are several times its product change: the
     whole story so far (committed tasks and this one), so a task that only writes the tests of

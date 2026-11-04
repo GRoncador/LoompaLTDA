@@ -241,3 +241,46 @@ def queue_survivors(ctx: Any, sprint_id: str, sample: Sample) -> int:
     if queued:
         ctx.emit("kaizen.queued", agent="Master", sprint_id=sprint_id, survivors=queued)
     return queued
+
+
+CLOSED_LIST_DEBT = 3  # adjustments of one old test by the plan's gate before it is test debt
+
+
+def queue_closed_lists(ctx: Any, sprint_id: str) -> int:
+    """An old test that pins a whole list, adjusted by the plan's gate this many times, goes to
+    the close's findings as test debt, once: rewritten to check what it needs, it stops costing
+    every story that adds one item (cost analysis of November, C4: the gate adjusted 257 times
+    and stalled 59; 13.5% of the spend). The founder decides on the card, as on any finding."""
+    from collections import Counter
+
+    seen: Counter[str] = Counter()
+    for e in ctx.store.events_of_type(ctx.slug, "gate.outcome"):
+        p = e.get("payload") or {}
+        if p.get("rule") in ("closed_set", "registry") and (problem := str(p.get("problem") or "")):
+            seen[problem.split(" ", 1)[0]] += 1
+    known = {
+        str(r["title"])
+        for r in ctx.store._q("SELECT title FROM learnings WHERE kind = 'tech_debt'", ())
+    }
+    queued = 0
+    for test, times in seen.items():
+        title = f"O teste {test} fixa uma lista inteira do produto"
+        if times < CLOSED_LIST_DEBT or title in known:
+            continue
+        ctx.store.add_learning(
+            story_id=None,
+            kind="tech_debt",
+            title=title,
+            detail=(
+                f"O plano precisou ajustar {test} {times} vezes porque ele compara a lista "
+                "completa de valores de um arquivo do produto: cada história que acrescenta um item "
+                "quebra esse teste. Reescrito para conferir só o que o comportamento precisa (que "
+                "cada item exista, com o que ele deve ter), ele para de custar a cada história."
+            ),
+            lane="batch",
+        )
+        queued += 1
+    if queued:
+        ctx.emit("kaizen.queued", agent="Master", sprint_id=sprint_id, closed_lists=queued)
+    return queued
+
