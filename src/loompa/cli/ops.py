@@ -747,7 +747,7 @@ def costs(
     store = Store(f.paths.state_db)
     r = cost_report(store, f.config.factory.slug, days)
     from loompa.finance.house import MIN_TASKS, house_scores
-    from loompa.llm.task_cost import MIN_TASKS as TASKS_TO_RANK
+    from loompa.llm.task_cost import K_TASKS
 
     house = [h for h in house_scores(store, f.config.factory.slug, f.config, days) if h.tasks]
     store.close()
@@ -825,8 +825,9 @@ def costs(
         console.print("Experimento de esforço: nenhuma tarefa no período.")
     if house:
         ht = Table(
-            title="Nota da casa: o Worker com cada modelo (o US$ por tarefa entregue ordena a "
-            f"sugestão a partir de {TASKS_TO_RANK} tarefas; amostra pequena abaixo de {MIN_TASKS})"
+            title="Nota da casa: o Worker com cada modelo (o US$ por tarefa entregue pesa na "
+            f"sugestão tanto quanto o do hub a partir de {K_TASKS} tarefas; amostra pequena abaixo "
+            f"de {MIN_TASKS})"
         )
         # the model id whole (it folds), the steps rounded: a step shared between models counts
         # by its share of the calls, and "191.07135…" read as noise (SP-029, finding 151)

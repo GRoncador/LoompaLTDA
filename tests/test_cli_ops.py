@@ -8,6 +8,15 @@ from loompa.cli.main import app
 runner = CliRunner()
 
 
+def test_costs_reports_on_a_new_factory(git_repo: Path, hub, monkeypatch):
+    """SP-039's report: `loompa costs` failed on an import since the ranking moved to cost per
+    task (dcf2b19) and no test ran the command."""
+    monkeypatch.chdir(git_repo)
+    assert runner.invoke(app, ["init", ".", "--yes", "--name", "Custos"]).exit_code == 0
+    r = runner.invoke(app, ["costs"])
+    assert r.exit_code == 0, r.stdout
+
+
 def test_meeting_run_inbox_dry_run(git_repo: Path, hub, monkeypatch):
     monkeypatch.chdir(git_repo)
     assert runner.invoke(app, ["init", ".", "--yes", "--name", "Ops"]).exit_code == 0
