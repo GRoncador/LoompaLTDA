@@ -600,6 +600,15 @@ RED_FIRST = (
 )
 CLIMB_ATTEMPT = 3  # the attempt `ladder_tier` puts on the tier above the base
 STRUCTURAL_KEY = "structural"  # result.data: what the self-check still asked for when it stopped
+# state.extra: tasks whose last failed try on the base tier was structural; the ladder has the
+# Architect change what is in the way before the next try (engine.graph.climb)
+STRUCTURAL_TASKS_KEY = "structural_failures"
+
+
+def structural_failure(data: dict[str, Any], *, refused: bool) -> bool:
+    """A try stopped by something in its way, not by the model's capacity: a file the fence
+    refused, or what the code's self-check still asked for (C9)."""
+    return refused or bool(data.get(STRUCTURAL_KEY))
 
 
 def next_attempt(tried: int, data: dict[str, Any], *, refused: bool) -> int:
@@ -611,12 +620,12 @@ def next_attempt(tried: int, data: dict[str, Any], *, refused: bool) -> int:
       identical try on the base tier finished 37% of such tasks, tier 1 74%: the next try climbs.
       So does one that wrote nothing (SP-025: S-080's T4 ran 28 minutes twice on tier 2).
     - **structural**: the fence refused a file or the self-check's demands were left. A stronger
-      model stops the same way (38%); the next try stays on its tier, and the climb's diagnosis
-      (the Architect, before tier 1 is paid) gets to change what is in the way.
+      model stops the same way (38%); the next try stays on its tier, after the Architect changes
+      what is in the way (`STRUCTURAL_TASKS_KEY`, engine.graph.climb).
     Above the base tier, tries go on as before."""
     if tried >= CLIMB_ATTEMPT:
         return tried + 1
-    structural = refused or bool(data.get(STRUCTURAL_KEY))
+    structural = structural_failure(data, refused=refused)
     if not data.get("writes", 1) or not structural:
         return CLIMB_ATTEMPT
     return tried + 1
@@ -730,6 +739,12 @@ class WorkerAgent(LoompaAgent):
                 task_attempts[str(task.number)] = next_attempt(
                     tried, result.data or {}, refused=bool(aci.fence_refused)
                 )
+                structural = state.extra.setdefault(STRUCTURAL_TASKS_KEY, [])
+                if structural_failure(result.data or {}, refused=bool(aci.fence_refused)):
+                    if str(task.number) not in structural:
+                        structural.append(str(task.number))
+                elif str(task.number) in structural:
+                    structural.remove(str(task.number))
                 self._flush_learnings(state, aci)
                 self.set_state("IDLE")
                 state.worker_summary = "\n".join([*summaries, f"T{task.number}: não concluída"])

@@ -64,6 +64,7 @@ from loompa.agents.worker import (
     CLIMB_ATTEMPT,
     FIX_ROUND,
     FOUNDER_CHANGES,
+    STRUCTURAL_TASKS_KEY,
     later_tests,
     unfinished,
 )
@@ -2990,6 +2991,28 @@ async def climb(
         # T8 and SF-030B's T5 went to the founder after one try on tier 2, because earlier tasks
         # had spent the story's tier-1 tries (finding 123).
         tries = int((state.extra.get("task_attempts") or {}).get(str(task), 1))
+        if (
+            tries < CLIMB_ATTEMPT
+            and str(task) in (state.extra.get(STRUCTURAL_TASKS_KEY) or [])
+            and str(task) not in (state.extra.get(STRUCTURAL_DIAGNOSED_KEY) or [])
+        ):
+            # something was in the way (the fence, what the self-check still asked for): the
+            # same try again stops the same way, so the Architect changes what is in the way
+            # before it, once per task; the try stays on its tier (cost analysis of November, C9)
+            state.extra.setdefault(STRUCTURAL_DIAGNOSED_KEY, []).append(str(task))
+            d = await _diagnosed(ctx, state, failure, allowed=("change", "factory"), task=task)
+            if d is not None and d["action"] == "change":
+                return _apply_diagnosis(state, d, task, keep_attempts=True)
+            if d is not None and d["action"] == "factory":
+                state.extra[BRAKE_KEY] = "factory"
+                return await block(
+                    ctx,
+                    state,
+                    BlockedReason.PERSISTENT_FAILURE,
+                    failure,
+                    resume="dev",
+                    executive=_honest(executive, state, task),
+                )
         if tries == CLIMB_ATTEMPT and str(task) not in (state.extra.get(PRECLIMB_KEY) or []):
             # before a stronger model is paid, the Architect says whether one would help: a fence,
             # a stale test or a task too big stops tier 1 the same way (ADR-0074 §3)
@@ -3082,6 +3105,7 @@ async def climb(
 DIAGNOSES_KEY = "architect_diagnoses"  # failures the Architect diagnosed here (ADR-0074 §3)
 DIAGNOSE_LIMIT = 2  # the third goes to Wonka: by then the Architect is part of the loop
 PRECLIMB_KEY = "diagnosed_before_climb"  # tasks the Architect looked at before they climbed
+STRUCTURAL_DIAGNOSED_KEY = "diagnosed_structural"  # tasks diagnosed after a structural failure
 BRAKE_KEY = "brake"  # why the next stop goes to Wonka: "diagnoses", "factory"
 DIAGNOSIS_KEY = "last_diagnosis"
 
@@ -3123,9 +3147,13 @@ async def _diagnosed(
     return d
 
 
-def _apply_diagnosis(state: StoryState, d: dict[str, Any], task: object = None) -> StoryState:
+def _apply_diagnosis(
+    state: StoryState, d: dict[str, Any], task: object = None, *, keep_attempts: bool = False
+) -> StoryState:
     """A change the Architect named goes into the plan, or a criterion to the Product Owner, and
-    the work gets fresh tries: it is not the same attempt again (ADR-0074 §3)."""
+    the work gets fresh tries: it is not the same attempt again (ADR-0074 §3). `keep_attempts`:
+    a task diagnosed after one structural failure keeps its count, so a second failure after
+    the change still reaches the tier above."""
     said = d["change"] or d["why"]
     state.failure_history.append("The Architect diagnosed the failures and changed course: " + said)
     if d["action"] == "criteria":
@@ -3133,7 +3161,7 @@ def _apply_diagnosis(state: StoryState, d: dict[str, Any], task: object = None) 
     else:
         state.extra[AMEND_KEY] = said
         state.extra[AMEND_SOURCE_KEY] = "diagnosis"
-    if task is not None:
+    if task is not None and not keep_attempts:
         state.extra.setdefault("task_attempts", {})[str(task)] = 1
     else:
         state.attempts_tier2 = 0

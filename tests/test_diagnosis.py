@@ -13,6 +13,7 @@ from loompa.engine.graph import (
     AMEND_SOURCE_KEY,
     DIAGNOSES_KEY,
     PRECLIMB_KEY,
+    STRUCTURAL_DIAGNOSED_KEY,
     apply_founder_answer,
     climb,
     cost_cap_block,
@@ -138,3 +139,38 @@ async def test_a_cost_note_carries_the_measured_facts_and_a_justified_recommenda
     state = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="change"))
     assert state.extra[AMEND_KEY] == "Rewrite T5 around the existing module."
     await ctx.aclose()
+
+
+async def test_after_a_structural_failure_the_architect_changes_the_way_before_the_same_tier(
+    factory,  # noqa: F811
+):
+    """Cost analysis of November, C9: a structural failure (the fence, the self-check's demands)
+    stayed on its tier, but the diagnosis came only before tier 1, so the second try ran into the
+    same thing (SF-059's task 9). Now the Architect changes what is in the way first, once."""
+    from loompa.agents.worker import STRUCTURAL_TASKS_KEY
+
+    seen: list[str] = []
+    ctx = make_ctx(
+        factory, _architect(_diagnosis("change", change="Name the test by its criterion."), seen)
+    )
+    sid = seed_story(ctx, "Sprites")
+    state = load_state(ctx, sid)
+    state.extra["task_attempts"] = {"5": 2}  # failed once on its base tier
+    state.extra[STRUCTURAL_TASKS_KEY] = ["5"]
+    state = await climb(ctx, state, TASK_FAILED, executive="x", task_level=True, task=5)
+    assert state.extra[AMEND_KEY] == "Name the test by its criterion."
+    assert state.extra["task_attempts"] == {"5": 2}  # a second failure still climbs
+    assert state.extra[STRUCTURAL_DIAGNOSED_KEY] == ["5"] and len(seen) == 1
+    state.extra.pop(AMEND_KEY)
+    state = await climb(ctx, state, TASK_FAILED, executive="x", task_level=True, task=5)
+    assert AMEND_KEY not in state.extra and len(seen) == 1  # once per task
+
+
+async def test_a_capacity_failure_gets_no_diagnosis_before_the_same_tier(factory):  # noqa: F811
+    seen: list[str] = []
+    ctx = make_ctx(factory, _architect(_diagnosis("change", change="x"), seen))
+    sid = seed_story(ctx, "Sprites")
+    state = load_state(ctx, sid)
+    state.extra["task_attempts"] = {"5": 2}
+    state = await climb(ctx, state, TASK_FAILED, executive="x", task_level=True, task=5)
+    assert AMEND_KEY not in state.extra and not seen
