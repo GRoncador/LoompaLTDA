@@ -254,3 +254,8 @@ def test_a_test_pinning_a_files_whole_list_is_planned_when_the_plan_adds_to_it(t
             "carcaca999 é dado de teste (id inválido), não opção do index.html")
     assert closed_sets_left_out(tmp_path, [data], ["index.html"]) == []
     assert closed_sets_left_out(tmp_path, ["index.html: rejeitar '<script>alert(1)</script>'"], ["index.html"]) == []
+    # SF-059 (SP-039): the task quotes a test nickname; the plan, not the task, says it is test data
+    kiki = "index.html: testar o apelido 'Kiki' com caractere fora da fonte"
+    assert closed_sets_left_out(tmp_path, [kiki], ["index.html"])
+    plan = "- 'Kiki' é dado de teste (apelido com caractere fora da fonte) e permanece como está."
+    assert closed_sets_left_out(tmp_path, [kiki], ["index.html"], plan) == []

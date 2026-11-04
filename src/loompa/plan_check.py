@@ -659,7 +659,9 @@ def _test_data(value: str, text: str) -> bool:
     )
 
 
-def closed_sets_left_out(root: Path, tasks: list[str], files: list[str]) -> list[str]:
+def closed_sets_left_out(
+    root: Path, tasks: list[str], files: list[str], plan_md: str = ""
+) -> list[str]:
     """A plan that adds a value (an element id, a storage key) to a product file while some test
     pins that file's whole list of them (`deepEqual` of every id, a Set of every key) and is not in
     `files`. tamagotchi SP-021 (17/10): one new key and one new card broke 17 such tests; SF-023
@@ -692,7 +694,11 @@ def closed_sets_left_out(root: Path, tasks: list[str], files: list[str]) -> list
     if not product:
         return []
     texts = {rel: read(rel) for rel in product}
-    candidates = {c for c in _QUOTED.findall(text) if not _test_data(c, text)}
+    # test data is said so anywhere in the plan: SF-059 (SP-039) quoted the nickname 'Kiki' in a
+    # task, and the plan's "'Kiki' é dado de teste" was not read, so every closed list of the
+    # page was reported as missing it
+    said = f"{text}\n{plan_md}"
+    candidates = {c for c in _QUOTED.findall(text) if not _test_data(c, said)}
     if not candidates:
         return []
     # a value is new when no tracked file has it yet
@@ -753,7 +759,7 @@ def check_plan(
             *screenshot_tasks(tasks),
             *reuse_problems(root, reuse or []),
             *registries_left_out(root, tasks, files),
-            *closed_sets_left_out(root, tasks, files),
+            *closed_sets_left_out(root, tasks, files, plan_md),
         ],
         signals=size_signals(tasks, files),
     )
