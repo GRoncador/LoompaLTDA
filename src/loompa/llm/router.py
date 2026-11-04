@@ -77,6 +77,11 @@ TOKEN_WAIT_MIN_S = 90.0
 
 
 RUNAWAY_REST_S = 3600.0  # a candidate that ran away for a role goes last for that role this long
+# ... once it ran away this many times within that hour. One loop is a bad call, not a bad model:
+# SP-039's SF-058 rested MiMo Flash for the Worker after one loop, and the next 141 calls went to
+# Claude Haiku, ten times the price (US$ 0.68, a third of the story). contas Sprint 2, the case
+# the rest was made for, ran away on 6 of 9 calls.
+RUNAWAY_STRIKES = 2
 # An OpenRouter upstream that wrote a tool-call storm is left out of that provider's calls this long
 # (ADR-0036 §2): tamagotchi's 32 storms came from one upstream over 23 hours.
 UPSTREAM_REST_S = 6 * 3600.0
@@ -243,6 +248,7 @@ class ModelRouter:
         # candidate thought to the 96k ceiling or looped on 6 of 9 calls (mean 8 min, one review
         # 44 min) while the next one in the same tier answered in about a minute.
         self._rested: dict[tuple[str, str], float] = {}
+        self._runaways: dict[tuple[str, str], list[float]] = {}  # when each ran away, last hour
         # provider name -> loop time until which none of its models is tried: it answered 402.
         # Per provider, not per model: Xiaomi's empty account refused both MiMo models.
         self._unpaid: dict[str, float] = {}
@@ -305,9 +311,15 @@ class ModelRouter:
         return True
 
     def _rest(self, key: str, role: str, story_id: str | None, who: str, why: str) -> None:
-        """`key` ran away for `role`: that role tries it last for RUNAWAY_REST_S. The model list
-        is untouched (ADR-0011); only the order within the tier changes, as cooldown does."""
+        """`key` ran away for `role`: at the RUNAWAY_STRIKES-th time within RUNAWAY_REST_S that
+        role tries it last for RUNAWAY_REST_S. The model list is untouched (ADR-0011); only the
+        order within the tier changes, as cooldown does."""
         loop = asyncio.get_running_loop()
+        now = loop.time()
+        times = [t for t in self._runaways.get((key, role), []) if now - t < RUNAWAY_REST_S]
+        self._runaways[(key, role)] = [*times, now]
+        if len(times) + 1 < RUNAWAY_STRIKES:
+            return
         if self._rested.get((key, role), 0) <= loop.time():
             self._event("llm.rested", story_id, who, model=key, role=role, reason=why)
         self._rested[(key, role)] = loop.time() + RUNAWAY_REST_S

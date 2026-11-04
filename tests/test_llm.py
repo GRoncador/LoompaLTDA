@@ -732,7 +732,7 @@ async def test_a_cut_never_lowers_the_effort_and_gives_up_plainly_at_the_ceiling
         (2000, ""),
         (4000, ""),
     ]
-    assert [t for t, _ in events] == ["llm.cut", "llm.cut", "llm.fallthrough", "llm.rested"]
+    assert [t for t, _ in events] == ["llm.cut", "llm.cut", "llm.fallthrough"]  # one, no rest
 
 
 async def test_a_low_call_stays_low_when_it_is_cut():
@@ -906,7 +906,9 @@ async def test_a_retried_error_is_an_event_not_a_silent_restart():
 
 async def test_a_candidate_that_ran_away_for_a_role_goes_last_for_that_role():
     """contas Sprint 2: the Product Owner's first candidate thought to the ceiling on most calls
-    (one spec review took 44 min) while the next one in the tier answered in about a minute."""
+    (one spec review took 44 min) while the next one in the tier answered in about a minute. It
+    rests from the second runaway in an hour: SP-039's SF-058 rested MiMo Flash after one loop
+    and the Worker's next 141 calls went to Claude Haiku, ten times the price."""
     cfg = _small_rooms(two_provider_matrix(), full=1000, ceiling=2000)
     runaway = _Overthinker("gemini")
     good = MockProvider("deepseek", script=lambda *a: '{"ok": true}')
@@ -917,8 +919,10 @@ async def test_a_candidate_that_ran_away_for_a_role_goes_last_for_that_role():
         on_event=lambda t, **kw: events.append((t, kw)),
     )
     await router.complete("product_owner", [Message("user", "a")])
+    assert runaway.calls and not [t for t, _ in events if t == "llm.rested"]  # one is a bad call
+    await router.complete("product_owner", [Message("user", "a2")])
     tried = len(runaway.calls)
-    assert tried and [kw["role"] for t, kw in events if t == "llm.rested"] == ["product_owner"]
+    assert [kw["role"] for t, kw in events if t == "llm.rested"] == ["product_owner"]
     rc = await router.complete("product_owner", [Message("user", "b")])
     assert rc.candidate.provider == "deepseek" and len(runaway.calls) == tried  # tried last now
     await router.complete("worker", [Message("user", "c")])
