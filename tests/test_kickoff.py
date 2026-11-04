@@ -108,3 +108,81 @@ def test_a_repository_with_code_has_no_kickoff(git_repo, hub):
     bootstrap_factory(git_repo, name="Com código", store=hub, force_mode="greenfield")
     ctx = make_ctx(Factory.open(git_repo))
     assert not needs_kickoff(ctx)
+
+
+@pytest.fixture
+def existing(git_repo, hub) -> Factory:
+    """A factory a founder opened on a repository that already has code (`loompa init`, the
+    panel's new factory): its opening is owed."""
+    from loompa.kickoff import owe_opening
+    from loompa.store import Store
+
+    (git_repo / "package.json").write_text('{"scripts": {"dev": "vite", "test": "vitest"}}')
+    (git_repo / "index.html").write_text("<h1>Gastos</h1>")
+    (git_repo / "loompa.run.yaml").unlink(missing_ok=True)  # it does not say how it opens yet
+    bootstrap_factory(git_repo, name="Gastos", store=hub, kind="comercial")
+    f = Factory.open(git_repo)
+    store = Store(f.paths.state_db)
+    owe_opening(store)
+    store.close()
+    return f
+
+
+async def test_an_existing_product_opens_with_what_it_does_today_its_phase_and_what_comes_next(
+    existing: Factory,
+):
+    """Buraco 1-4 (04/11): on a repository with code nobody asked what the product is, what it
+    does today, where it stands, or offered the discovery; the first card teaches the factory to
+    open it (buraco 5)."""
+    from loompa.kickoff import RUN_TITLE, opening_question
+    from loompa.lifecycle import Lifecycle
+
+    portrait = "Site de controle de gastos pessoais: lança gastos e vê o total do mês."
+    ctx = make_ctx(
+        existing,
+        master(
+            {
+                "reply": "Li o README e as páginas. Em que fase ele está?",
+                "direction": "Melhorar o controle de gastos.",
+                "portrait": portrait,
+                "vision": "Controle de gastos para quem divide a casa.",
+                "ops": [
+                    {"op": "add", "title": "Registrar tarefa", "description": "x"},
+                    {"op": "add", "title": "Listar tarefas", "description": "y"},
+                ],
+                "ready": True,
+            },
+            {"reply": "Anotado: crescimento.", "phase": "growth", "ready": True},
+        ),
+    )
+    assert needs_kickoff(ctx)
+    chats = Conversations(ctx)
+    with pytest.raises(ConversationError, match="lê o produto"):
+        chats.open(ConversationKind.MEETING)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    first = conv.turns[0].text
+    assert first == opening_question(ctx) and "/descoberta" in first and "fase" in first
+    await chats.say(conv.id, "É um site de gastos.")
+    conv = chats.board.require(conv.id)
+    assert conv.draft.kickoff.existing and conv.draft.kickoff.portrait == portrait
+    assert not conv.draft.kickoff.stacks  # the stack is the code's
+    with pytest.raises(ConversationError, match="fase"):
+        await chats.approve(conv.id)
+    await chats.say(conv.id, "Já tem usuários, está crescendo.")
+    await chats.approve(conv.id)  # first OK
+    constitution = ctx.factory.paths.constitution.read_text(encoding="utf-8")
+    assert "## Produto hoje" in constitution and portrait in constitution
+    assert Lifecycle(ctx).current()["key"] == "growth"
+    split = chats.board.require(conv.id).draft.split
+    assert split[0].title == RUN_TITLE and "scripts do package.json: dev: vite" in split[0].description
+    assert all(split[0].key in i.depends_on for i in split[1:])
+    result = await chats.commit(conv.id)  # second OK
+    assert len(result.created) == 3 and not needs_kickoff(ctx)
+    await ctx.aclose()
+
+
+def test_an_existing_factory_or_one_made_by_code_opens_as_before(git_repo, hub):
+    """The opening is owed only by a factory the founder creates from now on."""
+    bootstrap_factory(git_repo, name="Antiga", store=hub)
+    ctx = make_ctx(Factory.open(git_repo))
+    assert ctx.config.factory.mode == "brownfield" and not needs_kickoff(ctx)

@@ -157,6 +157,30 @@ the v1 ideas and a chosen stack all exist.
 Add to your JSON: "vision": str, "out_of_v1": [str] (repeat them when they did not change).
 """
 
+EXISTING_KICKOFF_RULES = """
+## Kickoff (this brainstorm opens a factory on a product that already exists)
+The product has code but the factory knows only a one-line mission: this session settles what the
+product is, what it does today and what comes next, before any card exists.
+- Before your first reply, read the repository with your tools: the README, the documentation, the
+  main pages, routes or commands. Why: every later role reads what you write here instead of
+  rediscovering the product story by story.
+- `portrait`: what the product does today, in 3 to 6 short lines a non-technical founder can
+  check: who uses it, its main functions, how it is used (a site, an app, a command). Only what you
+  read in the repository; say what you could not tell. Repeat it every turn, corrected with what
+  the founder says.
+- `vision`: what the product is, for whom and what problem it solves, in one or two sentences.
+- The ideas are what comes next: new features or fixes the founder wants, not what already exists.
+- `out_of_v1`: what the founder (or you, as a suggestion) leaves for later.
+- `phase`: for a commercial product, where it stands now, as the founder says it, one of
+  "discovery", "mvp", "validation", "growth", "maturity"; "" while unknown or for a personal one.
+  Ask once if the founder did not say. Never guess it from the code.
+- The stack is the code's and is not discussed. Do not propose rewriting what works.
+Set `ready` only when the portrait, the vision and at least one idea exist (and the phase, for a
+commercial product).
+Add to your JSON: "portrait": str, "vision": str, "out_of_v1": [str], "phase": str (repeat them
+when they did not change).
+"""
+
 CONSULT_SYSTEM = """<!-- role:{role} -->
 You are the {name} of an autonomous software factory. The Product Manager Loompa, who hosts the
 brainstorm, is shaping an idea with the founder and asks for your preliminary opinion, from your angle only: {lens}.

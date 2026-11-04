@@ -16,6 +16,15 @@ no sprint therefore opens with a brainstorm, not a Sprint Meeting:
 * **Second OK.** The Product Owner's split always starts with the skeleton card (the stack set up
   and one test passing), and every other new card depends on it (ADR-0021). Filing it ends the
   kickoff, and the Sprint Meeting opens.
+
+A factory opened on a repository that already has code (brownfield) has a kickoff too, until its
+first cards are filed: its stack is detected, not chosen, but nobody had asked what the product is
+(a one-line mission), what it does today, what comes next or, for a commercial product, where it
+stands. The host reads the repository with its read-only tools and writes `portrait` (what the
+product does today); the first OK writes the portrait and the vision into the constitution and,
+for a commercial product, starts it in its phase. Its first card teaches the factory to open the
+product (`loompa.run.yaml`), with the hints the code shows, unless the repository has one: without
+it the Inspector fails the first delivery of a product with screens.
 """
 
 from __future__ import annotations
@@ -31,6 +40,15 @@ if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
 
 DONE_KEY = "kickoff:done"
+# set by the founder's doors that create a factory (`loompa init`, the panel's new factory) on a
+# repository that already has code: its opening brainstorm is owed. Factories created before it,
+# or by code (tests), open their brainstorms as before
+OWED_KEY = "kickoff:owed"
+
+
+def owe_opening(store: Any) -> None:
+    """A factory just created on a product that already exists owes its opening brainstorm."""
+    store.set(OWED_KEY, "1")
 
 KICKOFF_QUESTION = (
     "Vamos abrir a fábrica. Do que se trata o projeto? Para quem é, que problema resolve e como "
@@ -41,8 +59,17 @@ GATE_TEXT = (
     "Esta fábrica ainda não tem código nem backlog: comece pelo brainstorm de abertura, que "
     "decide a visão, a primeira versão e a stack."
 )
+EXISTING_GATE_TEXT = (
+    "Esta fábrica ainda não tem backlog: comece pelo brainstorm de abertura, que lê o produto, "
+    "confirma o que ele faz hoje e decide o que vem a seguir."
+)
+
+
+def gate_text(ctx: EngineContext) -> str:
+    return EXISTING_GATE_TEXT if existing_product(ctx) else GATE_TEXT
 
 SKELETON_TITLE = "Montar o esqueleto do projeto na stack escolhida"
+RUN_TITLE = "Ensinar a fábrica a abrir o produto"
 
 # Files that make a repository "have code": the stack can then be detected instead of chosen.
 CODE_SUFFIXES = {
@@ -67,16 +94,66 @@ def has_code(root: Path, limit: int = 5000) -> bool:
 
 
 def needs_kickoff(ctx: EngineContext) -> bool:
-    """A greenfield factory with no code, no card and no sprint, whose kickoff has not filed."""
-    if ctx.config.factory.mode != "greenfield" or ctx.store.get(DONE_KEY):
-        return False
-    if ctx.store.list_stories(ctx.slug):
+    """A factory with no card and no sprint whose kickoff has not filed: a greenfield one with no
+    code, or one opened on a repository that already has code (brownfield)."""
+    if ctx.store.get(DONE_KEY) or ctx.store.list_stories(ctx.slug):
         return False
     from loompa.sprints import SprintBoard
 
     if SprintBoard(ctx.store, ctx.slug).sprints():
         return False
-    return not has_code(ctx.root)
+    if existing_product(ctx):
+        return True
+    return ctx.config.factory.mode == "greenfield" and not has_code(ctx.root)
+
+
+def existing_product(ctx: EngineContext) -> bool:
+    """A factory created on a repository that already had code, whose opening is owed."""
+    return ctx.config.factory.mode == "brownfield" and bool(ctx.store.get(OWED_KEY))
+
+
+def opening_question(ctx: EngineContext) -> str:
+    """The kickoff's fixed first question (no model call). For a product that already exists it
+    says what the scan found and asks what nobody had asked."""
+    if not existing_product(ctx):
+        return KICKOFF_QUESTION
+    from loompa.factory_kind import profile
+
+    found = _scan_line(ctx)
+    question = (
+        "Vamos abrir a fábrica sobre o projeto que já existe."
+        + (f" Pela leitura do repositório: {found}." if found else "")
+        + " Vou ler o README, a documentação e as páginas e te contar o que entendi. Para começar: "
+        "para quem é o produto, que problema resolve, o que já funciona hoje e o que você quer que "
+        "venha a seguir?"
+    )
+    if profile(ctx.config).phases:
+        question += (
+            " E em que fase ele está hoje: descoberta, MVP, validação, crescimento ou maturidade?"
+            " Se quiser, peça também a descoberta (concorrentes, modelo de negócio e hipóteses)"
+            " com /descoberta."
+        )
+    return question
+
+
+def _scan_line(ctx: EngineContext) -> str:
+    import json
+
+    path = ctx.factory.paths.audit_json
+    try:
+        audit = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        return ""
+    stack = audit.get("stack") or {}
+    parts = []
+    if audit.get("file_count"):
+        parts.append(f"{audit['file_count']} arquivos")
+    if audit.get("primary_language"):
+        parts.append(f"principalmente {audit['primary_language']}")
+    if stack.get("frameworks"):
+        parts.append("com " + ", ".join(stack["frameworks"][:4]))
+    parts.append(f"{audit.get('test_file_count') or 0} arquivo(s) de teste")
+    return ", ".join(parts)
 
 
 def missing(draft: Draft) -> list[str]:
@@ -85,6 +162,14 @@ def missing(draft: Draft) -> list[str]:
     if k is None:
         return []
     out = []
+    if k.existing:
+        if not k.portrait.strip():
+            out.append("o retrato do produto como ele está hoje (lido do repositório)")
+        if not (k.vision or draft.direction).strip():
+            out.append("a visão do produto (o que é, para quem, que problema resolve)")
+        if not draft.items:
+            out.append("o que vem a seguir (as ideias para os próximos cards)")
+        return out
     if not (k.vision or draft.direction).strip():
         out.append("a visão do produto (o que é, para quem, que problema resolve)")
     if not draft.items:
@@ -241,6 +326,40 @@ def _constitution(ctx: EngineContext, opt: StackOption, vision: str) -> None:
     ctx.memory.index_file(path, kind="constitution", doc_id="constitution.md")
 
 
+def apply_existing(ctx: EngineContext, kickoff: Kickoff, vision: str) -> None:
+    """First OK of a product that already exists: the constitution gets the vision (when its
+    mission is still empty) and what the product does today, read whole by every role; a
+    commercial product starts in the phase the founder named."""
+    path = ctx.factory.paths.constitution
+    text = path.read_text(encoding="utf-8") if path.is_file() else "# Constitution\n"
+    if vision.strip():
+        current = _section(text, "1. Missão do produto")
+        if not current.strip() or "a definir" in current.lower():
+            text = _replace_section(text, "1. Missão do produto", vision.strip() + "\n")
+    if kickoff.portrait.strip():
+        text = _replace_section(
+            text,
+            "Produto hoje",
+            kickoff.portrait.strip()
+            + f"\n\n(Lido do repositório e confirmado pelo Founder no brainstorm de abertura, "
+            f"{date.today().isoformat()}.)\n",
+        )
+    path.write_text(text, encoding="utf-8")
+    ctx.memory.index_file(path, kind="constitution", doc_id="constitution.md")
+    from loompa.factory_kind import profile
+
+    if kickoff.phase and kickoff.phase in profile(ctx.config).phases:
+        from loompa.lifecycle import Lifecycle
+
+        lc = Lifecycle(ctx)
+        lc.phases()  # the phases exist before one is set
+        current = lc.current()
+        if not current or current["key"] != kickoff.phase:
+            lc.move_to(kickoff.phase, note="fase do produto dita no brainstorm de abertura")
+    kickoff.applied = True
+    ctx.emit("kickoff.existing", phase=kickoff.phase or None, portrait=bool(kickoff.portrait))
+
+
 def _section_re(title: str) -> re.Pattern[str]:
     return re.compile(rf"(^## {re.escape(title)}[^\n]*\n)(.*?)(?=^## |\Z)", re.S | re.M)
 
@@ -284,3 +403,62 @@ def add_skeleton(draft: Draft) -> DraftItem | None:
         if item is not skeleton and not item.story_id and skeleton.key not in item.depends_on:
             item.depends_on.append(skeleton.key)
     return skeleton
+
+
+def run_hints(root: Path) -> list[str]:
+    """What the repository shows about how the product starts, for the first card of a product
+    that already exists (no model call): the scripts of `package.json`, the entry points and pages
+    at the usual places. The Worker confirms them; nothing here is guessed as a command."""
+    import json
+
+    hints = []
+    pkg = root / "package.json"
+    if pkg.is_file():
+        try:
+            scripts = (json.loads(pkg.read_text(encoding="utf-8")) or {}).get("scripts") or {}
+        except (OSError, ValueError):
+            scripts = {}
+        wanted = [k for k in ("dev", "start", "serve", "preview") if k in scripts]
+        if wanted:
+            hints.append(
+                "scripts do package.json: " + "; ".join(f"{k}: {scripts[k]}" for k in wanted)
+            )
+    for rel in ("manage.py", "app.py", "main.py", "server.py", "wsgi.py", "asgi.py",
+                "index.html", "public/index.html", "src/index.html", "Procfile",
+                "docker-compose.yml", "Makefile"):  # fmt: skip
+        if (root / rel).is_file():
+            hints.append(f"existe {rel}")
+    return hints[:8]
+
+
+def add_run_card(draft: Draft, root: Path) -> DraftItem | None:
+    """Second OK of a product that already exists: the card that teaches the factory to open the
+    product first (unless the repository has `loompa.run.yaml`), every other new card depending
+    on it, as the skeleton card does for a new product."""
+    from loompa.run_contract import CONTRACT
+
+    k = draft.kickoff
+    if k is None or not draft.split or (root / CONTRACT).is_file():
+        return None
+    first = next((i for i in draft.split if i.title == RUN_TITLE), None)
+    if first is None:
+        hints = run_hints(root)
+        first = DraftItem(
+            key="C0",  # the split's cards are C1, C2…
+            title=RUN_TITLE,
+            description=(
+                f"Primeira história: escrever o `{CONTRACT}` na raiz do repositório, dizendo como "
+                "instalar e abrir o produto (ou que ele não tem telas), e confirmar que ele abre. "
+                "Sem ele a fábrica não consegue abrir o produto no navegador para conferir as "
+                "telas de cada entrega. Nenhuma funcionalidade muda."
+                + (" Pistas do repositório: " + "; ".join(hints) + "." if hints else "")
+            ),
+            priority=1,
+            origin="brainstorm",
+            kind="feature",
+        )
+        draft.split.insert(0, first)
+    for item in draft.split:
+        if item is not first and not item.story_id and first.key not in item.depends_on:
+            item.depends_on.append(first.key)
+    return first

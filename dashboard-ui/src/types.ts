@@ -675,7 +675,7 @@ export interface StackOption {
   languages: string[]; frameworks: string[]; package_managers: string[]; test_frameworks: string[];
   test_command: string; lint_command: string; summary: string; reason: string;
 }
-export interface Kickoff { vision: string; out_of_v1: string[]; stacks: StackOption[]; chosen: number | null; applied: boolean }
+export interface Kickoff { vision: string; out_of_v1: string[]; stacks: StackOption[]; chosen: number | null; applied: boolean; existing?: boolean; portrait?: string; phase?: string }
 
 export interface ToolInfo { enabled: boolean; api_key_env: string; console_url: string; key: KeyStatus }
 

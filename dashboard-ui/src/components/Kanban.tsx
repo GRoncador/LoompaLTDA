@@ -184,11 +184,11 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
             </details>
           )}
           <button className={`${tone("brainstorm")} text-xs`}
-            title={kickoff ? "Abertura da fábrica: visão, primeira versão e stack" : "Discutir uma ideia com a fábrica"}
+            title={kickoff ? "Abertura da fábrica: o que o produto é, a primeira versão (ou o que vem a seguir) e a stack" : "Discutir uma ideia com a fábrica"}
             onClick={() => onChat("brainstorm")}>{kickoff ? <><Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Brainstorm de abertura</> : <><Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Brainstorm</>}</button>
           {/* a sprint starts only from a meeting, after the Product Owner's proposal (ADR-0017) */}
           <button className={`${tone("meeting")} text-xs`} disabled={kickoff || backlogEmpty}
-            title={kickoff ? "Comece pelo brainstorm de abertura: ele decide a visão, a primeira versão e a stack"
+            title={kickoff ? "Comece pelo brainstorm de abertura: ele decide o que o produto é e o que vem primeiro"
               : backlogEmpty ? "O Backlog está vazio: comece por um brainstorm ou uma história rápida"
               : "O Gerente de Produto abre com o status do produto; o Product Owner conduz e propõe o sprint a partir do backlog"}
             onClick={() => onChat("meeting")}><Icon name="calendar" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Reunião de Sprint</button>

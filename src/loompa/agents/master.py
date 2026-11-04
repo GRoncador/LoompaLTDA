@@ -527,6 +527,7 @@ class MasterAgent(LoompaAgent):
         from loompa.agents.brainstorm import (
             BRAINSTORM_CONTRACT,
             BRAINSTORM_SYSTEM,
+            EXISTING_KICKOFF_RULES,
             KICKOFF_RULES,
             consult,
             consult_requests,
@@ -573,7 +574,13 @@ class MasterAgent(LoompaAgent):
                 polish=lambda reply: AnalystAgent.only_seen_urls(reply, seen),
                 max_tokens=2200,
                 contract=BRAINSTORM_CONTRACT
-                + (KICKOFF_RULES if conv.draft.kickoff is not None else ""),
+                + (
+                    ""
+                    if conv.draft.kickoff is None
+                    else EXISTING_KICKOFF_RULES
+                    if conv.draft.kickoff.existing
+                    else KICKOFF_RULES
+                ),
             )
         finally:
             self.set_state("IDLE")
@@ -590,6 +597,15 @@ class MasterAgent(LoompaAgent):
             out = turn.extra.get("out_of_v1")
             if isinstance(out, list):
                 kickoff.out_of_v1 = [founder_text(str(x), 200) for x in out if str(x).strip()][:10]
+            if kickoff.existing:
+                from loompa.factory_kind import profile
+
+                portrait = str(turn.extra.get("portrait") or "").strip()
+                if portrait:
+                    kickoff.portrait = founder_text(portrait, 1200)
+                phase = str(turn.extra.get("phase") or "").strip().lower()
+                if phase in profile(self.ctx.config).phases:
+                    kickoff.phase = phase
         conv.draft.ready = turn.extra.get("ready") is True and bool(
             conv.draft.items or conv.draft.direction
         )
@@ -602,6 +618,7 @@ class MasterAgent(LoompaAgent):
             await consult(self.ctx, board, conv, role, question)
         if (
             kickoff is not None
+            and not kickoff.existing  # an existing product's stack is its code's
             and not kickoff.stacks
             and (kickoff.vision or conv.draft.direction)
             and conv.draft.items
@@ -1012,10 +1029,10 @@ class MasterAgent(LoompaAgent):
         Owner held back keep it open for another round. Questions go to the inbox, because
         nobody is at the keyboard to answer them."""
         from loompa.conversations import apply_ops
-        from loompa.kickoff import GATE_TEXT, needs_kickoff
+        from loompa.kickoff import gate_text, needs_kickoff
 
         if needs_kickoff(self.ctx):  # a new factory opens with its kickoff brainstorm, by hand
-            raise ConversationError(GATE_TEXT)
+            raise ConversationError(gate_text(self.ctx))
         convs = Conversations(self.ctx)
         conv = convs.open(ConversationKind.BRAINSTORM)
         turn = await convs.say(conv.id, goals)

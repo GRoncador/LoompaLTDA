@@ -188,11 +188,17 @@ class StackOption(BaseModel):
 
 
 class Kickoff(BaseModel):
-    """The opening of a greenfield factory with no code (plan 10.10): what the brainstorm must
-    settle before the first OK, on top of its direction and ideas (the v1 features)."""
+    """The opening of a factory with no card yet (plan 10.10): what the brainstorm must settle
+    before the first OK, on top of its direction and ideas (the v1 features, or for a product
+    that already exists, what comes next)."""
 
     vision: str = ""  # what it is, for whom, the problem it solves
     out_of_v1: list[str] = Field(default_factory=list)
+    # a product that already exists (brownfield): its stack is detected, not chosen; the host
+    # reads the repository and writes what the product does today; a commercial one says its phase
+    existing: bool = False
+    portrait: str = ""
+    phase: str = ""
     stacks: list[StackOption] = Field(default_factory=list)  # 1 = recommended, 2 = alternative
     chosen: int | None = None  # 1-based index into `stacks`, the founder's pick
     applied: bool = False  # the first OK wrote the stack into the factory
@@ -1445,6 +1451,18 @@ def render_brainstorm(draft: Draft) -> str:
 
 def render_kickoff(k: Kickoff) -> str:
     """The kickoff's own fields, as the models read them (plan 10.10)."""
+    if k.existing:
+        return "\n".join(
+            [
+                "KICKOFF of a product that already exists (it has code). Before the founder's first "
+                "OK the direction needs what the product does today (`portrait`), the vision, what "
+                "comes next (the ideas) and, for a commercial product, its phase.",
+                f"Today: {k.portrait or '(not written yet: read the repository)'}",
+                f"Vision: {k.vision or '(not set yet)'}",
+                "Left for later: " + ("; ".join(k.out_of_v1) if k.out_of_v1 else "(nothing said yet)"),
+                f"Phase: {k.phase or '(not said yet)'}",
+            ]
+        )
     lines = [
         "KICKOFF of a new product (no code yet). Before the founder's first OK the direction needs "
         "a vision, the v1 features (the ideas) and a chosen stack.",

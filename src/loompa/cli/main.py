@@ -122,6 +122,13 @@ def init(
         overwrite_constitution=overwrite_constitution,
     )
     f = result.factory
+    if result.mode == "brownfield" and not yes:  # `--yes` asks nothing, scripts included
+        from loompa.kickoff import owe_opening
+        from loompa.store import Store
+
+        store = Store(f.paths.state_db)
+        owe_opening(store)
+        store.close()
     if publish != "local":
         from loompa.publishing import CHOICES
 
@@ -170,7 +177,13 @@ def init(
     if lacks_vision(f.config):
         console.print(f"[yellow]![/yellow] {NO_VISION}")
     console.print(f"Relatório executivo: {f.paths.onboarding_report}")
-    console.print('Próximo passo: [bold]loompa meeting "metas de hoje"[/bold]')
+    # the backlog starts empty and new work enters through the brainstorm (ADR-0062): a Sprint
+    # Meeting has nothing to plan yet
+    console.print(
+        "Próximo passo: o brainstorm de abertura, no painel ([bold]loompa dashboard[/bold]) ou "
+        "com [bold]loompa chat brainstorm[/bold]"
+        + (": ele lê o produto e confirma com você o que ele faz hoje." if result.mode == "brownfield" else ".")
+    )
 
 
 def _is_folder_name(text: str) -> bool:

@@ -350,19 +350,19 @@ class Conversations:
         start with."""
         if kind == ConversationKind.REVIEW:
             raise ConversationError("a revisão do Product Owner nasce de uma história rápida")
-        from loompa.kickoff import GATE_TEXT, KICKOFF_QUESTION, needs_kickoff
+        from loompa.kickoff import existing_product, gate_text, needs_kickoff, opening_question
 
         kickoff = needs_kickoff(self.ctx)
         if kickoff and kind == ConversationKind.MEETING:
-            raise ConversationError(GATE_TEXT)
+            raise ConversationError(gate_text(self.ctx))
         conv = self.board.create(kind, title)
         if kickoff and kind == ConversationKind.BRAINSTORM:
             # plan 10.10: the opening of a factory with no code; the first question is fixed
             from loompa.conversations import Kickoff
 
-            conv.draft.kickoff = Kickoff()
+            conv.draft.kickoff = Kickoff(existing=existing_product(self.ctx))
             conv.turns.append(
-                Turn(who="agent", name=self.agent_for(kind).name, text=KICKOFF_QUESTION)
+                Turn(who="agent", name=self.agent_for(kind).name, text=opening_question(self.ctx))
             )
             self.board.save(conv)
             self.ctx.emit("kickoff.opened", conversation_id=conv.id)
@@ -733,14 +733,21 @@ class Conversations:
             )
         kickoff = conv.draft.kickoff
         if kickoff is not None:  # plan 10.10: checked in code before the first OK
-            from loompa.kickoff import apply_stack, missing
+            from loompa.factory_kind import profile
+            from loompa.kickoff import apply_existing, apply_stack, missing
 
             lacking = missing(conv.draft)
+            if kickoff.existing and profile(self.ctx.config).phases and not kickoff.phase:
+                lacking.append("a fase em que o produto está hoje")
             if lacking:
                 raise ConversationError(
                     "Antes de aprovar a abertura, falta: " + "; ".join(lacking) + "."
                 )
-            apply_stack(self.ctx, kickoff, kickoff.vision or conv.draft.direction)
+            vision = kickoff.vision or conv.draft.direction
+            if kickoff.existing:
+                apply_existing(self.ctx, kickoff, vision)
+            else:
+                apply_stack(self.ctx, kickoff, vision)
         conv.draft.approved = Approval(
             direction=conv.draft.direction, ideas=[i.key for i in conv.draft.items]
         )
@@ -761,11 +768,16 @@ class Conversations:
             return TurnResult(text, changes=made)
         turn = await ProductOwnerAgent(self.ctx).propose_split(conv)
         if kickoff is not None:
-            from loompa.kickoff import SKELETON_TITLE, add_skeleton
+            from loompa.kickoff import RUN_TITLE, SKELETON_TITLE, add_run_card, add_skeleton
 
-            if add_skeleton(conv.draft) is not None and conv.turns:
+            first, title = (
+                (add_run_card(conv.draft, self.ctx.root), RUN_TITLE)
+                if kickoff.existing
+                else (add_skeleton(conv.draft), SKELETON_TITLE)
+            )
+            if first is not None and conv.turns:
                 conv.turns[-1].changes.insert(
-                    0, f"primeiro card: “{SKELETON_TITLE}”; os outros dependem dele"
+                    0, f"primeiro card: “{title}”; os outros dependem dele"
                 )
         self.board.save(conv)
         return turn
@@ -941,10 +953,10 @@ class Conversations:
         title, description = title.strip(), description.strip()
         if not title:
             raise ConversationError("uma história precisa de título")
-        from loompa.kickoff import GATE_TEXT, needs_kickoff
+        from loompa.kickoff import gate_text, needs_kickoff
 
         if needs_kickoff(self.ctx):
-            raise ConversationError(GATE_TEXT)
+            raise ConversationError(gate_text(self.ctx))
         po = ProductOwnerAgent(self.ctx)
         said = "\n".join(p for p in (title, description) if p)
         verdict = await po.triage_request(title, description)

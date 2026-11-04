@@ -562,13 +562,19 @@ const ROLE_LABEL: Record<string, string> = { analyst: ROLE_NAME.analyst, archite
 
 /** Plan 10.10: what the opening of a new factory must settle besides the direction and the ideas
  *  (the v1 features): the vision, what stays out of v1 and the stack the founder picks. */
+const PHASE_PT: Record<string, string> = { discovery: "Descoberta", mvp: "MVP", validation: "Validação", growth: "Crescimento", maturity: "Maturidade" };
+
 function KickoffBox({ k, editable, onEdit }: { k: Kickoff; editable: boolean; onEdit: (ops: Record<string, unknown>[]) => void }) {
   return (
     <div className="space-y-1.5 rounded-md border border-brand/50 bg-raised p-2">
-      <div className="text-[10px] uppercase tracking-wide text-brand">Abertura da fábrica</div>
+      <div className="text-[10px] uppercase tracking-wide text-brand">Abertura da fábrica{k.existing ? " · produto que já existe" : ""}</div>
+      {k.existing && <div><span className="text-slate-500">O produto hoje: </span>{k.portrait || <span className="text-slate-500">o Gerente de Produto lê o repositório e escreve aqui</span>}</div>}
       <div><span className="text-slate-500">Visão: </span>{k.vision || <span className="text-slate-500">ainda não definida</span>}</div>
-      {k.out_of_v1.length > 0 && <div><span className="text-slate-500">Fora da v1: </span>{k.out_of_v1.join("; ")}</div>}
-      {k.stacks.length === 0 ? (
+      {k.out_of_v1.length > 0 && <div><span className="text-slate-500">{k.existing ? "Para depois: " : "Fora da v1: "}</span>{k.out_of_v1.join("; ")}</div>}
+      {k.existing && k.phase && <div><span className="text-slate-500">Fase: </span>{PHASE_PT[k.phase] ?? k.phase}</div>}
+      {k.existing ? (
+        <div className="text-slate-500">Stack: a do código que já existe.</div>
+      ) : k.stacks.length === 0 ? (
         <div className="text-slate-500">Stack: o Arquiteto propõe quando a visão e a primeira versão estiverem claras.</div>
       ) : (
         <div className="space-y-1">
