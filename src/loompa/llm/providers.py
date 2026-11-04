@@ -332,6 +332,11 @@ _session: ContextVar[str] = ContextVar("loompa_llm_session", default="")
 token_wait: ContextVar[float] = ContextVar("loompa_token_wait", default=0.0)
 
 
+def current_session() -> str:
+    """The session the calls made here belong to ("" outside one)."""
+    return _session.get()
+
+
 @contextmanager
 def llm_session(key: str) -> Iterator[None]:
     """Calls made inside belong to the session `key` (at most 256 characters)."""
@@ -344,6 +349,27 @@ def llm_session(key: str) -> Iterator[None]:
 
 def is_openrouter_endpoint(base_url: str) -> bool:
     return "openrouter.ai" in base_url
+
+
+# The founder's "faster" and "less waiting" are preferences, not an order: `provider.sort`
+# switches OpenRouter's default routing off, and that routing is what keeps a conversation on the
+# upstream that holds its prompt cache. Sorted by throughput, SP-039 sent all of MiMo Flash to
+# Cohere, which lost 20-40% of the cache every day. A preference only moves the upstreams below it
+# to the end of the line. The factory's own measures (SP-032..039, tokens per second of answers
+# over 3k tokens): MiMo Pro on DeepInfra and Xiaomi 36-37, the others 55-80; MiMo Flash 48-195.
+MIN_TOKENS_PER_S = 40
+MAX_FIRST_TOKEN_S = 5
+
+
+def upstream_preference(choice: str) -> dict[str, Any]:
+    """The `provider` fields for the founder's route choice (Settings, OpenRouter's route)."""
+    if choice == "throughput":
+        return {"preferred_min_throughput": {"p50": MIN_TOKENS_PER_S}}
+    if choice == "latency":
+        return {"preferred_max_latency": {"p50": MAX_FIRST_TOKEN_S}}
+    if choice == "price":
+        return {"sort": "price"}  # the founder's explicit choice: the cheapest per token
+    return {}
 
 
 def _openai_tool_call(tc: ToolCall, *, google: bool, dummy_signature: bool) -> dict[str, Any]:
@@ -760,6 +786,13 @@ class OpenAICompatibleProvider(LLMProvider):
         """OpenRouter serves each model through several upstreams and takes `provider.ignore`."""
         return is_openrouter_endpoint(self.base_url)
 
+    async def endpoints(self, model: str) -> Any:
+        """OpenRouter's `GET /models/<model>/endpoints`: each upstream of the model with its
+        prices (public, no key)."""
+        resp = await self._client.get(f"{self.base_url}/models/{model}/endpoints", timeout=10)
+        resp.raise_for_status()
+        return resp.json()
+
     async def complete(
         self,
         model,
@@ -843,8 +876,7 @@ class OpenAICompatibleProvider(LLMProvider):
         if self.routes_upstreams:
             skip = sorted({*self.cfg.ignore_upstreams, *(ignore_upstreams or [])})
             routing: dict[str, Any] = {"ignore": skip} if skip else {}
-            if self.cfg.upstream_sort:
-                routing["sort"] = self.cfg.upstream_sort
+            routing.update(upstream_preference(self.cfg.upstream_sort))
             if routing:
                 payload["provider"] = routing
             if model.startswith("anthropic/"):

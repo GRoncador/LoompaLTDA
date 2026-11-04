@@ -701,14 +701,15 @@ function VisionPicksTable({ sug, onUse, limit = 8 }: { sug: VisionSuggestion; on
 // ------------------------------------------------------------------- OpenRouter's routing
 
 const ROUTES: { value: UpstreamSort; label: string; hint: string }[] = [
-  { value: "", label: "Balanceado", hint: "o padrão da OpenRouter: pesa preço e disponibilidade de cada fornecedor" },
-  { value: "price", label: "Mais barato", hint: "sempre o fornecedor de menor preço do modelo" },
-  { value: "throughput", label: "Mais rápido", hint: "o fornecedor que escreve mais tokens por segundo, pela medição da OpenRouter; pode custar mais por token" },
-  { value: "latency", label: "Menor espera", hint: "o fornecedor que começa a responder mais cedo" },
+  { value: "", label: "Balanceado", hint: "o padrão da OpenRouter: pesa preço, velocidade e disponibilidade, e mantém a conversa no fornecedor que guarda o cache" },
+  { value: "price", label: "Mais barato", hint: "sempre o fornecedor de menor preço por token; desliga o balanceamento e pode perder o cache" },
+  { value: "throughput", label: "Mais rápido", hint: "o balanceado, com os fornecedores abaixo de 40 tokens por segundo no fim da fila" },
+  { value: "latency", label: "Menor espera", hint: "o balanceado, com os fornecedores que demoram mais de 5 s para começar no fim da fila" },
 ];
 
-/** How OpenRouter picks among a model's upstreams (its own `provider.sort`), on every call:
- * SP-036 ran MiMo Pro on the cheapest and slowest upstream for hours (02/11). */
+/** How OpenRouter picks among a model's upstreams, on every call: SP-036 ran MiMo Pro on the
+ * cheapest and slowest upstream for hours (02/11). "Faster" and "less waiting" are preferences on
+ * top of OpenRouter's default routing, which keeps a conversation's cache (SP-039). */
 function RouteChoice({ p, onSave }: { p: ProviderInfo; onSave: (patch: SettingsPatch) => Promise<void> | void }) {
   const current = p.upstream_sort ?? "";
   const hint = ROUTES.find((r) => r.value === current)?.hint ?? "";

@@ -1,0 +1,176 @@
+"""Which of a model's OpenRouter upstreams a call goes to: price in a loop and cache hits measured
+call by call (cost analysis of November, C1)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from loompa.config import default_config
+from loompa.config.schema import ALL_CLUSTERS, ModelCandidate
+from loompa.llm import Message, ModelRouter
+from loompa.llm.providers import LLMResponse, MockProvider, llm_session
+from loompa.llm.upstreams import (
+    MIN_CALLS,
+    CacheBoard,
+    effective_price,
+    price_outliers,
+    reusable_tokens,
+    wilson_low,
+)
+
+
+def _endpoint(name: str, prompt: str, cache: str | None, tools: bool = True) -> dict[str, Any]:
+    pricing = {"prompt": prompt, "completion": "0.00000028"}
+    if cache is not None:
+        pricing["input_cache_read"] = cache
+    return {
+        "provider_name": name,
+        "pricing": pricing,
+        "supported_parameters": ["tools"] if tools else [],
+    }
+
+
+# MiMo Flash on 04/11, as OpenRouter published it
+FLASH = {
+    "data": {
+        "endpoints": [
+            _endpoint("Darkbloom", "0.0000001", "0.00000005"),
+            _endpoint("DeepInfra", "0.00000014", "0.0000000028"),
+            _endpoint("Cohere", "0.00000014", "0.000000003"),
+            _endpoint("Venice", "0.000000175", "0.00000000375"),
+            _endpoint("NoTools", "0.00000001", None, tools=False),
+        ]
+    }
+}
+
+
+def test_an_upstream_whose_cache_read_is_dear_is_dear_in_a_loop():
+    """Darkbloom's input is the cheapest of the list and its cache read 50% of it: in a loop
+    that reads 95% of its prompt from the cache it costs several times DeepInfra."""
+    dark = effective_price(FLASH["data"]["endpoints"][0]["pricing"])
+    deep = effective_price(FLASH["data"]["endpoints"][1]["pricing"])
+    assert dark and deep and dark > 2.5 * deep  # ~3x with the output a loop writes
+    assert price_outliers(FLASH) == {"darkbloom": pytest.approx(dark / deep, rel=0.02)}
+    # an upstream with no cache-read price is read as one without a cache
+    nocache = {"data": {"endpoints": [*FLASH["data"]["endpoints"][1:3],
+                                      _endpoint("Plain", "0.00000014", None)]}}
+    assert "plain" in price_outliers(nocache)
+    # never every one of them
+    alone = {"data": {"endpoints": [FLASH["data"]["endpoints"][0]]}}
+    assert price_outliers(alone) == {}
+
+
+def test_the_board_condemns_an_upstream_only_on_many_calls_and_several_loops():
+    board = CacheBoard()
+    for i in range(MIN_CALLS):
+        board.record("m", "cohere", "loop-1", missed=i % 3 == 0)
+    assert not board.bad("m", "cohere")  # every miss on one loop
+    for i in range(MIN_CALLS):
+        board.record("m", "cohere", f"loop-{i % 4}", missed=i % 3 == 0)
+    assert board.bad("m", "cohere")
+    for i in range(60):
+        board.record("m", "deepinfra", f"loop-{i % 6}", missed=i == 0)
+    assert not board.bad("m", "deepinfra")  # about 1% of misses
+    assert wilson_low(0, 10) == 0.0 and 0.0 < wilson_low(7, 20) < 0.35
+
+
+def test_what_the_previous_call_already_sent_is_the_reusable_part():
+    before = [(1, 100), (2, 300)]
+    assert reusable_tokens(before, [(1, 100), (2, 300), (3, 600)], 10_000) == 4_000
+    assert reusable_tokens(before, [(9, 100), (2, 300), (3, 600)], 10_000) == 0  # rewritten head
+
+
+class _Upstream(MockProvider):
+    """OpenRouter as the router sees it: served by `upstream`, reading back `cached` tokens."""
+
+    routes_upstreams = True
+
+    def __init__(self) -> None:
+        super().__init__("openrouter", script=lambda *a: "ok")
+        self.upstream = "Cohere"
+        self.cached = 0
+        self.ignored: list[list[str]] = []
+
+    async def endpoints(self, model: str) -> Any:
+        return FLASH
+
+    async def complete(self, model, messages, **kw):  # type: ignore[override]
+        self.ignored.append(list(kw.get("ignore_upstreams") or []))
+        return LLMResponse(
+            "ok", [], model, "openrouter", 20_000, 10, cached_tokens=self.cached,
+            served_by=self.upstream,
+        )
+
+
+def _router(prov: _Upstream, events: list | None = None) -> ModelRouter:
+    cfg = default_config()
+    tier = [ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-flash")]
+    cfg.models.tiers = {"tier1": tier, "tier2": tier, "tier3": tier}
+    cfg.models.matrix = {c: {t: list(tier) for t in ("tier1", "tier2", "tier3")} for c in ALL_CLUSTERS}
+    return ModelRouter(
+        cfg,
+        providers={"openrouter": prov},
+        on_event=(lambda t, **kw: events.append((t, kw))) if events is not None else None,
+    )
+
+
+async def test_an_upstream_that_loses_the_cache_is_left_out_of_that_model_from_the_next_call():
+    """SP-039: all of MiMo Flash went to Cohere, which read back nothing on a fifth of the calls
+    every day while DeepInfra, for the same model, kept ~99%."""
+    prov = _Upstream()
+    events: list[tuple[str, dict]] = []
+    router = _router(prov, events)
+    router.cache_board = CacheBoard()  # this test's own board
+    history = [Message("system", "s" * 4000), Message("user", "u" * 4000)]
+    for n in range(MIN_CALLS * 2):
+        with llm_session(f"loop-{n // 8}"):
+            history.append(Message("assistant", f"step {n}"))
+            await router.complete("worker", list(history))
+        if any(t == "llm.upstream_avoided" for t, _ in events):
+            break
+    (avoided,) = [kw for t, kw in events if t == "llm.upstream_avoided"]
+    assert avoided["upstream"] == "cohere" and avoided["reason"] == "cache"
+    assert avoided["rest_s"] == 3 * 86400  # three days, then measured again
+    await router.complete("worker", [Message("user", "next")])
+    assert "cohere" in prov.ignored[-1] and "darkbloom" in prov.ignored[-1]  # and the dear one
+
+
+async def test_an_upstream_that_keeps_the_cache_is_never_left_out():
+    prov = _Upstream()
+    prov.upstream, prov.cached = "DeepInfra", 19_000
+    events: list[tuple[str, dict]] = []
+    router = _router(prov, events)
+    router.cache_board = CacheBoard()
+    history = [Message("system", "s" * 4000), Message("user", "u" * 4000)]
+    for n in range(MIN_CALLS * 2):
+        with llm_session(f"loop-{n // 8}"):
+            history.append(Message("assistant", f"step {n}"))
+            await router.complete("worker", list(history))
+    assert not [t for t, _ in events if t == "llm.upstream_avoided"]
+    assert prov.ignored[-1] == ["darkbloom"]  # only the one too dear in a loop
+
+
+def test_a_cache_exclusion_survives_a_restart_for_its_own_days_and_model():
+    router = _router(_Upstream())
+    now = datetime.now(UTC)
+    router.remember_rested(
+        [
+            {
+                "type": "llm.upstream_avoided",
+                "created_at": (now - timedelta(days=1)).isoformat(),
+                "payload": {"provider": "openrouter", "upstream": "cohere", "reason": "cache",
+                            "for_model": "xiaomi/mimo-v2.6-flash", "rest_s": 3 * 86400, "falls": 1},
+            },
+            {  # a storm: every model, six hours
+                "type": "llm.upstream_avoided",
+                "created_at": (now - timedelta(hours=1)).isoformat(),
+                "payload": {"provider": "openrouter", "upstream": "io-net"},
+            },
+        ],
+        now.isoformat(),
+    )
+    assert router._skipped_upstreams("openrouter", "xiaomi/mimo-v2.6-flash") == ["cohere", "io-net"]
+    assert router._skipped_upstreams("openrouter", "xiaomi/mimo-v2.6-pro") == ["io-net"]

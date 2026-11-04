@@ -413,9 +413,10 @@ async def test_the_founders_upstream_sort_goes_in_every_openrouter_call(monkeypa
     assert shown["openrouter"]["routes_upstreams"] is True
     p = OpenAICompatibleProvider("openrouter", config.providers["openrouter"])
     await p.complete("m", [Message("user", "u")], ignore_upstreams=["io-net"])
+    # a preference, not `sort`: sorting switches off the routing that keeps the cache (SP-039)
     assert json.loads(route.calls[1].request.content)["provider"] == {
         "ignore": ["io-net"],
-        "sort": "throughput",
+        "preferred_min_throughput": {"p50": 40},
     }
     await p.aclose()
     # and a permanent list, given as OpenRouter names them

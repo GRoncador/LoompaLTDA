@@ -32,6 +32,7 @@ from loompa.llm.providers import (
     QuotaExhausted,
     build_provider,
     context_overflow,
+    current_session,
     has_images,
     is_openrouter_endpoint,
     model_not_found,
@@ -39,6 +40,17 @@ from loompa.llm.providers import (
     token_wait,
     tool_storm,
     upstream_slug,
+)
+from loompa.llm.upstreams import (
+    MAX_GAP_S,
+    MIN_REUSABLE,
+    PRICES_RETRY_S,
+    PRICES_TTL_S,
+    PROBATION_DAYS,
+    CacheBoard,
+    price_outliers,
+    reusable_tokens,
+    upstreams_of,
 )
 from loompa.trace import Tracer
 
@@ -74,6 +86,18 @@ BILLING_PAUSE_MAX_S = 6 * 3600.0
 TOKEN_WAIT_AFTER = 8
 TOKEN_WAIT_TIMES = 3.0
 TOKEN_WAIT_MIN_S = 90.0
+
+
+CACHE_BOARD = CacheBoard()  # one per process: every factory the panel runs adds to it
+
+
+def _message_hash(m: Any) -> int:
+    calls = "|".join(f"{c.name}:{json.dumps(c.arguments, sort_keys=True)}" for c in m.tool_calls)
+    return zlib.crc32(f"{m.role}\x00{m.content}\x00{calls}\x00{m.tool_call_id}".encode())
+
+
+def _message_chars(m: Any) -> int:
+    return len(m.content) + sum(len(json.dumps(c.arguments)) for c in m.tool_calls)
 
 
 RUNAWAY_REST_S = 3600.0  # a candidate that ran away for a role goes last for that role this long
@@ -254,10 +278,18 @@ class ModelRouter:
         self._unpaid: dict[str, float] = {}
         self._refusals: dict[str, int] = {}  # 402s in a row per provider: each pause doubles
         self._answer_ms: dict[str, collections.deque[int]] = {}  # recent good answers per model
-        # (provider name, upstream slug) -> loop time until which OpenRouter is told to skip that
-        # upstream (`provider.ignore`): it wrote a tool-call storm. The model stays; another
-        # upstream serves it (ADR-0036 §2).
-        self._avoided: dict[tuple[str, str], float] = {}
+        # (provider name, model or "*", upstream slug) -> loop time until which OpenRouter is
+        # told to skip that upstream (`provider.ignore`). "*": it wrote a tool-call storm, for
+        # every model (ADR-0036 §2); a model: it loses that model's prompt cache (C1). The model
+        # stays; another upstream serves it.
+        self._avoided: dict[tuple[str, str, str], float] = {}
+        self._cache_falls: dict[tuple[str, str], int] = {}  # exclusions so far: each one longer
+        # model -> (upstreams dear in a loop, every upstream that serves it with tools, loop time
+        # to read the prices again)
+        self._priced: dict[str, tuple[dict[str, float], set[str], float]] = {}
+        # loop session -> the last call: (model, upstream, its messages as (hash, chars), time)
+        self._last_call: dict[str, tuple[str, str, list[tuple[int, int]], float]] = {}
+        self.cache_board = CACHE_BOARD
 
     def _resting_until(self, cand: ModelCandidate) -> float:
         """Loop time until which `cand` is skipped (0 when it is not): its own cooldown or its
@@ -279,15 +311,106 @@ class ModelRouter:
             p = e.get("payload") or {}
             age = (now - datetime.fromisoformat(e["created_at"])).total_seconds()
             if e.get("type") == "llm.upstream_avoided":
-                if p.get("provider") and p.get("upstream") and age < UPSTREAM_REST_S:
-                    self._avoided[(p["provider"], p["upstream"])] = mono + UPSTREAM_REST_S - age
+                rest = float(p.get("rest_s") or UPSTREAM_REST_S)
+                if p.get("provider") and p.get("upstream") and age < rest:
+                    model = str(p.get("for_model") or "*")
+                    self._avoided[(p["provider"], model, p["upstream"])] = mono + rest - age
+                    if p.get("reason") == "cache":
+                        fell = (p["provider"], f"{model}@{p['upstream']}")
+                        self._cache_falls[fell] = int(p.get("falls") or 1)
             elif p.get("model") and p.get("role") and age < RUNAWAY_REST_S:
                 self._rested[(p["model"], p["role"])] = mono + RUNAWAY_REST_S - age
 
-    def _skipped_upstreams(self, provider: str) -> list[str]:
-        """The upstreams OpenRouter is told to skip for `provider`'s calls right now."""
+    def _skipped_upstreams(self, provider: str, model: str = "") -> list[str]:
+        """The upstreams OpenRouter is told to skip for `provider`'s calls of `model` right now:
+        the ones that stormed, the ones that lose this model's cache, the ones too dear for it."""
         now = time.monotonic()
-        return sorted(u for (p, u), until in self._avoided.items() if p == provider and until > now)
+        out = {
+            u
+            for (p, m, u), until in self._avoided.items()
+            if p == provider and m in ("*", model) and until > now
+        }
+        out |= set(self._priced.get(model, ({}, set(), 0.0))[0])
+        return sorted(out)
+
+    async def _read_prices(self, prov: Any, model: str) -> None:
+        """Once a day per model: the upstreams whose price in a tool loop is past the best one's
+        (`upstreams.price_outliers`). Never in the way of the call: a failed read leaves the
+        last one, and is tried again in an hour."""
+        now = time.monotonic()
+        dear, served, until = self._priced.get(model, ({}, set(), 0.0))
+        if until > now or not hasattr(prov, "endpoints"):
+            return
+        self._priced[model] = (dear, served, now + PRICES_RETRY_S)
+        try:
+            payload = await prov.endpoints(model)
+        except Exception:  # noqa: BLE001 - prices are a refinement; the route stays as it was
+            return
+        found = price_outliers(payload)
+        self._priced[model] = (found, upstreams_of(payload), now + PRICES_TTL_S)
+        if found and found != dear:
+            self._event("llm.upstreams_priced", None, "router", model=model, dear=found)
+
+    def _measure_cache(
+        self, cand: ModelCandidate, messages: list[Any], resp: Any, story_id: str | None, who: str
+    ) -> None:
+        """Whether the upstream read back from its cache what the loop's previous call already
+        sent (`upstreams.reusable_tokens`), on the board; an upstream the board finds bad is left
+        out of this model's calls, from the next one, for PROBATION_DAYS (C1, layer 2)."""
+        session = current_session()
+        upstream = upstream_slug(resp.served_by or "")
+        if not session or not upstream:
+            return
+        now = time.monotonic()
+        sent = [(_message_hash(m), _message_chars(m)) for m in messages]
+        last = self._last_call.get(session)
+        self._last_call[session] = (cand.model, upstream, sent, now)
+        if len(self._last_call) > 500:  # loops that ended: keep the newest
+            for old in list(self._last_call)[:100]:
+                self._last_call.pop(old, None)
+        if last is not None and last[2] and sent and last[2][0] != sent[0]:
+            # the system block changed inside one loop: the whole cache is lost (cost analysis
+            # of November, 2.6: ~64 such calls of the PO, PM and Architect since 27/10, cause
+            # not found by reading the code); recorded to find where it happens
+            self._event("llm.system_changed", story_id, who, model=cand.model, session=session)
+        if last is None or last[0] != cand.model or last[1] != upstream or now - last[3] > MAX_GAP_S:
+            return
+        reusable = reusable_tokens(last[2], sent, resp.input_tokens)
+        if reusable < MIN_REUSABLE:
+            return
+        missed = resp.cached_tokens < reusable / 2
+        self.cache_board.record(cand.model, upstream, session, missed=missed)
+        skip = set(self._skipped_upstreams(cand.provider, cand.model))
+        if not missed or upstream in skip or not self.cache_board.bad(cand.model, upstream):
+            return
+        if not any(
+            u != upstream and u not in skip for u in self._known_upstreams(cand.model)
+        ):
+            return  # never the last one: an upstream that keeps no cache still answers
+        key = (cand.provider, f"{cand.model}@{upstream}")
+        falls = self._cache_falls.get(key, 0) + 1
+        self._cache_falls[key] = falls
+        days = PROBATION_DAYS[min(falls, len(PROBATION_DAYS)) - 1]
+        self._avoided[(cand.provider, cand.model, upstream)] = now + days * 86400
+        self.cache_board.reset(cand.model, upstream)  # back on probation, measured from zero
+        self._event(
+            "llm.upstream_avoided",
+            story_id,
+            who,
+            provider=cand.provider,
+            upstream=upstream,
+            served_by=resp.served_by,
+            model=f"{cand.provider}/{cand.model}",
+            for_model=cand.model,
+            reason="cache",
+            falls=falls,
+            rest_s=days * 86400,
+        )
+        log.warning("%s: %s loses the prompt cache; left out for %d days", cand.model, upstream, days)
+
+    def _known_upstreams(self, model: str) -> set[str]:
+        """The upstreams known to serve `model`: from its prices, or seen on the board."""
+        return self._priced.get(model, ({}, set(), 0.0))[1] | self.cache_board.upstreams(model)
 
     def _avoid_upstream(
         self, provider: str, served_by: str, story_id: str | None, who: str, model: str
@@ -295,9 +418,9 @@ class ModelRouter:
         """Leave `served_by` out of `provider`'s calls for UPSTREAM_REST_S. False when there is
         nothing to leave out (no upstream named, or it was already left out)."""
         slug = upstream_slug(served_by)
-        if not slug or self._avoided.get((provider, slug), 0) > time.monotonic():
+        if not slug or self._avoided.get((provider, "*", slug), 0) > time.monotonic():
             return False
-        self._avoided[(provider, slug)] = time.monotonic() + UPSTREAM_REST_S
+        self._avoided[(provider, "*", slug)] = time.monotonic() + UPSTREAM_REST_S
         self._event(
             "llm.upstream_avoided",
             story_id,
@@ -928,8 +1051,10 @@ class ModelRouter:
                     if streamed
                     else {}
                 )
+                if getattr(prov, "routes_upstreams", False):
+                    await self._read_prices(prov, cand.model)
                 if getattr(prov, "routes_upstreams", False) and (
-                    skip := self._skipped_upstreams(cand.provider)
+                    skip := self._skipped_upstreams(cand.provider, cand.model)
                 ):
                     extra["ignore_upstreams"] = skip
                     attempt["ignored_upstreams"] = skip
@@ -1113,6 +1238,8 @@ class ModelRouter:
                     )
                     self._avoid_upstream(cand.provider, resp.served_by, story_id, who, key)
                 self._refusals.pop(cand.provider, None)  # it answered: the account has credit
+                if getattr(prov, "routes_upstreams", False):
+                    self._measure_cache(cand, messages, resp, story_id, who)
                 # The output room ran out even when the provider calls it `tool_calls`: a storm on
                 # tamagotchi ended at exactly 96000 tokens that way (ADR-0036 §2). An answer that
                 # says it stopped is believed: some providers leave reasoning out of `max_tokens`.
