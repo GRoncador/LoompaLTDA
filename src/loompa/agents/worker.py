@@ -51,6 +51,7 @@ from loompa.finance.story_cap import over_cap, story_spent
 from loompa.hygiene import (
     SOURCE_CHECKS_BLOCK,
     cited_criteria,
+    closed_list_tests,
     covered,
     criteria_in,
     new_files,
@@ -590,6 +591,27 @@ RED_FIRST = (
     "fixed directly."
 )
 CLIMB_ATTEMPT = 3  # the attempt `ladder_tier` puts on the tier above the base
+STRUCTURAL_KEY = "structural"  # result.data: what the self-check still asked for when it stopped
+
+
+def next_attempt(tried: int, data: dict[str, Any], *, refused: bool) -> int:
+    """The attempt number of a task's next try, after one that did not finish (cost analysis of
+    November, C9). The ladder is the same; the step comes from the cause:
+
+    - **capacity**: the pass went in circles or ran out of calls with nothing structural in the
+      way (no file the fence refused, nothing the code's self-check still asked for). A second
+      identical try on the base tier finished 37% of such tasks, tier 1 74%: the next try climbs.
+      So does one that wrote nothing (SP-025: S-080's T4 ran 28 minutes twice on tier 2).
+    - **structural**: the fence refused a file or the self-check's demands were left. A stronger
+      model stops the same way (38%); the next try stays on its tier, and the climb's diagnosis
+      (the Architect, before tier 1 is paid) gets to change what is in the way.
+    Above the base tier, tries go on as before."""
+    if tried >= CLIMB_ATTEMPT:
+        return tried + 1
+    structural = refused or bool(data.get(STRUCTURAL_KEY))
+    if not data.get("writes", 1) or not structural:
+        return CLIMB_ATTEMPT
+    return tried + 1
 
 
 def ladder_tier(base: str, attempt: int) -> str:
@@ -697,9 +719,8 @@ class WorkerAgent(LoompaAgent):
                 # the tier above (SP-025: S-080's T4 ran 28 minutes twice on tier 2 before
                 # climbing). Above the base, its tries go on as before.
                 tried = task_attempts.get(str(task.number), 1)
-                wrote = (result.data or {}).get("writes", 1)
-                task_attempts[str(task.number)] = (
-                    CLIMB_ATTEMPT if not wrote and tried < CLIMB_ATTEMPT else tried + 1
+                task_attempts[str(task.number)] = next_attempt(
+                    tried, result.data or {}, refused=bool(aci.fence_refused)
                 )
                 self._flush_learnings(state, aci)
                 self.set_state("IDLE")
@@ -947,6 +968,8 @@ class WorkerAgent(LoompaAgent):
         dirty = [
             *scan_diff(task_diff, state.allowed_paths or None),
             *duplication_issues(wt.path, task_diff),
+            # a whole inventory compared at once: the next story's broken old test (C4)
+            *closed_list_tests(wt.path, task_diff),
             # the whole story: an earlier task's test weakened by a later one is found here (20.6)
             *weakened_tests(self._story_diff(wt), planned_removals_of(state, tasks_md)),
         ]
@@ -1024,6 +1047,8 @@ class WorkerAgent(LoompaAgent):
                 task_item=task_item,
             )
             if followup.blocked_reason or unfinished(followup):
+                if unfinished(followup):  # what the code still asked for: a structural cause
+                    followup.data = {**(followup.data or {}), STRUCTURAL_KEY: missing[:5]}
                 return followup
             result.summary = f"{result.summary} / {followup.summary}"
         # a rewrite or a trim must not leave a criterion with no test (12.1, S-060's cache)

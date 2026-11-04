@@ -220,3 +220,15 @@ def test_a_criterion_is_proven_by_its_number_not_by_the_wording_of_the_name(tmp_
     (tmp_path / "tests" / "a.test.js").write_text("it('critério 1: a festa aparece no dia', () => {})\n")
     got = untraced(plan, "Criar tests/a.test.js", tmp_path)
     assert len(got) == 1 and "criterion 3" in got[0]  # 1 by its number, 2 is code, 3 is missing
+
+
+def test_the_next_try_climbs_on_a_capacity_failure_and_stays_on_a_structural_one():
+    """Cost analysis of November, C9: after a capacity failure a second identical tier-2 try
+    finished 37% of the tasks and tier 1 74%; after a structural one tier 1 did no better (38%)."""
+    from loompa.agents.worker import CLIMB_ATTEMPT, STRUCTURAL_KEY, next_attempt
+
+    assert next_attempt(1, {"writes": 5}, refused=False) == CLIMB_ATTEMPT  # capacity: climb
+    assert next_attempt(1, {"writes": 0}, refused=False) == CLIMB_ATTEMPT  # wrote nothing
+    assert next_attempt(1, {"writes": 5}, refused=True) == 2  # the fence was in the way
+    assert next_attempt(1, {"writes": 5, STRUCTURAL_KEY: ["Traceability: …"]}, refused=False) == 2
+    assert next_attempt(CLIMB_ATTEMPT, {"writes": 5}, refused=False) == CLIMB_ATTEMPT + 1
