@@ -380,6 +380,15 @@ class InspectorAgent(LoompaAgent):
             if summary.ok and not res.timed_out and not residue:
                 suite_cache.remember(wt.path, tests, summary.compact())
             slower = slower_suite(state, res.duration_ms // 1000, res.output)
+            if slower and summary.ok and not res.timed_out:
+                # one slow run is not a slow suite: a busy machine took a two-test suite from 0 to
+                # 15 s and the story was sent back for it (SP-039, finding 277). Run it once
+                # more; the faster of the two decides
+                again = await run_command(tests, wt.path, timeout=900)
+                if not again.timed_out:
+                    slower = slower_suite(
+                        state, min(res.duration_ms, again.duration_ms) // 1000, again.output
+                    )
             if slower:
                 suite_slower = slower
             if res.timed_out:
