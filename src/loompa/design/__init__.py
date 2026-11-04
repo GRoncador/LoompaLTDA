@@ -22,6 +22,7 @@ import json
 import re
 import shutil
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -141,6 +142,87 @@ def tokens_css(tokens: dict[str, Any]) -> str:
 CURRENT_MARKUP = "home.html"
 
 
+class _HiddenDropper(HTMLParser):
+    """The markup again, with the content of every element marked `hidden` left out: its tag
+    stays (id, classes), empty, so a screen copying the page keeps it in place."""
+
+    VOID = frozenset(
+        {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
+         "source", "track", "wbr"}
+    )  # fmt: skip
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.out: list[str] = []
+        self.depth = 0  # > 0 inside a hidden element
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        void = tag in self.VOID
+        if self.depth:
+            self.depth += 0 if void else 1
+            return
+        self.out.append(self.get_starttag_text() or "")
+        if not void and any(name == "hidden" for name, _ in attrs):
+            self.depth = 1
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if not self.depth:
+            self.out.append(self.get_starttag_text() or "")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.VOID:
+            return
+        if self.depth:
+            self.depth -= 1
+            if self.depth:
+                return
+        self.out.append(f"</{tag}>")
+
+    def _keep(self, text: str) -> None:
+        if not self.depth:
+            self.out.append(text)
+
+    def handle_data(self, data: str) -> None:
+        self._keep(data)
+
+    def handle_entityref(self, name: str) -> None:
+        self._keep(f"&{name};")
+
+    def handle_charref(self, name: str) -> None:
+        self._keep(f"&#{name};")
+
+    def handle_decl(self, decl: str) -> None:
+        self._keep(f"<!{decl}>")
+
+
+def drop_hidden(html: str) -> str:
+    """`html` without what its `hidden` elements hold (`_HiddenDropper`): what a page shows.
+    tamagotchi's home page is 41k characters, half of it sections a returning user does not see
+    (the egg choice, the album, the offer); cut at 20k, the UX got the page up to the album's
+    hidden section and rebuilt the rest from a photo (SF-060, SP-040)."""
+    parser = _HiddenDropper()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:  # noqa: BLE001 - markup a parser chokes on goes as it was
+        return html
+    return "".join(parser.out)
+
+
+# the founder's words asking for more than one screen: "as três cenas", "mostre as telas"; not
+# "a telinha" (the product's small screen) nor "essa tela"
+_MORE_SCREENS = re.compile(
+    r"\b(?:telas|cenas|estados|screens|scenes|states|páginas|pages)\b", re.I
+)
+
+
+def asks_for_screens(adjustments: list[str]) -> bool:
+    """Whether the founder's adjustments ask to see more than one screen. SF-033 (SP-027) asked
+    for the three farewell scenes and got one; SF-060 (SP-040) asked to fix one screen and got
+    six, each a whole page, an answer cut at the output limit and ten problems."""
+    return any(_MORE_SCREENS.search(str(a)) for a in adjustments or [])
+
+
 def current_markup(pictures: list[Path], max_chars: int = 20_000) -> str:
     """The markup saved beside the home page's pictures (`CURRENT_MARKUP`), without scripts and
     comments, cut with a note past `max_chars`. Empty when there is none."""
@@ -155,7 +237,7 @@ def current_markup(pictures: list[Path], max_chars: int = 20_000) -> str:
     if not path.is_file():
         return ""
     html = strip_scripts(path.read_text("utf-8", errors="ignore"))
-    html = re.sub(r"<!--.*?-->", "", html, flags=re.S).strip()
+    html = drop_hidden(re.sub(r"<!--.*?-->", "", html, flags=re.S)).strip()
     if len(html) > max_chars:
         html = html[:max_chars] + f"\n<!-- cut here: {len(html) - max_chars} more characters -->"
     return html

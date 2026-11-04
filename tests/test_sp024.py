@@ -179,3 +179,35 @@ async def test_a_screen_a_first_visit_does_not_show_needs_a_setup(tmp_path):
     for ok in (screen(), screen(first_visit=False, setup={"at_ms": 0})):
         problems, _ = await _check_round(ctx, state, tmp_path, result(ok))
         assert not any("does not show this screen" in p for p in problems)
+
+
+def test_the_markup_the_ux_copies_leaves_out_what_hidden_sections_hold(tmp_path):
+    """SF-060 (SP-040): tamagotchi's home page is 41k characters, half of it hidden sections;
+    cut at 20k, the UX lost the bottom of the page and rebuilt it from a photo."""
+    from loompa.design import current_markup, drop_hidden
+
+    page = (
+        "<!DOCTYPE html><html><body><main id='jogo'><canvas id='tela-lcd'></canvas>"
+        "<p>Bichinho &amp; você</p><br><img src='a.png'>"
+        "<section id='tela-album' hidden=''><h2>Álbum dos pets</h2><ul><li>um</li><li>dois"
+        "</li></ul><svg><rect/></svg></section>"
+        "<button id='btn-oferta'>Edição Colecionador</button></main></body></html>"
+    )
+    out = drop_hidden(page)
+    assert "<section id='tela-album' hidden=''></section>" in out  # kept in place, empty
+    assert "Álbum dos pets" not in out and "<li>" not in out
+    assert "Bichinho &amp; você" in out and "<br>" in out and "<img src='a.png'>" in out
+    assert out.endswith("Edição Colecionador</button></main></body></html>")
+    (tmp_path / "home.html").write_text(page + "<!--" + "x" * 30_000 + "-->", encoding="utf-8")
+    assert "Edição Colecionador" in current_markup([tmp_path / "home.desktop.png"])
+
+
+def test_more_screens_only_when_the_founder_asks_for_them():
+    """SF-033 (SP-027) asked for the three farewell scenes and got one; SF-060 (SP-040) asked to
+    fix one screen ("a telinha", "essa tela") and got six."""
+    from loompa.design import asks_for_screens
+
+    assert asks_for_screens(["Round 1: quero ver as três cenas de despedida"])
+    assert asks_for_screens(["Round 2: mostre também as telas do álbum"])
+    assert not asks_for_screens(["Round 1: Essa tela não é a do jogo; a telinha fica igual"])
+    assert not asks_for_screens([])

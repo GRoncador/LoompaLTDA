@@ -46,6 +46,7 @@ from loompa.design import (
     DesignPaths,
     approve_round,
     approved_manifest,
+    asks_for_screens,
     colours_in,
     contrast_problems,
     ensure_gitignore,
@@ -416,7 +417,9 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         feedback=str(d.get("feedback") or ""),
         alternatives=bool(d.get("alternatives")),
         pieces=4 if pictures_allowed(ctx) and not d.get("budget_spent") else 0,
-        adjusted=bool(d.get("adjustments")),
+        # more screens only when the founder's adjustments ask for them (SF-060: one screen to
+        # fix came back as six)
+        adjusted=asks_for_screens(d.get("adjustments") or []),
     )
     made = await _pieces(ctx, state, result)
     problems, shots = await _check_round(ctx, state, folder, result)
