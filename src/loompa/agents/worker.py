@@ -54,10 +54,12 @@ from loompa.hygiene import (
     new_files,
     planned_removals,
     scan_diff,
+    test_lines,
     tests_to_trim,
     weakened_tests,
 )
 from loompa.llm import EnginePaused, Message
+from loompa.llm.providers import LOOK_ALIKES
 from loompa.llm.router import TIER_ABOVE
 from loompa.prompt_ab import prompt_for
 from loompa.quality import CODE_QUALITY_PROMPT, VISUAL_RULE
@@ -305,17 +307,15 @@ _TEST_PATH = re.compile(r"[\w./-]+\.\w{1,5}")
 
 _TRACE_LINE = re.compile(r"^\W*Crit[ée]rio (\d+) → (.+)$", re.M)
 _QUOTED_NAME = re.compile(r"[`'\"“]([^`'\"”\n]{4,160})[`'\"”]")
-# A model writing Portuguese now and then slips a Cyrillic look-alike into a word: SF-059's plan
-# named "festа" with a Cyrillic а, a name no test written in Latin letters could ever carry, and
-# the Worker was sent back three times to add a test that was already there.
-_LOOK_ALIKES = str.maketrans("аеорсухіјѕАВЕКМНОРСТХІЈЅ", "aeopcyxijsABEKMHOPCTXIJS")
+# a plan written before the model's answers were made Latin (`latin_words`) may still name a test
+# with a Cyrillic look-alike: compared in Latin letters on both sides
 # What a task runs to check itself is not what it writes: "— verificação: node --test x.test.js"
 # names a test file the task only runs (the Architect writes the clause, architect._task_lines).
 _VERIFY_CLAUSE = " — verificação:"
 
 
 def _plain(text: str) -> str:
-    return " ".join(text.translate(_LOOK_ALIKES).split()).lower()
+    return " ".join(text.translate(LOOK_ALIKES).split()).lower()
 
 
 def untraced(
@@ -494,7 +494,30 @@ def effort_arm(state: StoryState, number: int, share: float) -> str:
     return "low" if draw < share else "default"
 
 
-TRIMMED_KEY = "tests_trimmed"  # the story's tests were cut down once already
+TRIMMED_KEY = "tests_trimmed"  # the story's test lines each time it was asked to cut them
+TRIM_ASKS = 2  # a second ask only when the first did not shrink the tests
+
+
+def trim_sizes(extra: dict[str, Any]) -> list[int]:
+    """The test lines at each ask so far (an older state kept only `True`: asked, size unknown)."""
+    asked = extra.get(TRIMMED_KEY)
+    return asked if isinstance(asked, list) else [10**9] if asked else []
+
+
+def trim_due(tasks_md: str, number: int, extra: dict[str, Any], lines: int | None = None) -> bool:
+    """Whether task `number` asks to cut the story's tests down. At the story's last open task:
+    checked on every task, each task that added its own tests paid an 18-minute trim and the next
+    task added more (12.1, S-060 at tier 1). The last open one, not the highest number: SF-059
+    (SP-039) ran tasks added later before earlier ones, asked at task 12, whose pass ended in a
+    loop with nothing cut, and was never asked again while later tasks took the tests from 1,042
+    to 1,582 lines. A second ask only when the first did not shrink them; with `lines` None, only
+    whether it may be due (the story's diff is read only then)."""
+    if any(t.number != number and not t.done for t in tasks_from_markdown(tasks_md)):
+        return False
+    sizes = trim_sizes(extra)
+    if len(sizes) >= TRIM_ASKS:
+        return False
+    return lines is None or lines >= (sizes[-1] if sizes else 0)
 CONSOLIDATED_KEY = "consolidated"  # the story's closing consolidation ran (plan 20.5)
 # Where shared test setup lives (plan 20.4): the consolidation pass may write there even when the
 # plan's files do not name it, since a copy with no module to import it from is why it runs
@@ -936,15 +959,13 @@ class WorkerAgent(LoompaAgent):
             "directory (tmp_path) and delete the file"
             for p in residue[:3]
         ]
-        # once per story, at its last task: checked on every task, each task that added its own
-        # tests paid an 18-minute trim and the next task added more (12.1, S-060 at tier 1)
-        last = number >= (state.tasks_total or number)
+        story_diff = self._story_diff(wt) if trim_due(tasks_md, number, state.extra) else ""
         if (
-            last
-            and not state.extra.get(TRIMMED_KEY)
-            and (trim := tests_to_trim(self._story_diff(wt)))
+            story_diff
+            and (trim := tests_to_trim(story_diff))
+            and trim_due(tasks_md, number, state.extra, lines := test_lines(story_diff))
         ):
-            state.extra[TRIMMED_KEY] = True
+            state.extra[TRIMMED_KEY] = [*trim_sizes(state.extra), lines]
             self.ctx.emit(
                 "worker.tests_trim", story_id=state.story_id, agent=self.name, task=number
             )

@@ -190,3 +190,18 @@ async def test_a_stop_over_a_later_tasks_tests_goes_back_to_the_worker(factory: 
     assert "T3" in state.failure_history[-1] and state.extra[LATER_KEY] == ["tests/resumo.test.js"]
     assert not _later_task_stop(ctx, state, stop)  # once per file: a real stop still goes up
     await ctx.aclose()
+
+
+def test_the_tests_are_cut_at_the_last_open_task_and_again_when_the_first_cut_did_not_shrink():
+    """SF-059 (SP-039): asked once at task 12, whose pass ended in a loop with nothing cut; tasks
+    run after it (and earlier ones still open) took the tests from 1,042 to 1,582 lines."""
+    from loompa.agents.worker import TRIMMED_KEY, trim_due
+
+    tasks = "- [ ] T4: [STANDARD] fila\n- [x] T9: adaptar\n- [ ] T12: [STANDARD] boot\n"
+    assert not trim_due(tasks, 12, {}, 1042)  # T4 is still open
+    done = tasks.replace("- [ ] T4", "- [x] T4")
+    assert trim_due(done, 12, {}, 1042)
+    assert trim_due(done, 12, {TRIMMED_KEY: [1042]}, 1582)  # the first ask cut nothing
+    assert not trim_due(done, 12, {TRIMMED_KEY: [1042]}, 900)  # it shrank: no second ask
+    assert not trim_due(done, 12, {TRIMMED_KEY: [1042, 1582]}, 1600)  # two asks at most
+    assert not trim_due(done, 12, {TRIMMED_KEY: True}, 1600)  # an older state: asked once

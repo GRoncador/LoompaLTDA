@@ -624,6 +624,11 @@ def _sizes(files: list[_FileDiff]) -> tuple[int, int]:
     return tests, product
 
 
+def test_lines(diff: str) -> int:
+    """The test lines the story adds, net of the ones it removes."""
+    return _sizes([f for f in _files(diff) if not f.deleted])[0]
+
+
 def tests_to_trim(diff: str) -> str:
     """What the Worker hears when the story's tests are several times its product change: the
     whole story so far (committed tasks and this one), so a task that only writes the tests of
