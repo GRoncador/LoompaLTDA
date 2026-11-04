@@ -409,7 +409,7 @@ class EngineContext:
         if violations:  # never let technical noise through, even from an LLM rewrite
             from loompa.comms import sanitize_for_founder
 
-            msg.context = sanitize_for_founder(msg.context)
+            msg.context = sanitize_for_founder(msg.context, max_chars=msg.context_room())
             msg.impact = sanitize_for_founder(msg.impact)
             msg.title = sanitize_for_founder(msg.title, max_chars=160)
             for d in msg.decisions:

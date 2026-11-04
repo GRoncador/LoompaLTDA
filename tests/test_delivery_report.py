@@ -8,7 +8,7 @@ import pytest
 from loompa.comms import compose_delivery_message
 from loompa.delivery_report import facts, fixable, is_vision, open_findings, render
 from loompa.engine.state import QAVerdict, StoryState
-from test_engine import factory  # noqa: F401
+from test_engine import factory, make_ctx  # noqa: F401
 
 VISION = {
     "id": "UX-1",
@@ -68,6 +68,28 @@ def test_report_explains_each_reservation_and_the_advice():
     for expected in ("O que foi feito", "Problemas no caminho", "Risco de aceitar", "Se aceitar"):
         assert expected in out
     assert "Confira antes de aceitar." in out
+
+
+def test_a_long_report_keeps_the_advice_and_a_serious_finding_where_the_founder_reads_them(
+    factory,  # noqa: F811
+):
+    """SF-059 (SP-039): the report was cut at 1200 characters in the inbox; the reviewer's high
+    finding and the Deployer's "do not accept as it is" were past the cut, and the founder
+    approved a change to the game's first visit."""
+    state = _state()
+    state.qa_verdict = QAVerdict.WAIVED
+    serious = {"id": "ARCH-1", "severity": "high", "text": "o início do jogo pula a escolha do ovo"}
+    state.qa_findings = [CODE, serious]
+    written = {"done": "Festa desenhada. " * 80, "advice": "hold", "advice_why": "Mudou o início."}
+    out = render(state, written)
+    assert out.index("Não recomendo aceitar assim") < out.index("O que foi feito")
+    assert "Grave: o início do jogo pula a escolha do ovo" in out  # listed by code, no caveats
+    assert "risco que só você pode aceitar" in out
+    msg = compose_delivery_message(
+        factory="f", story_id="SF-1", story_title="t", summary="ok " * 300, report=out + "!" * 1500
+    )
+    kept = make_ctx(factory, dry_run=True).inbox(msg)
+    assert "Não recomendo aceitar assim" in kept.context and "Grave:" in kept.context
 
 
 def test_hold_advice_recommends_the_request_for_changes():

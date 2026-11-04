@@ -223,6 +223,10 @@ class FounderMessage(BaseModel):
             self.context = f"{rest}\n\n{self.context}" if self.context else rest
         self.title = title
 
+    def context_room(self) -> int:
+        """How long the body may be once cleaned: a delivery keeps its whole report."""
+        return DELIVERY_CHARS if self.kind == MessageKind.DELIVERY else MAX_FOUNDER_CHARS
+
     @property
     def requires_action(self) -> bool:
         return self.kind in (MessageKind.DECISION, MessageKind.BLOCKED) and (
@@ -358,6 +362,10 @@ _FORBIDDEN_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 MAX_FOUNDER_CHARS = 1200
+# A delivery's note carries its whole report: what was done, the reservations, whether to accept.
+# Cut at 1200 like any note, SF-059's (SP-039) lost the reviewer's high finding and the Deployer's
+# "do not accept as it is", and the founder approved a change to the game's first visit.
+DELIVERY_CHARS = 6000
 
 
 def clip(text: str, limit: int) -> str:

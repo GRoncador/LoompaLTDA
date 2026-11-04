@@ -16,12 +16,17 @@ from loompa.comms.executive import sanitize_for_founder
 from loompa.engine.state import StoryState
 
 VISION_NOTE = "seen by the vision model, not blocking"
+# a screen photographed in another state than the approved one: the setup's fault, which no
+# change to the product fixes. SF-059 (SP-039): sent to the Worker, it made the game skip the egg
+# choice so the picture would match
+SETUP_NOTE = "the approved state was not reached"
 ADVICE = ("accept", "check", "hold")  # safe to accept / look first / do not accept as it is
 
 VERDICT_PT = {
     "PASS": "aprovada, sem ressalvas",
     "CONCERNS": "aprovada com ressalvas",
-    "WAIVED": "aprovada com um risco aceito por você",
+    # the reviewer let a serious finding through for the founder to weigh: nobody accepted it yet
+    "WAIVED": "passou na revisão com um risco que só você pode aceitar",
 }
 
 
@@ -37,8 +42,11 @@ def open_findings(state: StoryState) -> list[dict[str, Any]]:
 
 def fixable(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The findings a Worker round can act on before delivery: the ones about the code, not the
-    vision model's reading of a screenshot (that one is checked, not obeyed)."""
-    return [f for f in findings if not is_vision(f)]
+    vision model's reading of a screenshot (that one is checked, not obeyed) nor a screen the
+    review could not bring to its approved state."""
+    return [
+        f for f in findings if not is_vision(f) and SETUP_NOTE not in str(f.get("text") or "")
+    ]
 
 
 def facts(state: StoryState, *, cost_usd: float = 0.0) -> list[str]:
@@ -88,6 +96,9 @@ def render(
         head += f" {done} de {state.tasks_total} tarefas do plano concluídas."
     if head.strip():
         blocks.append(head.strip())
+    # whether to accept and the reservations come first: they are what the founder decides on,
+    # and a long report read from the top must not leave them for last (SF-059, SP-039)
+    blocks += _verdict_blocks(state, w)
     for title, key in (
         ("O que foi feito", "done"),
         ("Problemas no caminho e como foram resolvidos", "problems"),
@@ -103,6 +114,35 @@ def render(
         )
         if text:
             blocks.append(f"{title}:\n{text}")
+    if wonka:
+        from loompa.engine.graph import reading_text
+
+        blocks.append(reading_text(wonka))
+    checks = [str(c) for c in (w.get("checklist") or []) if str(c).strip()] or [
+        f"Confira: {c}" for c in state.acceptance[:5]
+    ]
+    if checks:
+        blocks.append(
+            "O que conferir ao testar:\n"
+            + _bullets([sanitize_for_founder(c, max_chars=250) for c in checks[:6]])
+        )
+    return "\n\n".join(blocks)
+
+
+def _verdict_blocks(state: StoryState, w: dict[str, Any]) -> list[str]:
+    """"Posso aceitar?" and the reservations still standing. Without the Deployer's words for
+    them, code lists the open findings themselves, the serious ones first: a reservation is
+    never left out because nobody wrote about it."""
+    blocks: list[str] = []
+    advice = str(w.get("advice") or "")
+    if advice in ADVICE:
+        label = {
+            "accept": "É seguro aceitar.",
+            "check": "Confira antes de aceitar.",
+            "hold": "Não recomendo aceitar assim.",
+        }[advice]
+        why = sanitize_for_founder(str(w.get("advice_why") or ""), max_chars=400)
+        blocks.append(f"Posso aceitar? {label} {why}".strip())
     caveats = [c for c in (w.get("caveats") or []) if isinstance(c, dict)]
     if caveats:
         lines = []
@@ -124,25 +164,15 @@ def render(
                 )
             )
         blocks.append("Ressalvas da revisão:\n" + "\n\n".join(lines))
-    if wonka:
-        from loompa.engine.graph import reading_text
-
-        blocks.append(reading_text(wonka))
-    checks = [str(c) for c in (w.get("checklist") or []) if str(c).strip()] or [
-        f"Confira: {c}" for c in state.acceptance[:5]
-    ]
-    if checks:
+    elif standing := sorted(open_findings(state), key=lambda f: f.get("severity") != "high"):
         blocks.append(
-            "O que conferir ao testar:\n"
-            + _bullets([sanitize_for_founder(c, max_chars=250) for c in checks[:6]])
+            "Ressalvas da revisão:\n"
+            + _bullets(
+                [
+                    ("Grave: " if f.get("severity") == "high" else "")
+                    + sanitize_for_founder(str(f.get("text") or ""), max_chars=300)
+                    for f in standing[:6]
+                ]
+            )
         )
-    advice = str(w.get("advice") or "")
-    if advice in ADVICE:
-        label = {
-            "accept": "É seguro aceitar.",
-            "check": "Confira antes de aceitar.",
-            "hold": "Não recomendo aceitar assim.",
-        }[advice]
-        why = sanitize_for_founder(str(w.get("advice_why") or ""), max_chars=400)
-        blocks.append(f"Posso aceitar? {label} {why}".strip())
-    return "\n\n".join(blocks)
+    return blocks
