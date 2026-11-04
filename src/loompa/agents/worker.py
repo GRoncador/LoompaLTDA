@@ -324,18 +324,27 @@ def _plain(text: str) -> str:
 
 
 def untraced(
-    plan: str, task_text: str, root: Path, deferred: set[str] | frozenset[str] = frozenset()
+    plan: str,
+    task_text: str,
+    root: Path,
+    deferred: set[str] | frozenset[str] = frozenset(),
+    story_diff: str = "",
 ) -> list[str]:
     """The planned tests of the plan's traceability ("Critério N → file 'test name'") that live in
-    a file this task names and are not there: the file is missing, or nothing in it names the
-    criterion ("critério N") nor carries the quoted name. The criterion's number is the proof, not
-    the wording: a planned name that differed by a detail, or a quoted piece of code taken for a
-    name (`assert.deepEqual(erros, [])`), sent tasks back 146 times since 15/10 (cost analysis of
-    November, F6). A criterion the plan quoted no name for is not checked: only what can be told
-    for sure.
+    a file this task names and are not there: the file is missing, or none of the lines the story
+    added to it names the criterion ("critério N") and the file does not carry the quoted name.
+    The criterion's number is the proof, not the wording: a planned name that differed by a
+    detail, or a quoted piece of code taken for a name (`assert.deepEqual(erros, [])`), sent tasks
+    back 146 times since 15/10 (cost analysis of November, F6). Only the story's own lines
+    (`story_diff`) count for the number: a test file shared by many stories already names their
+    criteria (tamagotchi's tests/casca.test.js: 21 numbers from 11 stories), and an old
+    "critério 3" would have passed for this story's. A criterion the plan quoted no name for is not
+    checked: only what can be told for sure.
     `deferred`: test files a later open task also names (`shared_later`): their planned tests are
     checked at the last task that writes the file, not before."""
-    from loompa.hygiene import is_test_path
+    from loompa.hygiene import added_lines, is_test_path
+
+    added = added_lines(story_diff)
 
     writes = task_text.split(_VERIFY_CLAUSE, 1)[0]
     named = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(writes)} - set(deferred)
@@ -353,10 +362,9 @@ def untraced(
                     "does not exist yet"
                 )
                 continue
-            text = path.read_text(encoding="utf-8", errors="replace")
-            if int(m.group(1)) in criteria_in(text):
+            if int(m.group(1)) in criteria_in("\n".join(added.get(file, []))):
                 continue
-            body = _plain(text)
+            body = _plain(path.read_text(encoding="utf-8", errors="replace"))
             for name in _QUOTED_NAME.findall(ref.replace(file, "")):
                 if _CODE_LIKE.search(name):
                     continue
@@ -1016,7 +1024,9 @@ class WorkerAgent(LoompaAgent):
         # the plan's traceability, checked in code: a criterion's planned test in a file this task
         # writes is there by its end, not found missing by the judge on tier 1 (SP-025)
         if not reproducer and not self.ctx.dry_run:  # the simulation writes no planned test
-            missing += untraced(plan, text, wt.path, shared_later(tasks_md, number))
+            missing += untraced(
+                plan, text, wt.path, shared_later(tasks_md, number), self._story_diff(wt)
+            )
         # a red test is the reproducer's goal; a yolo story trusts hygiene and the Inspector
         if not reproducer and state.autonomy != Autonomy.YOLO:
             missing += self._keep_fenced_changes(

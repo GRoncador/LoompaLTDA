@@ -217,9 +217,31 @@ def test_a_criterion_is_proven_by_its_number_not_by_the_wording_of_the_name(tmp_
         "- Critério 3 → tests/a.test.js — 'sem registro não há festa'\n"
     )
     (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "a.test.js").write_text("it('critério 1: a festa aparece no dia', () => {})\n")
-    got = untraced(plan, "Criar tests/a.test.js", tmp_path)
+    line = "it('critério 1: a festa aparece no dia', () => {})"
+    (tmp_path / "tests" / "a.test.js").write_text(line + "\n")
+    diff = (
+        "diff --git a/tests/a.test.js b/tests/a.test.js\nnew file mode 100644\n"
+        f"--- /dev/null\n+++ b/tests/a.test.js\n@@ -0,0 +1 @@\n+{line}\n"
+    )
+    got = untraced(plan, "Criar tests/a.test.js", tmp_path, story_diff=diff)
     assert len(got) == 1 and "criterion 3" in got[0]  # 1 by its number, 2 is code, 3 is missing
+
+
+def test_an_older_storys_criterion_number_in_a_shared_test_file_proves_nothing(tmp_path: Path):
+    """tamagotchi's tests/casca.test.js names 21 criterion numbers of 11 stories: an old
+    "critério 3" passed for this story's planned test (verification of 04/11)."""
+    plan = "## Rastreabilidade\n- Critério 3 → tests/casca.test.js — 'o botão novo aparece'\n"
+    (tmp_path / "tests").mkdir()
+    old = "it('SF-011 critério 3: o placar zera', () => {})"
+    (tmp_path / "tests" / "casca.test.js").write_text(old + "\n")
+    got = untraced(plan, "testes em tests/casca.test.js", tmp_path, story_diff="")
+    assert len(got) == 1 and "criterion 3" in got[0]
+    mine = "it('critério 3: o botão aparece', () => {})"
+    diff = (
+        "diff --git a/tests/casca.test.js b/tests/casca.test.js\n--- a/tests/casca.test.js\n"
+        f"+++ b/tests/casca.test.js\n@@ -1 +1,2 @@\n {old}\n+{mine}\n"
+    )
+    assert untraced(plan, "testes em tests/casca.test.js", tmp_path, story_diff=diff) == []
 
 
 def test_the_next_try_climbs_on_a_capacity_failure_and_stays_on_a_structural_one():

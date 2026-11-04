@@ -714,6 +714,11 @@ _CRITERION = re.compile(
 )
 
 
+def added_lines(diff: str) -> dict[str, list[str]]:
+    """The lines a diff adds, by file."""
+    return {f.path: list(f.added or []) for f in _files(diff) if not f.deleted}
+
+
 def criteria_in(text: str) -> set[int]:
     """The acceptance criteria a text names by number ("critério 13", "critérios 9–10",
     "criterion 4")."""
