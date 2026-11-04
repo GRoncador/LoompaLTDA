@@ -1338,3 +1338,11 @@ def test_a_model_known_to_answer_fast_waits_less_for_its_first_token():
     assert router.token_wait("a/b") == TOKEN_WAIT_MIN_S
     router._answer_ms["slow/thinker"] = collections.deque([200_000] * TOKEN_WAIT_AFTER)
     assert router.token_wait("slow/thinker") == min(ceiling, 600.0)
+
+
+def test_a_word_that_mixes_latin_and_cyrillic_comes_out_latin():
+    """SF-059 (SP-039): the plan named the test "festа" with a Cyrillic а."""
+    from loompa.llm.providers import extract_json
+
+    got = extract_json('{"name": "festа no dia", "ru": "привет"}')
+    assert got == {"name": "festa no dia", "ru": "привет"}  # a Cyrillic word stays as it is

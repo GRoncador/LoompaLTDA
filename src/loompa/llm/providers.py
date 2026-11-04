@@ -1226,11 +1226,31 @@ def build_provider(
 
 
 _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", re.S)
+# Cyrillic letters drawn like Latin ones. A model writing Portuguese now and then slips one into a
+# word: SF-059's plan (SP-039) named the test "festа" with a Cyrillic а, a name no test written in
+# Latin letters could carry, and the Worker was sent back three times for it.
+LOOK_ALIKES = str.maketrans("аеорсухіјѕАВЕКМНОРСТХІЈЅ", "aeopcyxijsABEKMHOPCTXIJS")
+_WORD = re.compile(r"[^\W\d_]+")
+_CYRILLIC = re.compile(r"[\u0400-\u04ff]")
+_LATIN = re.compile(r"[A-Za-z\u00c0-\u024f]")
+
+
+def latin_words(text: str) -> str:
+    """`text` with the look-alikes of every word that mixes Latin and Cyrillic letters made Latin.
+    A word all in Cyrillic is left as it is."""
+
+    def fix(m: re.Match[str]) -> str:
+        word = m.group(0)
+        if _CYRILLIC.search(word) and _LATIN.search(word):
+            return word.translate(LOOK_ALIKES)
+        return word
+
+    return _WORD.sub(fix, text) if _CYRILLIC.search(text) else text
 
 
 def extract_json(text: str) -> Any:
     """Best-effort JSON extraction from a model reply (fenced or bare)."""
-    text = (text or "").strip()
+    text = latin_words((text or "").strip())
     m = _JSON_BLOCK.search(text)
     candidates = [m.group(1)] if m else []
     candidates.append(text)
