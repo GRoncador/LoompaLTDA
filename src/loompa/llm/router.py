@@ -1039,7 +1039,19 @@ class ModelRouter:
                         # The provider does not have this id. Retrying cannot fix a name, so the
                         # founder hears about it once and the candidate is skipped meanwhile.
                         self.on_model_gone(cand, str(exc))
-                    if exc.retryable and retry < self.max_retries and not backup:
+                    # No connection at all is our network, not the model: a backup through the
+                    # same provider fails the same way, so the call is tried here again and the
+                    # model is not rested (SP-039: the Mac woke offline, one ConnectError rested
+                    # MiMo for five minutes and the Worker ran on Claude Haiku through the same
+                    # OpenRouter, ten times the price and with no cache)
+                    elsewhere = backup and (
+                        not exc.offline
+                        or any(
+                            c.provider != cand.provider and self._resting_until(c) <= loop.time()
+                            for c in cands[i + 1 :]
+                        )
+                    )
+                    if exc.retryable and retry < self.max_retries and not elsewhere:
                         # said, not silent: a stream the provider dropped after 15 min of
                         # reasoning restarted from zero with no trace of why (contas Sprint 2)
                         self._event(
@@ -1063,7 +1075,7 @@ class ModelRouter:
                         reason="error",
                         status=exc.status,
                     )
-                    if backup:
+                    if elsewhere:
                         self._cooldown[key] = loop.time() + self.config.models.error_rest_s
                     resp = None
                     break

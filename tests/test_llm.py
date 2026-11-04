@@ -1275,6 +1275,30 @@ async def test_a_failed_first_candidate_hands_the_call_on_at_once_and_rests():
     assert len(down.calls) == 2
 
 
+async def test_no_connection_retries_the_same_model_when_the_backup_shares_its_provider():
+    """SP-039: the Mac woke offline; one ConnectError rested MiMo for five minutes and the Worker
+    ran on Claude Haiku through the same OpenRouter, ten times the price. A backup through the
+    same provider fails the same way: the call is tried again here and nothing rests."""
+    from loompa.config.schema import ALL_CLUSTERS, ModelCandidate
+
+    cfg = two_provider_matrix()
+    tier2 = [ModelCandidate(provider="deepseek", model=m) for m in ("cheap", "dear")]
+    cfg.models.tiers["tier2"] = tier2
+    cfg.models.matrix = {c: {**cfg.models.matrix[c], "tier2": list(tier2)} for c in ALL_CLUSTERS}
+    offline = iter(
+        [LLMError("deepseek: falha de rede (ConnectError)", retryable=True, offline=True)]
+    )
+
+    def wake(model, *a):
+        return (next(offline, None) if model == "cheap" else None) or scripted(model, *a)
+
+    deep = MockProvider("deepseek", script=wake)
+    router = ModelRouter(cfg, providers={"deepseek": deep}, max_retries=2)
+    rc = await router.complete("worker", [Message("user", "x")])
+    assert rc.candidate.model == "cheap" and len(deep.calls) == 2
+    assert not router._cooldown
+
+
 async def test_the_last_candidate_still_retries_its_own_errors():
     cfg = two_provider_matrix()
     flaky = iter([LLMError("deepseek: conexão encerrada", retryable=True)])

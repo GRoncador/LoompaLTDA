@@ -39,10 +39,26 @@ class EnginePaused(BaseException):  # noqa: N818 - a signal, not an error
 
 
 class LLMError(RuntimeError):
-    def __init__(self, message: str, *, status: int | None = None, retryable: bool = False):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        retryable: bool = False,
+        offline: bool = False,
+    ):
         super().__init__(message)
         self.status = status
         self.retryable = retryable
+        self.offline = offline  # no connection was made at all: our network, not the model
+
+
+def _network_error(name: str, exc: Exception) -> LLMError:
+    return LLMError(
+        f"{name}: falha de rede ({type(exc).__name__})",
+        retryable=True,
+        offline=isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout),
+    )
 
 
 class ContextOverflow(LLMError):
@@ -850,9 +866,7 @@ class OpenAICompatibleProvider(LLMProvider):
                 f"{self.base_url}/chat/completions", json=payload, headers=headers
             )
         except httpx.HTTPError as exc:
-            raise LLMError(
-                f"{self.name}: falha de rede ({type(exc).__name__})", retryable=True
-            ) from exc
+            raise _network_error(self.name, exc) from exc
         duration = int((time.monotonic() - start) * 1000)
         self._raise_for_status(resp, model)
         return self._parse(resp.json(), model, duration)
@@ -909,9 +923,7 @@ class OpenAICompatibleProvider(LLMProvider):
                 f"{self.name}/{model}: nada recebido por {idle:.0f}s", retryable=True
             ) from exc
         except httpx.HTTPError as exc:
-            raise LLMError(
-                f"{self.name}: falha de rede ({type(exc).__name__})", retryable=True
-            ) from exc
+            raise _network_error(self.name, exc) from exc
         if answer.error is not None:
             err = answer.error if isinstance(answer.error, dict) else {"message": answer.error}
             code = err.get("code")
@@ -1088,9 +1100,7 @@ class AnthropicProvider(LLMProvider):
                 f"{self.base_url}/v1/messages", json=payload, headers=headers
             )
         except httpx.HTTPError as exc:
-            raise LLMError(
-                f"{self.name}: falha de rede ({type(exc).__name__})", retryable=True
-            ) from exc
+            raise _network_error(self.name, exc) from exc
         duration = int((time.monotonic() - start) * 1000)
         if resp.status_code in (429, 529):
             raise QuotaExhausted(
