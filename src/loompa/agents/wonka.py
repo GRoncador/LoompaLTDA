@@ -250,6 +250,7 @@ def evidence(ctx: Any, state: StoryState, note: Any, technical: str, why: str) -
             "story.replanned",
             "inspector.verdict",
             "story.cost_cap",
+            "worker.task_started",  # the order the tasks really ran in, and who added each
         ),
     )[-30:]
     path = "\n".join(
@@ -257,6 +258,19 @@ def evidence(ctx: Any, state: StoryState, note: Any, technical: str, why: str) -
         for e in events
     )
     out.append("## The story's path (oldest first)\n" + (path or "- nothing recorded"))
+    # what the code's self-check sent the Worker back for, whole: SF-059 (SP-039) stopped after
+    # three passes held to the plan's test names, and Wonka, without this list, blamed a plan cut
+    # by the prompt's room while the names were in the self-check's own message
+    asked = ctx.store.story_events(state.story_id, ("worker.dod_incomplete",))[-3:]
+    if asked:
+        out.append(
+            "## What the code's self-check sent the Worker back for (latest last)\n"
+            + "\n".join(
+                f"- {e['created_at'][:16]} task {e['payload'].get('task')}: "
+                + "; ".join(clip(str(m), 400) for m in e["payload"].get("missing") or [])
+                for e in asked
+            )
+        )
     rows = ctx.store._q(  # noqa: SLF001 - the story's notes to the founder, newest last
         "SELECT message_json FROM inbox WHERE story_id = ? ORDER BY created_at", (state.story_id,)
     )[-8:]

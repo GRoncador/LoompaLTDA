@@ -187,3 +187,19 @@ async def test_the_founder_s_request_reads_even_a_known_stop(factory, monkeypatc
     await wonka_reads(ctx, state, why="asked", technical=CRASH, asked=True)
     assert len(seen) == 2
     await ctx.aclose()
+
+
+def test_wonka_reads_what_the_self_check_sent_the_worker_back_for(factory):  # noqa: F811
+    """SF-059 (SP-039): three passes held to the plan's test names; without the self-check's own
+    list, Wonka blamed a plan cut by the prompt's room."""
+    from loompa.agents.wonka import evidence
+    from loompa.engine.state import StoryState
+
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Festa")
+    ctx.emit("worker.task_started", story_id=sid, task=9, origin="worker", text="Adaptar testes")
+    name = "Traceability: the plan proves criterion 1 with the test “festa no dia” in t.test.js"
+    ctx.emit("worker.dod_incomplete", story_id=sid, task=9, missing=[name])
+    text = evidence(ctx, StoryState(story_id=sid, title="Festa"), None, "parado", "laço")
+    assert "worker.task_started" in text
+    assert "self-check sent the Worker back for" in text and "festa no dia" in text
