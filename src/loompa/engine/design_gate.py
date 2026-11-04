@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -407,7 +408,9 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     result = await ux.draw(
         state,
         n,
-        current=await _current_pictures(ctx, state),
+        current=await _current_pictures(
+            ctx, state, lambda screen: ux.complete_setup(state, screen, ctx.root)
+        ),
         mode=str(d.get("mode") or "light"),
         answers=list(d.get("answers") or []),
         feedback=str(d.get("feedback") or ""),
@@ -466,17 +469,37 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
 
 
 CURRENT_DIR = "current"  # the product's page as built, photographed once per story
+RETURNING = "returning"  # the same page with the saved data of a player past the first visit
+RETURNING_SETUP = "returning.json"  # the setup asked for it, kept so it is asked once per story
+RETURNING_SCREEN = {
+    "title": "The product's home page as a returning user sees it, past any first-visit screen "
+    "(a welcome, a choice, an empty start)",
+    "route": "/",
+    "setup": {},
+}
 
 
-async def _current_pictures(ctx: EngineContext, state: StoryState) -> list[Path]:
+async def _current_pictures(
+    ctx: EngineContext,
+    state: StoryState,
+    find_setup: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None,
+) -> list[Path]:
     """The product's home page as it is built today, at both widths, photographed once per story
     with the product's run contract. tamagotchi S-112 (SP-024): the UX read index.html and still
     drew another game, with no shell and the buttons beside the screen, because it never saw the
-    page it was changing. Empty when the product has no page to open or no browser."""
+    page it was changing. Empty when the product has no page to open or no browser.
+
+    With `find_setup` (the UX reading the built code for the saved data a returning user has),
+    the page is photographed in that state too, first in the list with its markup, when it is
+    another page than a first visit: opened with nothing saved, tamagotchi shows the egg choice,
+    and SF-060's UX (SP-040), seeing only that, drew a game the product does not have."""
     folder = DesignPaths.of(ctx.root).story(state.story_id) / CURRENT_DIR
     shots = [folder / "home.desktop.png", folder / "home.mobile.png"]
-    if all(p.is_file() for p in shots) and (folder / CURRENT_MARKUP).is_file():
-        return shots  # pictures taken before the markup was kept are taken again (SP-031)
+    back = [folder / f"{RETURNING}.desktop.png", folder / f"{RETURNING}.mobile.png"]
+    have = all(p.is_file() for p in shots) and (folder / CURRENT_MARKUP).is_file()
+    asked = find_setup is None or (folder / RETURNING_SETUP).is_file()
+    if have and asked:
+        return [*back, *shots] if all(p.is_file() for p in back) else shots
     if ctx.dry_run:
         return []
     try:
@@ -490,18 +513,56 @@ async def _current_pictures(ctx: EngineContext, state: StoryState) -> list[Path]
         async with served(ctx.root, run.start, ready=run.ready) as app:
             if not app.base:
                 return []
-            looks = await look_at([(app.base, folder / "home")], accessibility=False, markup=True)
+            if not have:  # pictures taken before the markup was kept are taken again (SP-031)
+                looks = await look_at(
+                    [(app.base, folder / "home")], accessibility=False, markup=True
+                )
+                if looks and looks[0].html and all(p.is_file() for p in shots):
+                    # the markup beside the pictures: the UX starts from it instead of redrawing
+                    # the page from a photo (SP-030: SF-036's egg came out round)
+                    (folder / CURRENT_MARKUP).write_text(
+                        strip_scripts(looks[0].html), encoding="utf-8"
+                    )
+            if find_setup is not None and not asked and all(p.is_file() for p in shots):
+                await _returning_pictures(app.base, folder, shots, back, find_setup)
     except Exception:  # noqa: BLE001 - a picture for the UX, never a reason to stop drawing
         ctx.emit("design.current_skipped", story_id=state.story_id)
         return []
-    found = [p for p in shots if p.is_file()] if looks else []
-    if found and looks[0].html:
-        # the markup beside the pictures: the UX starts from it instead of redrawing the page
-        # from a photo (SP-030: SF-036's egg came out round, SF-037's screen lost its bars)
-        (folder / CURRENT_MARKUP).write_text(strip_scripts(looks[0].html), encoding="utf-8")
-    if found:
-        ctx.emit("design.current", story_id=state.story_id, pictures=len(found))
-    return found
+    found = [p for p in shots if p.is_file()]
+    if not found:
+        return []
+    returning = [p for p in back if p.is_file()]
+    ctx.emit(
+        "design.current", story_id=state.story_id, pictures=len(found) + len(returning),
+        returning=bool(returning),
+    )  # fmt: skip
+    return [*returning, *found] if len(returning) == len(back) else found
+
+
+async def _returning_pictures(
+    base: str,
+    folder: Path,
+    shots: list[Path],
+    back: list[Path],
+    find_setup: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]],
+) -> None:
+    """The home page with a returning user's saved data, kept only when it is another page than
+    the first visit (`SAME_PAGE`); the setup asked is written either way, so it is asked once."""
+    from loompa.design import screen_setup
+    from loompa.design.check import SAME_PAGE
+    from loompa.design.compare import difference
+
+    setup = screen_setup(await find_setup(dict(RETURNING_SCREEN)))
+    write_json(folder / RETURNING_SETUP, {"setup": setup})
+    if not setup:
+        return
+    looks = await look_at([(base, folder / RETURNING, setup)], accessibility=False, markup=True)
+    shot = looks[0].shots.get("desktop") if looks else None
+    if shot is not None and looks[0].html and difference(shots[0], shot) > SAME_PAGE:
+        (folder / f"{RETURNING}.html").write_text(strip_scripts(looks[0].html), encoding="utf-8")
+        return
+    for p in back:  # the same page as a first visit: nothing new to show
+        p.unlink(missing_ok=True)
 
 
 _PIECE_REF = re.compile(r"""src=["']((?:\.\./)*pieces/[^"']+)["']""")

@@ -249,6 +249,18 @@ Values in `storage` are strings, as local storage keeps them. Write `why` in {la
 """
 
 
+def _current_label(picture: Path) -> str:
+    """What a picture of the product as built shows (`design_gate._current_pictures`)."""
+    name = Path(picture).name
+    width = "at phone width" if ".mobile." in name else "at computer width"
+    if name.startswith("returning."):
+        return (
+            f"the product's home page as a returning user sees it now (saved data seeded), "
+            f"{width}: the page the stories usually change"
+        )
+    return f"the product's home page as it runs now on a first visit, nothing saved, {width}"
+
+
 def _png(path: Path) -> str:
     return image_data_url(path.read_bytes(), "image/png")
 
@@ -518,15 +530,10 @@ class UXAgent(LoompaAgent):
             + previous_round_reference(self.ctx.root, state.story_id, n)
             + (f"## Review of the previous round (fix this)\n{feedback}\n\n" if feedback else "")
         )
-        widths = ["at computer width", "at phone width"]
         now = await self._described(
-            state,
-            [
-                Picture(f, f"the product's home page as it runs now {w}".rstrip())
-                for f, w in zip(current or [], widths + [""] * len(current or []), strict=False)
-            ],
+            state, [Picture(f, _current_label(f)) for f in current or []],
             "The product as it is built today",
-        )
+        )  # fmt: skip
         if now:
             user += (
                 "\n\n" + now + "A screen the story changes starts from that page: keep its "

@@ -146,7 +146,12 @@ def current_markup(pictures: list[Path], max_chars: int = 20_000) -> str:
     comments, cut with a note past `max_chars`. Empty when there is none."""
     if not pictures:
         return ""
-    path = Path(pictures[0]).parent / CURRENT_MARKUP
+    # the first picture's own markup: a returning user's page (`returning.html`) when the list
+    # starts with it, else the first visit's (`CURRENT_MARKUP`)
+    first = Path(pictures[0])
+    path = first.parent / (first.name.split(".", 1)[0] + ".html")
+    if not path.is_file():
+        path = first.parent / CURRENT_MARKUP
     if not path.is_file():
         return ""
     html = strip_scripts(path.read_text("utf-8", errors="ignore"))

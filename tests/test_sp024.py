@@ -97,6 +97,67 @@ async def test_the_ux_gets_a_picture_of_the_product_as_built(tmp_path):
     assert await _current_pictures(ctx, state) == shots and current_markup(shots)
 
 
+async def test_the_ux_also_sees_the_page_a_returning_user_gets(tmp_path):
+    """SF-060 (SP-040): opened with nothing saved, the home page showed the egg choice, and the
+    UX, seeing only that, drew a game the product does not have. The page is photographed again
+    with a returning user's saved data, read from the built code, and comes first with its
+    markup; asked once per story."""
+    import sys
+    from types import SimpleNamespace
+
+    import pytest
+
+    from loompa.design import current_markup
+    from loompa.engine.design_gate import RETURNING_SETUP, _current_pictures
+    from loompa.smoke import find_chrome
+
+    if find_chrome() is None:
+        pytest.skip("no Chrome or Chromium here")
+    (tmp_path / "index.html").write_text(
+        "<!doctype html><title>t</title><body style='margin:0'><div id='tela'></div><script>"
+        "const t = document.getElementById('tela');"
+        "if (localStorage.getItem('jogo')) { t.innerHTML = '<div id=\\'carcaca\\' "
+        "style=\\'height:600px;background:#8b0\\'>jogo</div>'; }"
+        "else { t.innerHTML = '<h1 id=\\'escolha\\'>Escolha o ovo</h1>'; }"
+        "</script>"
+    )
+    (tmp_path / "loompa.run.yaml").write_text(
+        f'interface: web\nstart: ["{sys.executable}", "-m", "http.server", "{{port}}"]\n'
+    )
+    ctx = SimpleNamespace(
+        root=tmp_path,
+        dry_run=False,
+        config=SimpleNamespace(quality=SimpleNamespace(smoke_command=None)),
+        emit=lambda t, **kw: None,
+    )
+    state = SimpleNamespace(story_id="S-2")
+    asked: list[dict] = []
+
+    async def find_setup(screen: dict) -> dict:
+        asked.append(screen)
+        return {"storage": {"jogo": "{\"especie\":\"gato\"}"}}
+
+    shots = await _current_pictures(ctx, state, find_setup)
+    assert [p.name for p in shots] == [
+        "returning.desktop.png", "returning.mobile.png", "home.desktop.png", "home.mobile.png",
+    ]  # fmt: skip
+    assert "carcaca" in current_markup(shots) and "escolha" not in current_markup(shots)
+    assert "escolha" in current_markup(shots[2:])
+    assert (shots[0].parent / RETURNING_SETUP).is_file()
+    assert await _current_pictures(ctx, state, find_setup) == shots and len(asked) == 1
+
+    # a setup that changes nothing: only the first visit, and the question is not asked again
+    other = SimpleNamespace(story_id="S-3")
+
+    async def nothing(screen: dict) -> dict:
+        asked.append(screen)
+        return {"storage": {"outra": "1"}}
+
+    plain = await _current_pictures(ctx, other, nothing)
+    assert [p.name for p in plain] == ["home.desktop.png", "home.mobile.png"]
+    assert await _current_pictures(ctx, other, nothing) == plain and len(asked) == 2
+
+
 async def test_a_screen_a_first_visit_does_not_show_needs_a_setup(tmp_path):
     """S-112 (SP-024): the approved screen showed the day's gift with no `setup`, so the built
     page was photographed on a first visit without it and the comparison showed no change."""
