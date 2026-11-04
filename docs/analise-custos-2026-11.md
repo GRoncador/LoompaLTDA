@@ -5,8 +5,9 @@ chegar às causas raízes (o que gera o retrabalho, se ele foi necessário, se f
 propor correções de **fluxo, autocorreção e procedimento que valham para qualquer fábrica**, sem
 overfit nos dados da tamagotchi e sem abrir mão da OpenRouter como conta única.
 
-Nada foi alterado no código. Este documento é a base para o plano; as correções entram depois, com
-a decisão do Gustavo.
+Este documento é a base do plano. Em 04/11, depois do SP-039, o Gustavo aprovou o plano com os
+ajustes abaixo (C12, meta revisada e C3 junto do C1). Cada item da seção 5 tem uma linha **Status**
+com o que já está feito e o commit.
 
 **Revisão de 04/11:** a perda de cache foi medida de novo com o prefixo exato de cada chamada
 (seção 2.6). O total se mantém (~44%), mas só 30 pontos são do upstream; 9 são da nossa compactação
@@ -53,8 +54,9 @@ necessárias × preço por chamada*, e os dois eixos têm folga:
 - preço por chamada: cache e exploração, cerca de −25 a −35%;
 - chamadas necessárias: retrabalho estrutural, cerca de −25 a −35%.
 
-Combinados, a estimativa é **−40 a −55% por entrega**. É uma estimativa, a ser confirmada sprint a
-sprint com as métricas da seção 6. Nenhuma das correções propostas remove um portão: elas fazem os
+Combinados, a estimativa é **−30 a −45% por entrega**. Os ganhos se sobrepõem em parte: menos
+rodadas também perdem menos cache. A primeira versão dizia −40 a −55%, sem descontar a
+sobreposição. É uma estimativa, a ser confirmada sprint a sprint com as métricas da seção 6. Nenhuma das correções propostas remove um portão: elas fazem os
 portões dispararem menos, e sem falso positivo.
 
 ---
@@ -454,6 +456,7 @@ Cada item tem a causa que ataca, o mecanismo, o efeito na governança, a métric
 validar. A ordem segue o retorno esperado por esforço.
 
 ### C0 — Medir antes de mexer (pré-requisito)
+- **Status:** `loompa costs` consertado (1970d64, 04/11). O relatório por família ainda não existe.
 - **O quê:**
   - consertar `loompa costs` (hoje quebra com `ImportError: MIN_TASKS` de `llm/task_cost.py`);
   - transformar este método em código (`finance/cost_report.py`), rodado em cada fechamento de
@@ -467,6 +470,7 @@ validar. A ordem segue o retorno esperado por esforço.
 - **Governança:** nenhuma mudança. **Validação:** reproduzir os números deste documento.
 
 ### C1 — Roteamento que mede o cache (genérico, dentro da OpenRouter)
+**Status:** nada feito ainda. O Gustavo autorizou trocar a ordenação por velocidade (01/11) pelo filtro (04/11).
 
 **Causa:** seções 2.3 e 2.6. A fábrica escolhe upstreams sem saber se eles cacheiam e sem olhar o
 preço da leitura de cache. É a maior parcela isolada da perda: 30% do gasto. São três camadas, da
@@ -550,6 +554,7 @@ conta**. **Métrica:** perda por upstream (% do gasto) e taxa de erro por modelo
 sprint.
 
 ### C1b — Compactação com folga e prefixo fixo
+- **Status:** nada feito ainda.
 - **Causa:** seção 2.6. A compactação corta o cache quase toda rodada depois do orçamento: 9% do
   gasto.
 - **O quê:**
@@ -568,6 +573,7 @@ sprint.
   perda por compactação (% do gasto).
 
 ### C2 — Sessão por história e papel
+- **Status:** nada feito ainda.
 - **O quê:** a chave de sessão passa a ser (história, papel), em vez de um UUID por laço. Laços
   seguidos do mesmo agente ficam no mesmo upstream e reaproveitam o prefixo do sistema, das
   ferramentas e da spec. Depende do C1b: o prefixo precisa ser fixo para ser reaproveitado.
@@ -579,6 +585,7 @@ Ordem de construção: o sinal por chamada e o relatório (parte do C0), depois 
 por papel.
 
 ### C3 — Rastreabilidade por identificador, não por frase
+- **Status:** em parte. ec7c660 corrigiu *quando* a regra cobra (tarefa fora de ordem, cláusula de verificação) e as letras cirílicas; 8c842cb faz toda resposta de modelo sair com palavras mistas em letras latinas. Falta cobrar o id em vez da frase.
 - **Causa:** F6.
 - **O quê:**
   - o plano marca cada teste planejado com o id do critério (por exemplo `[CA3]` no nome);
@@ -590,6 +597,7 @@ por papel.
   (hoje 1,1). Meta: abaixo de 0,2.
 
 ### C4 — Parar de fabricar testes de lista fechada, e pagar a dívida
+- **Status:** 7da2895 tirou um falso positivo do portão (dado de teste declarado no plano). O resto, nada feito.
 - **Causa:** F1.
 - **O quê:**
   - **Prevenção, na escrita:** o DoD do Worker recusa um teste **novo** que compare a lista
@@ -610,6 +618,7 @@ por papel.
   - bloqueios do Worker por "teste antigo" por entrega.
 
 ### C5 — Cerca derivada do código e ampliável pelo Arquiteto sem o fundador
+- **Status:** nada feito ainda.
 - **Causa:** F2 e F10.
 - **O quê:**
   - o plano monta a cerca a partir de uma busca no código pelos nomes que ele altera (a lista
@@ -625,6 +634,7 @@ por papel.
   vindas do Worker.
 
 ### C6 — Explorar barato
+- **Status:** nada feito ainda; precisa de bancada.
 - **Causa:** F5 e o amplificador da seção 0.
 - **O quê:**
   - **Leitura estruturada:** um contorno do arquivo (símbolos e testes com número de linha) antes
@@ -643,6 +653,7 @@ por papel.
   releituras por laço (hoje 43%); rodadas por tarefa concluída.
 
 ### C7 — Orçamento de testes no plano, não no fim
+- **Status:** em parte. 8c3fa70 faz o corte no fim valer na última tarefa aberta e repetir uma vez; eef0ad2 cobra na autoverificação os testes que conferem texto da página. O orçamento no plano, nada feito.
 - **Causa:** F7.
 - **O quê:**
   - o plano declara o volume de teste esperado, proporcional ao produto alterado (a mesma razão do
@@ -653,6 +664,7 @@ por papel.
 - **Efeito:** −3 a −6%. **Métricas:** devoluções "Test size"; razão teste:produto da história.
 
 ### C8 — A tela aprovada declara o estado que retrata
+- **Status:** em parte. 62e7ece completa o setup da tela a partir do código construído, na revisão, e nunca manda essa ressalva ao Worker; a regra do setup completo está no prompt do UX. Falta a checagem de alcance antes do DEV.
 - **Causa:** F3.
 - **O quê:**
   - no desenho, cada tela aprovada leva o estado necessário (semente ou fixture: dados salvos,
@@ -664,6 +676,7 @@ por papel.
   tipo "foto".
 
 ### C9 — Escada de tentativas pela causa da falha
+- **Status:** nada feito ainda. No SP-039, o T9 da SF-059 subiu duas vezes ao tier 1 por uma falha estrutural.
 - **Causa:** seção 3.5.
 - **O quê:**
   - a falha é classificada em código pelos sinais que já existem:
@@ -678,6 +691,7 @@ por papel.
   falham.
 
 ### C10 — Dividir histórias grandes (a P1 de 27/10, nunca feita)
+- **Status:** nada feito ainda.
 - **Causa:** cancelamentos e cauda. As histórias com 21 ou mais critérios custam 28,7% do gasto com
   8% das entregas (6 de 75).
 - **O quê:** a revisão da spec divide acima de um limiar relativo à mediana da fábrica (por exemplo
@@ -685,11 +699,37 @@ por papel.
 - **Efeito:** reduz a cauda, sem número confiável ainda. **Métrica:** p90 de US$ por entrega.
 
 ### C11 — A elevação por COMPLEX e o esforço de raciocínio, só com A/B
+- **Status:** nada feito; depois do resto, por decisão.
 - **Contexto:** a saída é 35% do custo; no Worker, 28%. A elevação de etapas COMPLEX é 15,6 de
   US$ 45 do tier 1. A infraestrutura de A/B (ADR-0035, `effort_ab`, `prompt_ab`) já existe.
 - **O quê:** medir se elevar spec, revisões e Inspector reduz o retrabalho seguinte; testar esforço
   por etapa.
 - **Efeito:** desconhecido. Fica para depois de C1–C6.
+
+### C12 — Cair no modelo reserva caro só com motivo forte (acrescentado em 04/11)
+- **Causa:** no SP-039, o Claude Haiku, reserva do tier 2, levou **12% do gasto** (US$ 0,86 em 167
+  chamadas). O motivo foram dois castigos: um laço de raciocínio deixava o modelo barato por último
+  durante 1 h (141 chamadas no Haiku), e uma queda de rede ao acordar o Mac castigava o MiMo por 5
+  min, mesmo com o reserva no mesmo provedor.
+- **O quê:**
+  - um laço só manda ao reserva aquela chamada; o castigo começa no 2º laço na mesma hora;
+  - sem conexão nenhuma e com o reserva no mesmo provedor, a chamada tenta de novo o mesmo modelo e
+    ninguém fica de castigo;
+  - medir no relatório (C0) quanto do gasto cai num reserva mais caro que o titular, por motivo;
+  - antes de castigar o titular, comparar o preço do próximo candidato pronto: com um reserva
+    várias vezes mais caro, o castigo é mais curto.
+- **Status:** os dois primeiros feitos (6cc7303 e 2d64566, 04/11). Medida e castigo pelo preço,
+  nada feito ainda.
+- **Governança:** nenhuma. **Métrica:** gasto em reserva mais caro que o titular, % do gasto
+  (SP-039: 12%). Meta: abaixo de 3%.
+
+### C13 — Tempo, não só dinheiro (acrescentado em 04/11)
+- **Causa:** no SP-039, as chamadas acima de 4 min foram 2% das chamadas e **29% do tempo de
+  modelo**. Duas origens: upstreams lentos (Io Net a 22 tokens/s) e raciocínios de 20 a 50 mil tokens
+  numa chamada.
+- **O quê:** o C1 trata os upstreams lentos com um filtro de velocidade. O raciocínio longo fica
+  para o C11, com A/B.
+- **Métrica:** tempo de modelo em chamadas acima de 4 min, % do total.
 
 ### O que não fazer
 - Cortar portões: a história pequena com todos eles custa US$ 0,06.
@@ -703,7 +743,7 @@ por papel.
 
 | Indicador | Linha de base (SP-032 a 039) | Meta depois de C0–C6 |
 |---|---|---|
-| US$ por entrega (mediana e p90) | 0,91 (média) | −40% |
+| US$ por entrega (mediana e p90) | 0,91 (média) | −30% |
 | Primeira passada que deu certo, % do gasto | 20% | 40% ou mais |
 | Cache perdido por upstream, % do gasto | 30% | abaixo de 5% |
 | Cache perdido por compactação, % do gasto | 9% | abaixo de 3% |
@@ -714,6 +754,8 @@ por papel.
 | Ajustes de lista fechada no plano, por entrega | 4,0 | abaixo de 1 |
 | Paradas da história (`story.blocked`, exceto aprovação de tela), por entrega | 1,3 | abaixo de 0,5 |
 | Retentativas de tarefa, % do gasto | 22% (15/10 a 03/11) | 10% ou menos |
+| Gasto em reserva mais caro que o titular, % do gasto | 12% (SP-039) | abaixo de 3% |
+| Tempo de modelo em chamadas acima de 4 min | 29% (SP-039) | abaixo de 15% |
 
 Regras para não ajustar à tamagotchi:
 - Limiares **relativos** à própria fábrica (mediana, percentil, razão contra o melhor upstream),
@@ -731,9 +773,9 @@ Regras para não ajustar à tamagotchi:
 ## 7. Ordem sugerida
 
 1. **C0:** sem medição, nada se confirma. Inclui consertar `loompa costs`.
-2. **C1, C1b e C2:** o maior ganho, risco zero de qualidade, código pequeno. Ordem interna no fim
-   do C2.
-3. **C3:** defeito claro, conserto pequeno.
+2. **C1, C1b, C2 e C3:** o maior ganho, risco zero de qualidade, código pequeno. O C3 veio para cá
+   porque é pequeno e parou a SF-059 no SP-039. Ordem interna no fim do C2.
+3. **C12:** o resto do reserva caro (medida e castigo pelo preço).
 4. **C4 e C5:** o maior bloco de retrabalho; mexem em plano e DoD, então precisam de testes e
    ADR.
 5. **C6:** maior potencial depois do cache; exige bancada.
