@@ -23,6 +23,7 @@ from loompa.aci import run_command, summarize_lint, summarize_tests, summarize_t
 from loompa.aci.filters import slowest_tests
 from loompa.agents.base import AgentResult, LoompaAgent, founder_guidance
 from loompa.agents.product_owner import CRITERIA_ALIGNED_KEY, CRITERIA_REVIEW_KEY
+from loompa.agents.ux import UXAgent
 from loompa.callers import callers_of_diff
 from loompa.config.secrets import hub_home
 from loompa.design import approved_manifest, load_tokens
@@ -484,7 +485,10 @@ class InspectorAgent(LoompaAgent):
             parts.append(text)
         if design.problems:
             ok = others_ok = False
-        state.extra[SHOTS_KEY] = [*(state.extra.get(SHOTS_KEY) or []), *design.shots]
+        # the delivery shows the built pages in their approved state when the review reached
+        # them; the smoke's pictures show a first visit (SF-059: the egg choice, not the party)
+        first = [] if design.screens else state.extra.get(SHOTS_KEY) or []
+        state.extra[SHOTS_KEY] = [*first, *design.screens, *design.shots]
         issues = scan_diff(full_diff, state.allowed_paths or None)
         issues += duplication_issues(wt.path, full_diff)  # the list the Worker was given (20.3)
         # a test the story left weaker (20.6); a removal the plan or the criteria ask for is not
@@ -677,6 +681,7 @@ class InspectorAgent(LoompaAgent):
             viewer=self,
             blocks=self.ctx.config.design.vision_blocks,
             secrets=getattr(self.ctx, "secrets", None),
+            fix_setup=lambda screen: UXAgent(self.ctx).complete_setup(state, screen, wt.path),
         )
         # screens behind the sign-in the product cannot open yet: the delivery note asks
         if result.behind_login:

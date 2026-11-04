@@ -193,3 +193,75 @@ def test_the_panel_serves_the_vision_suggestion(client):  # noqa: F811
     assert body["sees"] is False and body["basis"] in ("bench", "aa_index") and "picks" in body
     s = client.get("/api/factories/demo-hq/settings").json()
     assert s["design"]["vision_blocks"] is False
+
+
+async def test_a_setup_that_leaves_the_page_on_its_first_visit_is_completed_from_the_code(
+    tmp_path: Path, monkeypatch
+):
+    """SF-059 (SP-039): the setup saved the nickname and the birthday but not the game; the built
+    page opened on the egg choice, the review sent the Worker after it, and the Worker made the
+    game skip the egg choice. The UX completes the setup instead, and the Worker never hears of
+    a state it cannot reach."""
+    from contextlib import asynccontextmanager
+
+    from loompa.delivery_report import fixable
+    from loompa.design import approved_manifest, check
+
+    root = tmp_path / "factory"
+    folder = root / ".loompa" / "design" / "SF-1" / "approved" / "p"
+    folder.mkdir(parents=True)
+    for v in ("desktop", "mobile"):
+        (folder / f"main.{v}.png").write_bytes(b"png")
+    seeded = {"storage": {"apelido": "Ana"}}
+    manifest = {
+        "screens": [
+            {"id": "p", "title": "Festa", "dir": "p", "states": ["main"], "route": "/",
+             "setup": seeded}
+        ]
+    }
+    (folder.parent / "manifest.json").write_text(json.dumps(manifest))
+
+    @asynccontextmanager
+    async def served(worktree, cmd):
+        yield SimpleNamespace(base="http://x/")
+
+    async def look_at(targets, **kw):
+        out = []
+        for t in targets:
+            setup = t[2] if len(t) > 2 else None
+            seen = "party" if (setup or {}).get("storage", {}).get("save") else "egg"
+            shot = tmp_path / f"{t[1].name}.{seen}.png"
+            out.append(SimpleNamespace(shots={"desktop": shot, "mobile": shot}, a11y=[]))
+        return out
+
+    def difference(a: Path, b: Path) -> float:
+        same = a.name.rsplit(".", 2)[-2] == b.name.rsplit(".", 2)[-2]
+        return 0.0 if same else 0.5
+
+    monkeypatch.setattr(check, "served", served)
+    monkeypatch.setattr(check, "look_at", look_at)
+    monkeypatch.setattr(check, "difference", difference)
+    monkeypatch.setattr(check, "side_by_side", lambda a, b, out: out)
+
+    class Viewer:
+        async def compare(self, state, picture, label, diff):
+            return {"deviation": False, "workaround": False, "changes": []}
+
+    async def complete(screen):
+        return {"storage": {**screen["setup"]["storage"], "save": "{}"}}
+
+    state = SimpleNamespace(story_id="SF-1")
+    kw = dict(smoke_cmd="npm start", shots_dir=tmp_path, threshold=0.12, viewer=Viewer())
+    out = await check.check_design(root, tmp_path, state, "", fix_setup=complete, **kw)
+    assert any("completed from the built code (apelido, save)" in n for n in out.notes)
+    assert approved_manifest(root, "SF-1")["screens"][0]["setup"]["storage"]["save"] == "{}"
+    assert out.screens and all("party" in n for n in out.screens)  # the delivery's pictures
+
+    (folder.parent / "manifest.json").write_text(json.dumps(manifest))
+
+    async def unknown(screen):
+        return None
+
+    out = await check.check_design(root, tmp_path, state, "", fix_setup=unknown, **kw)
+    assert not out.screens and not out.problems
+    assert out.findings and not fixable(out.findings)  # never the Worker's to chase

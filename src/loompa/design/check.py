@@ -18,18 +18,22 @@ Two checks, both run on every story once the factory has a visual base:
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from loompa.delivery_report import SETUP_NOTE
 from loompa.design import (
     DesignPaths,
     approved_manifest,
     colours_in,
     load_tokens,
+    read_json,
     screen_files,
+    screen_setup,
     token_colours,
+    write_json,
 )
 from loompa.design.compare import difference, side_by_side
 from loompa.design.render import look_at
@@ -46,6 +50,7 @@ if TYPE_CHECKING:
 STYLE_SUFFIXES = (".css", ".scss", ".sass", ".less", ".html", ".htm", ".vue", ".svelte")
 ALWAYS_ALLOWED = {"#00000000", "transparent"}
 COMPARE_PREFIX = "compare-"
+SAME_PAGE = 0.002  # share of moved pixels under which two pictures show the same page
 
 
 @dataclass
@@ -53,6 +58,9 @@ class DesignCheck:
     problems: list[str] = field(default_factory=list)  # blocking: back to the Worker
     findings: list[dict[str, str]] = field(default_factory=list)  # for the founder
     shots: list[str] = field(default_factory=list)  # side-by-side pictures, in the shots folder
+    # the built pages photographed in their approved state, in the shots folder: the delivery's
+    # pictures (the smoke's show a first visit, SF-059's showed the egg choice)
+    screens: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     # approved screens behind the product's sign-in that were not compared because the product
     # does not say how to sign in (run contract `login`): the founder decides, never in silence
@@ -223,6 +231,7 @@ async def check_design(
     viewer: InspectorAgent | None,
     blocks: bool = True,
     secrets: Mapping[str, str] | None = None,
+    fix_setup: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None,
 ) -> DesignCheck:
     out = DesignCheck()
     tokens = load_tokens(root)
@@ -310,10 +319,25 @@ async def check_design(
                 looks = await look_at([targets[i] for i in kept]) if screens else []
         else:
             looks = await look_at(targets)
+            if looks and fix_setup is not None:
+                await _reach_approved(
+                    root, state.story_id, screens, targets, looks, shots_dir, fix_setup, out
+                )
     if looks is None:
         out.notes.append("no browser: the screens were not compared")
         return out
     for f, look in zip(screens, looks, strict=False):
+        if f.get("unreached"):
+            out.findings.append(
+                {
+                    "severity": "low",
+                    "prefix": "UX",
+                    "text": f"“{f['title']}” ({f['route']}) was not compared: {SETUP_NOTE} with "
+                    "its saved data, so the built page opens as a first visit shows it",
+                }
+            )
+            continue
+        out.screens += [p.name for p in look.shots.values()]
         if missed := getattr(look, "setup_missed", None):  # another state: say why it differs
             out.notes.append(
                 f"“{f['title']}”: the setup's actions found no element for "
@@ -360,7 +384,7 @@ async def check_design(
                         "severity": "medium",
                         "prefix": "UX",
                         "text": f"{where} was photographed in another state than the approved "
-                        "screen, so it was not compared: "
+                        f"screen ({SETUP_NOTE}), so it was not compared: "
                         + ("; ".join(seen["changes"]) or "the setup does not reach it"),
                     }
                 )
@@ -393,6 +417,65 @@ async def check_design(
                 }
             )
     return out
+
+
+async def _reach_approved(
+    root: Path,
+    story_id: str,
+    screens: list[dict[str, Any]],
+    targets: list[tuple[str, Path, dict[str, Any] | None]],
+    looks: list[Any],
+    shots_dir: Path,
+    fix_setup: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]],
+    out: DesignCheck,
+) -> None:
+    """A screen whose setup leaves the built page as a first visit shows it gets that setup
+    completed from the built code, once, and is photographed again; the setup that reaches it is
+    kept with the approved screen. One that still does not is marked `unreached` and not compared.
+    SF-059 (SP-039): the setup saved the nickname and the birthday but not the game, the page
+    opened on the egg choice, the review sent the Worker after a state no code change should
+    reach, and the Worker made the game skip the egg choice to match the picture."""
+    seeded = [i for i, f in enumerate(screens) if f.get("setup") and looks[i].shots.get("desktop")]
+    if not seeded:
+        return
+    bare = await look_at(
+        [(targets[i][0], shots_dir / f"first-{screens[i]['screen']}") for i in seeded],
+        accessibility=False,
+    )
+    for i, plain in zip(seeded, bare or [], strict=False):
+        first = plain.shots.get("desktop")
+        if first is None or difference(first, looks[i].shots["desktop"]) > SAME_PAGE:
+            continue
+        f = screens[i]
+        setup = screen_setup(await fix_setup(f))
+        again = (
+            await look_at([(targets[i][0], targets[i][1], setup)])
+            if setup and setup != f.get("setup")
+            else None
+        )
+        shot = again[0].shots.get("desktop") if again else None
+        if shot is not None and difference(first, shot) > SAME_PAGE:
+            looks[i] = again[0]
+            f["setup"] = setup
+            _keep_setup(root, story_id, str(f["screen"]), setup)
+            out.notes.append(
+                f"“{f['title']}”: its setup left {f['route']} on the first visit; completed from "
+                f"the built code ({', '.join(sorted(setup.get('storage') or {})) or 'actions'})"
+            )
+        else:
+            f["unreached"] = True
+
+
+def _keep_setup(root: Path, story_id: str, screen: str, setup: dict[str, Any]) -> None:
+    """The completed setup in the approved manifest, so the next review starts from it. The
+    founder approved the picture; the saved data that shows it is the factory's to get right."""
+    path = DesignPaths.of(root).approved(story_id) / "manifest.json"
+    data = read_json(path)
+    for s in data.get("screens") or []:
+        if s.get("id") == screen:
+            s["setup"] = setup
+    if data:
+        write_json(path, data)
 
 
 def _contract(worktree: Path) -> RunContract | None:
