@@ -456,7 +456,7 @@ Cada item tem a causa que ataca, o mecanismo, o efeito na governança, a métric
 validar. A ordem segue o retorno esperado por esforço.
 
 ### C0 — Medir antes de mexer (pré-requisito)
-- **Status:** `loompa costs` consertado (1970d64, 04/11). O relatório por família ainda não existe.
+- **Status:** `loompa costs` consertado (1970d64) e com os indicadores da seção 6 (227208d): cache por fornecedor e modelo, gasto em reserva cara, tempo em chamadas acima de 4 min, devoluções por rastreabilidade, ajustes de lista fechada e paradas por entrega. A repartição do excesso por família ainda não está em código.
 - **O quê:**
   - consertar `loompa costs` (hoje quebra com `ImportError: MIN_TASKS` de `llm/task_cost.py`);
   - transformar este método em código (`finance/cost_report.py`), rodado em cada fechamento de
@@ -470,7 +470,7 @@ validar. A ordem segue o retorno esperado por esforço.
 - **Governança:** nenhuma mudança. **Validação:** reproduzir os números deste documento.
 
 ### C1 — Roteamento que mede o cache (genérico, dentro da OpenRouter)
-**Status:** nada feito ainda. O Gustavo autorizou trocar a ordenação por velocidade (01/11) pelo filtro (04/11).
+**Status:** feito em ffe11ce (04/11): camadas 1 e 2 (preço efetivo lido uma vez por dia; placar de cache por chamada com Wilson, 3 laços e liberdade condicional de 3, 6, 12 e 24 dias; nunca o último fornecedor) e camada 3 ("mais rápido" virou `preferred_min_throughput` de 40 tokens/s, que mantém o roteamento padrão; o piso veio das medições da própria fábrica). O placar soma as fábricas do mesmo painel, não do hub. Ainda não visto ao vivo.
 
 **Causa:** seções 2.3 e 2.6. A fábrica escolhe upstreams sem saber se eles cacheiam e sem olhar o
 preço da leitura de cache. É a maior parcela isolada da perda: 30% do gasto. São três camadas, da
@@ -554,7 +554,7 @@ conta**. **Métrica:** perda por upstream (% do gasto) e taxa de erro por modelo
 sprint.
 
 ### C1b — Compactação com folga e prefixo fixo
-- **Status:** nada feito ainda.
+- **Status:** compactação até 50% do orçamento feita (c732722). A troca do prompt de sistema no meio do laço não foi achada lendo o código: agora vira o evento `llm.system_changed` para achar onde acontece.
 - **Causa:** seção 2.6. A compactação corta o cache quase toda rodada depois do orçamento: 9% do
   gasto.
 - **O quê:**
@@ -573,7 +573,7 @@ sprint.
   perda por compactação (% do gasto).
 
 ### C2 — Sessão por história e papel
-- **Status:** nada feito ainda.
+- **Status:** feito (0f86c36).
 - **O quê:** a chave de sessão passa a ser (história, papel), em vez de um UUID por laço. Laços
   seguidos do mesmo agente ficam no mesmo upstream e reaproveitam o prefixo do sistema, das
   ferramentas e da spec. Depende do C1b: o prefixo precisa ser fixo para ser reaproveitado.
@@ -585,7 +585,7 @@ Ordem de construção: o sinal por chamada e o relatório (parte do C0), depois 
 por papel.
 
 ### C3 — Rastreabilidade por identificador, não por frase
-- **Status:** em parte. ec7c660 corrigiu *quando* a regra cobra (tarefa fora de ordem, cláusula de verificação) e as letras cirílicas; 8c842cb faz toda resposta de modelo sair com palavras mistas em letras latinas. Falta cobrar o id em vez da frase.
+- **Status:** em parte. ec7c660 corrigiu *quando* a regra cobra (tarefa fora de ordem, cláusula de verificação) e as letras cirílicas; 8c842cb faz toda resposta de modelo sair com palavras mistas em letras latinas. Feito em f9942e6: o número do critério no arquivo prova o teste, trecho de código entre aspas nunca é nome, e o Arquiteto nomeia cada teste pelo número.
 - **Causa:** F6.
 - **O quê:**
   - o plano marca cada teste planejado com o id do critério (por exemplo `[CA3]` no nome);
@@ -597,7 +597,7 @@ por papel.
   (hoje 1,1). Meta: abaixo de 0,2.
 
 ### C4 — Parar de fabricar testes de lista fechada, e pagar a dívida
-- **Status:** 7da2895 tirou um falso positivo do portão (dado de teste declarado no plano). O resto, nada feito.
+- **Status:** 7da2895 tirou um falso positivo do portão. 2743988: a autoverificação avisa teste novo que compara um inventário inteiro, a caracterização do Pre-flight confere presença e o fechamento manda como dívida de teste um teste antigo ajustado 3 vezes. A edição só aditiva fora da cerca **não foi feita**: mexe na cerca de escrita e pede mais cuidado.
 - **Causa:** F1.
 - **O quê:**
   - **Prevenção, na escrita:** o DoD do Worker recusa um teste **novo** que compare a lista
@@ -618,7 +618,7 @@ por papel.
   - bloqueios do Worker por "teste antigo" por entrega.
 
 ### C5 — Cerca derivada do código e ampliável pelo Arquiteto sem o fundador
-- **Status:** nada feito ainda.
+- **Status:** a ampliação pelo Arquiteto sem o fundador já existia (diagnóstico e emenda automática, vista no SP-037). 4342dfc: o plano diz quando uma tarefa usa arquivo que outra posterior cria. A cerca derivada de busca no código, não feita.
 - **Causa:** F2 e F10.
 - **O quê:**
   - o plano monta a cerca a partir de uma busca no código pelos nomes que ele altera (a lista
@@ -653,7 +653,7 @@ por papel.
   releituras por laço (hoje 43%); rodadas por tarefa concluída.
 
 ### C7 — Orçamento de testes no plano, não no fim
-- **Status:** em parte. 8c3fa70 faz o corte no fim valer na última tarefa aberta e repetir uma vez; eef0ad2 cobra na autoverificação os testes que conferem texto da página. O orçamento no plano, nada feito.
+- **Status:** em parte. 8c3fa70 faz o corte no fim valer na última tarefa aberta e repetir uma vez; eef0ad2 cobra na autoverificação os testes que conferem texto da página. 2163df9 põe o orçamento de testes nos prompts do plano.
 - **Causa:** F7.
 - **O quê:**
   - o plano declara o volume de teste esperado, proporcional ao produto alterado (a mesma razão do
@@ -664,7 +664,7 @@ por papel.
 - **Efeito:** −3 a −6%. **Métricas:** devoluções "Test size"; razão teste:produto da história.
 
 ### C8 — A tela aprovada declara o estado que retrata
-- **Status:** em parte. 62e7ece completa o setup da tela a partir do código construído, na revisão, e nunca manda essa ressalva ao Worker; a regra do setup completo está no prompt do UX. Falta a checagem de alcance antes do DEV.
+- **Status:** em parte. 62e7ece completa o setup da tela a partir do código construído, na revisão, e nunca manda essa ressalva ao Worker; a regra do setup completo está no prompt do UX. A checagem antes do DEV **não foi feita de propósito**: na versão atual do produto, um setup incompleto e uma função ainda não construída dão a mesma foto, então a checagem não distingue os dois casos.
 - **Causa:** F3.
 - **O quê:**
   - no desenho, cada tela aprovada leva o estado necessário (semente ou fixture: dados salvos,
@@ -676,7 +676,7 @@ por papel.
   tipo "foto".
 
 ### C9 — Escada de tentativas pela causa da falha
-- **Status:** nada feito ainda. No SP-039, o T9 da SF-059 subiu duas vezes ao tier 1 por uma falha estrutural.
+- **Status:** feito em 77f9a8d: capacidade sobe direto; estrutural (cerca recusou, autoverificação com pendências) fica no tier para o diagnóstico do Arquiteto mudar o que está no caminho.
 - **Causa:** seção 3.5.
 - **O quê:**
   - a falha é classificada em código pelos sinais que já existem:
@@ -691,7 +691,7 @@ por papel.
   falham.
 
 ### C10 — Dividir histórias grandes (a P1 de 27/10, nunca feita)
-- **Status:** nada feito ainda.
+- **Status:** já existia: desde 28/10 a spec com mais de 15 critérios volta para ser dividida (`SLICE_AT`). O limiar é absoluto, não relativo à mediana da fábrica.
 - **Causa:** cancelamentos e cauda. As histórias com 21 ou mais critérios custam 28,7% do gasto com
   8% das entregas (6 de 75).
 - **O quê:** a revisão da spec divide acima de um limiar relativo à mediana da fábrica (por exemplo
@@ -718,8 +718,7 @@ por papel.
   - medir no relatório (C0) quanto do gasto cai num reserva mais caro que o titular, por motivo;
   - antes de castigar o titular, comparar o preço do próximo candidato pronto: com um reserva
     várias vezes mais caro, o castigo é mais curto.
-- **Status:** os dois primeiros feitos (6cc7303 e 2d64566, 04/11). Medida e castigo pelo preço,
-  nada feito ainda.
+- **Status:** os dois primeiros feitos (6cc7303 e 2d64566). A medida está no `loompa costs` (227208d). O castigo pelo preço não foi feito: com o castigo só no 2º laço, o caso que custou caro já não acontece.
 - **Governança:** nenhuma. **Métrica:** gasto em reserva mais caro que o titular, % do gasto
   (SP-039: 12%). Meta: abaixo de 3%.
 
