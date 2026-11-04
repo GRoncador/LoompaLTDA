@@ -317,6 +317,14 @@ TECH_WORD = re.compile("|".join(TECH_WORDS), re.I)
 
 # Jargon -> plain language (pt-BR and en variants kept short on purpose).
 _JARGON: dict[str, str] = {
+    # the founder is "o fundador" in every note the factory writes; a model that guessed a gender
+    # wrote "a fundadora" (SP-039, finding 262)
+    r"\bà fundadora\b": "ao fundador",
+    r"\bda fundadora\b": "do fundador",
+    r"\bna fundadora\b": "no fundador",
+    r"\bpela fundadora\b": "pelo fundador",
+    r"\ba fundadora\b": "o fundador",
+    r"\bfundadora\b": "fundador",
     # before the single words: "merge conflict" reads better whole
     r"\bmerge conflict\b": "conflito entre versões do código",
     r"\bnull ?pointer\b": "dado ausente",

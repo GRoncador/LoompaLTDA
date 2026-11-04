@@ -247,3 +247,11 @@ def test_a_file_name_with_two_dots_and_an_article_before_a_name_read_well():
 
     out = sanitize_for_founder("S-095 só conserta um NODE_TEST_CONTEXT dentro de ciclo_imports.test.js.")
     assert out == "S-095 só conserta um valor do código dentro de um arquivo do projeto."
+
+
+def test_the_founder_is_never_given_a_gender_the_factory_guessed():
+    """SP-039, finding 262: a note said "a fundadora"."""
+    from loompa.comms import sanitize_for_founder
+
+    out = sanitize_for_founder("Só a fundadora decide; a resposta da fundadora vale.")
+    assert out == "Só o fundador decide; a resposta do fundador vale."
