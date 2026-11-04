@@ -174,3 +174,27 @@ def test_a_cache_exclusion_survives_a_restart_for_its_own_days_and_model():
     )
     assert router._skipped_upstreams("openrouter", "xiaomi/mimo-v2.6-flash") == ["cohere", "io-net"]
     assert router._skipped_upstreams("openrouter", "xiaomi/mimo-v2.6-pro") == ["io-net"]
+
+
+def test_the_cost_report_measures_what_the_analysis_set_as_goals():
+    """Cost analysis of November, section 6: each sprint shows whether the fixes moved them."""
+    from loompa.finance.cost_report import indicators
+
+    def row(model: str, cost: float, ms: int = 1000, served: str = "Cohere") -> dict[str, Any]:
+        return {"role": "worker", "tier": "tier2", "model": model, "cost_usd": cost,
+                "duration_ms": ms, "input_tokens": 1000, "cached_tokens": 600, "served_by": served}
+
+    rows = [row("mimo", 0.01) for _ in range(9)] + [row("haiku", 0.10, ms=300_000, served="AWS")]
+    events = [
+        {"type": "story.stage", "story_id": "SF-1", "payload": {"stage": "DONE"}},
+        {"type": "worker.dod_incomplete", "story_id": "SF-1",
+         "payload": {"missing": ["Traceability: the plan proves criterion 1 …"]}},
+        {"type": "gate.outcome", "story_id": "SF-1", "payload": {"rule": "closed_set"}},
+        {"type": "story.blocked", "story_id": "SF-1", "payload": {"reason": "design"}},
+    ]
+    got = indicators(rows, events)
+    assert got["deliveries"] == 1 and got["reserve_share"] == pytest.approx(0.10 / 0.19, rel=0.01)
+    assert got["slow_time_share"] == pytest.approx(300_000 / 309_000, rel=0.01)
+    assert got["traceability_returns_per_delivery"] == 1.0
+    assert got["closed_list_fixes_per_delivery"] == 1.0 and got["stops_per_delivery"] == 0.0
+    assert got["cache_by_upstream"][0]["cache_hit"] == 0.6

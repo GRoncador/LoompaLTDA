@@ -267,4 +267,87 @@ def cost_report(store: Store, factory: str, days: int = 7) -> dict[str, Any]:
         "foreign_plans": count["plan.foreign_language"],
         "free_tier_calls": sum(1 for r in rows if r["tier"] == "tier3"),
         "free_tier_fallbacks": free_fallbacks,
+        "indicators": indicators(rows, events),
+    }
+
+
+SLOW_CALL_MS = 240_000  # a call past 4 minutes (SP-039: 2% of the calls, 29% of the model time)
+RESERVE_PRICE = 2.0  # a model this many times dearer per call than its slot's usual one
+
+
+def indicators(rows: list[dict[str, Any]], events: list[dict[str, Any]]) -> dict[str, Any]:
+    """The measures of the cost analysis of November (section 6), from the calls and events of
+    the window, so each sprint shows whether the fixes moved them. Generic: shares and counts per
+    delivery, no threshold calibrated on one factory."""
+    spend = sum(float(r["cost_usd"] or 0) for r in rows) or 1.0
+    # the cache each upstream read back, per model (C1)
+    cache = []
+    by_upstream: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        if r.get("served_by"):
+            by_upstream[(r["model"], r["served_by"])].append(r)
+    for (model, upstream), items in by_upstream.items():
+        sent = sum(int(i["input_tokens"] or 0) for i in items)
+        cache.append(
+            {
+                "model": model,
+                "upstream": upstream,
+                "calls": len(items),
+                "cache_hit": round(sum(int(i["cached_tokens"] or 0) for i in items) / sent, 4)
+                if sent
+                else 0.0,
+                "cost_usd": round(sum(float(i["cost_usd"] or 0) for i in items), 6),
+            }
+        )
+    cache.sort(key=lambda c: -c["cost_usd"])
+    # calls that went to a model far dearer per call than the one its role and tier usually use:
+    # the reserve (C12; SP-039: Claude Haiku took 12% of the spend as the tier 2 reserve)
+    slots: dict[tuple[str, str], dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        slots[(r["role"], r["tier"])][r["model"]].append(float(r["cost_usd"] or 0))
+    reserve = 0.0
+    for models in slots.values():
+        usual = max(models, key=lambda m: len(models[m]))
+        base = sum(models[usual]) / len(models[usual]) if models[usual] else 0.0
+        for model, costs in models.items():
+            if model != usual and base and sum(costs) / len(costs) > RESERVE_PRICE * base:
+                reserve += sum(costs)
+    total_ms = sum(int(r["duration_ms"] or 0) for r in rows) or 1
+    slow_ms = sum(int(r["duration_ms"] or 0) for r in rows if int(r["duration_ms"] or 0) > SLOW_CALL_MS)
+    delivered = {
+        e["story_id"]
+        for e in events
+        if e["type"] == "story.stage" and (e.get("payload") or {}).get("stage") == "DONE"
+    }
+    per = max(len(delivered), 1)
+
+    def count(kind: str, test=lambda p: True) -> int:
+        return sum(1 for e in events if e["type"] == kind and test(e.get("payload") or {}))
+
+    return {
+        "deliveries": len(delivered),
+        "cache_by_upstream": cache[:12],
+        "reserve_share": round(reserve / spend, 4),
+        "slow_time_share": round(slow_ms / total_ms, 4),
+        "traceability_returns_per_delivery": round(
+            count(
+                "worker.dod_incomplete",
+                lambda p: any("Traceability" in str(m) for m in p.get("missing") or []),
+            )
+            / per,
+            2,
+        ),
+        "closed_list_fixes_per_delivery": round(
+            count("gate.outcome", lambda p: p.get("rule") in ("closed_set", "registry")) / per, 2
+        ),
+        "stops_per_delivery": round(
+            count(
+                "story.blocked",
+                lambda p: p.get("reason") not in ("design", "design_questions", "delivery"),
+            )
+            / per,
+            2,
+        ),
+        "upstreams_left_out_for_cache": count("llm.upstream_avoided", lambda p: p.get("reason") == "cache"),
+        "system_changed_in_a_loop": count("llm.system_changed"),
     }

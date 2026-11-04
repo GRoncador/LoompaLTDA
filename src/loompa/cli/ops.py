@@ -873,6 +873,26 @@ def costs(
         f"{r['foreign_plans']} · chamadas no tier grátis: {r['free_tier_calls']} "
         f"({r['free_tier_fallbacks']} caíram para o tier 2)."
     )
+    ind = r["indicators"]
+    up = Table(title="Cache por fornecedor (o que cada um devolveu do cache, por modelo)")
+    for col in ("modelo", "fornecedor", "chamadas", "cache", "US$"):
+        up.add_column(col)
+    for c in ind["cache_by_upstream"]:
+        up.add_row(
+            c["model"], c["upstream"], str(c["calls"]), f"{100 * c['cache_hit']:.0f}%",
+            f"{c['cost_usd']:.3f}",
+        )
+    console.print(up)
+    console.print(
+        f"Indicadores da análise de custos ({ind['deliveries']} entregas): reserva cara "
+        f"{100 * ind['reserve_share']:.0f}% do gasto · chamadas acima de 4 min "
+        f"{100 * ind['slow_time_share']:.0f}% do tempo · devoluções por rastreabilidade "
+        f"{ind['traceability_returns_per_delivery']} por entrega · ajustes de lista fechada "
+        f"{ind['closed_list_fixes_per_delivery']} por entrega · paradas "
+        f"{ind['stops_per_delivery']} por entrega · fornecedores tirados por cache "
+        f"{ind['upstreams_left_out_for_cache']} · prompt de sistema trocado no meio do laço "
+        f"{ind['system_changed_in_a_loop']}."
+    )
 
 
 @app.command()
