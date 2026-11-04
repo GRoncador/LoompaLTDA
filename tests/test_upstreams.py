@@ -349,3 +349,34 @@ async def test_a_garbled_answer_is_asked_again_with_its_upstream_left_out():
     assert got.response.content == '{"ok": true}'
     assert [t for t, _ in events if t == "llm.garbled"] == ["llm.garbled"]
     assert "deepinfra" in prov.ignored[-1]
+
+
+async def test_an_upstream_billing_far_more_tokens_than_the_model_usually_reads_is_left_out():
+    """SP-040: StreamLake billed MiMo Pro at 0.95 characters per token on big prompts where the
+    model reads ~2.8 elsewhere; "more tokens than characters" never fired (the tool list adds
+    characters)."""
+    from loompa.llm.router import OVERCOUNT_HISTORY
+
+    prov = _Upstream()
+    prov.upstream = "DeepInfra"
+    billed = {"tokens": 10_000}
+
+    async def complete(model, messages, **kw):  # type: ignore[no-untyped-def]
+        prov.ignored.append(list(kw.get("ignore_upstreams") or []))
+        return LLMResponse(
+            "ok", [], model, "openrouter", billed["tokens"], 10, served_by=prov.upstream
+        )
+
+    prov.complete = complete  # type: ignore[method-assign]
+    events: list[tuple[str, dict]] = []
+    router = _router(prov, events)
+    big = [Message("user", "x" * 28_000)]  # 28k characters: ~2.8 per token at 10k tokens
+    for _ in range(OVERCOUNT_HISTORY):
+        await router.complete("worker", list(big))
+    assert not [t for t, _ in events if t == "llm.overcounted"]
+    prov.upstream, billed["tokens"] = "StreamLake", 26_000  # ~1.1 per token: three times more
+    await router.complete("worker", list(big))
+    (over,) = [kw for t, kw in events if t == "llm.overcounted"]
+    assert over["served_by"] == "StreamLake"
+    await router.complete("worker", list(big))
+    assert "streamlake" in prov.ignored[-1]
