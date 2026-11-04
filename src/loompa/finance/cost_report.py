@@ -11,6 +11,7 @@ sent work back, and how many planted defects the tests caught at each close.
 
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
@@ -272,6 +273,103 @@ def cost_report(store: Store, factory: str, days: int = 7) -> dict[str, Any]:
 
 
 SLOW_CALL_MS = 240_000  # a call past 4 minutes (SP-039: 2% of the calls, 29% of the model time)
+CACHE_CAUSES = ("upstream", "rewritten", "expired", "switched")
+# the Worker's tools that only look: a round that called nothing else explored (2.6, C6)
+LOOK_TOOLS = frozenset(
+    {"read_file", "list_dir", "search", "find_symbol", "tests_covering", "branch_diff",
+     "search_memory"}
+)  # fmt: skip
+
+
+def _loss(row: dict[str, Any]) -> dict[str, float]:
+    try:
+        got = json.loads(row.get("cache_loss") or "{}")
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def cache_losses(rows: list[dict[str, Any]], spend: float) -> dict[str, Any]:
+    """What the calls paid at full price for prompt the cache should have served, by cause, as a
+    share of the spend (the router's per-call reading, `upstreams.cache_loss`), and how much of
+    its prompt a tool loop's first call read from the cache (C2)."""
+    lost = dict.fromkeys(CACHE_CAUSES, 0.0)
+    first_in = first_cached = 0
+    for r in rows:
+        loss = _loss(r)
+        for cause in CACHE_CAUSES:
+            lost[cause] += float(loss.get(cause) or 0)
+        if "first" in loss:
+            first_in += int(r["input_tokens"] or 0)
+            first_cached += int(r["cached_tokens"] or 0)
+    return {
+        **{cause: round(usd / spend, 4) for cause, usd in lost.items()},
+        "first_call_cache": round(first_cached / first_in, 4) if first_in else None,
+        "measured_calls": sum(1 for r in rows if r.get("cache_loss")),
+    }
+
+
+def task_tries(events: list[dict[str, Any]], spend: float) -> dict[str, Any]:
+    """From the Worker's `worker.task` events: how many task runs there were, what the tries
+    after a task's first cost (a "main" pass opens a try; its self-check belongs to it), and what
+    the tasks finished on their first try cost."""
+    tries: dict[tuple[str, str], list[list[dict[str, Any]]]] = defaultdict(list)
+    for e in events:
+        if e["type"] != "worker.task":
+            continue
+        p = e.get("payload") or {}
+        key = (str(e.get("story_id") or ""), str(p.get("task")))
+        if p.get("label") != "self_check" or not tries[key]:
+            tries[key].append([])
+        tries[key][-1].append(p)
+    runs = sum(len(t) for t in tries.values())
+    retried = first_done = 0.0
+    for attempts in tries.values():
+        for later in attempts[1:]:
+            retried += sum(float(p.get("cost_usd") or 0) for p in later)
+        if len(attempts) == 1 and attempts[0][-1].get("ended_by") == "done":
+            first_done += sum(float(p.get("cost_usd") or 0) for p in attempts[0])
+    return {"runs": runs, "retries": round(retried / spend, 4), "first_try_done": first_done}
+
+
+def first_pass(rows: list[dict[str, Any]], events: list[dict[str, Any]], tasks_first: float,
+               spend: float) -> float:  # fmt: skip
+    """The share of the spend that went into work done once (cost analysis of November, 3.1): a
+    story step's first visit (spec, design, plan, review…, by `story.stage`) and the Worker's
+    tasks finished on their first try. Everything else is rework, needed or not."""
+    visits: dict[str, list[tuple[str, int]]] = defaultdict(list)  # story -> (time, visit number)
+    seen: dict[tuple[str, str], int] = defaultdict(int)
+    for e in events:
+        if e["type"] == "story.stage" and e.get("story_id"):
+            node = str((e.get("payload") or {}).get("node") or "")
+            seen[(e["story_id"], node)] += 1
+            visits[e["story_id"]].append((str(e.get("created_at") or ""), seen[(e["story_id"], node)]))
+    once = 0.0
+    for r in rows:
+        if not r.get("story_id") or str(r.get("agent") or "").startswith("Worker"):
+            continue
+        steps = [n for at, n in visits.get(r["story_id"], []) if at <= str(r.get("created_at") or "")]
+        if steps and steps[-1] == 1:
+            once += float(r["cost_usd"] or 0)
+    return round((once + tasks_first) / spend, 4)
+
+
+def exploration(events: list[dict[str, Any]]) -> float | None:
+    """The share of the Worker's model spend in rounds that only looked (read, searched, listed):
+    each `llm.call` with the `tool.call`s that follow it on the same story (C6)."""
+    rounds: dict[str, list[tuple[float, set[str]]]] = defaultdict(list)
+    for e in events:
+        story = str(e.get("story_id") or "")
+        p = e.get("payload") or {}
+        if e["type"] == "llm.call" and p.get("role") == "worker":
+            rounds[story].append((float(p.get("cost_usd") or 0), set()))
+        elif e["type"] == "tool.call" and rounds[story] and str(e.get("agent") or "").startswith(
+            "Worker"
+        ):
+            rounds[story][-1][1].add(str(p.get("tool") or ""))
+    total = sum(c for calls in rounds.values() for c, _ in calls)
+    looked = sum(c for calls in rounds.values() for c, tools in calls if tools and tools <= LOOK_TOOLS)
+    return round(looked / total, 4) if total else None
 RESERVE_PRICE = 2.0  # a model this many times dearer per call than its slot's usual one
 
 
@@ -297,6 +395,12 @@ def indicators(rows: list[dict[str, Any]], events: list[dict[str, Any]]) -> dict
                 if sent
                 else 0.0,
                 "cost_usd": round(sum(float(i["cost_usd"] or 0) for i in items), 6),
+                # what this upstream itself lost, as a share of what was spent on it
+                "lost": round(
+                    sum(float(_loss(i).get("upstream") or 0) for i in items)
+                    / (sum(float(i["cost_usd"] or 0) for i in items) or 1.0),
+                    4,
+                ),
             }
         )
     cache.sort(key=lambda c: -c["cost_usd"])
@@ -324,9 +428,15 @@ def indicators(rows: list[dict[str, Any]], events: list[dict[str, Any]]) -> dict
     def count(kind: str, test=lambda p: True) -> int:
         return sum(1 for e in events if e["type"] == kind and test(e.get("payload") or {}))
 
+    tries = task_tries(events, spend)
     return {
         "deliveries": len(delivered),
         "cache_by_upstream": cache[:12],
+        "cache_lost": cache_losses(rows, spend),
+        "first_pass": first_pass(rows, events, tries["first_try_done"], spend),
+        "exploration": exploration(events),
+        "retries_share": tries["retries"],
+        "task_runs_per_delivery": round(tries["runs"] / per, 2),
         "reserve_share": round(reserve / spend, 4),
         "slow_time_share": round(slow_ms / total_ms, 4),
         "traceability_returns_per_delivery": round(

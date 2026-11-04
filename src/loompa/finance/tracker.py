@@ -131,6 +131,7 @@ class UsageRecord:
     span_id: str = ""  # the call's span in the story's trace
     cost_source: str = ""  # reported | table | estimate | unmetered
     source: str = ""  # stories | meetings | outside_story | pictures | tools | hosting
+    cache_loss: str = ""  # JSON: US$ of prompt the cache should have served, by cause (router)
 
 
 @dataclass
@@ -250,6 +251,7 @@ class CostTracker:
             span_id=rec.span_id,
             source=rec.source,
             conversation_id=_CONVERSATION.get(),
+            cache_loss=rec.cache_loss,
         )
         if rec.story_id:
             story = self.store.get_story(rec.story_id)

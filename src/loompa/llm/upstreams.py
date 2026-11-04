@@ -33,6 +33,7 @@ PRICES_TTL_S = 24 * 3600.0  # the prices are read again once a day
 PRICES_RETRY_S = 3600.0  # after a failed read
 
 MIN_REUSABLE = 4000  # tokens the upstream should have read back for a call to count
+REWRITE_NOISE = 0.02  # a rewritten part below this share of the prompt is rounding, not a rewrite
 MAX_GAP_S = 300.0  # past this, the cache may simply have expired: the call does not count
 BOARD_SIZE = 200  # the last valid calls per model and upstream
 MIN_CALLS = 20
@@ -78,6 +79,53 @@ def upstreams_of(payload: Any) -> set[str]:
         for e in _tool_endpoints(payload)
         if (s := upstream_slug(str(e.get("provider_name") or "")))
     }
+
+
+def upstream_prices(payload: Any) -> dict[str, tuple[float, float]]:
+    """`GET /models/<id>/endpoints`: each upstream's (slug) US$ per token of new input and of a
+    cache read; an upstream with no cache-read price reads at the full input price."""
+    out: dict[str, tuple[float, float]] = {}
+    for e in _tool_endpoints(payload):
+        slug = upstream_slug(str(e.get("provider_name") or ""))
+        pricing = e.get("pricing") if isinstance(e.get("pricing"), dict) else {}
+        prompt = _number(pricing.get("prompt"))
+        if not slug or prompt is None:
+            continue
+        cached = _number(pricing.get("input_cache_read"))
+        out[slug] = (prompt, prompt if cached is None else cached)
+    return out
+
+
+def cache_loss(
+    last: tuple[str, str, int, float, str] | None,
+    now: tuple[str, str, int, float, str],
+    reusable: int,
+    cached: int,
+) -> dict[str, int]:
+    """Why a call paid full price for prompt tokens the cache should have served, in tokens by
+    cause (cost analysis of November, 2.6 and C0). `last` and `now` are (model, upstream, input
+    tokens, time, loop) of the session's previous call and of this one; `reusable` is the prompt
+    this call shares with the previous one, message for message (`reusable_tokens`).
+
+    - `first`: the first call of a tool loop (marked, 0 tokens): its cache share is the measure.
+    - `switched`: another model or upstream served it: it had none of the loop's cache.
+    - `expired`: more than `MAX_GAP_S` since the previous call: the cache may simply be gone.
+    - `upstream`: the upstream read back less than the identical prefix: its loss.
+    - `rewritten`: the prompt the previous call sent that this one sent changed (the factory's
+      compaction rewrote the history): ours.
+    """
+    if last is None or last[4] != now[4]:
+        return {"first": 0}
+    shared = max(0, reusable - cached)
+    if last[0] != now[0] or last[1] != now[1]:
+        return {"switched": shared} if shared else {}
+    if now[3] - last[3] > MAX_GAP_S:
+        return {"expired": shared} if shared else {}
+    rewritten = max(0, min(last[2], now[2]) - max(reusable, cached))
+    if rewritten < REWRITE_NOISE * now[2]:
+        rewritten = 0  # the reusable part is a share of characters turned into tokens: rounding
+    out = {"upstream": shared, "rewritten": rewritten}
+    return {k: v for k, v in out.items() if v}
 
 
 def price_outliers(payload: Any) -> dict[str, float]:

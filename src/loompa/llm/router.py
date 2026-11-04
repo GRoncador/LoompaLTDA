@@ -49,8 +49,10 @@ from loompa.llm.upstreams import (
     PRICES_TTL_S,
     PROBATION_DAYS,
     CacheBoard,
+    cache_loss,
     price_outliers,
     reusable_tokens,
+    upstream_prices,
     upstreams_of,
 )
 from loompa.trace import Tracer
@@ -288,8 +290,11 @@ class ModelRouter:
         # model -> (upstreams dear in a loop, every upstream that serves it with tools, loop time
         # to read the prices again)
         self._priced: dict[str, tuple[dict[str, float], set[str], float]] = {}
-        # session -> its last call: (model, upstream, its messages as (hash, chars), time, loop)
-        self._last_call: dict[str, tuple[str, str, list[tuple[int, int]], float, str]] = {}
+        # model -> upstream slug -> US$ per token of new input and of a cache read
+        self._prices: dict[str, dict[str, tuple[float, float]]] = {}
+        # session -> its last call: (model, upstream, its messages as (hash, chars), time, loop,
+        # input tokens)
+        self._last_call: dict[str, tuple[str, str, list[tuple[int, int]], float, str, int]] = {}
         self.cache_board = CACHE_BOARD
 
     def _resting_until(self, cand: ModelCandidate) -> float:
@@ -349,24 +354,32 @@ class ModelRouter:
             return
         found = price_outliers(payload)
         self._priced[model] = (found, upstreams_of(payload), now + PRICES_TTL_S)
+        self._prices[model] = upstream_prices(payload)
         if found and found != dear:
             self._event("llm.upstreams_priced", None, "router", model=model, dear=found)
 
     def _measure_cache(
         self, cand: ModelCandidate, messages: list[Any], resp: Any, story_id: str | None, who: str
-    ) -> None:
+    ) -> dict[str, int]:
         """Whether the upstream read back from its cache what the loop's previous call already
         sent (`upstreams.reusable_tokens`), on the board; an upstream the board finds bad is left
-        out of this model's calls, from the next one, for PROBATION_DAYS (C1, layer 2)."""
+        out of this model's calls, from the next one, for PROBATION_DAYS (C1, layer 2). Returns
+        the prompt tokens paid at full price, by cause (`upstreams.cache_loss`)."""
         session = current_session()
         upstream = upstream_slug(resp.served_by or "")
         if not session or not upstream:
-            return
+            return {}
         now = time.monotonic()
         loop = current_loop() or session
         sent = [(_message_hash(m), _message_chars(m)) for m in messages]
         last = self._last_call.get(session)
-        self._last_call[session] = (cand.model, upstream, sent, now, loop)
+        self._last_call[session] = (cand.model, upstream, sent, now, loop, resp.input_tokens)
+        lost = cache_loss(
+            None if last is None else (last[0], last[1], last[5], last[3], last[4]),
+            (cand.model, upstream, resp.input_tokens, now, loop),
+            reusable_tokens(last[2], sent, resp.input_tokens) if last is not None else 0,
+            resp.cached_tokens,
+        )
         if len(self._last_call) > 500:  # loops that ended: keep the newest
             for old in list(self._last_call)[:100]:
                 self._last_call.pop(old, None)
@@ -378,21 +391,21 @@ class ModelRouter:
             # system block, as the Architect's plan, Pre-flight and diagnosis do.
             self._event("llm.system_changed", story_id, who, model=cand.model, session=session)
         if last is None or last[0] != cand.model or last[1] != upstream or now - last[3] > MAX_GAP_S:
-            return
+            return lost
         reusable = reusable_tokens(last[2], sent, resp.input_tokens)
         if reusable < MIN_REUSABLE:
-            return
+            return lost
         missed = resp.cached_tokens < reusable / 2
         # misses counted by loop, not by session: one session holds every loop of an agent on a
         # story, and "misses on 3 loops" would have needed 3 stories
         self.cache_board.record(cand.model, upstream, loop, missed=missed)
         skip = set(self._skipped_upstreams(cand.provider, cand.model))
         if not missed or upstream in skip or not self.cache_board.bad(cand.model, upstream):
-            return
+            return lost
         if not any(
             u != upstream and u not in skip for u in self._known_upstreams(cand.model)
         ):
-            return  # never the last one: an upstream that keeps no cache still answers
+            return lost  # never the last one: an upstream that keeps no cache still answers
         key = (cand.provider, f"{cand.model}@{upstream}")
         falls = self._cache_falls.get(key, 0) + 1
         self._cache_falls[key] = falls
@@ -413,6 +426,20 @@ class ModelRouter:
             rest_s=days * 86400,
         )
         log.warning("%s: %s loses the prompt cache; left out for %d days", cand.model, upstream, days)
+        return lost
+
+    def _loss_usd(self, cand: ModelCandidate, served_by: str, lost: dict[str, int]) -> str:
+        """`lost` tokens by cause as the US$ they cost over a cache read, JSON for the usage row:
+        the upstream's own prices when OpenRouter published them, else the price table's."""
+        if not lost:
+            return ""
+        prompt, read = self._prices.get(cand.model, {}).get(upstream_slug(served_by), (0.0, 0.0))
+        if not prompt and self.tracker:
+            prompt = self.tracker.cost_of(cand.model, 1_000_000, 0, 0, cand.provider) / 1e6
+            read = self.tracker.cost_of(cand.model, 1_000_000, 0, 1_000_000, cand.provider) / 1e6
+        return json.dumps(
+            {k: round(v * max(0.0, prompt - read), 8) for k, v in lost.items()}, sort_keys=True
+        )
 
     def _known_upstreams(self, model: str) -> set[str]:
         """The upstreams known to serve `model`: from its prices, or seen on the board."""
@@ -1227,7 +1254,16 @@ class ModelRouter:
                     self.calling[role] -= 1
                     if self.calling[role] <= 0:
                         del self.calling[role]
-                cost = self._record(resp, cand, tier, role, agent, story_id)
+                lost: dict[str, int] = {}
+                if getattr(prov, "routes_upstreams", False):
+                    try:
+                        lost = self._measure_cache(cand, messages, resp, story_id, who)
+                    except Exception:  # noqa: BLE001 - a measure never costs the call its answer
+                        log.exception("cache measure failed for %s", key)
+                cost = self._record(
+                    resp, cand, tier, role, agent, story_id,
+                    cache_loss=self._loss_usd(cand, resp.served_by or "", lost),
+                )
                 calls.spent += cost
                 if getattr(prov, "routes_upstreams", False) and overcounted(
                     resp.input_tokens, messages, tools
@@ -1244,8 +1280,6 @@ class ModelRouter:
                     )
                     self._avoid_upstream(cand.provider, resp.served_by, story_id, who, key)
                 self._refusals.pop(cand.provider, None)  # it answered: the account has credit
-                if getattr(prov, "routes_upstreams", False):
-                    self._measure_cache(cand, messages, resp, story_id, who)
                 # The output room ran out even when the provider calls it `tool_calls`: a storm on
                 # tamagotchi ended at exactly 96000 tokens that way (ADR-0036 §2). An answer that
                 # says it stopped is believed: some providers leave reasoning out of `max_tokens`.
@@ -1343,9 +1377,12 @@ class ModelRouter:
         role: str,
         agent: str | None,
         story_id: str | None,
+        *,
+        cache_loss: str = "",
     ) -> float:
         """Meter one answered call, cut or not: a truncated answer was still paid for. What the
-        provider says it charged wins over the price table (OpenRouter's `usage.cost`)."""
+        provider says it charged wins over the price table (OpenRouter's `usage.cost`).
+        `cache_loss`: what the call paid for prompt the cache should have served, by cause."""
         if not self.tracker:
             return resp.cost_usd or 0.0
         span = self.tracer.current()
@@ -1365,6 +1402,7 @@ class ModelRouter:
                 served_by=resp.served_by,
                 finish_reason=resp.finish_reason,
                 span_id=span.id if span else "",
+                cache_loss=cache_loss,
             )
         )
 

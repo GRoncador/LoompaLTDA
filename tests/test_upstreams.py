@@ -3,6 +3,7 @@ call by call (cost analysis of November, C1)."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -13,8 +14,10 @@ from loompa.config.schema import ALL_CLUSTERS, ModelCandidate
 from loompa.llm import Message, ModelRouter
 from loompa.llm.providers import LLMResponse, MockProvider, llm_session
 from loompa.llm.upstreams import (
+    MAX_GAP_S,
     MIN_CALLS,
     CacheBoard,
+    cache_loss,
     effective_price,
     price_outliers,
     reusable_tokens,
@@ -222,3 +225,93 @@ def test_the_cost_report_measures_what_the_analysis_set_as_goals():
     assert got["traceability_returns_per_delivery"] == 1.0
     assert got["closed_list_fixes_per_delivery"] == 1.0 and got["stops_per_delivery"] == 0.0
     assert got["cache_by_upstream"][0]["cache_hit"] == 0.6
+
+
+def test_each_full_price_prompt_token_has_one_cause():
+    """Cost analysis of November, 2.6 and C0: 30 points of the spend the upstream's, 9 the
+    factory's compaction, 6 a cache that expired; each sprint must show them apart."""
+    last = ("flash", "cohere", 40_000, 100.0, "loop-1")
+    assert cache_loss(None, ("flash", "cohere", 40_000, 101.0, "loop-1"), 0, 0) == {"first": 0}
+    assert cache_loss(last, ("flash", "cohere", 42_000, 101.0, "loop-2"), 5_000, 5_000) == {
+        "first": 0
+    }
+    assert cache_loss(last, ("flash", "deepinfra", 42_000, 101.0, "loop-1"), 40_000, 0) == {
+        "switched": 40_000
+    }
+    late = 100.0 + MAX_GAP_S + 1
+    assert cache_loss(last, ("flash", "cohere", 42_000, late, "loop-1"), 40_000, 0) == {
+        "expired": 40_000
+    }
+    # the upstream read back 10k of an identical 40k prefix: its loss
+    assert cache_loss(last, ("flash", "cohere", 42_000, 101.0, "loop-1"), 40_000, 10_000) == {
+        "upstream": 30_000
+    }
+    # the history was rewritten 25k tokens in: the 15k after it are ours, the upstream kept all
+    assert cache_loss(last, ("flash", "cohere", 42_000, 101.0, "loop-1"), 25_000, 25_000) == {
+        "rewritten": 15_000
+    }
+
+
+async def test_each_call_records_what_it_paid_for_lost_cache_at_its_upstreams_price(tmp_path):
+    from loompa.finance.tracker import CostTracker
+    from loompa.store import Store
+
+    store = Store(tmp_path / "state.db")
+    prov = _Upstream()
+    router = _router(prov)
+    router.tracker = CostTracker(store, router.config, "f")
+    router.cache_board = CacheBoard()
+    history = [Message("system", "s" * 4000), Message("user", "u" * 4000)]
+    with llm_session("SF-1:Worker Loompa", loop="loop-1"):
+        await router.complete("worker", list(history))
+        history.append(Message("assistant", "step"))
+        await router.complete("worker", list(history))
+    first, second = store.usage_window("f", "2000-01-01", "2100-01-01")
+    assert json.loads(first["cache_loss"]) == {"first": 0.0}
+    lost = json.loads(second["cache_loss"])
+    # Cohere read back nothing of a prefix of about 20k tokens, at US$ 0.14/M - 0.003/M
+    assert set(lost) == {"upstream"}
+    assert lost["upstream"] == pytest.approx(20_000 * (0.00000014 - 0.000000003), rel=0.01)
+    from loompa.finance.cost_report import cache_losses
+
+    got = cache_losses([first, second], spend=1.0)
+    assert got["upstream"] == pytest.approx(lost["upstream"], abs=1e-4)
+    assert got["first_call_cache"] == 0.0 and got["measured_calls"] == 2
+
+
+def test_the_cost_report_tells_tries_first_pass_and_looking_rounds():
+    """Cost analysis of November, section 6: first pass 20% of the spend, retries 22%, 10.3 task
+    runs per delivery, 55% of the Worker's spend in rounds that only looked."""
+    from loompa.finance.cost_report import exploration, first_pass, task_tries
+
+    def task(n: int, label: str, cost: float, ended: str = "done") -> dict[str, Any]:
+        return {"type": "worker.task", "story_id": "SF-1",
+                "payload": {"task": n, "label": label, "cost_usd": cost, "ended_by": ended}}
+
+    events = [
+        task(1, "main", 0.10),  # done on its first try
+        task(2, "main", 0.20, "loop"),
+        task(2, "self_check", 0.05, "loop"),
+        task(2, "main", 0.30),  # its second try
+    ]
+    tries = task_tries(events, spend=1.0)
+    assert tries["runs"] == 3 and tries["retries"] == 0.3
+    assert tries["first_try_done"] == pytest.approx(0.10)
+    stages = [
+        {"type": "story.stage", "story_id": "SF-1", "created_at": "t1", "payload": {"node": "node_spec"}},
+        {"type": "story.stage", "story_id": "SF-1", "created_at": "t3", "payload": {"node": "node_spec"}},
+    ]
+    rows = [
+        {"story_id": "SF-1", "agent": "Analyst Loompa", "created_at": "t2", "cost_usd": 0.2},
+        {"story_id": "SF-1", "agent": "Analyst Loompa", "created_at": "t4", "cost_usd": 0.2},
+    ]
+    assert first_pass(rows, stages, tries["first_try_done"], spend=1.0) == pytest.approx(0.3)
+    calls = [
+        {"type": "llm.call", "story_id": "SF-1", "agent": "Worker Loompa",
+         "payload": {"role": "worker", "cost_usd": 0.3}},
+        {"type": "tool.call", "story_id": "SF-1", "agent": "Worker Loompa", "payload": {"tool": "read_file"}},
+        {"type": "llm.call", "story_id": "SF-1", "agent": "Worker Loompa",
+         "payload": {"role": "worker", "cost_usd": 0.1}},
+        {"type": "tool.call", "story_id": "SF-1", "agent": "Worker Loompa", "payload": {"tool": "edit_file"}},
+    ]
+    assert exploration(calls) == pytest.approx(0.75)

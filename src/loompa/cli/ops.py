@@ -875,14 +875,32 @@ def costs(
     )
     ind = r["indicators"]
     up = Table(title="Cache por fornecedor (o que cada um devolveu do cache, por modelo)")
-    for col in ("modelo", "fornecedor", "chamadas", "cache", "US$"):
+    for col in ("modelo", "fornecedor", "chamadas", "cache", "perdido pelo fornecedor", "US$"):
         up.add_column(col)
     for c in ind["cache_by_upstream"]:
         up.add_row(
             c["model"], c["upstream"], str(c["calls"]), f"{100 * c['cache_hit']:.0f}%",
-            f"{c['cost_usd']:.3f}",
+            f"{100 * c['lost']:.0f}%", f"{c['cost_usd']:.3f}",
         )
     console.print(up)
+    lost = ind["cache_lost"]
+
+    def pct(v: float | None) -> str:
+        return "sem medida" if v is None else f"{100 * v:.0f}%"
+
+    console.print(
+        f"Cache perdido, em % do gasto ({lost['measured_calls']} chamadas medidas): pelo "
+        f"fornecedor {pct(lost['upstream'])} · histórico reescrito pela fábrica "
+        f"{pct(lost['rewritten'])} · expirado (mais de 5 min) {pct(lost['expired'])} · troca de "
+        f"modelo ou fornecedor {pct(lost['switched'])} · lido do cache na 1ª chamada do laço "
+        f"{pct(lost['first_call_cache'])}."
+    )
+    console.print(
+        f"Retrabalho: primeira passada {pct(ind['first_pass'])} do gasto · tentativas depois da "
+        f"primeira {pct(ind['retries_share'])} · execuções de tarefa por entrega "
+        f"{ind['task_runs_per_delivery']} · rodadas só de leitura {pct(ind['exploration'])} do "
+        "gasto do Worker."
+    )
     console.print(
         f"Indicadores da análise de custos ({ind['deliveries']} entregas): reserva cara "
         f"{100 * ind['reserve_share']:.0f}% do gasto · chamadas acima de 4 min "
