@@ -456,7 +456,7 @@ Cada item tem a causa que ataca, o mecanismo, o efeito na governança, a métric
 validar. A ordem segue o retorno esperado por esforço.
 
 ### C0 — Medir antes de mexer (pré-requisito)
-- **Status:** `loompa costs` consertado (1970d64) e com os indicadores da seção 6 (227208d): cache por fornecedor e modelo, gasto em reserva cara, tempo em chamadas acima de 4 min, devoluções por rastreabilidade, ajustes de lista fechada e paradas por entrega. A repartição do excesso por família ainda não está em código.
+- **Status:** `loompa costs` consertado (1970d64) e com os indicadores da seção 6 (227208d): cache por fornecedor e modelo, gasto em reserva cara, tempo em chamadas acima de 4 min, devoluções por rastreabilidade, ajustes de lista fechada e paradas por entrega. A repartição do excesso por família ainda não está em código. Revisão de 04/11 (cd85b3a): cada chamada grava quanto pagou por prompt que o cache deveria ter servido, por causa (fornecedor, histórico reescrito, expirado, troca), e o relatório mostra essa divisão, o cache da 1ª chamada do laço, a primeira passada, as tentativas depois da primeira, as execuções por entrega e as rodadas só de leitura. Nos dados da tamagotchi dá 21%, 24%, 9,9 e 58%, contra 20%, 22%, 10,3 e 55% medidos nesta análise.
 - **O quê:**
   - consertar `loompa costs` (hoje quebra com `ImportError: MIN_TASKS` de `llm/task_cost.py`);
   - transformar este método em código (`finance/cost_report.py`), rodado em cada fechamento de
@@ -470,7 +470,7 @@ validar. A ordem segue o retorno esperado por esforço.
 - **Governança:** nenhuma mudança. **Validação:** reproduzir os números deste documento.
 
 ### C1 — Roteamento que mede o cache (genérico, dentro da OpenRouter)
-**Status:** feito em ffe11ce (04/11): camadas 1 e 2 (preço efetivo lido uma vez por dia; placar de cache por chamada com Wilson, 3 laços e liberdade condicional de 3, 6, 12 e 24 dias; nunca o último fornecedor) e camada 3 ("mais rápido" virou `preferred_min_throughput` de 40 tokens/s, que mantém o roteamento padrão; o piso veio das medições da própria fábrica). O placar soma as fábricas do mesmo painel, não do hub. Ainda não visto ao vivo.
+**Status:** feito em ffe11ce (04/11): camadas 1 e 2 (preço efetivo lido uma vez por dia; placar de cache por chamada com Wilson, 3 laços e liberdade condicional de 3, 6, 12 e 24 dias; nunca o último fornecedor) e camada 3 ("mais rápido" virou `preferred_min_throughput` de 40 tokens/s, que mantém o roteamento padrão; o piso veio das medições da própria fábrica). O placar soma as fábricas do mesmo painel, não do hub, e vive na memória: um restart perde as medidas (as exclusões ficam). Revisão de 04/11 (8709417): com a sessão por história e agente (C2), o placar e o evento de prompt trocado passaram a contar o laço, não a sessão. Ainda não visto ao vivo.
 
 **Causa:** seções 2.3 e 2.6. A fábrica escolhe upstreams sem saber se eles cacheiam e sem olhar o
 preço da leitura de cache. É a maior parcela isolada da perda: 30% do gasto. São três camadas, da
@@ -585,7 +585,7 @@ Ordem de construção: o sinal por chamada e o relatório (parte do C0), depois 
 por papel.
 
 ### C3 — Rastreabilidade por identificador, não por frase
-- **Status:** em parte. ec7c660 corrigiu *quando* a regra cobra (tarefa fora de ordem, cláusula de verificação) e as letras cirílicas; 8c842cb faz toda resposta de modelo sair com palavras mistas em letras latinas. Feito em f9942e6: o número do critério no arquivo prova o teste, trecho de código entre aspas nunca é nome, e o Arquiteto nomeia cada teste pelo número.
+- **Status:** em parte. ec7c660 corrigiu *quando* a regra cobra (tarefa fora de ordem, cláusula de verificação) e as letras cirílicas; 8c842cb faz toda resposta de modelo sair com palavras mistas em letras latinas. Feito em f9942e6: o número do critério no arquivo prova o teste, trecho de código entre aspas nunca é nome, e o Arquiteto nomeia cada teste pelo número. Revisão de 04/11 (7da6e95): o número só vale nas linhas que a própria história acrescentou ao arquivo; antes, um "critério 3" de história antiga num arquivo compartilhado passava pelo desta.
 - **Causa:** F6.
 - **O quê:**
   - o plano marca cada teste planejado com o id do critério (por exemplo `[CA3]` no nome);
@@ -597,7 +597,7 @@ por papel.
   (hoje 1,1). Meta: abaixo de 0,2.
 
 ### C4 — Parar de fabricar testes de lista fechada, e pagar a dívida
-- **Status:** 7da2895 tirou um falso positivo do portão. 2743988: a autoverificação avisa teste novo que compara um inventário inteiro, a caracterização do Pre-flight confere presença e o fechamento manda como dívida de teste um teste antigo ajustado 3 vezes. A edição só aditiva fora da cerca **não foi feita**: mexe na cerca de escrita e pede mais cuidado. Decisão de 04/11: construir só se, depois do sprint de medição, os ajustes de lista fechada continuarem acima de 1 por entrega (SP-039: 5,5).
+- **Status:** 7da2895 tirou um falso positivo do portão. 2743988: a autoverificação avisa teste novo que compara um inventário inteiro, a caracterização do Pre-flight confere presença e o fechamento manda como dívida de teste um teste antigo ajustado 3 vezes (cdddb30 corrigiu a leitura do nome do teste na regra de registro: saía "O teste the…"; na tamagotchi, 20 testes já passam do limite e entram no primeiro fechamento). A edição só aditiva fora da cerca **não foi feita**: mexe na cerca de escrita e pede mais cuidado. Decisão de 04/11: construir só se, depois do sprint de medição, os ajustes de lista fechada continuarem acima de 1 por entrega (SP-039: 5,5).
 - **Causa:** F1.
 - **O quê:**
   - **Prevenção, na escrita:** o DoD do Worker recusa um teste **novo** que compare a lista
@@ -653,7 +653,7 @@ por papel.
   releituras por laço (hoje 43%); rodadas por tarefa concluída.
 
 ### C7 — Orçamento de testes no plano, não no fim
-- **Status:** em parte. 8c3fa70 faz o corte no fim valer na última tarefa aberta e repetir uma vez; eef0ad2 cobra na autoverificação os testes que conferem texto da página. 2163df9 põe o orçamento de testes nos prompts do plano.
+- **Status:** em parte. 8c3fa70 faz o corte no fim valer na última tarefa aberta e repetir uma vez; eef0ad2 cobra na autoverificação os testes que conferem texto da página. 2163df9 põe o orçamento de testes nos prompts do plano; c4394dd acrescentou o teto absoluto de 800 linhas, que era o que parava a SF-059.
 - **Causa:** F7.
 - **O quê:**
   - o plano declara o volume de teste esperado, proporcional ao produto alterado (a mesma razão do
@@ -676,7 +676,7 @@ por papel.
   tipo "foto".
 
 ### C9 — Escada de tentativas pela causa da falha
-- **Status:** feito em 77f9a8d: capacidade sobe direto; estrutural (cerca recusou, autoverificação com pendências) fica no tier para o diagnóstico do Arquiteto mudar o que está no caminho.
+- **Status:** feito em 77f9a8d: capacidade sobe direto; estrutural (cerca recusou, autoverificação com pendências) fica no tier para o diagnóstico do Arquiteto mudar o que está no caminho. Revisão de 04/11 (636b497): esse diagnóstico só vinha antes do tier 1, e a 2ª tentativa no tier 2 batia no mesmo obstáculo; agora vem logo depois da 1ª falha estrutural, uma vez por tarefa.
 - **Causa:** seção 3.5.
 - **O quê:**
   - a falha é classificada em código pelos sinais que já existem:
