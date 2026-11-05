@@ -456,6 +456,7 @@ class DeployerAgent(LoompaAgent):
             branch=wt.branch,
             **({"pruned": pruned} if pruned else {}),
         )
+        self._push_base(state, wt)
         self._learn_test_command()
         self._record(state)
         from loompa.publishing import Publisher
@@ -748,8 +749,34 @@ class DeployerAgent(LoompaAgent):
             raise ValueError("upkeep triage returned no finding")
         return out
 
+    def _push_base(self, state: StoryState, wt: Worktree) -> None:
+        """`git.remote: push`: the merged base goes to `origin` (plan 27.3.1). A refused push
+        (origin moved, no access) is told to the founder; the merge stays."""
+        if self.ctx.dry_run or self.ctx.config.git.remote != "push":
+            return
+        ok = self.git.push_base(wt.base)
+        self.ctx.emit("git.base_pushed", story_id=state.story_id, agent=self.name, ok=ok)
+        if not ok:
+            self.ctx.inbox(
+                FounderMessage(
+                    factory=self.ctx.slug,
+                    kind=MessageKind.INFO,
+                    sender=self.name,
+                    story_id=state.story_id,
+                    title="Entrega não enviada ao GitHub",
+                    context=(
+                        "• A entrega foi juntada à versão principal aqui na máquina.\n"
+                        "• O envio ao GitHub foi recusado: a versão de lá mudou ou falta acesso.\n"
+                        "• Nada se perdeu; o envio pode ser feito à mão quando as duas se acertarem."
+                    ),
+                    allow_free_text=False,
+                )
+            )
+
     def _maybe_open_pr(self, state: StoryState, wt: Worktree) -> str | None:
-        if self.ctx.dry_run:
+        # only when the factory asked for PRs (plan 27.3.1, B2): a logged-in `gh` and an
+        # `origin` used to be enough, and a repo's PR preview workflows fired on every delivery
+        if self.ctx.dry_run or self.ctx.config.git.remote != "pull_request":
             return None
         body = (
             f"## {state.title}\n\n{state.delivery_summary or state.worker_summary}\n\n"

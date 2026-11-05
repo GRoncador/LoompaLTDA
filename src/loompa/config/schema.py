@@ -938,6 +938,23 @@ class PublishConfig(BaseModel):
     production_url: str = ""
 
 
+GitRemote = Literal["local", "pull_request", "push"]
+
+
+class GitConfig(BaseModel):
+    """What the factory does with the repository's `origin` (plan 27.3.1). `local` by default:
+    deliveries are merged in this checkout and nothing goes to GitHub, so a factory opened on a
+    repository with deploy workflows on push or on PR never fires them on its own.
+    `pull_request` pushes each delivery's branch and opens a PR (the old behaviour, which every
+    factory had once `gh` was logged in); `push` pushes the base branch after each merge."""
+
+    remote: GitRemote = "local"
+    # fetch the base from `origin` before a story's worktree is made, and tell the founder when
+    # `origin` has commits the local base lacks (a teammate, Dependabot): the story would start
+    # from an old base. Read-only: the local branch is never moved.
+    fetch: bool = True
+
+
 class UpkeepConfig(BaseModel):
     """Periodic upkeep of a published product (ADR-0044 §6): never real time."""
 
@@ -1007,6 +1024,7 @@ class LoompaConfig(BaseModel):
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
     trace: TraceConfig = Field(default_factory=TraceConfig)
     publish: PublishConfig = Field(default_factory=PublishConfig)
+    git: GitConfig = Field(default_factory=GitConfig)
     upkeep: UpkeepConfig = Field(default_factory=UpkeepConfig)
     stack: StackProfile = Field(default_factory=StackProfile)
     product: ProductConfig = Field(default_factory=ProductConfig)

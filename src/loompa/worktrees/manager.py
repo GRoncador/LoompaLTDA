@@ -862,12 +862,47 @@ class WorktreeManager:
         self.git(*_BOT, "commit", "-q", "-m", message, "--", *rels)
         return self.git("rev-parse", "--short", "HEAD")
 
+    def has_origin(self) -> bool:
+        return bool(self.git("remote", "get-url", "origin", check=False))
+
+    def fetch_base(self, base: str | None = None, *, timeout: int = 60) -> tuple[int, int] | None:
+        """Fetch `base` from `origin` and count (behind, ahead): the commits `origin` has that the
+        local base lacks, and the other way round. Only the remote-tracking ref moves, never the
+        local branch (plan 27.3.1, B1). None when there is no `origin` or the fetch fails
+        (offline, no access): the story goes on from the local base as before."""
+        base = base or self.default_branch()
+        if not self.has_origin():
+            return None
+        try:
+            self.git("fetch", "--quiet", "origin", base, timeout=timeout)
+            counts = self.git(
+                "rev-list", "--left-right", "--count", f"origin/{base}...{base}", check=False
+            ).split()
+        except GitError:
+            return None
+        if len(counts) != 2:
+            return None
+        return int(counts[0]), int(counts[1])
+
+    def push_base(self, base: str | None = None, *, timeout: int = 120) -> bool:
+        """Push the base branch to `origin` after a merge (`git.remote: push`). Never forced: an
+        `origin` that moved meanwhile refuses it, and False says so."""
+        self._require_deployer("git push")
+        base = base or self.default_branch()
+        if not self.has_origin():
+            return False
+        try:
+            self.git("push", "--quiet", "origin", f"{base}:{base}", timeout=timeout)
+        except GitError:
+            return False
+        return True
+
     def open_pull_request(
         self, wt: Worktree, *, title: str, body: str, timeout: int = 120
     ) -> str | None:
         """Push the story branch and open a PR with `gh`; None when there is no remote or no `gh`."""
         self._require_deployer("abrir pull request")
-        if not shutil.which("gh") or not self.git("remote", "get-url", "origin", check=False):
+        if not shutil.which("gh") or not self.has_origin():
             return None
         try:
             # The story branch is the Deployer's own and is rebased before each delivery, so a

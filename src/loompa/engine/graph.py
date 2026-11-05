@@ -2202,6 +2202,47 @@ def _worktree_base(ctx: EngineContext, state: StoryState) -> str:
     return branch or base_branch_for(rows_by_id(ctx.store, ctx.slug), state.story_id)
 
 
+# (repo, origin's tip) already told to the founder: once per new commit there, not per story
+_ORIGIN_TOLD: set[tuple[str, str]] = set()
+
+
+def _check_origin(ctx: EngineContext, state: StoryState) -> None:
+    """Fetch the base before a story's worktree is made and tell the founder when `origin` has
+    commits the local base lacks (plan 27.3.1, B1): the story would start from an old base and
+    its merge would later have to meet them. The local branch is never moved."""
+    if ctx.dry_run or not ctx.config.git.fetch:
+        return
+    base = ctx.worktrees.default_branch()
+    counts = ctx.worktrees.fetch_base(base)
+    if not counts or counts[0] == 0:
+        return
+    behind, ahead = counts
+    tip = ctx.worktrees.git("rev-parse", f"origin/{base}", check=False)
+    ctx.emit("git.base_behind_origin", story_id=state.story_id, behind=behind, ahead=ahead)
+    key = (str(ctx.worktrees.repo_root), tip)
+    if key in _ORIGIN_TOLD:
+        return
+    _ORIGIN_TOLD.add(key)
+    lines = [
+        f"• O GitHub tem {behind} mudança(s) que a versão desta máquina ainda não tem.",
+        "• As próximas histórias partem da versão daqui, sem essas mudanças.",
+    ]
+    if ahead:
+        lines.append(f"• Esta máquina tem {ahead} entrega(s) que ainda não foram ao GitHub.")
+    lines.append("• Para usar as mudanças de lá, atualize esta pasta com a versão do GitHub.")
+    ctx.inbox(
+        FounderMessage(
+            factory=ctx.slug,
+            kind=MessageKind.INFO,
+            sender="Deployer Loompa",
+            story_id=state.story_id,
+            title="GitHub tem mudanças que esta máquina não tem",
+            context="\n".join(lines),
+            allow_free_text=False,
+        )
+    )
+
+
 def _ensure_worktree(ctx: EngineContext, state: StoryState) -> Worktree:
     if not ctx.worktrees.get(state.story_id) and not ctx.worktrees.head_is_valid():
         DeployerAgent(ctx).bootstrap_repo()
@@ -2225,6 +2266,8 @@ def _ensure_worktree(ctx: EngineContext, state: StoryState) -> Worktree:
         if dep:
             state.extra[BUILT_ON_KEY] = dep
         ctx.emit("story.built_on", story_id=state.story_id, branch=on, dependency=dep)
+    if existing is None and not on:
+        _check_origin(ctx, state)
     wt = existing or ctx.worktrees.create(state.story_id, title=state.title, base=on or None)
     if existing is not None and on and wt.base != on:
         # `WorktreeManager.get` cannot know what a worktree was created from, and it answers with
