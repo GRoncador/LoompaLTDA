@@ -307,6 +307,9 @@ class ModelRouter:
         # input tokens)
         self._last_call: dict[str, tuple[str, str, list[tuple[int, int]], float, str, int]] = {}
         self.cache_board = CACHE_BOARD
+        # session -> the upstream its previous call went to ("" for none): a count is judged
+        # only on the first call on an upstream, before it can hold anything of its own
+        self._before_upstream: dict[str, str] = {}
 
     def _resting_until(self, cand: ModelCandidate) -> float:
         """Loop time until which `cand` is skipped (0 when it is not): its own cooldown or its
@@ -324,14 +327,17 @@ class ModelRouter:
 
         now = datetime.fromisoformat(now_iso_)
         mono = time.monotonic()
-        # an upstream left out for a count the rule now reads as sound stays in: SP-040, sprite
-        # grids at one token per character left out GMICloud and Xiaomi under the old rule
+        # an upstream left out for a count the rule no longer judges stays in: SP-040, a count
+        # grown inside one session (not a first call) left out GMICloud and Xiaomi
         void = {
             (upstream_slug(str(p.get("served_by") or "")), e["created_at"][:19])
             for e in events
             if e.get("type") == "llm.overcounted"
             and (p := e.get("payload") or {})
-            and not wrong_count(int(p.get("tokens") or 0), int(p.get("chars") or 0))
+            and (
+                not p.get("first_call")
+                or not wrong_count(int(p.get("tokens") or 0), int(p.get("chars") or 0))
+            )
         }
         for e in events:
             p = e.get("payload") or {}
@@ -399,6 +405,7 @@ class ModelRouter:
         loop = current_loop() or session
         sent = [(_message_hash(m), _message_chars(m)) for m in messages]
         last = self._last_call.get(session)
+        self._before_upstream[session] = last[1] if last is not None else ""
         self._last_call[session] = (cand.model, upstream, sent, now, loop, resp.input_tokens)
         lost = cache_loss(
             None if last is None else (last[0], last[1], last[5], last[3], last[4]),
@@ -1296,17 +1303,27 @@ class ModelRouter:
                 if getattr(prov, "routes_upstreams", False) and overcounted(
                     resp.input_tokens, messages, tools
                 ):
+                    # Judged only on a session's first call on this upstream. Later in the same
+                    # session the count grows past what is sent on every upstream of a reasoning
+                    # model (SP-040: MiMo Pro from 0.35 to 1.8 tokens per character over a story,
+                    # back to 0.35 on the first call after a switch, mostly read from the cache):
+                    # the upstream keeps something of its own; measured, never a reason to leave.
+                    here = upstream_slug(resp.served_by or "")
+                    first = self._before_upstream.get(current_session(), "") != here
                     self._event(
-                        "llm.overcounted",
+                        "llm.overcounted" if first else "llm.hidden_context",
                         story_id,
                         who,
                         model=key,
                         role=role,
                         served_by=resp.served_by or None,
                         tokens=resp.input_tokens,
+                        cached=resp.cached_tokens,
                         chars=sent_chars(messages, tools),
+                        first_call=first,
                     )
-                    self._avoid_upstream(cand.provider, resp.served_by, story_id, who, key)
+                    if first:
+                        self._avoid_upstream(cand.provider, resp.served_by, story_id, who, key)
                 self._refusals.pop(cand.provider, None)  # it answered: the account has credit
                 # The output room ran out even when the provider calls it `tool_calls`: a storm on
                 # tamagotchi ended at exactly 96000 tokens that way (ADR-0036 §2). An answer that

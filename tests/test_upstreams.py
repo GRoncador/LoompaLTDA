@@ -367,13 +367,39 @@ def test_an_exclusion_for_a_count_the_rule_now_reads_as_sound_is_not_restored():
     at = datetime.now(UTC).isoformat()
     events = [
         {"type": "llm.overcounted", "created_at": at,
-         "payload": {"served_by": "Xiaomi", "tokens": 154_975, "chars": 152_311}},
+         "payload": {"served_by": "Xiaomi", "tokens": 254_975, "chars": 152_311}},
         {"type": "llm.upstream_avoided", "created_at": at,
          "payload": {"provider": "openrouter", "upstream": "xiaomi", "rest_s": 21600}},
         {"type": "llm.overcounted", "created_at": at,
-         "payload": {"served_by": "Novita", "tokens": 363_000, "chars": 180_000}},
+         "payload": {"served_by": "Novita", "tokens": 363_000, "chars": 180_000,
+                     "first_call": True}},
         {"type": "llm.upstream_avoided", "created_at": at,
          "payload": {"provider": "openrouter", "upstream": "novita", "rest_s": 21600}},
     ]  # fmt: skip
     router.remember_rested(events, at)
     assert router._skipped_upstreams("openrouter", "xiaomi/mimo-v2.6-pro") == ["novita"]
+
+
+async def test_a_count_grown_inside_one_session_is_measured_not_a_reason_to_leave():
+    """SP-040: on every upstream of MiMo Pro the billed input grew call by call within a session
+    (0.35 to 1.8 tokens per character) and fell back on the first call after a switch; only a
+    session's first call on an upstream is judged."""
+    prov = _Upstream()
+    prov.upstream = "Xiaomi"
+    billed = iter([30_000, 70_000, 120_000])
+
+    async def complete(model, messages, **kw):  # type: ignore[no-untyped-def]
+        prov.ignored.append(list(kw.get("ignore_upstreams") or []))
+        return LLMResponse("ok", [], model, "openrouter", next(billed), 10, served_by="Xiaomi")
+
+    prov.complete = complete  # type: ignore[method-assign]
+    events: list[tuple[str, dict]] = []
+    router = _router(prov, events)
+    history = [Message("user", "x" * 60_000)]
+    with llm_session("SF-1:Worker Loompa", loop="l1"):
+        for n in range(3):
+            history.append(Message("assistant", f"passo {n}"))
+            await router.complete("worker", list(history))
+    kinds = [t for t, _ in events if t in ("llm.overcounted", "llm.hidden_context")]
+    assert kinds == ["llm.hidden_context"]  # 120k for 60k characters, but not a first call
+    assert not [t for t, _ in events if t == "llm.upstream_avoided"]
