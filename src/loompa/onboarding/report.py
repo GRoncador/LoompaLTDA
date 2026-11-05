@@ -39,6 +39,18 @@ def executive_onboarding_summary(audit: RepoAudit, name: str) -> str:
     )
     if audit.ci_files:
         lines.append("- Já existe uma esteira de verificação automática a cada alteração.")
+    if audit.firebase:
+        lines.append(
+            "- O produto já está no Firebase"
+            + (f", no projeto {audit.firebase.project}" if audit.firebase.project else "")
+            + ": a fábrica usa esse mesmo projeto, sem criar outro."
+        )
+    if audit.deploy_workflows:
+        lines.append(
+            "- O GitHub já publica o produto sozinho: "
+            + ", ".join(sorted({w.target for w in audit.deploy_workflows}))
+            + "."
+        )
     lines.append("")
     lines.append("## O que a fábrica fará com isso")
     lines.append(

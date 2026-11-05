@@ -14,6 +14,7 @@ import tomllib
 from collections import Counter
 from pathlib import Path
 
+import yaml
 from pydantic import BaseModel, Field
 
 from loompa.config.schema import StackProfile
@@ -57,6 +58,8 @@ _LANG_BY_EXT = {
     ".sh": "Shell",
 }
 _FRAMEWORK_HINTS = {
+    "firebase": "Firebase",
+    "firebase-functions": "Firebase Functions",
     "fastapi": "FastAPI",
     "django": "Django",
     "flask": "Flask",
@@ -112,6 +115,9 @@ _LINT_HINTS = {
     "@biomejs/biome": "Biome",
 }
 _DB_HINTS = {
+    "firebase-admin": "Firestore (Firebase)",
+    "@google-cloud/firestore": "Firestore (Firebase)",
+    "google-cloud-firestore": "Firestore (Firebase)",
     "psycopg": "PostgreSQL",
     "psycopg2": "PostgreSQL",
     "asyncpg": "PostgreSQL",
@@ -137,6 +143,47 @@ class ManifestInfo(BaseModel):
     dependencies: list[str] = Field(default_factory=list)
     dev_dependencies: list[str] = Field(default_factory=list)
     scripts: dict[str, str] = Field(default_factory=dict)
+
+
+# Firebase files at the repository's root (plan 27.3.2, B4)
+FIREBASE_FILES = (
+    "firebase.json",
+    ".firebaserc",
+    "firestore.rules",
+    "firestore.indexes.json",
+    "storage.rules",
+    "database.rules.json",
+)
+# what in a workflow's text says it publishes the product, and to where
+_DEPLOY_SIGNS = (
+    (
+        re.compile(r"action-hosting-deploy|firebase(-tools)?\s+deploy|firebase\s+hosting:", re.I),
+        "Firebase",
+    ),
+    (re.compile(r"vercel", re.I), "Vercel"),
+    (re.compile(r"netlify", re.I), "Netlify"),
+    (re.compile(r"wrangler|cloudflare/pages-action", re.I), "Cloudflare"),
+    (re.compile(r"\bgh-pages\b|actions/deploy-pages", re.I), "GitHub Pages"),
+)
+
+
+class FirebaseInfo(BaseModel):
+    """A product that already lives in Firebase (plan 27.3.2): its files, the project
+    `.firebaserc` names as default, the folder Hosting serves, and whether it has Functions."""
+
+    files: list[str] = Field(default_factory=list)
+    project: str = ""
+    hosting_public: str = ""
+    functions: bool = False
+
+
+class DeployWorkflow(BaseModel):
+    """A CI workflow that publishes the product (plan 27.3.2, B3): where to and on what event."""
+
+    path: str
+    target: str
+    on_push: list[str] = Field(default_factory=list)  # branches; ["*"] when any
+    on_pull_request: bool = False
 
 
 class GitInfo(BaseModel):
@@ -166,6 +213,8 @@ class RepoAudit(BaseModel):
     coverage_hint: str = "desconhecida"
     git: GitInfo = Field(default_factory=GitInfo)
     suggested_commands: dict[str, str] = Field(default_factory=dict)
+    firebase: FirebaseInfo | None = None
+    deploy_workflows: list[DeployWorkflow] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
     @property
@@ -229,6 +278,8 @@ class BrownfieldScanner:
             if p.name not in _SKIP_DIRS
         )[:40]
         self._manifests(audit)
+        self._firebase(audit)
+        self._deploy_workflows(audit)
         self._git(audit)
         self._commands(audit)
         self._dedupe(audit)
@@ -395,6 +446,78 @@ class BrownfieldScanner:
         else:
             m.scripts["package_manager"] = "npm"
 
+    # -------------------------------------------------------------- firebase
+    def _firebase(self, audit: RepoAudit) -> None:
+        files = [n for n in FIREBASE_FILES if (self.root / n).is_file()]
+        if not files:
+            return
+        info = FirebaseInfo(files=files, functions=(self.root / "functions").is_dir())
+        try:
+            rc = json.loads((self.root / ".firebaserc").read_text(encoding="utf-8"))
+            info.project = str((rc.get("projects") or {}).get("default") or "")
+        except (OSError, ValueError, AttributeError):
+            pass
+        try:
+            fb = json.loads((self.root / "firebase.json").read_text(encoding="utf-8"))
+            hosting = fb.get("hosting")
+            hosting = hosting[0] if isinstance(hosting, list) and hosting else hosting
+            if isinstance(hosting, dict):
+                info.hosting_public = str(hosting.get("public") or "")
+            if "functions" in fb:
+                info.functions = True
+        except (OSError, ValueError, AttributeError):
+            pass
+        audit.firebase = info
+        if any(n.endswith(("rules", "indexes.json")) for n in files if n.startswith("firestore")):
+            audit.stack.databases.append("Firestore (Firebase)")
+        if "Firebase" not in audit.stack.frameworks:
+            audit.stack.frameworks.append("Firebase")
+        if info.functions:
+            audit.stack.frameworks.append("Firebase Functions")
+
+    def _deploy_workflows(self, audit: RepoAudit) -> None:
+        for rel in audit.ci_files:
+            if ".github/workflows" not in rel or not rel.endswith((".yml", ".yaml")):
+                continue
+            try:
+                text = (self.root / rel).read_text(encoding="utf-8", errors="ignore")
+                data = yaml.safe_load(text)
+            except (OSError, yaml.YAMLError):
+                continue
+            target = next((t for rx, t in _DEPLOY_SIGNS if rx.search(text)), "")
+            if not target or not isinstance(data, dict):
+                continue
+            # YAML 1.1 reads a bare `on:` key as True
+            on = data.get("on", data.get(True))
+            wf = DeployWorkflow(path=rel, target=target)
+            events = (
+                on
+                if isinstance(on, dict)
+                else dict.fromkeys([on] if isinstance(on, str) else (on or []))
+            )
+            if "push" in events:
+                push = events["push"] or {}
+                wf.on_push = (
+                    [str(b) for b in (push.get("branches") or ["*"])]
+                    if isinstance(push, dict)
+                    else ["*"]
+                )
+            wf.on_pull_request = "pull_request" in events or "pull_request_target" in events
+            if wf.on_push or wf.on_pull_request:
+                audit.deploy_workflows.append(wf)
+        for wf in audit.deploy_workflows:
+            if wf.on_push:
+                where = "qualquer branch" if "*" in wf.on_push else ", ".join(wf.on_push)
+                audit.warnings.append(
+                    f"o GitHub publica o produto no {wf.target} sozinho a cada envio para {where}: "
+                    "a fábrica não envia nada ao GitHub, a menos que isso seja pedido"
+                )
+            if wf.on_pull_request:
+                audit.warnings.append(
+                    f"o GitHub abre uma versão de teste no {wf.target} a cada pedido de revisão: "
+                    "a fábrica não abre pedidos de revisão, a menos que isso seja pedido"
+                )
+
     # ------------------------------------------------------------------- git
     def _git(self, audit: RepoAudit) -> None:
         if not (self.root / ".git").exists():
@@ -507,6 +630,29 @@ def draft_constitution_from_audit(audit: RepoAudit, name: str, mission: str = ""
         conventions.append(f"Contratos/schemas em: {', '.join(audit.schemas[:5])}")
     if audit.docker:
         conventions.append(f"Ambiente containerizado: {', '.join(audit.docker[:3])}")
+    fb = audit.firebase
+    if fb:
+        conventions.append(
+            "Firebase: o produto já vive no projeto "
+            + (f"`{fb.project}`" if fb.project else "configurado em `.firebaserc`")
+            + f" (arquivos: {', '.join(fb.files)}); não criar outro projeto nem reescrever "
+            "`firebase.json`"
+        )
+        data = [n for n in fb.files if n.endswith(("rules", "rules.json", "indexes.json"))]
+        if data:
+            conventions.append(
+                f"Regras e índices do banco ({', '.join(data)}) são migração de dados: "
+                "cada mudança é uma história com aceite próprio, nunca parte de outro deploy"
+            )
+    for wf in audit.deploy_workflows:
+        events = []
+        if wf.on_push:
+            events.append(f"a cada push em {', '.join(wf.on_push)}")
+        if wf.on_pull_request:
+            events.append("a cada pull request (versão de teste)")
+        conventions.append(
+            f"Deploy existente: `{wf.path}` publica no {wf.target} {' e '.join(events)}"
+        )
     quality = [f"`{k}`: `{v}`" for k, v in audit.suggested_commands.items()]
     quality.append(f"Cobertura atual: {audit.coverage_hint}")
     rules = [

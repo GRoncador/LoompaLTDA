@@ -17,6 +17,7 @@ docs read 2026-10-12.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from datetime import datetime
@@ -58,7 +59,20 @@ class FirebasePlatform(Platform):
     # ------------------------------------------------------------------ helpers
     @property
     def project(self) -> str:
-        return self.cfg.project.strip()
+        """The configured project, or the default one in `.firebaserc` of a product that
+        already lives in Firebase (plan 27.3.2)."""
+        if self.cfg.project.strip():
+            return self.cfg.project.strip()
+        try:
+            rc = json.loads((self.root / ".firebaserc").read_text(encoding="utf-8"))
+            return str((rc.get("projects") or {}).get("default") or "").strip()
+        except (OSError, ValueError, AttributeError):
+            return ""
+
+    def existing(self) -> bool:
+        """The product already publishes with Firebase: its `firebase.json` is the founder's and
+        is kept as it is, and the project is the one it already has (plan 27.3.2, B4)."""
+        return (self.root / "firebase.json").is_file()
 
     @property
     def site(self) -> str:
@@ -80,8 +94,31 @@ class FirebasePlatform(Platform):
     # ----------------------------------------------------------------- requirements
     def requirements(self) -> list[Requirement]:
         p = self.project or "seu-projeto"
-        reqs = [
+        existing = self.existing()
+        project_req = (
             Requirement(
+                key="firebase.project",
+                owner="founder",
+                title="Confirmar o projeto do Firebase",
+                why=(
+                    "O produto já publica num projeto do Firebase: a fábrica usa esse mesmo, "
+                    "sem criar outro."
+                ),
+                steps=(
+                    "Abra o console do Firebase com a sua conta Google.",
+                    "Confira que o identificador abaixo é o do projeto em que o produto já está.",
+                    "Se for outro, cole aqui o identificador certo.",
+                ),
+                links=(Link("Console do Firebase", "https://console.firebase.google.com/"),),
+                key_env="config:publish.project",
+                key_label="Identificador do projeto",
+            )
+            if existing
+            else None
+        )
+        reqs = [
+            project_req
+            or Requirement(
                 key="firebase.project",
                 owner="founder",
                 title="Criar o projeto no Firebase",
@@ -179,6 +216,16 @@ class FirebasePlatform(Platform):
             )
         reqs.append(
             Requirement(
+                key="firebase.files",
+                owner="factory",
+                title=(
+                    "Conferir a configuração do Firebase que o produto já tem (firebase.json), "
+                    f"sem reescrevê-la: o Hosting serve a pasta gerada pelo build "
+                    f"({self.cfg.output_dir}) e há um comando de build que gera essa pasta"
+                ),
+            )
+            if existing
+            else Requirement(
                 key="firebase.files",
                 owner="factory",
                 title=(

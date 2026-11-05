@@ -319,6 +319,11 @@ def bootstrap_factory(
             attr = f"{key}_command"
             if not getattr(config.quality, attr):
                 setattr(config.quality, attr, cmd)
+        if audit.firebase:  # the project the product already lives in, never a new one (27.3.2)
+            if audit.firebase.project and not config.publish.project:
+                config.publish.project = audit.firebase.project
+            if audit.firebase.hosting_public:
+                config.publish.output_dir = audit.firebase.hosting_public
         constitution = draft_constitution_from_audit(audit, name, mission)
         report = executive_onboarding_summary(audit, name)
         paths.audit_json.write_text(audit.model_dump_json(indent=2), encoding="utf-8")
