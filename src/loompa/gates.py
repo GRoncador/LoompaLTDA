@@ -57,6 +57,9 @@ _PLAN_RULES = (
 PROSE_RULES = {
     "cut", "edge_uncovered", "stale_name", "library", "missing_file", "reuse", "whole_page",
 }  # fmt: skip
+# rules that guess from the text of the tests which ones a change will break: demoted on the same
+# evidence, an alarm counted wrong when the story never touched the test it named (`record_unneeded`)
+GUESS_RULES = {"closed_set", "registry"}
 
 
 def rule_of(gate: str, problem: str) -> str:
@@ -119,6 +122,36 @@ def record_stalled(ctx: Any, state: Any, task_text: str) -> None:
         )
 
 
+def record_unneeded(ctx: Any, state: Any, story_diff: str) -> int:
+    """At the end of the story's build: a test a guessing rule (`GUESS_RULES`) had the plan adapt,
+    that the story never changed, was not going to break: the alarm was wrong. tamagotchi SF-057
+    (SP-040): the plan was made to adapt eight old tests that "pin the whole list of what
+    index.html has" for a new `rel` value; none of them broke, the tasks wrote nothing, and one
+    looped. Returns how many were recorded."""
+    from loompa.hygiene import added_lines, is_test_path
+
+    changed = set(added_lines(story_diff)) | set(re.findall(r"^--- a/(\S+)", story_diff, re.M))
+    n = 0
+    for b in state.extra.get(BORN_KEY) or []:
+        if b.get("rule") not in GUESS_RULES or b.get("stalled") or b.get("unneeded"):
+            continue
+        tests = [p for p in b.get("paths") or [] if is_test_path(p)]
+        if not tests or any(t in changed for t in tests):
+            continue
+        b["unneeded"] = True
+        ctx.emit(
+            OUTCOME,
+            story_id=state.story_id,
+            gate=b["gate"],
+            rule=b["rule"],
+            kept=False,
+            unneeded=True,
+            problem=b["problem"],
+        )
+        n += 1
+    return n
+
+
 def _restored(store: Any, factory: str) -> dict[tuple[str, str], int]:
     out: dict[tuple[str, str], int] = {}
     for e in store.events_of_type(factory, RESTORED):
@@ -141,7 +174,9 @@ def precision(store: Any, factory: str) -> dict[tuple[str, str], dict[str, int]]
             continue
         story = str(e.get("story_id") or p.get("story_id") or "")
         problem = str(p.get("problem") or f"#{at or n}")  # older events: each one counts
-        last.setdefault(key, {})[(story, problem)] = bool(p.get("kept") or p.get("stalled"))
+        last.setdefault(key, {})[(story, problem)] = bool(
+            p.get("kept") or p.get("stalled") or p.get("unneeded")
+        )
     return {
         key: {
             "fired": len(seen),
@@ -159,7 +194,7 @@ def demoted(store: Any, factory: str, gate: str) -> set[str]:
         rule
         for (g, rule), row in precision(store, factory).items()
         if g == gate
-        and rule in PROSE_RULES
+        and rule in PROSE_RULES | GUESS_RULES
         and row["fired"] >= DEMOTE_AFTER
         and row["stories"] >= DEMOTE_STORIES
         and row["kept"] / row["fired"] > DEMOTE_SHARE

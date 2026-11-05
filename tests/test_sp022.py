@@ -271,6 +271,40 @@ def test_a_task_a_rule_made_the_plan_add_that_stalls_counts_against_the_rule():
     assert gates.precision(ctx, "f")[("plan", "registry")] == {"fired": 1, "kept": 1, "stories": 1}
 
 
+def test_a_test_a_guessing_rule_had_adapted_that_the_story_never_touched_is_a_wrong_alarm():
+    """SF-057 (SP-040): eight old tests "pinning the whole list of what index.html has" were
+    planned for a deliberate edit; none broke, the tasks wrote nothing. Measured at the end of the
+    build, such alarms count against the rule, which can then be demoted like a prose rule."""
+    from loompa.engine.state import StoryState
+
+    ctx = _Events()
+    stories = ("SF-057", "SF-058", "SF-059")
+    for sid in stories:
+        state = StoryState(story_id=sid, title="Ícone")
+        problems = [
+            f"tests/{name}.test.js pins the whole list of what index.html has (3 values compared "
+            "at once), and the plan adds apple-touch-icon: add it to `files`"
+            for name in ("acessibilidade", "album")
+        ]
+        fixed = gates.record_outcomes(ctx, sid, "plan", problems, [])
+        gates.remember_fixed(state, "plan", fixed)
+        diff = (
+            "diff --git a/tests/album.test.js b/tests/album.test.js\n--- a/tests/album.test.js\n"
+            "+++ b/tests/album.test.js\n@@ -1 +1,2 @@\n x\n+y\n"
+        )
+        assert gates.record_unneeded(ctx, state, diff) == 1  # acessibilidade was never touched
+        assert gates.record_unneeded(ctx, state, diff) == 0  # once
+    row = gates.precision(ctx, "f")[("plan", "closed_set")]
+    assert row == {"fired": 6, "kept": 3, "stories": 3}
+    assert gates.demoted(ctx, "f", "plan") == set()  # half wrong is not mostly wrong
+    for sid in stories:
+        state = StoryState(story_id=sid, title="Ícone")
+        problem = f"tests/outro.test.js pins the whole list of what index.html has, and {sid}"
+        gates.remember_fixed(state, "plan", gates.record_outcomes(ctx, sid, "plan", [problem], []))
+        gates.record_unneeded(ctx, state, "")
+    assert gates.demoted(ctx, "f", "plan") == {"closed_set"}
+
+
 def test_the_panel_lists_demoted_checks_and_puts_one_back(client):  # noqa: F811
     base = "/api/factories/demo-hq"
     assert client.get(f"{base}/gates/demoted").json() == []

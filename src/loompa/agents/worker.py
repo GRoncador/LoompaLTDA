@@ -775,6 +775,8 @@ class WorkerAgent(LoompaAgent):
                 return AgentResult(ok=False, summary="teto de custo", data={"cost_cap": spent})
         if note := await self._consolidate(state, wt, spec, plan, tasks_md, outline):
             summaries.append(note)
+        # the tests a guessing rule had the plan adapt and the story never touched: wrong alarms
+        gates.record_unneeded(self.ctx, state, self._story_diff(wt))
         self._flush_learnings(state, aci)
         self.set_state("IDLE")
         state.worker_summary = "\n".join(summaries)
