@@ -351,32 +351,29 @@ async def test_a_garbled_answer_is_asked_again_with_its_upstream_left_out():
     assert "deepinfra" in prov.ignored[-1]
 
 
-async def test_an_upstream_billing_far_more_tokens_than_the_model_usually_reads_is_left_out():
-    """SP-040: StreamLake billed MiMo Pro at 0.95 characters per token on big prompts where the
-    model reads ~2.8 elsewhere; "more tokens than characters" never fired (the tool list adds
-    characters)."""
-    from loompa.llm.router import OVERCOUNT_HISTORY
+def test_text_dense_in_digits_is_not_a_wrong_count_but_two_tokens_a_character_is():
+    """SP-040: SF-060's Worker read sprite grids, about one token per character, and Xiaomi itself
+    billed MiMo Pro 155k tokens for 152k characters; the old rule ("more tokens than
+    characters") left Xiaomi and GMICloud out. Novita billed two per character (SP-036)."""
+    from loompa.llm.router import overcounted
 
-    prov = _Upstream()
-    prov.upstream = "DeepInfra"
-    billed = {"tokens": 10_000}
+    grid = [Message("user", "[0,0,1,1,0,0,1,1,0,0]," * 7_000)]  # 154k characters
+    assert not overcounted(155_000, grid, None)
+    assert overcounted(310_000, grid, None)
 
-    async def complete(model, messages, **kw):  # type: ignore[no-untyped-def]
-        prov.ignored.append(list(kw.get("ignore_upstreams") or []))
-        return LLMResponse(
-            "ok", [], model, "openrouter", billed["tokens"], 10, served_by=prov.upstream
-        )
 
-    prov.complete = complete  # type: ignore[method-assign]
-    events: list[tuple[str, dict]] = []
-    router = _router(prov, events)
-    big = [Message("user", "x" * 28_000)]  # 28k characters: ~2.8 per token at 10k tokens
-    for _ in range(OVERCOUNT_HISTORY):
-        await router.complete("worker", list(big))
-    assert not [t for t, _ in events if t == "llm.overcounted"]
-    prov.upstream, billed["tokens"] = "StreamLake", 26_000  # ~1.1 per token: three times more
-    await router.complete("worker", list(big))
-    (over,) = [kw for t, kw in events if t == "llm.overcounted"]
-    assert over["served_by"] == "StreamLake"
-    await router.complete("worker", list(big))
-    assert "streamlake" in prov.ignored[-1]
+def test_an_exclusion_for_a_count_the_rule_now_reads_as_sound_is_not_restored():
+    router = _router(_Upstream())
+    at = datetime.now(UTC).isoformat()
+    events = [
+        {"type": "llm.overcounted", "created_at": at,
+         "payload": {"served_by": "Xiaomi", "tokens": 154_975, "chars": 152_311}},
+        {"type": "llm.upstream_avoided", "created_at": at,
+         "payload": {"provider": "openrouter", "upstream": "xiaomi", "rest_s": 21600}},
+        {"type": "llm.overcounted", "created_at": at,
+         "payload": {"served_by": "Novita", "tokens": 363_000, "chars": 180_000}},
+        {"type": "llm.upstream_avoided", "created_at": at,
+         "payload": {"provider": "openrouter", "upstream": "novita", "rest_s": 21600}},
+    ]  # fmt: skip
+    router.remember_rested(events, at)
+    assert router._skipped_upstreams("openrouter", "xiaomi/mimo-v2.6-pro") == ["novita"]

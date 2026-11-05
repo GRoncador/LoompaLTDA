@@ -168,7 +168,7 @@ class EngineContext:
         rested = [
             e
             for e in self.store.events_between(self.slug, since, now_iso())
-            if e["type"] in ("llm.rested", "llm.upstream_avoided")
+            if e["type"] in ("llm.rested", "llm.upstream_avoided", "llm.overcounted")
         ]
         if rested and hasattr(self.router, "remember_rested"):
             self.router.remember_rested(rested, now_iso())

@@ -120,13 +120,11 @@ THOUGHT_KEEP_CHARS = 200_000  # a round's reasoning kept in the trace (about 50k
 # Below this many characters sent, a token count is not checked: a short prompt's fixed wrapping
 # (chat template, tool schema rendering) can outweigh its text.
 OVERCOUNT_MIN_CHARS = 20_000
-# Relative to the model: a call billed at under this share of the characters per token the
-# model's calls usually show is the upstream counting wrong. SP-040: StreamLake billed MiMo Pro
-# at 0.95 characters per token on the big prompts of SF-060's Worker, where Xiaomi, DeepInfra and
-# StreamLake's own small prompts read 2.7-3.0; "more tokens than characters" never fired, because
-# the tool list adds characters.
-OVERCOUNT_SHARE = 0.5
-OVERCOUNT_HISTORY = 20  # calls of the model measured before the relative check judges
+# Input tokens per character past which a count is wrong. Text dense in digits and symbols reads
+# about one token per character on any tokenizer (SP-040: SF-060's Worker read sprite grids, and
+# Xiaomi itself billed MiMo Pro 155k tokens for 152k characters); ideographs one to one and a
+# half. Novita billed two per character (SP-036).
+OVERCOUNT_RATIO = 1.5
 
 
 def sent_chars(messages: list[Message], tools: list[dict[str, Any]] | None) -> int:
@@ -138,14 +136,19 @@ def sent_chars(messages: list[Message], tools: list[dict[str, Any]] | None) -> i
 
 
 def overcounted(tokens: int, messages: list[Message], tools: list[dict[str, Any]] | None) -> bool:
-    """More input tokens billed than characters sent: no tokenizer does that, it is the upstream
+    """Far more input tokens billed than characters sent (`OVERCOUNT_RATIO`): it is the upstream
     counting wrong. On tamagotchi (SF-054, SP-036) Novita billed MiMo Pro 363k tokens for a
     180k-character prompt that DeepInfra counted as 46k. Pictures are left out: one image is
     hundreds of tokens and a few characters of the text measured here."""
     if has_images(messages):
         return False
     chars = sent_chars(messages, tools)
-    return chars >= OVERCOUNT_MIN_CHARS and tokens > chars
+    return chars >= OVERCOUNT_MIN_CHARS and wrong_count(tokens, chars)
+
+
+def wrong_count(tokens: int, chars: int) -> bool:
+    """More than `OVERCOUNT_RATIO` input tokens per character: no tokenizer reads text that way."""
+    return tokens > OVERCOUNT_RATIO * chars
 
 
 def _reasoning(resp: LLMResponse) -> str:
@@ -304,8 +307,6 @@ class ModelRouter:
         # input tokens)
         self._last_call: dict[str, tuple[str, str, list[tuple[int, int]], float, str, int]] = {}
         self.cache_board = CACHE_BOARD
-        # model -> characters per input token of its recent calls (`_overcounted_for_model`)
-        self._chars_per_token: dict[str, collections.deque[float]] = {}
 
     def _resting_until(self, cand: ModelCandidate) -> float:
         """Loop time until which `cand` is skipped (0 when it is not): its own cooldown or its
@@ -323,9 +324,24 @@ class ModelRouter:
 
         now = datetime.fromisoformat(now_iso_)
         mono = time.monotonic()
+        # an upstream left out for a count the rule now reads as sound stays in: SP-040, sprite
+        # grids at one token per character left out GMICloud and Xiaomi under the old rule
+        void = {
+            (upstream_slug(str(p.get("served_by") or "")), e["created_at"][:19])
+            for e in events
+            if e.get("type") == "llm.overcounted"
+            and (p := e.get("payload") or {})
+            and not wrong_count(int(p.get("tokens") or 0), int(p.get("chars") or 0))
+        }
         for e in events:
             p = e.get("payload") or {}
             age = (now - datetime.fromisoformat(e["created_at"])).total_seconds()
+            if e.get("type") == "llm.overcounted":
+                continue
+            if e.get("type") == "llm.upstream_avoided" and (
+                (str(p.get("upstream") or ""), e["created_at"][:19]) in void
+            ):
+                continue
             if e.get("type") == "llm.upstream_avoided":
                 rest = float(p.get("rest_s") or UPSTREAM_REST_S)
                 if p.get("provider") and p.get("upstream") and age < rest:
@@ -450,24 +466,6 @@ class ModelRouter:
         return json.dumps(
             {k: round(v * max(0.0, prompt - read), 8) for k, v in lost.items()}, sort_keys=True
         )
-
-    def _overcounted_for_model(
-        self, model: str, tokens: int, messages: list[Any], tools: list[dict[str, Any]] | None
-    ) -> bool:
-        """This call's characters per token against the model's usual ones (the median of its
-        last calls): under `OVERCOUNT_SHARE` of it, the upstream counted wrong. A call judged
-        wrong does not enter the median."""
-        chars = sent_chars(messages, tools)
-        if chars < OVERCOUNT_MIN_CHARS or tokens <= 0 or has_images(messages):
-            return False
-        seen = self._chars_per_token.setdefault(model, collections.deque(maxlen=200))
-        ratio = chars / tokens
-        if len(seen) >= OVERCOUNT_HISTORY:
-            usual = sorted(seen)[len(seen) // 2]
-            if ratio < OVERCOUNT_SHARE * usual:
-                return True
-        seen.append(ratio)
-        return False
 
     def _known_upstreams(self, model: str) -> set[str]:
         """The upstreams known to serve `model`: from its prices, or seen on the board."""
@@ -1295,9 +1293,8 @@ class ModelRouter:
                     cache_loss=self._loss_usd(cand, resp.served_by or "", lost),
                 )
                 calls.spent += cost
-                if getattr(prov, "routes_upstreams", False) and (
-                    overcounted(resp.input_tokens, messages, tools)
-                    or self._overcounted_for_model(cand.model, resp.input_tokens, messages, tools)
+                if getattr(prov, "routes_upstreams", False) and overcounted(
+                    resp.input_tokens, messages, tools
                 ):
                     self._event(
                         "llm.overcounted",
