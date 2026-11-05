@@ -161,15 +161,26 @@ class EngineContext:
         restart: contas Sprint 2 restarted and the Product Owner went back to its runaway."""
         from datetime import UTC, datetime, timedelta
 
+        from loompa.llm.upstreams import PROBATION_DAYS
         from loompa.store import now_iso
 
-        # an upstream left out after a tool-call storm stays out longer (ADR-0036 §2)
+        # an upstream left out after a tool-call storm stays out longer (ADR-0036 §2), one that
+        # loses the cache for days (cost analysis of November, C1): read back by type over the
+        # longest exclusion, or a restart forgot every cache exclusion older than six hours
+        # (SP-040: Cohere left out at 18:51, back after a restart at night, learned again)
         since = (datetime.now(UTC) - timedelta(hours=6)).isoformat()
+        longest = (datetime.now(UTC) - timedelta(days=max(PROBATION_DAYS))).isoformat()
         rested = [
             e
             for e in self.store.events_between(self.slug, since, now_iso())
-            if e["type"] in ("llm.rested", "llm.upstream_avoided", "llm.overcounted")
+            if e["type"] in ("llm.rested", "llm.overcounted")
         ]
+        rested += [
+            e
+            for e in self.store.events_of_type(self.slug, "llm.upstream_avoided", limit=500)
+            if e["created_at"] >= longest
+        ]
+        rested.sort(key=lambda e: e["created_at"])
         if rested and hasattr(self.router, "remember_rested"):
             self.router.remember_rested(rested, now_iso())
 

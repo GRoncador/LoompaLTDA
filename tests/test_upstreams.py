@@ -403,3 +403,26 @@ async def test_a_count_grown_inside_one_session_is_measured_not_a_reason_to_leav
     kinds = [t for t, _ in events if t in ("llm.overcounted", "llm.hidden_context")]
     assert kinds == ["llm.hidden_context"]  # 120k for 60k characters, but not a first call
     assert not [t for t, _ in events if t == "llm.upstream_avoided"]
+
+
+def test_a_cache_exclusion_older_than_six_hours_comes_back_after_a_restart(tmp_path):
+    """SP-040: Cohere was left out of MiMo Flash for three days at 18:51; a restart at night
+    read back only six hours of events and the factory learned it again, paying the misses."""
+    from types import SimpleNamespace
+
+    from loompa.engine.context import EngineContext
+    from loompa.store import Store
+
+    store = Store(tmp_path / "state.db")
+    seen: list[dict] = []
+    ctx = SimpleNamespace(
+        store=store,
+        slug="f",
+        router=SimpleNamespace(remember_rested=lambda events, now: seen.extend(events)),
+    )
+    store.emit("f", "llm.upstream_avoided", provider="openrouter", upstream="cohere",
+               for_model="xiaomi/mimo-v2.6-flash", reason="cache", rest_s=3 * 86400)  # fmt: skip
+    old = (datetime.now(UTC) - timedelta(hours=10)).isoformat()
+    store._x("UPDATE events SET created_at = ? WHERE type = 'llm.upstream_avoided'", (old,))
+    EngineContext._remember_rested(ctx)  # type: ignore[arg-type]
+    assert [e["payload"]["upstream"] for e in seen] == ["cohere"]
