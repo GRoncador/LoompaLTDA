@@ -133,6 +133,33 @@ def test_a_helper_a_shared_module_has_is_imported_from_there(tmp_path):
     assert issue.rule == "helper_defined_again" and "tests/helpers/fakes.js" in issue.detail
 
 
+def test_a_local_variable_with_an_arrow_in_its_arguments_is_not_a_helper(tmp_path):
+    """SF-060 (SP-040): `const jogo = criarJogo({ agora: () => instante })`, a local variable in
+    a function of the new test and of the shared module, was taken for a helper defined again;
+    the task's self-check ran 50 minutes over it and the task climbed."""
+    shared = [
+        "export function abrirJogo(armazenamento) {",
+        "  const jogo = criarJogo({ armazenamento, agora: () => INSTANTE });",
+        "  return { jogo };",
+        "}",
+    ]
+    _write(tmp_path, "tests/helpers/escolha_inicio.js", shared)
+    new = [
+        "function abrirPeloBoot({ instante }) {",
+        "  const jogo = criarJogo({ armazenamento, agora: () => instante });",
+        "  return { jogo };",
+        "}",
+        "test('x', () => {});",
+    ]
+    _write(tmp_path, "tests/c.test.js", new)
+    assert helpers_defined_again(tmp_path, _diff("tests/c.test.js", new)) == []
+    # a top-level constant whose value is not a function is not a helper either
+    flat = ["const jogo = criarJogo({ agora: () => 1 });", "test('x', () => {});"]
+    _write(tmp_path, "tests/helpers/outro.js", ["export const jogo = criarJogo({ agora: () => 1 });"])
+    _write(tmp_path, "tests/d.test.js", flat)
+    assert helpers_defined_again(tmp_path, _diff("tests/d.test.js", flat)) == []
+
+
 def test_a_helper_in_one_other_file_is_not_reported(tmp_path):
     _write(tmp_path, "tests/a.test.js", ["const criarFake = () => ({});"])
     new = ["const criarFake = () => ({});"]

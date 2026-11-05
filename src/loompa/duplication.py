@@ -29,6 +29,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from loompa.hygiene import CODE_SUFFIXES, HygieneIssue, is_test_path
 from loompa.memory.lexical import file_symbols
@@ -203,6 +204,26 @@ def is_test_file(path: str) -> bool:
 _DEF = re.compile(r"^(?:export\s+)?(?:async\s+)?(?:def|function|const)\s+([A-Za-z_]\w*)")
 
 
+# a `const` whose value is a function: `= (a) =>`, `= async x =>`, `= function`
+_FUNCTION_VALUE = re.compile(
+    r"=\s*(?:async\s+)?(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*=>|=\s*(?:async\s+)?function\b"
+)
+
+
+def _is_helper(lines: list[str], sym: Any) -> bool:
+    """A declaration at the top of its file, and for a `const` one whose value is a function.
+    The JS symbols are read line by line and know nothing of nesting: SF-060 (SP-040) was told
+    to import a shared helper `jogo` that was a local variable in both files
+    (`const jogo = criarJogo({ agora: () => instante })`, inside a function), and the task ran a
+    50-minute self-check over it before climbing."""
+    line = lines[sym.line - 1] if 0 < sym.line <= len(lines) else ""
+    if line[:1].isspace():
+        return False
+    if sym.kind == "const":
+        return bool(_FUNCTION_VALUE.search(line))
+    return True
+
+
 def helpers_defined_again(root: Path, diff: str, min_other_files: int = 2) -> list[HygieneIssue]:
     """A test helper the diff defines that two or more other test files already define."""
     added = added_lines(diff)
@@ -217,11 +238,13 @@ def helpers_defined_again(root: Path, diff: str, min_other_files: int = 2) -> li
             text = (root / rel).read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
+        lines = text.splitlines()
         for sym in file_symbols(text, rel):
             if (
                 sym.parent is None
                 and sym.kind in ("function", "const")
                 and not sym.name.startswith("test")
+                and _is_helper(lines, sym)
             ):
                 defined[sym.name].add(rel)
 
@@ -234,11 +257,7 @@ def helpers_defined_again(root: Path, diff: str, min_other_files: int = 2) -> li
         for sym in file_symbols("\n".join(lines), rel):
             if sym.parent is not None or sym.name.startswith("test") or sym.line not in added[rel]:
                 continue
-            if (
-                sym.kind == "const"
-                and "=>" not in lines[sym.line - 1]
-                and "function" not in lines[sym.line - 1]
-            ):
+            if not _is_helper(lines, sym):
                 continue
             others = sorted(defined.get(sym.name, set()) - {rel})
             shared = [o for o in others if not is_test_file(o)]

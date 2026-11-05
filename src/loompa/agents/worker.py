@@ -625,10 +625,12 @@ def next_attempt(tried: int, data: dict[str, Any], *, refused: bool) -> int:
     Above the base tier, tries go on as before."""
     if tried >= CLIMB_ATTEMPT:
         return tried + 1
-    structural = structural_failure(data, refused=refused)
-    if not data.get("writes", 1) or not structural:
-        return CLIMB_ATTEMPT
-    return tried + 1
+    # structural first: a self-check pass held by a demand writes nothing because the demand is
+    # what stops it (SF-060's task 4, SP-040: 50 minutes on a helper the check took for a copy),
+    # and "wrote nothing" sent it up the ladder with no one changing what was in the way
+    if structural_failure(data, refused=refused):
+        return tried + 1
+    return CLIMB_ATTEMPT
 
 
 def record_failed_try(

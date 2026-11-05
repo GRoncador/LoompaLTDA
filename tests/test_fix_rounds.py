@@ -254,6 +254,8 @@ def test_the_next_try_climbs_on_a_capacity_failure_and_stays_on_a_structural_one
     assert next_attempt(1, {"writes": 5}, refused=True) == 2  # the fence was in the way
     assert next_attempt(1, {"writes": 5, STRUCTURAL_KEY: ["Traceability: …"]}, refused=False) == 2
     assert next_attempt(CLIMB_ATTEMPT, {"writes": 5}, refused=False) == CLIMB_ATTEMPT + 1
+    # a self-check held by a demand writes nothing because of it: still structural (SF-060, SP-040)
+    assert next_attempt(1, {"writes": 0, STRUCTURAL_KEY: ["Diff hygiene: …"]}, refused=False) == 2
 
 
 def test_a_failed_try_records_its_next_attempt_and_whether_something_was_in_the_way():
