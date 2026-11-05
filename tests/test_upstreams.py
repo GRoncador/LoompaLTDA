@@ -270,7 +270,8 @@ async def test_each_call_records_what_it_paid_for_lost_cache_at_its_upstreams_pr
     assert json.loads(first["cache_loss"]) == {"first": 0.0}
     lost = json.loads(second["cache_loss"])
     # Cohere read back nothing of a prefix of about 20k tokens, at US$ 0.14/M - 0.003/M
-    assert set(lost) == {"upstream"}
+    assert set(lost) == {"upstream", "board"}  # the board's mark goes with it (a restart)
+    assert lost["board"] == [1, "loop-1"]
     assert lost["upstream"] == pytest.approx(20_000 * (0.00000014 - 0.000000003), rel=0.01)
     from loompa.finance.cost_report import cache_losses
 
@@ -492,3 +493,38 @@ async def test_in_the_middle_of_a_task_an_error_is_waited_out_on_the_same_model(
         plan[:] = [down(), down(), "da reserva"]
         rc = await router.complete("worker", [Message("user", "y")])
     assert rc.candidate.model == "anthropic/claude-haiku-5.5"
+
+
+async def test_the_cache_board_comes_back_after_a_restart_from_the_usage_rows(tmp_path):
+    """SP-040: the board lived in memory and every restart started it from zero, so MiMo Pro's
+    upstreams, with few calls a loop, were never judged; each measured call now keeps its mark
+    with its usage row and a new router rebuilds the board, after the last exclusion only."""
+    from loompa.finance.tracker import CostTracker
+    from loompa.store import Store
+
+    store = Store(tmp_path / "state.db")
+    prov = _Upstream()  # Cohere, reads back nothing
+    router = _router(prov)
+    router.tracker = CostTracker(store, router.config, "f")
+    router.cache_board = CacheBoard()
+    history = [Message("system", "s" * 4000), Message("user", "u" * 4000)]
+    for n in range(12):
+        with llm_session("SF-1:Worker Loompa", loop=f"loop-{n // 4}"):
+            history.append(Message("assistant", f"step {n}"))
+            await router.complete("worker", list(history))
+    rows = store.usage_window("f", "2000-01-01", "2100-01-01")
+    assert sum('"board"' in (r["cache_loss"] or "") for r in rows) >= 6
+    fresh = _router(_Upstream())
+    fresh.cache_board = CacheBoard()
+    assert fresh.rebuild_cache_board(rows, []) == router.cache_board.rate(
+        "xiaomi/mimo-v2.6-flash", "cohere"
+    )[1]
+    assert fresh.cache_board.rate("xiaomi/mimo-v2.6-flash", "cohere") == router.cache_board.rate(
+        "xiaomi/mimo-v2.6-flash", "cohere"
+    )
+    # marks from before the upstream's last exclusion stay out
+    later = [{"created_at": "2100-01-01", "payload": {"reason": "cache", "upstream": "cohere",
+                                                     "for_model": "xiaomi/mimo-v2.6-flash"}}]  # fmt: skip
+    again = _router(_Upstream())
+    again.cache_board = CacheBoard()
+    assert again.rebuild_cache_board(rows, later) == 0

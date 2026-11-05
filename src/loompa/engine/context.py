@@ -29,6 +29,9 @@ log = logging.getLogger("loompa.engine")
 Listener = Callable[[dict[str, Any]], None]
 
 
+_BOARD_REBUILT: set[str] = set()  # factories whose calls went back on the cache board
+
+
 @dataclass
 class EngineContext:
     factory: Factory
@@ -183,6 +186,12 @@ class EngineContext:
         rested.sort(key=lambda e: e["created_at"])
         if rested and hasattr(self.router, "remember_rested"):
             self.router.remember_rested(rested, now_iso())
+        if hasattr(self.router, "rebuild_cache_board") and self.slug not in _BOARD_REBUILT:
+            # the board is one per process: each factory's calls go back on it once
+            _BOARD_REBUILT.add(self.slug)
+            rows = self.store.usage_window(self.slug, longest, now_iso())
+            avoided = [e for e in rested if e["type"] == "llm.upstream_avoided"]
+            self.router.rebuild_cache_board(rows, avoided)
 
     def _export_traces(self) -> None:
         """The optional OTLP copy of the trace (`trace.otlp`, off by default). Without the

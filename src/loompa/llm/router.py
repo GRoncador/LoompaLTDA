@@ -311,6 +311,7 @@ class ModelRouter:
         # input tokens)
         self._last_call: dict[str, tuple[str, str, list[tuple[int, int]], float, str, int]] = {}
         self.cache_board = CACHE_BOARD
+        self._board_mark: dict[str, Any] = {}  # the board's reading of the call being metered
         # session -> the upstream its previous call went to ("" for none): a count is judged
         # only on the first call on an upstream, before it can hold anything of its own
         self._before_upstream: dict[str, str] = {}
@@ -401,6 +402,7 @@ class ModelRouter:
         sent (`upstreams.reusable_tokens`), on the board; an upstream the board finds bad is left
         out of this model's calls, from the next one, for PROBATION_DAYS (C1, layer 2). Returns
         the prompt tokens paid at full price, by cause (`upstreams.cache_loss`)."""
+        self._board_mark = {}
         session = current_session()
         upstream = upstream_slug(resp.served_by or "")
         if not session or not upstream:
@@ -436,6 +438,8 @@ class ModelRouter:
         # misses counted by loop, not by session: one session holds every loop of an agent on a
         # story, and "misses on 3 loops" would have needed 3 stories
         self.cache_board.record(cand.model, upstream, loop, missed=missed)
+        # kept with the usage row, so a restart rebuilds the board (`rebuild_cache_board`)
+        self._board_mark = {"board": [int(missed), loop[:40]]}
         skip = set(self._skipped_upstreams(cand.provider, cand.model))
         if not missed or upstream in skip or not self.cache_board.bad(cand.model, upstream):
             return lost
@@ -468,15 +472,42 @@ class ModelRouter:
     def _loss_usd(self, cand: ModelCandidate, served_by: str, lost: dict[str, int]) -> str:
         """`lost` tokens by cause as the US$ they cost over a cache read, JSON for the usage row:
         the upstream's own prices when OpenRouter published them, else the price table's."""
-        if not lost:
+        mark, self._board_mark = self._board_mark, {}
+        if not lost and not mark:
             return ""
         prompt, read = self._prices.get(cand.model, {}).get(upstream_slug(served_by), (0.0, 0.0))
         if not prompt and self.tracker:
             prompt = self.tracker.cost_of(cand.model, 1_000_000, 0, 0, cand.provider) / 1e6
             read = self.tracker.cost_of(cand.model, 1_000_000, 0, 1_000_000, cand.provider) / 1e6
-        return json.dumps(
-            {k: round(v * max(0.0, prompt - read), 8) for k, v in lost.items()}, sort_keys=True
-        )
+        out: dict[str, Any] = {k: round(v * max(0.0, prompt - read), 8) for k, v in lost.items()}
+        return json.dumps({**out, **mark}, sort_keys=True)
+
+    def rebuild_cache_board(self, rows: list[dict[str, Any]], events: list[dict[str, Any]]) -> int:
+        """The cache board again after a restart, from the usage rows' marks (oldest first), each
+        (model, upstream) only after its last exclusion for the cache: it lived in memory, and
+        every restart started it from zero (SP-040: MiMo Pro's upstreams were never judged).
+        Returns how many calls went back on it."""
+        since: dict[tuple[str, str], str] = {}
+        for e in events:
+            p = e.get("payload") or {}
+            if p.get("reason") == "cache" and p.get("for_model") and p.get("upstream"):
+                key = (str(p["for_model"]), str(p["upstream"]))
+                since[key] = max(since.get(key, ""), str(e.get("created_at") or ""))
+        n = 0
+        for r in rows:
+            raw = r.get("cache_loss") or ""
+            if '"board"' not in raw:
+                continue
+            try:
+                missed, loop = json.loads(raw)["board"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            key = (str(r.get("model") or ""), upstream_slug(str(r.get("served_by") or "")))
+            if not key[1] or str(r.get("created_at") or "") <= since.get(key, ""):
+                continue
+            self.cache_board.record(key[0], key[1], str(loop), missed=bool(missed))
+            n += 1
+        return n
 
     def _known_upstreams(self, model: str) -> set[str]:
         """The upstreams known to serve `model`: from its prices, or seen on the board."""
