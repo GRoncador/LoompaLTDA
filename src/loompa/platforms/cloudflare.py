@@ -64,6 +64,13 @@ class CloudflarePlatform(Platform):
     def builds_static(self) -> bool:
         return not self.workers
 
+    def existing(self) -> bool:
+        """The product already deploys with Wrangler: its config is the founder's and is kept as
+        it is (plan 27.3.2)."""
+        return any(
+            (self.root / n).is_file() for n in ("wrangler.toml", "wrangler.json", "wrangler.jsonc")
+        )
+
     def cli(self) -> list[str]:
         return ["wrangler"] if shutil.which("wrangler") else ["npx", "--yes", "wrangler"]
 
@@ -146,6 +153,15 @@ class CloudflarePlatform(Platform):
                 manual=True,
             ),
             Requirement(
+                key="cloudflare.files",
+                owner="factory",
+                title=(
+                    "Conferir a configuração do Wrangler que o produto já tem, sem reescrevê-la, "
+                    "e o comando de build que ela usa"
+                ),
+            )
+            if self.existing()
+            else Requirement(
                 key="cloudflare.files",
                 owner="factory",
                 title=(

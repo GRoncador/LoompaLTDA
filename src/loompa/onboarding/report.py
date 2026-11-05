@@ -45,6 +45,13 @@ def executive_onboarding_summary(audit: RepoAudit, name: str) -> str:
             + (f", no projeto {audit.firebase.project}" if audit.firebase.project else "")
             + ": a fábrica usa esse mesmo projeto, sem criar outro."
         )
+    others = [s for s in audit.services if s.name != "Firebase"]
+    if others:
+        lines.append(
+            "- Serviços de fora que o produto já usa: "
+            + "; ".join(f"{s.name} ({s.kind})" for s in others)
+            + ". A fábrica usa o que existe, sem criar contas novas."
+        )
     if audit.deploy_workflows:
         lines.append(
             "- O GitHub já publica o produto sozinho: "

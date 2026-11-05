@@ -164,7 +164,114 @@ _DEPLOY_SIGNS = (
     (re.compile(r"netlify", re.I), "Netlify"),
     (re.compile(r"wrangler|cloudflare/pages-action", re.I), "Cloudflare"),
     (re.compile(r"\bgh-pages\b|actions/deploy-pages", re.I), "GitHub Pages"),
+    (re.compile(r"flyctl|superfly/", re.I), "Fly.io"),
+    (re.compile(r"render\.com/deploy|api\.render\.com", re.I), "Render"),
+    (re.compile(r"railway\s+up|railwayapp/", re.I), "Railway"),
+    (re.compile(r"heroku", re.I), "Heroku"),
+    (re.compile(r"supabase\s+(db|functions)\s", re.I), "Supabase"),
+    (
+        re.compile(r"static-web-apps-deploy|azure/webapps-deploy|azure/functions-action", re.I),
+        "Azure",
+    ),
+    (
+        re.compile(r"google-github-actions/deploy-|gcloud\s+(run|app|functions)\s+deploy", re.I),
+        "Google Cloud",
+    ),
+    (
+        re.compile(
+            r"aws-actions/|amplify\s+publish|serverless\s+deploy|cdk\s+deploy|sam\s+deploy|aws\s+s3\s+sync",
+            re.I,
+        ),
+        "AWS",
+    ),
 )
+
+# The servers and cloud services a web product commonly already uses (plan 27.3.2): a file or
+# folder at the repository's root that is the service's own configuration. Seen at the opening
+# so the factory uses what exists instead of creating a new account, project or config.
+_SERVICE_FILES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("Firebase", "hospedagem e dados", FIREBASE_FILES),
+    ("Vercel", "hospedagem", ("vercel.json", ".vercel/project.json")),
+    ("Netlify", "hospedagem", ("netlify.toml", "netlify/functions")),
+    ("Cloudflare", "hospedagem", ("wrangler.toml", "wrangler.json", "wrangler.jsonc")),
+    ("Fly.io", "hospedagem", ("fly.toml",)),
+    ("Render", "hospedagem", ("render.yaml",)),
+    ("Railway", "hospedagem", ("railway.json", "railway.toml")),
+    ("Heroku", "hospedagem", ("Procfile", "app.json", "heroku.yml")),
+    ("AWS Amplify", "hospedagem", ("amplify.yml", "amplify")),
+    (
+        "AWS (Serverless Framework)",
+        "servidor",
+        ("serverless.yml", "serverless.yaml", "serverless.ts"),
+    ),
+    ("AWS CDK", "servidor", ("cdk.json",)),
+    ("AWS SAM", "servidor", ("samconfig.toml", "template.yaml", "template.yml")),
+    ("Google Cloud", "servidor", ("app.yaml", "cloudbuild.yaml", "cloudbuild.yml")),
+    ("Azure", "servidor", ("staticwebapp.config.json", "azure.yaml", "host.json")),
+    ("Supabase", "dados e login", ("supabase/config.toml", "supabase/migrations")),
+    ("Kubernetes", "servidor", ("k8s", "kubernetes", "helm", "Chart.yaml", "skaffold.yaml")),
+    ("Terraform", "infraestrutura", ("main.tf", "terraform", "infra/main.tf")),
+)
+# a file whose name is too common to tell the service alone: it counts only with this text
+_SERVICE_FILE_SIGNS = {
+    "app.json": re.compile(r'"(buildpacks|formation|addons)"'),
+    "template.yaml": re.compile(r"AWS::Serverless|AWSTemplateFormatVersion"),
+    "template.yml": re.compile(r"AWS::Serverless|AWSTemplateFormatVersion"),
+    "app.yaml": re.compile(r"^\s*runtime\s*:", re.M),
+    "host.json": re.compile(r'"extensionBundle"|"functionTimeout"'),
+}
+# a library the product calls that is itself an outside service
+_SERVICE_DEPS = {
+    "@supabase/supabase-js": ("Supabase", "dados e login"),
+    "supabase": ("Supabase", "dados e login"),
+    "@vercel/postgres": ("Vercel Postgres", "dados"),
+    "@vercel/kv": ("Vercel KV", "dados"),
+    "@neondatabase/serverless": ("Neon", "dados"),
+    "@planetscale/database": ("PlanetScale", "dados"),
+    "@libsql/client": ("Turso", "dados"),
+    "@upstash/redis": ("Upstash", "dados"),
+    "mongodb": ("MongoDB", "dados"),
+    "@aws-sdk/client-s3": ("AWS S3", "arquivos"),
+    "@aws-sdk/client-dynamodb": ("AWS DynamoDB", "dados"),
+    "boto3": ("AWS", "servidor"),
+    "@google-cloud/storage": ("Google Cloud Storage", "arquivos"),
+    "google-cloud-storage": ("Google Cloud Storage", "arquivos"),
+    "cloudinary": ("Cloudinary", "arquivos"),
+    "appwrite": ("Appwrite", "dados e login"),
+    "pocketbase": ("PocketBase", "dados e login"),
+    "@clerk/clerk-js": ("Clerk", "login"),
+    "@clerk/nextjs": ("Clerk", "login"),
+    "@auth0/auth0-react": ("Auth0", "login"),
+    "@auth0/nextjs-auth0": ("Auth0", "login"),
+    "auth0": ("Auth0", "login"),
+    "stripe": ("Stripe", "pagamentos"),
+    "@stripe/stripe-js": ("Stripe", "pagamentos"),
+    "mercadopago": ("Mercado Pago", "pagamentos"),
+    "@sentry/browser": ("Sentry", "monitoramento"),
+    "@sentry/react": ("Sentry", "monitoramento"),
+    "@sentry/nextjs": ("Sentry", "monitoramento"),
+    "@sentry/node": ("Sentry", "monitoramento"),
+    "sentry-sdk": ("Sentry", "monitoramento"),
+    "resend": ("Resend", "e-mail"),
+    "@sendgrid/mail": ("SendGrid", "e-mail"),
+    "sendgrid": ("SendGrid", "e-mail"),
+    "twilio": ("Twilio", "mensagens"),
+    "posthog-js": ("PostHog", "métricas"),
+    "openai": ("OpenAI", "IA"),
+    "@anthropic-ai/sdk": ("Anthropic", "IA"),
+    "anthropic": ("Anthropic", "IA"),
+}
+
+
+class ExternalService(BaseModel):
+    """An outside service the product already uses (plan 27.3.2): seen by its configuration
+    files at the root or by a library the product calls."""
+
+    name: str
+    kind: str
+    files: list[str] = Field(default_factory=list)
+    libraries: list[str] = Field(default_factory=list)
+    project: str = ""  # the app/project name the configuration names, when it says
 
 
 class FirebaseInfo(BaseModel):
@@ -214,6 +321,7 @@ class RepoAudit(BaseModel):
     git: GitInfo = Field(default_factory=GitInfo)
     suggested_commands: dict[str, str] = Field(default_factory=dict)
     firebase: FirebaseInfo | None = None
+    services: list[ExternalService] = Field(default_factory=list)
     deploy_workflows: list[DeployWorkflow] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
@@ -279,6 +387,7 @@ class BrownfieldScanner:
         )[:40]
         self._manifests(audit)
         self._firebase(audit)
+        self._services(audit)
         self._deploy_workflows(audit)
         self._git(audit)
         self._commands(audit)
@@ -475,6 +584,49 @@ class BrownfieldScanner:
         if info.functions:
             audit.stack.frameworks.append("Firebase Functions")
 
+    def _services(self, audit: RepoAudit) -> None:
+        found: dict[str, ExternalService] = {}
+        for name, kind, paths in _SERVICE_FILES:
+            for rel in paths:
+                path = self.root / rel
+                if not path.exists():
+                    continue
+                sign = _SERVICE_FILE_SIGNS.get(rel)
+                if sign:
+                    try:
+                        if not sign.search(path.read_text(encoding="utf-8", errors="ignore")):
+                            continue
+                    except OSError:
+                        continue
+                svc = found.setdefault(name, ExternalService(name=name, kind=kind))
+                svc.files.append(rel + ("/" if path.is_dir() else ""))
+        for m in audit.manifests:
+            for dep in [*m.dependencies, *m.dev_dependencies]:
+                hit = _SERVICE_DEPS.get(dep.lower())
+                if hit:
+                    svc = found.setdefault(hit[0], ExternalService(name=hit[0], kind=hit[1]))
+                    if dep not in svc.libraries:
+                        svc.libraries.append(dep)
+        if "Firebase" in found and audit.firebase:
+            found["Firebase"].project = audit.firebase.project
+        names = (
+            ("Cloudflare", ("wrangler.toml",), r'^\s*name\s*=\s*"([^"]+)"'),
+            ("Fly.io", ("fly.toml",), r"^\s*app\s*=\s*['\"]([^'\"]+)"),
+            ("Supabase", ("supabase/config.toml",), r'^\s*project_id\s*=\s*"([^"]+)"'),
+        )
+        for name, files, rx in names:
+            if name not in found:
+                continue
+            for rel in files:
+                try:
+                    hit = re.search(rx, (self.root / rel).read_text(encoding="utf-8"), re.M)
+                except OSError:
+                    continue
+                if hit:
+                    found[name].project = hit.group(1)
+                    break
+        audit.services = list(found.values())
+
     def _deploy_workflows(self, audit: RepoAudit) -> None:
         for rel in audit.ci_files:
             if ".github/workflows" not in rel or not rel.endswith((".yml", ".yaml")):
@@ -644,6 +796,16 @@ def draft_constitution_from_audit(audit: RepoAudit, name: str, mission: str = ""
                 f"Regras e índices do banco ({', '.join(data)}) são migração de dados: "
                 "cada mudança é uma história com aceite próprio, nunca parte de outro deploy"
             )
+    for svc in audit.services:
+        if svc.name == "Firebase":
+            continue  # said above, with its data rules
+        where = ", ".join(f"`{f}`" for f in [*svc.files, *svc.libraries][:4])
+        conventions.append(
+            f"Serviço externo em uso: {svc.name} ({svc.kind}"
+            + (f", projeto `{svc.project}`" if svc.project else "")
+            + f"; {where}): usar o que existe, sem criar outra conta ou projeto nem reescrever "
+            "a configuração dele"
+        )
     for wf in audit.deploy_workflows:
         events = []
         if wf.on_push:

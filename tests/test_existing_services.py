@@ -114,3 +114,47 @@ def test_the_adapter_confirms_an_existing_project_and_keeps_firebase_json(tmp_pa
     new = FirebasePlatform(PublishConfig(platform="firebase"), fresh, {}, slug="novo")
     assert new.project == ""
     assert {r.key: r for r in new.requirements()}["firebase.project"].title.startswith("Criar")
+
+
+def test_other_hosting_and_cloud_services_are_seen_by_their_files_and_libraries(tmp_path):
+    root = tmp_path / "app"
+    (root / "supabase").mkdir(parents=True)
+    (root / "supabase" / "config.toml").write_text('project_id = "app-abc"\n')
+    (root / "vercel.json").write_text("{}")
+    (root / "fly.toml").write_text("app = 'app-api'\n")
+    (root / "app.json").write_text('{"name": "not heroku"}')  # a common name: needs its signs
+    (root / "template.yaml").write_text("Resources: {}\n")  # not SAM without its header
+    (root / "package.json").write_text(
+        json.dumps({"dependencies": {"stripe": "1", "@sentry/react": "1", "react": "19"}})
+    )
+    wf = root / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "deploy.yml").write_text(
+        "on:\n  push:\n    branches: [main]\njobs:\n  d:\n    steps:\n"
+        "      - run: npx vercel deploy --prod\n"
+    )
+    audit = BrownfieldScanner(root).scan()
+    by = {s.name: s for s in audit.services}
+    assert set(by) == {"Supabase", "Vercel", "Fly.io", "Stripe", "Sentry"}
+    assert by["Supabase"].project == "app-abc" and by["Fly.io"].project == "app-api"
+    assert by["Stripe"].libraries == ["stripe"]
+    assert [(w.target, w.on_push) for w in audit.deploy_workflows] == [("Vercel", ["main"])]
+    text = draft_constitution_from_audit(audit, "App")
+    assert "Serviço externo em uso: Supabase" in text and "`app-abc`" in text
+
+    from loompa.comms import audit_executive_text
+    from loompa.onboarding import executive_onboarding_summary
+
+    line = next(
+        ln for ln in executive_onboarding_summary(audit, "App").splitlines() if "de fora" in ln
+    )
+    assert "Supabase (dados e login)" in line and not audit_executive_text(line)
+
+
+def test_the_cloudflare_adapter_keeps_an_existing_wrangler_config(tmp_path):
+    from loompa.platforms.cloudflare import CloudflarePlatform
+
+    (tmp_path / "wrangler.toml").write_text('name = "app"\n')
+    cfg = PublishConfig(platform="cloudflare", cloudflare_kind="workers")
+    reqs = {r.key: r for r in CloudflarePlatform(cfg, tmp_path, {}, slug="app").requirements()}
+    assert "sem reescrevê-la" in reqs["cloudflare.files"].title
