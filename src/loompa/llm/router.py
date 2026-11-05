@@ -122,6 +122,7 @@ THOUGHT_KEEP_CHARS = 200_000  # a round's reasoning kept in the trace (about 50k
 # A retryable error through a provider that routes upstreams, with a backup ready: tried once
 # more on the same model, which lands on another upstream (SP-040)
 ERROR_RETRIES_WITH_BACKUP = 1
+MID_TASK_WAIT_SCALE = 1.0  # tests set it to 0: the waits of `mid_task_retry_s` are real time
 OVERCOUNT_MIN_CHARS = 20_000
 # Input tokens per character past which a count is wrong. Text dense in digits and symbols reads
 # about one token per character on any tokenizer (SP-040: SF-060's Worker read sprite grids, and
@@ -1271,6 +1272,32 @@ class ModelRouter:
                         if getattr(prov, "routes_upstreams", False)
                         else 0
                     )
+                    # In the middle of a task the model holds the session's cache: wait and try it
+                    # again before giving it up (the Founder, 05/11), whatever is ready after it
+                    session = current_session()
+                    held = self._last_call.get(session) if session else None
+                    waits = list(self.config.models.mid_task_retry_s or [])
+                    if (
+                        exc.retryable
+                        and not exc.offline
+                        and held is not None
+                        and held[0] == cand.model
+                        and retry < len(waits)
+                    ):
+                        self._event(
+                            "llm.retry",
+                            story_id,
+                            who,
+                            model=key,
+                            role=role,
+                            error=str(exc)[:200],
+                            lost_s=round(loop.time() - started, 1),
+                            wait_s=waits[retry],
+                            mid_task=True,
+                        )
+                        await asyncio.sleep(waits[retry] * MID_TASK_WAIT_SCALE)
+                        retry += 1
+                        continue
                     if exc.retryable and retry < tries:
                         # said, not silent: a stream the provider dropped after 15 min of
                         # reasoning restarted from zero with no trace of why (contas Sprint 2)

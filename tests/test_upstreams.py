@@ -452,3 +452,43 @@ async def test_a_server_error_through_openrouter_is_tried_once_more_before_the_b
     rc = await router.complete("worker", [Message("user", "x")])
     assert rc.candidate.model == "xiaomi/mimo-v2.6-flash"
     assert not router._cooldown  # nothing rested
+
+
+async def test_in_the_middle_of_a_task_an_error_is_waited_out_on_the_same_model():
+    """The Founder, 05/11: a failed call in the middle of a task waits 10 s, 30 s, 1 min and
+    2 min on the same model before giving up its cache; the task's first call hands on at once
+    (19/10)."""
+    from loompa.llm.providers import LLMError
+
+    prov = _Upstream()
+    plan: list = []
+
+    async def complete(model, messages, **kw):  # type: ignore[no-untyped-def]
+        a = plan.pop(0)
+        if isinstance(a, LLMError):
+            raise a
+        return LLMResponse(a, [], model, "openrouter", 2_000, 10, served_by="DeepInfra")
+
+    prov.complete = complete  # type: ignore[method-assign]
+    cfg = default_config()
+    cfg.models.mid_task_retry_s = [0, 0, 0, 0]
+    main = ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-flash")
+    backup = ModelCandidate(provider="openrouter", model="anthropic/claude-haiku-5.5")
+    cfg.models.tiers = {t: [main, backup] for t in ("tier1", "tier2", "tier3")}
+    cfg.models.matrix = {c: {t: [main, backup] for t in ("tier1", "tier2", "tier3")} for c in ALL_CLUSTERS}
+    events: list[tuple[str, dict]] = []
+    router = ModelRouter(cfg, providers={"openrouter": prov}, on_event=lambda t, **kw: events.append((t, kw)))
+    down = lambda: LLMError("openrouter: 502 bad gateway", status=502, retryable=True)  # noqa: E731
+    with llm_session("SF-1:Worker Loompa", loop="l1"):
+        plan[:] = ["primeira"]
+        await router.complete("worker", [Message("user", "x")])
+        plan[:] = [down(), down(), down(), "voltou"]  # three waits, then it answers
+        rc = await router.complete("worker", [Message("user", "x"), Message("assistant", "a")])
+    assert rc.candidate.model == "xiaomi/mimo-v2.6-flash" and not router._cooldown
+    assert [kw["wait_s"] for t, kw in events if t == "llm.retry"] == [0, 0, 0]
+    # a task's first call: no cache to lose, no waits; one more try through OpenRouter (another
+    # upstream), then the backup takes it
+    with llm_session("SF-2:Worker Loompa", loop="l2"):
+        plan[:] = [down(), down(), "da reserva"]
+        rc = await router.complete("worker", [Message("user", "y")])
+    assert rc.candidate.model == "anthropic/claude-haiku-5.5"

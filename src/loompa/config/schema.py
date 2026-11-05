@@ -512,6 +512,11 @@ class ModelsConfig(BaseModel):
     # A candidate that failed with another one ready after it is skipped this long: the call went
     # to the next one on the first error, not after retries here.
     error_rest_s: float = Field(300.0, ge=10)
+    # In the middle of a task (the session already called this model, its prompt is cached), a
+    # retryable error is tried again on the same model after each of these waits before the call
+    # goes to the next candidate and the cache is lost (the Founder, 05/11: 10 s, 30 s, 1 min,
+    # 2 min). A task's first call has no cache to lose and hands on at once (the Founder, 19/10).
+    mid_task_retry_s: list[float] = Field(default_factory=lambda: [10.0, 30.0, 60.0, 120.0])
     # Off: every role shares the `general` cluster, one 3-tier list instead of three.
     clusters_enabled: bool = True
     tier1_ceiling: float = Field(1.25, ge=0.0)

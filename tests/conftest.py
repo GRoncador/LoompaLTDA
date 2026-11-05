@@ -158,6 +158,8 @@ def short_browser_waits(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("loompa.smoke.SETTLE_S", 1.0)
     monkeypatch.setattr("loompa.smoke.LAYOUT_SETTLE_S", 0.3)
     monkeypatch.setattr("loompa.design.render.PAGE_SETTLE_S", 0.5)
+    # the mid-task waits before a backup (10 s to 2 min) are real time: none in tests
+    monkeypatch.setattr("loompa.llm.router.MID_TASK_WAIT_SCALE", 0.0)
 
 
 @pytest.fixture(autouse=True)
