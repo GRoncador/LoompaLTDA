@@ -120,7 +120,10 @@ def save(
     rounds: int,
     files_root: Path,
     label: str = "",
+    guard: dict[str, int] | None = None,
 ) -> None:
+    """`guard`: the loop guard's counts when the pass stopped, for the resumed pass to go on from
+    them (`LoopGuard.counts`)."""
     files = {p: _hash(files_root / p) for p in _read_paths(messages)}
     target = path_for(root, story_id, key)
     try:
@@ -133,6 +136,7 @@ def save(
                     "files": files,
                     "files_root": str(files_root),
                     **({"label": label} if label else {}),
+                    **({"guard": guard} if guard else {}),
                 },
                 ensure_ascii=False,
             ),

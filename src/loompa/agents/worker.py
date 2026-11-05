@@ -1651,8 +1651,10 @@ class WorkerAgent(LoompaAgent):
             self.ctx.root, state.story_id, paused_key, system.format(language=self.language)
         )
         if paused is not None:
-            # stopped by the founder's pause: the same conversation goes on (27/10)
+            # stopped by the founder's pause: the same conversation goes on (27/10), and the
+            # guard with the counts it had (SP-040)
             messages = revision_mod.continue_with(paused, "", PAUSE_RESUME)
+            guard.resume(paused.get("guard"))
             saved = None
             self.ctx.emit(
                 "worker.pause_resumed",
@@ -1726,6 +1728,7 @@ class WorkerAgent(LoompaAgent):
                 rounds=0,
                 files_root=aci.root,
                 label=label,
+                guard=guard.counts(),
             )
             raise
         revision_mod.forget(self.ctx.root, state.story_id, paused_key)

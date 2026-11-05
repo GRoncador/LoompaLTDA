@@ -169,6 +169,20 @@ class LoopGuard:
         self._preloaded: dict[str, tuple[int, str]] = {}
         self._pointed: Counter[str] = Counter()
 
+    COUNTS = ("since_write", "reads_in_a_row", "writes", "nudges", "repeats")
+
+    def counts(self) -> dict[str, int]:
+        """What the guard has counted, kept when a pass is paused (`resume`)."""
+        return {k: int(getattr(self, k)) for k in self.COUNTS}
+
+    def resume(self, counts: dict[str, Any] | None) -> None:
+        """A paused pass goes on with the counts it had: a fresh guard on every resume let SF-060's
+        task 3 (SP-040) read for two hours with no write, the line paused and resumed four times
+        and the lookups never reached the limit that closes them."""
+        for k in self.COUNTS:
+            if isinstance((counts or {}).get(k), int):
+                setattr(self, k, int(counts[k]))
+
     def preload(self, path: str, where: str) -> str | None:
         """Note that the prompt carries `path` whole, under `where`; a read of it is answered
         with a pointer while the file is unchanged. Returns the text to put in the prompt (read

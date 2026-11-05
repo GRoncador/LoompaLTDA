@@ -3,6 +3,7 @@ cached prefix, the model sees what it read and changes only what came back."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from loompa.agents import revision
@@ -339,6 +340,11 @@ async def test_a_task_stopped_by_the_pause_goes_on_from_its_conversation(factory
     worker = WorkerAgent(ctx)
     with pytest.raises(EnginePaused):
         await worker._fix_pass(state, wt)
+    # the guard's counts are kept with the paused conversation (SP-040)
+    from loompa.agents.worker import PAUSED_KEY
+
+    kept = json.loads(revision.path_for(ctx.root, sid, PAUSED_KEY.format(number=0)).read_text())
+    assert set(kept["guard"]) >= {"since_write", "reads_in_a_row"}
     before = seen[-1]
     await worker._fix_pass(state, wt)
     resumed = seen[2]
@@ -591,3 +597,17 @@ async def test_a_storys_own_draft_can_be_rewritten_shorter(factory: Factory):  #
     await StorytellerAgent(ctx).write(StoryState(story_id="SD-6", title="Nota de publicação"))
     assert doc.read_text() == "# D\n## Rota\nsite"
     await ctx.aclose()
+
+
+def test_a_resumed_guard_goes_on_from_the_counts_it_had():
+    """SP-040: SF-060's task 3 read for two hours with no write; each pause and resume started a
+    fresh guard, and the lookups never reached the limit that closes them."""
+    from loompa.agents.loopguard import LoopGuard
+
+    first = LoopGuard(None, write_budget=12)
+    first.since_write, first.reads_in_a_row = 20, 7
+    second = LoopGuard(None, write_budget=12)
+    second.resume(first.counts())
+    assert second.since_write == 20 and second.reads_in_a_row == 7
+    second.resume(None)  # nothing kept: as it was
+    assert second.since_write == 20
