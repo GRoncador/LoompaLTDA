@@ -426,3 +426,29 @@ def test_a_cache_exclusion_older_than_six_hours_comes_back_after_a_restart(tmp_p
     store._x("UPDATE events SET created_at = ? WHERE type = 'llm.upstream_avoided'", (old,))
     EngineContext._remember_rested(ctx)  # type: ignore[arg-type]
     assert [e["payload"]["upstream"] for e in seen] == ["cohere"]
+
+
+async def test_a_server_error_through_openrouter_is_tried_once_more_before_the_backup():
+    """SP-040: one 502 on MiMo Flash sent the Worker to Claude Haiku for five minutes, 28 calls
+    at ten times the cost; tried again, OpenRouter serves the same model from another upstream."""
+    from loompa.llm.providers import LLMError
+
+    prov = _Upstream()
+    answers = iter([LLMError("openrouter: 502 bad gateway", status=502, retryable=True), "ok"])
+
+    async def complete(model, messages, **kw):  # type: ignore[no-untyped-def]
+        a = next(answers)
+        if isinstance(a, LLMError):
+            raise a
+        return LLMResponse(a, [], model, "openrouter", 2_000, 10, served_by="DeepInfra")
+
+    prov.complete = complete  # type: ignore[method-assign]
+    cfg = default_config()
+    main = ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-flash")
+    backup = ModelCandidate(provider="openrouter", model="anthropic/claude-haiku-5.5")
+    cfg.models.tiers = {t: [main, backup] for t in ("tier1", "tier2", "tier3")}
+    cfg.models.matrix = {c: {t: [main, backup] for t in ("tier1", "tier2", "tier3")} for c in ALL_CLUSTERS}
+    router = ModelRouter(cfg, providers={"openrouter": prov})
+    rc = await router.complete("worker", [Message("user", "x")])
+    assert rc.candidate.model == "xiaomi/mimo-v2.6-flash"
+    assert not router._cooldown  # nothing rested

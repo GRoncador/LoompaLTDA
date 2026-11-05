@@ -119,6 +119,9 @@ REASONING_KEEP_CHARS = 12_000  # the loop detector's window: enough to tell a lo
 THOUGHT_KEEP_CHARS = 200_000  # a round's reasoning kept in the trace (about 50k tokens)
 # Below this many characters sent, a token count is not checked: a short prompt's fixed wrapping
 # (chat template, tool schema rendering) can outweigh its text.
+# A retryable error through a provider that routes upstreams, with a backup ready: tried once
+# more on the same model, which lands on another upstream (SP-040)
+ERROR_RETRIES_WITH_BACKUP = 1
 OVERCOUNT_MIN_CHARS = 20_000
 # Input tokens per character past which a count is wrong. Text dense in digits and symbols reads
 # about one token per character on any tokenizer (SP-040: SF-060's Worker read sprite grids, and
@@ -1256,7 +1259,19 @@ class ModelRouter:
                             for c in cands[i + 1 :]
                         )
                     )
-                    if exc.retryable and retry < self.max_retries and not elsewhere:
+                    # The Founder's rule (19/10): with another candidate ready, the failed one is not
+                    # retried. Through OpenRouter the same model tried again is another upstream,
+                    # already "another ready": one more try there before the backup. SP-040: one
+                    # 502 on MiMo Flash sent the Worker to Claude Haiku, rested MiMo for five
+                    # minutes, and 28 calls ran at ten times the cost (no cache on the backup)
+                    tries = (
+                        self.max_retries
+                        if not elsewhere
+                        else ERROR_RETRIES_WITH_BACKUP
+                        if getattr(prov, "routes_upstreams", False)
+                        else 0
+                    )
+                    if exc.retryable and retry < tries:
                         # said, not silent: a stream the provider dropped after 15 min of
                         # reasoning restarted from zero with no trace of why (contas Sprint 2)
                         self._event(
