@@ -48,8 +48,8 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
     try {
       const r = await api.addFactory({ folder, name: name || undefined, stack, mission, kind, models_from: modelsFrom || undefined });
       setReport(r.report); setSlug(r.slug); setStep(2);
-      // an existing product's base runs once now; its result reaches the inbox (plan 27.3.8)
-      if (r.mode === "brownfield") api.baseline(r.slug).catch(() => undefined);
+      // the opening's checks run once now; their notes reach the inbox (plan 27.3.8-9)
+      api.opening(r.slug).catch(() => undefined);
     } catch (e) { setErr(String(e)); } finally { setBusy(false); }
   };
   useEffect(() => { if (step === 3 && slug) api.settings(slug).then(setSettings).catch((e) => setErr(String(e))); }, [step, slug]);

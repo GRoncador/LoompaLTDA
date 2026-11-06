@@ -741,6 +741,9 @@ class Scheduler:
         from loompa import product_env
 
         product_env.on_answer(self.ctx, msg, answer)  # the checks' environment (27.3.3)
+        from loompa import visibility
+
+        visibility.on_answer(self.ctx, msg, answer)  # who can read the repository (27.3.9)
         if (piece := growth_answer(self.ctx, msg, answer)) and piece["status"] == "adjusting":
             # a new round calls models: it runs beside the reply, which returns at once
             task = asyncio.create_task(growth_redo(self.ctx))

@@ -1116,13 +1116,16 @@ def create_app(
         task.add_done_callback(rt.background.discard)
         return {"started": True, "engine": hub.engine_state(slug)}
 
-    # the base at the opening (plan 27.3.8): install, tests and lint once, the result to the inbox
-    @app.post("/api/factories/{slug}/baseline")
-    async def opening_baseline(slug: str) -> dict[str, Any]:
+    # the opening's checks, once (plan 27.3.8-9): who can read the repository, and for an existing
+    # product the base (install, tests, lint), each with its note in the inbox
+    @app.post("/api/factories/{slug}/opening")
+    async def opening_checks(slug: str) -> dict[str, Any]:
+        from loompa import visibility
         from loompa.baseline import last, run_baseline
 
         rt = hub.get(slug)
-        if last(rt.ctx):
+        await asyncio.to_thread(visibility.ask, rt.ctx)
+        if last(rt.ctx) or rt.ctx.config.factory.mode != "brownfield":
             return {"started": False}
 
         async def run() -> None:
@@ -1131,7 +1134,7 @@ def create_app(
             except Exception:  # noqa: BLE001 - nothing reaches the founder half-done
                 log.exception("baseline %s failed", slug)
 
-        task = asyncio.create_task(run(), name=f"baseline:{slug}")
+        task = asyncio.create_task(run(), name=f"opening:{slug}")
         rt.background.add(task)
         task.add_done_callback(rt.background.discard)
         return {"started": True}

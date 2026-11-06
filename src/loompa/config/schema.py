@@ -953,6 +953,9 @@ class GitConfig(BaseModel):
     # `origin` has commits the local base lacks (a teammate, Dependabot): the story would start
     # from an old base. Read-only: the local branch is never moved.
     fetch: bool = True
+    # who can read the repository (plan 27.3.9): asked at the opening; `shared` or `public`
+    # keeps `.loompa/company/` out of git
+    visibility: Literal["unknown", "private", "shared", "public"] = "unknown"
 
 
 ChecksTarget = Literal["undecided", "none", "test", "production"]
