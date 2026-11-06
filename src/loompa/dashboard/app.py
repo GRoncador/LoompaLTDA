@@ -1116,6 +1116,26 @@ def create_app(
         task.add_done_callback(rt.background.discard)
         return {"started": True, "engine": hub.engine_state(slug)}
 
+    # the base at the opening (plan 27.3.8): install, tests and lint once, the result to the inbox
+    @app.post("/api/factories/{slug}/baseline")
+    async def opening_baseline(slug: str) -> dict[str, Any]:
+        from loompa.baseline import last, run_baseline
+
+        rt = hub.get(slug)
+        if last(rt.ctx):
+            return {"started": False}
+
+        async def run() -> None:
+            try:
+                await run_baseline(rt.ctx)
+            except Exception:  # noqa: BLE001 - nothing reaches the founder half-done
+                log.exception("baseline %s failed", slug)
+
+        task = asyncio.create_task(run(), name=f"baseline:{slug}")
+        rt.background.add(task)
+        task.add_done_callback(rt.background.discard)
+        return {"started": True}
+
     # the founder's own instruction (ADR-0073): read → confirm or discard
     @app.post("/api/factories/{slug}/inbox/{message_id}/instruct")
     async def instruct(slug: str, message_id: str, body: dict[str, Any]) -> dict[str, Any]:

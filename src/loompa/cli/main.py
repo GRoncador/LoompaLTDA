@@ -148,6 +148,25 @@ def init(
         store = Store(f.paths.state_db)
         owe_opening(store)
         store.close()
+    if result.mode == "brownfield" and not yes:
+        # the base once, now: the result and the choice go to the inbox (plan 27.3.8)
+        import asyncio
+
+        from loompa.baseline import green, run_baseline
+        from loompa.cli.ops import build_context
+
+        console.print("Rodando a base do produto (instalação, testes e estilo) uma vez…")
+        bctx = build_context(f)
+        try:
+            base = asyncio.run(run_baseline(bctx))
+        finally:
+            bctx.close()
+        state = green(base)
+        console.print(
+            "Base: "
+            + {True: "verde", False: "com falhas", None: "sem testes"}[state]
+            + " — a decisão está na Caixa de Entrada."
+        )
     if publish != "local":
         from loompa.publishing import CHOICES
 
