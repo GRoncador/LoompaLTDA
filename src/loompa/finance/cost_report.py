@@ -249,6 +249,7 @@ def cost_report(store: Store, factory: str, days: int = 7) -> dict[str, Any]:
         "subscription": {
             "calls": sum(1 for r in rows if r.get("cost_source") == "subscription"),
             "list_cost_usd": round(sum(float(r.get("list_cost_usd") or 0) for r in rows), 6),
+            "plan_cost_usd": round(sum(float(r.get("plan_cost_usd") or 0) for r in rows), 6),
         },
         "cost_usd": round(sum(float(r["cost_usd"] or 0) for r in rows), 6),
         "by_origin": _group(rows, lambda r: ORIGIN_LABELS.get(classify_origin(r), classify_origin(r))),

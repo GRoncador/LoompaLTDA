@@ -659,6 +659,19 @@ class ModelsConfig(BaseModel):
         return self.candidates_for_cluster_tier(cluster, resolved_tier)
 
 
+class PlanConfig(BaseModel):
+    """A flat monthly plan's price and the allowance of each model (plan 25.8c). OpenCode Go
+    gives each model a monthly dollar allowance at list price; the 5-hour window holds 20% of
+    it and the week 50% (opencode.ai/docs/go, read 2026-11-06)."""
+
+    price_usd: float = 0.0
+    limits_usd: dict[str, float] = Field(default_factory=dict)  # own model id -> US$ per month
+    # window -> (hours, share of the monthly allowance)
+    windows: dict[str, tuple[float, float]] = Field(
+        default_factory=lambda: {"5h": (5.0, 0.2), "1w": (168.0, 0.5), "1m": (720.0, 1.0)}
+    )
+
+
 class ProviderConfig(BaseModel):
     model_config = ConfigDict(validate_assignment=True)
 
@@ -709,6 +722,8 @@ class ProviderConfig(BaseModel):
     # The header that carries the conversation's id (`llm_session`), when the API wants one:
     # OpenCode Go refuses a call without `x-opencode-session` and routes and caches by it.
     session_header: str = ""
+    # The plans this provider sells, by `subscription` name (plan 25.8c)
+    plans: dict[str, PlanConfig] = Field(default_factory=dict)
     # Own ids (fnmatch patterns) never routed to, whatever the identity table pairs: OpenCode's
     # free models answer 403 outside OpenCode itself, even with a key.
     refuse_ids: list[str] = Field(default_factory=list)

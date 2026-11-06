@@ -435,6 +435,17 @@ def _period_start(ctx: EngineContext) -> str:
     return period_start_iso(ctx.config.budget.period)
 
 
+def _plans(config: Any) -> list[dict[str, Any]]:
+    """The flat plans' windows for the header (plan 25.8c); [] when reading them fails."""
+    from loompa.finance.plans import hub_plan_usage
+
+    try:
+        return hub_plan_usage(config)
+    except Exception:  # noqa: BLE001 - the board never fails over the plans' figures
+        log.warning("plan usage not read", exc_info=True)
+        return []
+
+
 def _sprint_summary(ctx: EngineContext) -> dict[str, Any] | None:
     """The sprint the founder cares about now: the running one, else the one being planned."""
     board = SprintBoard(ctx.store, ctx.slug)
@@ -849,6 +860,9 @@ def create_app(
                 "downgrade": budget.downgrade,
                 # the per-story cap, so a card can show its cost as past it (finance/story_cap.py)
                 "story_cap_usd": ctx.config.budget.story_cap_usd,
+                # plan 25.8c: the flat plans' allowance windows and estimated cost, hub-wide;
+                # today/period above are what the pay-per-call APIs charged
+                "plans": _plans(ctx.config),
             },
             # product findings (Kaizen), not the factory's: no repeats, the founder's own day (8.4)
             "kaizen_today": len(_product_findings(ctx)),

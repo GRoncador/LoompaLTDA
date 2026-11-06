@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { EngineState, FactoryRef, InFlight, Overview } from "../types";
+import type { EngineState, FactoryRef, InFlight, Overview, PlanUsage } from "../types";
 import logo from "../assets/loompa-logo.png";
 import { Icon } from "./Icon";
 import TestMenu from "./TestMenu";
@@ -70,13 +70,14 @@ export default function Header(props: {
           {fin && (
             <button
               className={`flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-sm hover:bg-line ${fin.warn ? "text-amber-300" : "text-slate-300"}`}
-              title={`Gasto de hoje: US$ ${fin.today_usd.toFixed(2)}\n${fin.period === "weekly" ? "Na semana" : "No mês"}: US$ ${fin.period_usd.toFixed(2)} de US$ ${fin.cap_usd.toFixed(2)}\nClique para ver custos por dia, papel e modelo`}
+              title={`Pago por chamada (APIs pré-pagas), hoje: US$ ${fin.today_usd.toFixed(2)}\n${fin.period === "weekly" ? "Na semana" : "No mês"}: US$ ${fin.period_usd.toFixed(2)} de US$ ${fin.cap_usd.toFixed(2)}${(fin.plans ?? []).map((p) => `\nPlano ${p.label} (à parte): ~US$ ${p.month_cost_usd.toFixed(2)} de US$ ${p.price_usd.toFixed(2)} nos últimos 30 dias`).join("")}\nClique para ver custos por dia, papel e modelo`}
               onClick={props.onFinance}
             >
               <Icon name="wallet" className="h-3.5 w-3.5" /> ${fin.today_usd.toFixed(2)}
               <BudgetRing used={fin.cap_usd > 0 ? fin.period_usd / fin.cap_usd : 0} warn={fin.warn} />
             </button>
           )}
+          {(fin?.plans?.length ?? 0) > 0 && <PlanLimits plans={fin!.plans!} />}
           {overview.factory.dry_run && <span className="chip bg-amber-900/60 text-amber-200">simulação</span>}
         </>
       )}
@@ -107,6 +108,43 @@ const NEW = "__new__";
 
 /** How much of the period's budget is spent, as a small ring with the percentage beside it:
  *  the exact amounts are in the tooltip and in the costs panel. */
+const WINDOW_LABEL: Record<string, string> = { "5h": "5h", "1w": "7d", "1m": "30d" };
+const PLAN_KEY = "loompa.header.plan";
+
+/** Plan 25.8c: the allowance windows of one flat plan, beside the pay-per-call wallet. With more
+ *  than one plan, a menu picks which one shows (kept in this browser). */
+function PlanLimits({ plans }: { plans: PlanUsage[] }) {
+  const [pick, setPick] = useState<string>(() => { try { return localStorage.getItem(PLAN_KEY) ?? ""; } catch { return ""; } });
+  const plan = plans.find((p) => p.provider === pick) ?? plans[0];
+  const choose = (provider: string) => { setPick(provider); try { localStorage.setItem(PLAN_KEY, provider); } catch { /* the choice lasts this visit */ } };
+  const tip = [
+    `Plano ${plan.label} (${plan.plan.replace("_", " ")}), US$ ${plan.price_usd.toFixed(2)}/mês, somando todas as fábricas.`,
+    `Custo estimado do plano nos últimos 30 dias: US$ ${plan.month_cost_usd.toFixed(2)} (a parte de cada chamada no limite do modelo, vezes o preço; fora do teto).`,
+    `Pela tabela, essas ${plan.calls} chamadas custariam US$ ${plan.month_list_usd.toFixed(2)}.`,
+    ...plan.windows.map((w) => `Janela ${WINDOW_LABEL[w.key] ?? w.key}: ${Math.round(w.fraction * 100)}% ${w.model ? `(${w.model}, US$ ${w.used_usd.toFixed(2)} de ${w.limit_usd.toFixed(2)})` : "(nada usado)"}`),
+    "O limite é por modelo; a janela mostra o modelo mais perto do dele. Contado pelas chamadas desta máquina: uso fora do Loompa não entra.",
+  ].join("\n");
+  return (
+    <span className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-slate-300" title={tip}>
+      {plans.length > 1 ? (
+        <select className="rounded bg-transparent text-xs text-slate-300 hover:bg-line" value={plan.provider} onChange={(e) => choose(e.target.value)} aria-label="Plano mostrado">
+          {plans.map((p) => <option key={p.provider} value={p.provider}>{p.label}</option>)}
+        </select>
+      ) : <Icon name="calendar" className="h-3.5 w-3.5" />}
+      {plan.windows.map((w) => {
+        const pct = Math.round(Math.min(w.fraction, 1) * 100);
+        const color = pct >= 90 ? "bg-red-400" : pct >= 70 ? "bg-amber-300" : "bg-emerald-400";
+        return (
+          <span key={w.key} className="flex items-center gap-0.5" aria-label={`${WINDOW_LABEL[w.key] ?? w.key}: ${pct}%`}>
+            <span className="text-[10px] text-slate-500">{WINDOW_LABEL[w.key] ?? w.key}</span>
+            <span className="h-1.5 w-6 overflow-hidden rounded bg-slate-700"><span className={`block h-full ${color}`} style={{ width: `${pct}%` }} /></span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 function BudgetRing({ used, warn }: { used: number; warn: boolean }) {
   const pct = Math.round(Math.min(Math.max(used, 0), 1) * 100);
   const r = 6;

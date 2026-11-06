@@ -84,7 +84,7 @@ def test_a_plan_call_counts_what_the_answer_charged_and_keeps_the_list_price():
     assert t.record(extra) == 0.25 and extra.list_cost_usd == 0.4
     assert t.status().period_cost_usd == 0.25
     plan = cost_report(store, "f")["subscription"]
-    assert plan == {"calls": 2, "list_cost_usd": round(listed + 0.4, 6)}
+    assert plan["calls"] == 2 and plan["list_cost_usd"] == round(listed + 0.4, 6)
 
 
 def test_the_answer_gives_the_list_price_and_free_models_are_never_routed():
@@ -149,3 +149,86 @@ def test_the_benchmark_offers_one_button_per_provider_that_serves_the_model():
     assert ("xiaomi", "mimo-v2.6-pro", False) in got
     assert [r["provider"] for r in of("someone/only-on-openrouter")] == ["openrouter"]
     assert of(None) == []
+
+
+def test_a_plan_call_keeps_its_allowance_and_its_share_of_the_plan_price():
+    """Plan 25.8c: `opencode.allowance` is what the call took from the model's monthly limit
+    (the list price when the answer has none); its share of the price is the plan's cost."""
+    from loompa.llm.providers import _parse_openai_response
+
+    data = {**OK, "usage": {**OK["usage"], "cost": 0, "opencode": {"allowance": 1.5}}}
+    assert _parse_openai_response(data, "m", "opencode_go", 1).allowance_usd == 1.5
+    nested = {**OK, "opencode": {"allowance": {"used": 0.2}}}
+    assert _parse_openai_response(nested, "m", "opencode_go", 1).allowance_usd == 0.2
+
+    cfg = default_config()  # Go: US$ 10, MiMo Pro's allowance US$ 15 a month
+    store = Store(":memory:")
+    t = CostTracker(store, cfg, "f")
+    rec = UsageRecord(
+        agent="w",
+        role="worker",
+        provider="opencode_go",
+        model="mimo-v2.6-pro",
+        tier="tier2",
+        input_tokens=1,
+        output_tokens=1,
+        reported_cost=0.0,
+        allowance_usd=1.5,
+    )
+    assert t.record(rec) == 0.0
+    assert rec.plan_cost_usd == 1.0  # 10% of the allowance = 10% of US$ 10
+    unreported = UsageRecord(
+        agent="w",
+        role="worker",
+        provider="opencode_go",
+        model="mimo-v2.6-pro",
+        tier="tier2",
+        input_tokens=0,
+        output_tokens=0,
+        reported_cost=0.0,
+        list_cost_usd=0.3,
+    )
+    t.record(unreported)
+    assert unreported.allowance_usd == 0.3
+
+
+def test_the_windows_show_the_model_nearest_its_limit_and_the_month_is_capped_at_the_price():
+    from datetime import UTC, datetime, timedelta
+
+    from loompa.finance.plans import plan_usage
+
+    now = datetime(2026, 11, 6, 12, tzinfo=UTC)
+
+    def row(hours_ago: float, model: str, allowance: float, plan_cost: float) -> dict:
+        return {
+            "provider": "opencode_go",
+            "model": model,
+            "cost_source": "subscription",
+            "created_at": (now - timedelta(hours=hours_ago)).isoformat(),
+            "allowance_usd": allowance,
+            "plan_cost_usd": plan_cost,
+            "list_cost_usd": allowance,
+        }
+
+    rows = [
+        row(1, "mimo-v2.6-pro", 1.5, 1.0),  # 1.5 of a 3.00 5h window (20% of 15)
+        row(1, "deepseek-v4.1-flash", 4.0, 0.4),  # 4 of 20: 20%
+        row(48, "mimo-v2.6-pro", 6.0, 4.0),
+        row(400, "mimo-v2.6-pro", 7.5, 5.0),
+    ]
+    cfg = default_config()
+    (go,) = plan_usage(cfg, rows_of=lambda *_: rows, now=now)
+    w = {x.key: x for x in go.windows}
+    assert (w["5h"].model, w["5h"].fraction) == ("mimo-v2.6-pro", 0.5)
+    assert (w["1w"].used_usd, w["1w"].limit_usd) == (7.5, 7.5)
+    assert w["1m"].used_usd == 15.0 and w["1m"].fraction == 1.0
+    assert go.month_cost_usd == 10.0  # 10.4 spread, capped at the plan's price
+    assert go.calls == 4
+
+
+def test_without_a_plan_nothing_shows():
+    from loompa.finance.plans import plan_usage
+
+    cfg = default_config()
+    cfg.providers["opencode_go"].subscription = ""
+    assert plan_usage(cfg, rows_of=lambda *_: []) == []

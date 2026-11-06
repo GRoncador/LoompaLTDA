@@ -307,6 +307,8 @@ class LLMResponse:
     reasoning_tokens: int = 0  # part of `output_tokens` the model spent thinking
     # The call at the list price, when the provider says it (OpenCode's `opencode.list_cost`)
     list_cost_usd: float | None = None
+    # What the call counted toward the plan's monthly allowance (OpenCode's `opencode.allowance`)
+    allowance_usd: float | None = None
 
     @property
     def text(self) -> str:
@@ -537,6 +539,24 @@ def list_cost(data: Mapping[str, Any]) -> float | None:
     return None
 
 
+def allowance(data: Mapping[str, Any]) -> float | None:
+    """OpenCode Go's `opencode.allowance`: how much the call counted toward the plan's monthly
+    limit. The docs give neither its unit nor its shape; the limits are dollar amounts, so a
+    number is read as US$, and a block as its first dollar-looking field."""
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    for block in (usage.get("opencode"), data.get("opencode")):
+        if not isinstance(block, dict) or "allowance" not in block:
+            continue
+        raw = block["allowance"]
+        if isinstance(raw, dict):
+            raw = next(
+                (raw[k] for k in ("used", "usd", "cost", "amount", "value") if k in raw), None
+            )
+        if (value := _number(raw)) is not None:
+            return max(value, 0.0)
+    return None
+
+
 def _reasoning_tokens(usage: Mapping[str, Any]) -> int:
     details = usage.get("completion_tokens_details")
     value = details.get("reasoning_tokens") if isinstance(details, dict) else None
@@ -573,6 +593,7 @@ def _parse_openai_response(data: Any, model: str, provider: str, duration_ms: in
         served_by=served_by if isinstance(served_by, str) else "",
         reasoning_tokens=_reasoning_tokens(usage),
         list_cost_usd=list_cost(data),
+        allowance_usd=allowance(data),
     )
 
 

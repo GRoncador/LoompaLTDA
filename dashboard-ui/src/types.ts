@@ -387,7 +387,7 @@ export interface Overview {
   columns: Column[];
   agents: Agent[];
   inbox: Message[];
-  finance: { today_usd: number; period: BudgetPeriod; period_usd: number; cap_usd: number; fraction: number; warn: boolean; exhausted: boolean; downgrade: boolean; story_cap_usd?: number };
+  finance: { today_usd: number; period: BudgetPeriod; period_usd: number; cap_usd: number; fraction: number; warn: boolean; exhausted: boolean; downgrade: boolean; story_cap_usd?: number; plans?: PlanUsage[] };
   kaizen_today: number;
   sprint: SprintSummary | null;
   next_sprint: { id: string; goal: string; story_ids: string[] } | null; // assembled, waiting (ADR-0018)
@@ -681,6 +681,10 @@ export interface StackOption {
 export interface Kickoff { vision: string; out_of_v1: string[]; stacks: StackOption[]; chosen: number | null; applied: boolean; existing?: boolean; portrait?: string; phase?: string }
 
 export interface ToolInfo { enabled: boolean; api_key_env: string; console_url: string; key: KeyStatus }
+
+/** Plan 25.8c: a flat plan's allowance windows (hub-wide) and its price spread over the calls. */
+export interface PlanWindow { key: string; hours: number; used_usd: number; limit_usd: number; fraction: number; model: string }
+export interface PlanUsage { provider: string; label: string; plan: string; price_usd: number; month_cost_usd: number; month_list_usd: number; calls: number; windows: PlanWindow[] }
 
 /** One provider that serves an AA pick: clicking it puts `model` on `provider` in the slot. */
 export interface AARoute { provider: string; model: string; label: string; keyed: boolean }

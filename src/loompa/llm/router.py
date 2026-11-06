@@ -1546,6 +1546,7 @@ class ModelRouter:
                 span_id=span.id if span else "",
                 cache_loss=cache_loss,
                 list_cost_usd=resp.list_cost_usd or 0.0,
+                allowance_usd=resp.allowance_usd,
             )
         )
 

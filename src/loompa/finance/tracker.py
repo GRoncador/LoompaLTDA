@@ -133,6 +133,8 @@ class UsageRecord:
     source: str = ""  # stories | meetings | outside_story | pictures | tools | hosting
     cache_loss: str = ""  # JSON: US$ of prompt the cache should have served, by cause (router)
     list_cost_usd: float = 0.0  # a flat plan's call at the list price (plan 25.8)
+    allowance_usd: float | None = None  # what the call took from the plan's allowance
+    plan_cost_usd: float = 0.0  # that, as a share of the plan's price (an estimate)
 
 
 @dataclass
@@ -238,6 +240,13 @@ class CostTracker:
             rec.list_cost_usd = round(rec.list_cost_usd or self.list_cost(rec), 6)
             rec.cost_usd = round(rec.reported_cost or 0.0, 6)
             rec.cost_source = "subscription"
+            # the allowance the answer reports, else the list price it is counted at
+            rec.allowance_usd = round(
+                rec.allowance_usd if rec.allowance_usd is not None else rec.list_cost_usd, 6
+            )
+            from loompa.finance.plans import plan_share
+
+            rec.plan_cost_usd = plan_share(plan, rec.model, rec.allowance_usd)
         elif rec.reported_cost is not None:
             rec.cost_usd, rec.cost_source = round(rec.reported_cost, 6), "reported"
         elif rec.cost_source == "estimate":
@@ -270,6 +279,8 @@ class CostTracker:
             conversation_id=_CONVERSATION.get(),
             cache_loss=rec.cache_loss,
             list_cost_usd=rec.list_cost_usd,
+            allowance_usd=rec.allowance_usd or 0.0,
+            plan_cost_usd=rec.plan_cost_usd,
         )
         if rec.story_id:
             story = self.store.get_story(rec.story_id)

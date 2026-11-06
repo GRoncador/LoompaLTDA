@@ -98,7 +98,9 @@ CREATE TABLE IF NOT EXISTS usage (
     source TEXT NOT NULL DEFAULT '',
     conversation_id TEXT NOT NULL DEFAULT '',
     cache_loss TEXT NOT NULL DEFAULT '',
-    list_cost_usd REAL NOT NULL DEFAULT 0
+    list_cost_usd REAL NOT NULL DEFAULT 0,
+    allowance_usd REAL NOT NULL DEFAULT 0,
+    plan_cost_usd REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_usage_created ON usage(created_at);
 CREATE TABLE IF NOT EXISTS agents (
@@ -380,6 +382,10 @@ class Store:
             ("cache_loss", "TEXT NOT NULL DEFAULT ''"),
             # plan 25.8: what a call served by a flat plan would cost at the list price
             ("list_cost_usd", "REAL NOT NULL DEFAULT 0"),
+            # plan 25.8c: what the call took from the plan's allowance, and that as a share of
+            # the plan's price (an estimate: the plan is paid by the month, not by the call)
+            ("allowance_usd", "REAL NOT NULL DEFAULT 0"),
+            ("plan_cost_usd", "REAL NOT NULL DEFAULT 0"),
         ),
     }
 

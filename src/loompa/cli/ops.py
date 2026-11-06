@@ -778,7 +778,8 @@ def costs(
     if plan["calls"]:
         console.print(
             f"Assinatura: {plan['calls']} chamadas pelo plano mensal, que custariam "
-            f"US$ {plan['list_cost_usd']:.2f} pela tabela (fora do teto)."
+            f"US$ {plan['list_cost_usd']:.2f} pela tabela; pela parte do limite que usaram, "
+            f"~US$ {plan['plan_cost_usd']:.2f} do preço do plano (fora do teto)."
         )
     groups("Por origem", r["by_origin"], "origem")
     groups("Por papel", r["by_role"], "papel")
