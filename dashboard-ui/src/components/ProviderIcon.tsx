@@ -209,6 +209,14 @@ export function ProviderIcon({ provider, model, className = "w-4 h-4 inline-bloc
         </svg>,
         "OpenRouter"
       );
+    case "opencode_go":
+    case "opencode":
+      return wrap(
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M8 6l-5 6 5 6" /><path d="M16 6l5 6-5 6" />
+        </svg>,
+        "OpenCode Go"
+      );
     case "ollama":
       return wrap(
         <svg className={className} viewBox="0 0 24 24" fill="currentColor">

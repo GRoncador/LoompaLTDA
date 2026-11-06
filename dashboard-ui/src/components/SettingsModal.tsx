@@ -2339,15 +2339,19 @@ function RouteButtons({ p, onUse }: { p: AAPick; onUse?: (p: AAPick, r: AARoute)
   return (
     <span className="flex flex-wrap gap-1">
       {routes.map((r) => {
+        // only the provider's mark, in a small square: the name is in the hover (Founder, 06/11)
         const tip = `${r.label}: ${r.model}${r.keyed ? "" : " · sem chave nesta fábrica"}`;
+        const square = `flex h-6 w-6 items-center justify-center rounded border border-line ${r.keyed ? "" : "opacity-50"}`;
         return onUse ? (
-          <Tip key={r.provider} text={`Põe ${r.model} pela ${r.label} como 1º desta vaga, com o esforço fixo${r.keyed ? "" : ". Falta a chave dele: sem ela, a vaga pula este modelo"}`}>
-            <button className={`btn-ghost px-1.5 py-0 text-[10px] ${r.keyed ? "" : "opacity-50"}`} onClick={() => onUse(p, r)}>
-              <ProviderIcon provider={r.provider} /> {r.label}
+          <Tip key={r.provider} text={`${r.label}: põe ${r.model} como 1º desta vaga, com o esforço fixo${r.keyed ? "" : ". Falta a chave dele: sem ela, a vaga pula este modelo"}`}>
+            <button type="button" aria-label={`Usar pela ${r.label}`} className={`${square} hover:bg-line`} onClick={() => onUse(p, r)}>
+              <ProviderIcon provider={r.provider} className="h-3.5 w-3.5" />
             </button>
           </Tip>
         ) : (
-          <Tip key={r.provider} text={tip}><span className={`text-[10px] ${r.keyed ? "text-slate-300" : "text-slate-500"}`}><ProviderIcon provider={r.provider} /> {r.label}</span></Tip>
+          <Tip key={r.provider} text={tip}>
+            <span aria-label={r.label} className={square}><ProviderIcon provider={r.provider} className="h-3.5 w-3.5" /></span>
+          </Tip>
         );
       })}
     </span>
