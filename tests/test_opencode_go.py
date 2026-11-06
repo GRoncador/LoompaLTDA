@@ -232,3 +232,25 @@ def test_without_a_plan_nothing_shows():
     cfg = default_config()
     cfg.providers["opencode_go"].subscription = ""
     assert plan_usage(cfg, rows_of=lambda *_: []) == []
+
+
+async def test_a_model_the_account_region_refuses_is_named_in_the_key_test():
+    """OpenCode, 06/11: a key works, but the account allows only US/EU-hosted models."""
+    from loompa.llm.probe import probe_provider
+
+    cfg = default_config()
+    with respx.mock:
+        respx.post(URL).respond(
+            400,
+            json={
+                "error": {
+                    "type": "invalid_request_error",
+                    "message": "This Go model is hosted outside Europe and the United States. "
+                    "Select Global at https://opencode.ai/console/org_x/settings/privacy#regions",
+                }
+            },
+        )
+        got = await probe_provider(
+            cfg, "opencode_go", secrets={"OPENCODE_GO_API_KEY": "k"}, model="deepseek-v4.1-flash"
+        )
+    assert not got.ok and "Global" in got.detail and "chave válida" in got.detail

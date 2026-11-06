@@ -184,6 +184,13 @@ def model_not_found(exc: LLMError) -> bool:
     return exc.status == 400 and any(phrase in text for phrase in _NO_SUCH_MODEL)
 
 
+def region_blocked(exc: LLMError) -> bool:
+    """OpenCode's 400 for a model hosted outside the regions the account allows ("This Go model
+    is hosted outside Europe and the United States. Select Global ..."): the account's setting,
+    not the call, so retrying cannot help until the founder changes it."""
+    return exc.status == 400 and "hosted outside" in str(exc).lower()
+
+
 class QuotaExhausted(LLMError):
     """Rate limit / quota. `retry_after` (seconds) is the provider's own hint when it gave one."""
 

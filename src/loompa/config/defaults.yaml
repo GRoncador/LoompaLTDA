@@ -304,7 +304,7 @@ providers:
     api_key_env: OPENCODE_GO_API_KEY
     console_url: https://opencode.ai/auth
     models_url: https://opencode.ai/docs/go/
-    probe_model: deepseek-v4.1-flash
+    probe_model: claude-haiku-5-5   # hosted in the US: works whatever region the account allows
     subscription: go
     session_header: x-opencode-session
     models_dev_id: opencode-go

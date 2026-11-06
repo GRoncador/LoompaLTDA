@@ -39,6 +39,7 @@ from loompa.llm.providers import (
     has_images,
     is_openrouter_endpoint,
     model_not_found,
+    region_blocked,
     resolve_key,
     token_wait,
     tool_storm,
@@ -228,6 +229,11 @@ class _CallLog:
     spent: float = 0.0
     cuts: int = 0
     count: int = 0
+
+
+# A model the account's region setting refuses (OpenCode) rests this long: only the founder
+# changing the setting fixes it, and the key test says how.
+REGION_REST_S = 6 * 3600
 
 
 class ModelRouter:
@@ -1288,6 +1294,16 @@ class ModelRouter:
                             "llm.context_overflow", story_id, who, model=key, role=role
                         )
                         raise ContextOverflow(str(exc), status=exc.status) from exc
+                    if region_blocked(exc):
+                        # the account allows no model hosted there: nothing changes until the
+                        # founder does, so the model rests for hours and the call goes on
+                        self._event(
+                            "llm.fallthrough", story_id, who, model=key, role=role,
+                            reason="region", status=exc.status,
+                        )
+                        self._cooldown[key] = loop.time() + REGION_REST_S
+                        resp = None
+                        break
                     if model_not_found(exc) and self.on_model_gone:
                         # The provider does not have this id. Retrying cannot fix a name, so the
                         # founder hears about it once and the candidate is skipped meanwhile.

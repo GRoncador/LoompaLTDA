@@ -43,7 +43,15 @@ from typing import Any
 
 import httpx
 
-URL_PATH = "/data/llms/models"
+# The legacy /data/llms/models was retired on 2026-11-04 (410 Gone). Its replacement with the
+# benchmarks the profiles weigh is the Pro list; the free one has only the domain indices
+# (no Terminal-Bench, SciCode, LCR, HLE or tau), so it never replaces a cache that has them.
+URL_PATH = "/language/models"
+FREE_PATH = "/language/models/free"
+
+
+class ProRequired(RuntimeError):  # noqa: N818 - a state the founder decides on, not a bug
+    """The benchmark list needs Artificial Analysis Pro; the cached list stays."""
 CACHE_FILE = "artificial_analysis.json"
 STALE_S = 7 * 24 * 3600
 # The weight a model must have really measured to be ranked. 70% in the two profiles the Worker's
@@ -433,26 +441,76 @@ async def refresh(
     client: httpx.AsyncClient | None = None,
     timeout_s: float = 60.0,
 ) -> dict[str, Any]:
-    """One call to the free API (it returns every model); the old cache stays on failure."""
+    """The Pro list, every page; the old cache stays on any failure. Without Pro (403) it raises
+    `ProRequired`: the free list lacks every benchmark the profiles weigh."""
     own = client is None
     client = client or httpx.AsyncClient()
+    data: list[Any] = []
     try:
-        resp = await client.get(
-            base_url.rstrip("/") + URL_PATH, headers={"x-api-key": key}, timeout=timeout_s
-        )
-        resp.raise_for_status()
-        body = resp.json()
+        page = 1
+        while True:
+            resp = await client.get(
+                base_url.rstrip("/") + URL_PATH,
+                params={"page": page},
+                headers={"x-api-key": key},
+                timeout=timeout_s,
+            )
+            if resp.status_code == 403:
+                raise ProRequired(resp.text[:200])
+            resp.raise_for_status()
+            body = resp.json()
+            rows = body.get("data") if isinstance(body, dict) else None
+            if not isinstance(rows, list):
+                raise ValueError("Artificial Analysis: unexpected shape")
+            data += rows
+            more = (body.get("pagination") or {}).get("has_more") if isinstance(body, dict) else 0
+            if not more or page >= 50:
+                break
+            page += 1
     finally:
         if own:
             await client.aclose()
-    data = body.get("data") if isinstance(body, dict) else None
-    if not isinstance(data, list):
-        raise ValueError("Artificial Analysis: unexpected shape")
+    data = _legacy_shape(data, load(cache_dir).get("data") or [])
     saved = {"fetched_at": time.time(), "data": data}
     path = _cache_path(cache_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(saved), encoding="utf-8")
     return saved
+
+
+def _legacy_shape(rows: list[Any], known: list[Any]) -> list[Any]:
+    """The 2026-11 lists nest the speeds under `performance` and give the creator no slug: put
+    them where `parse` reads them. A creator's slug comes from the cached list by its id (Z AI
+    is "zai", Amazon "aws"), else from its name."""
+    slugs = {
+        (m.get("model_creator") or {}).get("id"): (m.get("model_creator") or {}).get("slug")
+        for m in known
+        if isinstance(m, dict)
+    }
+    out = []
+    for m in rows:
+        if not isinstance(m, dict):
+            continue
+        m = dict(m)
+        perf = m.get("performance") if isinstance(m.get("performance"), dict) else {}
+        for k in ("median_output_tokens_per_second", "median_time_to_first_token_seconds"):
+            if k not in m and k in perf:
+                m[k] = perf[k]
+        creator = dict(m.get("model_creator") or {})
+        if not creator.get("slug"):
+            name = str(creator.get("name") or "")
+            creator["slug"] = slugs.get(creator.get("id")) or re.sub(
+                r"[^a-z0-9]+", "-", name.lower()
+            ).strip("-")
+        m["model_creator"] = creator
+        pricing = dict(m.get("pricing") or {})
+        if pricing.get("price_1m_blended_3_to_1") is None:
+            i, o = pricing.get("price_1m_input_tokens"), pricing.get("price_1m_output_tokens")
+            if isinstance(i, int | float) and isinstance(o, int | float):
+                pricing["price_1m_blended_3_to_1"] = round((3 * i + o) / 4, 6)
+        m["pricing"] = pricing
+        out.append(m)
+    return out
 
 
 def stale(cache_dir: Path | None = None) -> bool:

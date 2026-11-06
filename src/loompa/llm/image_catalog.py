@@ -27,7 +27,12 @@ from typing import Any
 import httpx
 
 OPENROUTER = "https://openrouter.ai/api/v1"
-AA_PATHS = {"generation": "/data/media/text-to-image", "editing": "/data/media/image-editing"}
+# the free lists (the legacy /data/media/* answer 410 since 2026-11-04); they keep name, slug and
+# elo, all the ranking reads
+AA_PATHS = {
+    "generation": "/media/text-to-image/models/free",
+    "editing": "/media/image-editing/models/free",
+}
 TOKENS_PER_IMAGE = 1290  # a 1024x1024 picture billed per output token (OpenAI, Gemini)
 CACHE_NAME = "image_catalog.json"
 STALE_S = 7 * 24 * 3600

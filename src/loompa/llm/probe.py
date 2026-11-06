@@ -20,6 +20,7 @@ from loompa.llm.providers import (
     QuotaExhausted,
     build_provider,
     model_not_found,
+    region_blocked,
     resolve_key,
 )
 
@@ -51,7 +52,9 @@ class ProbeResult:
 # prompt, so the input is not ours to shrink, and some ignore a ceiling this low and answer
 # anyway. Neither breaks the test; both mean the saving is real but not guaranteed per model.
 PROBE_PROMPT = "hi"
-PROBE_MAX_TOKENS = 1
+# 16, not 1: OpenAI's models refuse a ceiling below 16 (`integer_below_min_value`), also behind
+# OpenCode Go, so a working key read as an error (06/11); 15 tokens more cost a fraction of a cent
+PROBE_MAX_TOKENS = 16
 
 
 def _first_model(config: LoompaConfig, provider: str) -> str:
@@ -117,6 +120,11 @@ async def probe_provider(
         text = str(exc).lower()
         if status in (401, 403) or (status == 400 and "api key" in text or "api_key" in text):
             detail = "chave recusada pelo provedor"
+        elif region_blocked(exc):
+            detail = (
+                "chave válida, mas a conta só aceita modelos hospedados nos EUA e na Europa, e "
+                f"{model} fica fora deles; no site do provedor, em Privacy › Regions, escolha Global"
+            )
         elif model_not_found(exc):
             hint = re.search(r"use models/([\w.\-]+)", str(exc))
             detail = f"este provedor não tem o modelo {model}" + (
@@ -228,7 +236,8 @@ async def probe_artificial_analysis(
     key = resolve_key(cfg.api_key_env, secrets)
     if not key:
         return ProbeResult("artificial_analysis", False, "chave não configurada")
-    url = f"{(cfg.base_url or 'https://artificialanalysis.ai/api/v2').rstrip('/')}/data/llms/models"
+    # the free list: it checks the key on any plan (the legacy path answers 410 since 04/11)
+    url = f"{(cfg.base_url or 'https://artificialanalysis.ai/api/v2').rstrip('/')}/language/models/free"
     own = client is None
     client = client or httpx.AsyncClient()
     started = time.monotonic()
@@ -273,7 +282,7 @@ async def probe_artificial_analysis(
     except ValueError:
         n = 0
     return ProbeResult(
-        "artificial_analysis", True, f"chave válida: {n} modelos com nota", latency_ms=ms
+        "artificial_analysis", True, f"chave válida: {n} modelos na lista", latency_ms=ms
     )
 
 

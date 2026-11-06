@@ -2114,6 +2114,13 @@ def create_app(
             )
         try:
             await aa_rank.refresh(key, tool.base_url)
+        except aa_rank.ProRequired:
+            raise HTTPException(
+                402,
+                "A Artificial Analysis desligou a lista antiga em 04/11. A nova, com as notas "
+                "que o ranking usa, só vem no plano Pro; a gratuita traz só índices gerais. "
+                "O ranking segue com a lista de 04/11.",
+            ) from None
         except Exception:  # noqa: BLE001
             raise HTTPException(
                 502, "Não consegui consultar a Artificial Analysis agora. Tente de novo mais tarde."
