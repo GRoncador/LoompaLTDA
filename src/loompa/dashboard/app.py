@@ -2164,7 +2164,14 @@ def create_app(
             )
         try:
             await aa_rank.refresh(key, tool.base_url)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            import httpx
+
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+                raise HTTPException(
+                    429,
+                    "Limite diário da Artificial Analysis atingido (100 consultas/dia no plano gratuito). Tente de novo mais tarde.",
+                ) from None
             raise HTTPException(
                 502, "Não consegui consultar a Artificial Analysis agora. Tente de novo mais tarde."
             ) from None

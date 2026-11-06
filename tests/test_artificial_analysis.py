@@ -46,6 +46,9 @@ async def test_the_probe_counts_the_rated_models_and_says_a_refused_key_plainly(
     assert not down.ok and FAKE_AA not in down.detail + down.reason
     missing = await probe_artificial_analysis(cfg, secrets={})
     assert not missing.ok and missing.detail == "chave não configurada"
+    route.respond(429)
+    limited = await probe_artificial_analysis(cfg, secrets={"ARTIFICIAL_ANALYSIS_API_KEY": FAKE_AA})
+    assert limited.ok and "limite diário" in limited.detail
 
 
 @respx.mock
