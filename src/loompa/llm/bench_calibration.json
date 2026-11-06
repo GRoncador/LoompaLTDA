@@ -1,0 +1,185 @@
+{
+ "fitted_on": "2026-11-06",
+ "method": "reduced major axis (AA's mean and spread) over the models both measured",
+ "fits": [
+  {
+   "source": "tbench",
+   "bench": "terminalbench_v4_0",
+   "n": 26,
+   "r": 0.952,
+   "slope": 0.935772,
+   "intercept": 0.000422,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "aafree:intelligence",
+   "bench": "terminalbench_v4_0",
+   "n": 105,
+   "r": 0.955,
+   "slope": 0.013369,
+   "intercept": -0.134622,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "aafree:engineering",
+   "bench": "terminalbench_v4_0",
+   "n": 105,
+   "r": 0.947,
+   "slope": 0.014184,
+   "intercept": -0.252446,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "or:coding_index",
+   "bench": "scicode",
+   "n": 105,
+   "r": 0.924,
+   "slope": 0.004733,
+   "intercept": 0.215552,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "aafree:strategy",
+   "bench": "scicode",
+   "n": 115,
+   "r": 0.857,
+   "slope": 0.005344,
+   "intercept": 0.302125,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "aafree:intelligence",
+   "bench": "scicode",
+   "n": 100,
+   "r": 0.811,
+   "slope": 0.005379,
+   "intercept": 0.351117,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "epoch:gpqa",
+   "bench": "lcr",
+   "n": 92,
+   "r": 0.905,
+   "slope": 1.398223,
+   "intercept": -0.473909,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "epoch:aime",
+   "bench": "lcr",
+   "n": 95,
+   "r": 0.857,
+   "slope": 0.968353,
+   "intercept": -0.083606,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "aafree:engineering",
+   "bench": "hle",
+   "n": 98,
+   "r": 0.923,
+   "slope": 0.010039,
+   "intercept": 0.011667,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "aafree:intelligence",
+   "bench": "hle",
+   "n": 98,
+   "r": 0.91,
+   "slope": 0.009441,
+   "intercept": 0.095556,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "epoch:critpt",
+   "bench": "hle",
+   "n": 158,
+   "r": 0.898,
+   "slope": 1.445041,
+   "intercept": 0.138452,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "tau",
+   "bench": "tau_banking",
+   "n": 13,
+   "r": 0.936,
+   "slope": 0.974223,
+   "intercept": -0.029826,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "or:agentic_index",
+   "bench": "tau_banking",
+   "n": 87,
+   "r": 0.925,
+   "slope": 0.007846,
+   "intercept": 0.057101,
+   "used": true,
+   "origin": "live"
+  },
+  {
+   "source": "aafree:strategy",
+   "bench": "tau_banking",
+   "n": 58,
+   "r": 0.9,
+   "slope": 0.008101,
+   "intercept": 0.040163,
+   "used": true,
+   "origin": "live"
+  }
+ ],
+ "reference_best": {
+  "hle": 0.614,
+  "lcr": 0.886667,
+  "scicode": 0.669,
+  "tau_banking": 0.513402,
+  "terminalbench_v4_0": 0.671717
+ },
+ "index_fill": {
+  "terminalbench_v4_0": {
+   "slope": 0.013369,
+   "intercept": -0.134622,
+   "r": 0.955,
+   "n": 105
+  },
+  "scicode": {
+   "slope": 0.005379,
+   "intercept": 0.351117,
+   "r": 0.811,
+   "n": 100
+  },
+  "lcr": {
+   "slope": 0.007592,
+   "intercept": 0.533877,
+   "r": 0.595,
+   "n": 99
+  },
+  "hle": {
+   "slope": 0.009441,
+   "intercept": 0.095556,
+   "r": 0.91,
+   "n": 98
+  },
+  "tau_banking": {
+   "slope": 0.009022,
+   "intercept": 0.085875,
+   "r": 0.763,
+   "n": 44
+  }
+ }
+}

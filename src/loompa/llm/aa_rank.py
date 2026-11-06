@@ -43,7 +43,7 @@ from typing import Any
 
 import httpx
 
-from loompa.llm.bench_hybrid import PROXY_WEIGHT
+from loompa.llm.bench_hybrid import MEASURED, index_fill, reference_best
 
 # The legacy /data/llms/models was retired on 2026-11-04 (410 Gone). Its replacement with the
 # benchmarks the profiles weigh is the Pro list (US$ 499/month, declined 06/11); without it the
@@ -350,8 +350,10 @@ class Entry:
     speed: float | None = None  # output tokens per second
     ttft: float | None = None  # seconds to the first token
     bench: dict[str, float] = field(default_factory=dict)
-    # plan 25.9: where each benchmark came from ("aa", "tbench", "tau", "proxy"); empty = AA
+    # plans 25.9/25.10: the estimator behind each benchmark that is not AA's own number, and
+    # what that estimate counts toward coverage (r² of its line onto AA's scale)
     sources: dict[str, str] = field(default_factory=dict)
+    evidence: dict[str, float] = field(default_factory=dict)
 
     def composite(
         self, profile: dict[str, float], best: dict[str, float]
@@ -360,9 +362,9 @@ class Entry:
         score is None when a benchmark is missing and AA has no intelligence index to fill it."""
         weights = {k: w for k, w in profile.items() if best.get(k)}
         have = {k: w for k, w in weights.items() if k in self.bench}
-        # a benchmark read from an index counts half toward the coverage (plan 25.9)
+        # an estimate counts what its line explains of AA's number (plan 25.10)
         covered = sum(
-            w * (PROXY_WEIGHT if self.sources.get(k) == "proxy" else 1.0) for k, w in have.items()
+            w * (self.evidence.get(k, 0.0) if k in self.sources else 1.0) for k, w in have.items()
         )
         if not covered:
             return None, 0.0, []
@@ -370,9 +372,20 @@ class Entry:
         index = self.bench.get(INDEX)
         if filled and not (index and best.get(INDEX)):
             return None, round(covered, 2), filled
-        proxy = index / best[INDEX] * 100 if filled else 0.0
+        lines = index_fill() if filled else {}
+
+        def proxy(k: str) -> float:
+            # the index moved onto the benchmark's own scale by the line fitted on AA's numbers
+            # (plan 25.10); the old index / best index ran 0.07 high on Terminal-Bench and
+            # 0.10-0.31 low on tau, SciCode and LCR in a backtest on the 04/11 list
+            if k in lines:
+                slope, intercept = lines[k]
+                return max(0.0, slope * index + intercept) / best[k] * 100
+            return index / best[INDEX] * 100
+
         score = sum(
-            w * (self.bench[k] / best[k] * 100 if k in have else proxy) for k, w in weights.items()
+            w * (self.bench[k] / best[k] * 100 if k in have else proxy(k))
+            for k, w in weights.items()
         ) / sum(weights.values())
         return round(score, 1), round(covered, 2), filled
 
@@ -424,6 +437,11 @@ def parse(raw: list[dict[str, Any]]) -> list[Entry]:
                     k: str(v)
                     for k, v in (m.get("_sources") or {}).items()
                     if k in bench and v != "aa"
+                },
+                evidence={
+                    k: float(v)
+                    for k, v in (m.get("_evidence") or {}).items()
+                    if isinstance(v, int | float)
                 },
             )
         )
@@ -582,6 +600,7 @@ async def refresh_hybrid(
         scicode=public["scicode"],
         indices=bench_hybrid.or_indices(catalog),
         or_to_aa=or_to_aa,
+        epoch=public["epoch"],
     )
     saved = {
         "fetched_at": time.time(),
@@ -608,9 +627,8 @@ def _attribution(cached: dict[str, Any]) -> str:
     if not cached.get("hybrid"):
         return "Notas: Artificial Analysis (artificialanalysis.ai)"
     return (
-        "Notas: Artificial Analysis (artificialanalysis.ai; lista completa de 04/11 e lista "
-        "gratuita), Terminal-Bench (tbench.ai), τ-bench (taubench.com), Epoch AI (epoch.ai, "
-        "CC BY 4.0) e OpenRouter"
+        "Notas: Artificial Analysis (artificialanalysis.ai), Terminal-Bench (tbench.ai), "
+        "τ-bench (taubench.com), Epoch AI (epoch.ai, CC BY 4.0) e OpenRouter"
     )
 
 
@@ -666,8 +684,10 @@ class Pick:
     coverage: float
     price: float | None
     filled: list[str] = field(default_factory=list)  # benchmarks taken from the intelligence index
-    # plan 25.9: benchmarks that did not come from AA itself -> their source
+    # plans 25.9/25.10: benchmarks that did not come from AA itself -> the estimator, and what
+    # each counts toward coverage (r² of its line)
     sources: dict[str, str] = field(default_factory=dict)
+    evidence: dict[str, float] = field(default_factory=dict)
     price_aa: float | None = None  # AA's estimate at 3 input tokens to 1 output
     observed: bool = False  # `price` is what this factory's calls cost
     observed_calls: int = 0
@@ -778,6 +798,7 @@ def _pick(
         price=e.price,
         filled=filled,
         sources=dict(e.sources),
+        evidence={k: v for k, v in e.evidence.items() if k in e.sources},
         price_aa=e.price_aa,
         observed=bool(e.observed_calls),
         observed_calls=e.observed_calls,
@@ -818,10 +839,7 @@ def rank(
             prev, scores or {},
         )
     weights = PROFILES[profile] if profile in PROFILES else general_weights(mix)
-    best = {
-        k: max((e.bench[k] for e in entries if k in e.bench), default=0.0)
-        for k in (*weights, INDEX)
-    }
+    best = _best(entries, weights)
     least = MIN_COVERAGE.get(profile, MIN_COVERAGE["general"])
     scored: list[Scored] = []
     partial = 0
@@ -861,14 +879,23 @@ def rank(
     )
 
 
+def _best(entries: list[Entry], weights: dict[str, float]) -> dict[str, float]:
+    """What each benchmark divides by: the best measured number (AA's, or an official
+    leaderboard's), never an estimate, and never under the best AA had measured by 04/11
+    (plan 25.10). With or without AA's full list, the scores read on one scale."""
+    ref = reference_best()
+    out = {}
+    for k in (*weights, INDEX):
+        seen = [e.bench[k] for e in entries if k in e.bench and e.sources.get(k, "aa") in MEASURED]
+        out[k] = max([*seen, ref.get(k, 0.0)], default=0.0)
+    return out
+
+
 def _scored(
     entries: list[Entry], profile: str, mix: dict[str, float] | None
 ) -> tuple[dict[str, float], list[Scored], int]:
     weights = PROFILES[profile] if profile in PROFILES else general_weights(mix)
-    best = {
-        k: max((e.bench[k] for e in entries if k in e.bench), default=0.0)
-        for k in (*weights, INDEX)
-    }
+    best = _best(entries, weights)
     least = MIN_COVERAGE.get(profile, MIN_COVERAGE["general"])
     scored: list[Scored] = []
     partial = 0

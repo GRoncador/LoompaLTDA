@@ -7,6 +7,7 @@ import json
 import zipfile
 
 import httpx
+import pytest
 import respx
 
 from loompa.llm import aa_rank, bench_hybrid
@@ -78,16 +79,18 @@ def test_aa_wins_then_a_leaderboard_then_an_index_and_the_index_counts_half():
         scicode={},
         indices=indices,
         or_to_aa=lambda oid, _s: oid.split("/")[1],
+        calibration={},
     )
     new = next(m for m in data if m["slug"] == "new")
     assert new["_sources"][TB] == "tbench" and abs(new["evaluations"][TB] - 0.5 / 1.1) < 1e-3
-    assert new["_sources"]["scicode"] == "proxy"
+    assert new["_sources"]["scicode"] == "or:coding_index"
     m3 = next(m for m in data if m["slug"] == "m3")
     assert m3["_sources"][TB] == "aa" and m3["evaluations"][TB] == 0.3  # never replaced
     assert {f["source"]: f["used"] for f in used["fits"]}["tbench"]
     entry = next(e for e in aa_rank.parse(data) if e.aa_id.endswith("/new"))
     _s, covered, _f = entry.composite({TB: 0.5, "scicode": 0.5}, {TB: 1.0, "scicode": 1.0})
-    assert covered == 0.75  # Terminal-Bench whole, SciCode from the index at half
+    # each estimate counts r² of its line: both lines here are exact (r = 1)
+    assert covered == 1.0 and entry.evidence == {TB: 1.0, "scicode": 1.0}
 
 
 @respx.mock
@@ -110,3 +113,70 @@ async def test_without_pro_the_list_is_the_hybrid_one_and_the_snapshot_is_kept(t
     assert len(snap["data"]) == 10 and "hybrid" not in snap
     again = await aa_rank.refresh("k", base, cache_dir=tmp_path, catalog=[])
     assert len(again["data"]) == 10  # the next week starts from the same snapshot
+
+
+def test_the_line_keeps_aas_spread_instead_of_pulling_to_the_mean():
+    """Least squares shrinks an estimate toward the mean by r; the reduced major axis does not:
+    a middling model filled from an index scored 4-5 points high with the first (06/11)."""
+    pairs = [(x, x / 30 + (0.01 if x % 2 else -0.01)) for x in range(1, 13)]  # 0-1, unclamped
+    f = fit("s", TB, [(float(x), y) for x, y in pairs])
+    import statistics
+
+    ys = [y for _, y in pairs]
+    est = [f(float(x)) for x, _ in pairs]
+    assert abs(statistics.stdev(est) - statistics.stdev(ys)) < 1e-6
+    assert abs(statistics.fmean(est) - statistics.fmean(ys)) < 1e-6
+
+
+@pytest.mark.shipped_calibration
+def test_without_aas_full_list_the_shipped_lines_and_scale_stand_in():
+    """A factory that never had AA's 04/11 list: no AA number to fit against, so the lines and
+    each benchmark's best measured number come from bench_calibration.json."""
+    ship = bench_hybrid.shipped()
+    assert ship[("tbench", TB)].ok and ship[("tbench", TB)].origin == "shipped"
+    assert all(f.r >= bench_hybrid.MIN_R for f in ship.values())
+    ref = bench_hybrid.reference_best()
+    assert set(ref) == set(bench_hybrid.ESTIMATORS) and 0 < ref[TB] <= 1
+    free = [
+        {**model("x", "Fresh Model"), "evaluations": {"artificial_analysis_intelligence_index": 40}}
+    ]
+    data, used = merge(
+        [], free, tbench=[], tau=[], scicode={}, indices={}, or_to_aa=lambda *_: None
+    )
+    row = data[0]
+    assert row["_sources"][TB] == "aafree:intelligence" and not used["anchored"]
+    line = ship[("aafree:intelligence", TB)]
+    assert row["evaluations"][TB] == round(line(40.0), 6)
+    assert row["_evidence"][TB] == line.evidence
+
+
+@pytest.mark.shipped_calibration
+def test_the_last_resort_fill_uses_the_benchmarks_own_line():
+    """The old fill (index / best index) ran 0.07 high on Terminal-Bench and 0.10-0.31 low on
+    tau, SciCode and LCR in a backtest on the 04/11 list; the shipped line has no bias there."""
+    lines = bench_hybrid.index_fill()
+    assert {"terminalbench_v4_0", "lcr", "tau_banking"} <= set(lines)
+    ix = "artificial_analysis_intelligence_index"
+    e = aa_rank.parse([model("g", "Gap", **{TB: 0.5, ix: 40.0})])[0]
+    slope, intercept = lines["lcr"]
+    score, covered, filled = e.composite({TB: 0.5, "lcr": 0.5}, {TB: 1.0, "lcr": 1.0, ix: 80.0})
+    assert filled == ["lcr"] and covered == 0.5
+    assert score == round(0.5 * 50 + 0.5 * (slope * 40 + intercept) * 100, 1)
+
+
+def test_a_source_that_disagrees_this_week_stays_out_even_with_a_shipped_line():
+    snap = [model(f"m{i}", f"Model {i}", **{TB: i / 10}) for i in range(10)]
+    noisy = [(f"Model {i}", "", ((i * 7) % 5) / 10) for i in range(10)]
+    good = bench_hybrid.Fit("tbench", TB, 26, 0.95, 1.0, 0.0, "shipped")
+    _data, used = merge(
+        snap,
+        [],
+        tbench=noisy,
+        tau=[],
+        scicode={},
+        indices={},
+        or_to_aa=lambda *_: None,
+        calibration={("tbench", TB): good},
+    )
+    tb = next(f for f in used["fits"] if f["source"] == "tbench")
+    assert tb["origin"] == "live" and not tb["used"]

@@ -163,6 +163,14 @@ def short_browser_waits(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def no_shipped_calibration(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+    """The benchmark ranking's tests run on made-up numbers: the scale shipped from AA's 04/11
+    list (plan 25.10) would move them. Tests of that scale ask for it by marker."""
+    if request.node.get_closest_marker("shipped_calibration") is None:
+        monkeypatch.setattr("loompa.llm.bench_hybrid._calibration", lambda: {})
+
+
+@pytest.fixture(autouse=True)
 def no_trace_viewer(monkeypatch: pytest.MonkeyPatch):
     """The trace goes to Phoenix on this machine by default (27/10): no test sends it there, nor
     starts a batch thread per context. `test_trace_export` builds its exporters by hand."""

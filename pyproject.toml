@@ -88,6 +88,7 @@ asyncio_mode = "auto"
 addopts = "-q"
 markers = [
     "live: calls a real model provider (Gemini flash-lite); local only, needs --live and a key",
+    "shipped_calibration: uses bench_calibration.json, the scale fitted on AA's 04/11 list",
 ]
 
 [tool.ruff]
