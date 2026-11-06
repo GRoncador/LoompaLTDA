@@ -288,6 +288,34 @@ providers:
     id_prefix: "minimax/"
     byok_models:
       minimax/minimax-m3: MiniMax-M3
+  # Plan 25.8: OpenCode Go, a flat monthly plan (Go US$ 10, Go Plus US$ 40) whose terms allow
+  # its API key in other coding agents and harnesses (opencode.ai/docs/go, read 2026-11-06).
+  # Its calls count US$ 0 against the caps; each model has a monthly allowance (5h = 20%,
+  # week = 50%), and once it runs out the call falls through to OpenRouter. Set `subscription`
+  # to go_plus on that plan. The ids below are the ones its docs list.
+  opencode_go:
+    kind: openai_compatible
+    label: OpenCode Go (assinatura)
+    base_url: https://opencode.ai/inference/go/openai/v1
+    api_key_env: OPENCODE_GO_API_KEY
+    console_url: https://opencode.ai/auth
+    models_url: https://opencode.ai/docs/go/
+    probe_model: deepseek-v4.1-flash
+    subscription: go
+    session_header: x-opencode-session
+    # its docs say nothing on `reasoning_effort`; a refusal falls through to OpenRouter
+    byok_models:
+      xiaomi/mimo-v2.6-pro: mimo-v2.6-pro
+      xiaomi/mimo-v2.6-flash: mimo-v2.6-flash
+      deepseek/deepseek-v4.1-flash: deepseek-v4.1-flash
+      deepseek/deepseek-v4-pro-0813: deepseek-v4-pro
+      z-ai/glm-5.3: glm-5.3
+      z-ai/glm-5.3-flash: glm-5.3-flash
+      moonshotai/kimi-k3: kimi-k3
+      qwen/qwen3.8-max-0902: qwen3.8-max
+      qwen/qwen3.8-flash: qwen3.8-flash
+      minimax/minimax-m3: minimax-m3
+      anthropic/claude-haiku-5.5: claude-haiku-5-5
   ollama:
     kind: openai_compatible
     label: Ollama (local)

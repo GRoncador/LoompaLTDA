@@ -9,6 +9,7 @@ import os
 import re
 import time
 import unicodedata
+import uuid
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -18,7 +19,11 @@ from typing import Any
 
 import httpx
 
+from loompa import __version__
 from loompa.config.schema import ProviderConfig
+
+# Our own name on every call (plan 25.8): OpenCode Go refuses generic HTTP-library user agents.
+USER_AGENT = f"loompa/{__version__}"
 
 
 def resolve_key(env_name: str, secrets: Mapping[str, str] | None = None) -> str:
@@ -933,9 +938,16 @@ class OpenAICompatibleProvider(LLMProvider):
                 # Claude caches only on request: OpenRouter's top-level `cache_control` moves
                 # the breakpoint to the last cacheable block as a tool loop grows
                 payload["cache_control"] = {"type": "ephemeral"}
-        headers = {"Content-Type": "application/json", **self.cfg.extra_headers}
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+            **self.cfg.extra_headers,
+        }
         if _session.get() and is_openrouter_endpoint(self.base_url):
             headers["x-session-id"] = _session.get()
+        if self.cfg.session_header:
+            # outside a session the call is a conversation of its own
+            headers[self.cfg.session_header] = _session.get() or f"ses_{uuid.uuid4().hex}"
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         start = time.monotonic()

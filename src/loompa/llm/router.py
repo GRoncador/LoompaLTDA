@@ -597,6 +597,8 @@ class ModelRouter:
             if (table := byok_table(self.config, name))
             and resolve_key(cfg.api_key_env, self.secrets)
         ]
+        # a flat plan's call costs nothing more: it goes before the makers' pay-per-call keys
+        direct.sort(key=lambda d: not d[1].subscription)
         out: list[ModelCandidate] = []
         for cand in cands:
             via = self.config.providers.get(cand.provider)

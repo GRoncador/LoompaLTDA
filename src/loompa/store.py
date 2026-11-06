@@ -97,7 +97,8 @@ CREATE TABLE IF NOT EXISTS usage (
     span_id TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL DEFAULT '',
     conversation_id TEXT NOT NULL DEFAULT '',
-    cache_loss TEXT NOT NULL DEFAULT ''
+    cache_loss TEXT NOT NULL DEFAULT '',
+    list_cost_usd REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_usage_created ON usage(created_at);
 CREATE TABLE IF NOT EXISTS agents (
@@ -377,6 +378,8 @@ class Store:
             # (cost analysis of November, C0): upstream, rewritten, expired, switched; "first"
             # marks a tool loop's first call
             ("cache_loss", "TEXT NOT NULL DEFAULT ''"),
+            # plan 25.8: what a call served by a flat plan would cost at the list price
+            ("list_cost_usd", "REAL NOT NULL DEFAULT 0"),
         ),
     }
 

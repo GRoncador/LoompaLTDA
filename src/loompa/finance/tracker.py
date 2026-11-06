@@ -132,6 +132,7 @@ class UsageRecord:
     cost_source: str = ""  # reported | table | estimate | unmetered
     source: str = ""  # stories | meetings | outside_story | pictures | tools | hosting
     cache_loss: str = ""  # JSON: US$ of prompt the cache should have served, by cause (router)
+    list_cost_usd: float = 0.0  # a flat plan's call at the list price (plan 25.8)
 
 
 @dataclass
@@ -203,6 +204,15 @@ class CostTracker:
             6,
         )
 
+    def list_cost(self, rec: UsageRecord) -> float:
+        """A flat plan's call at the list price of the same model on OpenRouter (the plan's own
+        id mapped back through `byok_models`), or at the plan's own id when it has no pair."""
+        from loompa.llm.modelsdev import byok_table
+
+        back = {own: or_id for or_id, own in byok_table(self.config, rec.provider).items()}
+        model = back.get(rec.model, rec.model)
+        return self.cost_of(model, rec.input_tokens, rec.output_tokens, rec.cached_tokens)
+
     def record(self, rec: UsageRecord) -> float:
         """Meter one call. The provider's own bill wins over the price table: OpenRouter's
         catalogue shows one of the providers that serve a model, and the one that served the
@@ -221,7 +231,12 @@ class CostTracker:
             else:
                 rec.source = "outside_story"
 
-        if rec.reported_cost is not None:
+        plan = self.config.providers.get(rec.provider)
+        if plan is not None and plan.subscription:
+            # paid by the month: nothing against the caps, the list price kept as the saving
+            rec.list_cost_usd = self.list_cost(rec)
+            rec.cost_usd, rec.cost_source = 0.0, "subscription"
+        elif rec.reported_cost is not None:
             rec.cost_usd, rec.cost_source = round(rec.reported_cost, 6), "reported"
         elif rec.cost_source == "estimate":
             rec.cost_usd = round(rec.cost_usd, 6)
@@ -252,6 +267,7 @@ class CostTracker:
             source=rec.source,
             conversation_id=_CONVERSATION.get(),
             cache_loss=rec.cache_loss,
+            list_cost_usd=rec.list_cost_usd,
         )
         if rec.story_id:
             story = self.store.get_story(rec.story_id)

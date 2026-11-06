@@ -700,6 +700,15 @@ class ProviderConfig(BaseModel):
     # default, weighted by price: on tamagotchi (SP-036) MiMo Pro went to DeepInfra, 11% cheaper
     # and the slowest (36 tok/s against 48-60), and one small task took four hours.
     upstream_sort: Literal["", "price", "throughput", "latency"] = ""
+    # Plan 25.8: a flat monthly plan that serves calls through an API key (OpenCode Go: "go" or
+    # "go_plus"; empty = pay per call). Its calls count US$ 0 against the caps and keep the list
+    # price beside it (`usage.list_cost_usd`), and the router tries it before any other provider
+    # of the same model. When its 5h/week/month window runs out it answers a quota error and the
+    # call falls through to the next provider (OpenRouter); a slot with `route: direct` waits.
+    subscription: str = ""
+    # The header that carries the conversation's id (`llm_session`), when the API wants one:
+    # OpenCode Go refuses a call without `x-opencode-session` and routes and caches by it.
+    session_header: str = ""
 
     def takes(self, effort: str | None) -> bool:
         if not effort or self.takes_effort is True:

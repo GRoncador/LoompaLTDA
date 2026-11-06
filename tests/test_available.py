@@ -31,9 +31,10 @@ async def test_every_keyed_provider_is_asked_and_one_failing_never_hides_the_oth
     assert results["gemini"].reason == "HTTP 401" and gemini.called
     sent = next(c.request for c in respx.calls if "xiaomimimo" in str(c.request.url))
     assert sent.headers["Authorization"] == "Bearer sk-x"
-    checks = {c.own_id: c.found for c in byok_checks(cfg, list(results.values()))}
-    assert checks["mimo-v2.6-pro"] is True and checks["mimo-v2.6-flash"] is False
-    assert checks["deepseek-flash"] is None  # no DeepSeek key: unknown, not missing
+    checks = {(c.provider, c.own_id): c.found for c in byok_checks(cfg, list(results.values()))}
+    assert checks["xiaomi", "mimo-v2.6-pro"] is True
+    assert checks["xiaomi", "mimo-v2.6-flash"] is False
+    assert checks["deepseek", "deepseek-flash"] is None  # no DeepSeek key: unknown, not missing
     # the screen opens from the cache, without a call
     again = {r.name: r for r in cached(cfg, SECRETS, cache_dir=tmp_path)}
     assert again["xiaomi"].models == ["mimo-v2.6-pro"] and not again["gemini"].ok
