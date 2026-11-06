@@ -2381,7 +2381,7 @@ function BudgetPanel({ s, onSave, onDirtyChange }: { s: Settings; onSave: (p: Se
 const TIER_TITLE: Record<string, string> = {
   tier1: "Tier 1 · melhores dentro do teto",
   tier2: "Tier 2 · custo-benefício acima do piso",
-  tier3: "Tier 3 · grátis em algum provedor",
+  tier3: "Tier 3 · a partir de US$ 0 (grátis e mais baratos)",
 };
 const EFFORT_LABEL: Record<string, string> = { "": "–", none: "sem raciocínio" };
 const BENCH_LABEL: Record<string, string> = {
@@ -2450,9 +2450,10 @@ function Measured({ basis, first, aa, digits, calls, cache }: { basis?: string; 
   );
 }
 
-const TASK_MARK: Record<string, string> = { real: "●", mixed: "◐", api: "○" };
-const usd = (n: number) => (n < 0.01 ? n.toFixed(4) : n.toFixed(3));
+const TASK_MARK: Record<string, string> = { free: "○", real: "●", mixed: "◐", api: "○" };
+const usd = (n: number) => (n === 0 ? "0.00" : n < 0.01 ? n.toFixed(4) : n.toFixed(3));
 const BASIS_NOTE: Record<string, string> = {
+  free: "gratuito em algum provedor (custo zero na rota free)",
   real: "● quase todo medido nas fábricas do hub",
   mixed: "◐ meio medido, meio estimativa da API",
   api: "○ quase só estimativa da API, corrigida pelo hub",
@@ -2675,9 +2676,11 @@ function Routes({ routes, onUse }: { routes: AARoute[]; onUse?: (r: AARoute) => 
  *  in the Benchmark tab. `onUse` adds the "usar" column (the popup only). */
 function AATable({ picks, onUse, tier, unit = "tarefa", ceilingUnit }: { picks: AAPick[]; onUse?: (p: AAPick, r: AARoute) => void; tier: string; unit?: string; ceilingUnit?: number | null }) {
   const [showAll, setShowAll] = useState(false);
-  // the column that orders the tier is yellow: the score in tiers 1 and 3, points per dollar in 2
+  // the column that orders the tier is yellow: the score in tier 1, points per dollar in 2, cost in 3
   const byValue = tier === "tier2";
-  const scoreColor = byValue ? "text-slate-100" : "text-amber-300";
+  const byCost = tier === "tier3";
+  const scoreColor = tier === "tier1" ? "text-amber-300" : "text-slate-100";
+  const costColor = byCost ? "text-amber-300" : "text-slate-300";
   const valueColor = byValue ? "text-amber-300" : "text-slate-100";
   if (picks.length === 0) return <p className="text-xs text-slate-400">Nenhuma sugestão para este tier.</p>;
   const displayed = showAll ? picks : picks.slice(0, 10);
@@ -2701,7 +2704,7 @@ function AATable({ picks, onUse, tier, unit = "tarefa", ceilingUnit }: { picks: 
                 <td className="pr-2 text-slate-100">{p.name}</td>
                 <td className="pr-2 text-slate-300">{EFFORT_LABEL[p.effort] ?? p.effort}</td>
                 <td className={`pr-2 font-mono ${scoreColor}`}><ScoreCell p={p} />{(p.filled?.length ?? 0) > 0 ? <span className="text-slate-500"> <Tip text={`Sem medição em ${p.filled!.map((b) => (BENCH_LABEL[b] ?? b).split(" (")[0]).join(", ")}: no lugar entrou o Índice de Inteligência da Artificial Analysis do próprio modelo.`}>*</Tip></span> : null}</td>
-                <td className="pr-2 font-mono text-slate-300"><UnitCost p={p} unit={unit} /></td>
+                <td className={`pr-2 font-mono ${costColor}`}><UnitCost p={p} unit={unit} /></td>
                 <td className={`pr-2 font-mono ${valueColor}`}><UnitCost p={p} unit={unit} value /></td>
                 <td className="pr-2 text-right font-mono text-slate-300">{p.speed ? Math.round(p.speed) : "—"}</td>
                 <td className="pr-2 text-slate-300"><HouseCell house={p.house} roles={p.house_roles} tier={tier} /></td>
@@ -2755,7 +2758,7 @@ function tierNote(data: AASuggestion, tier: string, floor?: number, prof?: AAPro
     ? `Os melhores com custo até US$ ${prof.ceiling_unit.toFixed(prof.ceiling_unit < 0.1 ? 4 : 3)} por ${prof.unit} (US$ ${data.ceiling.toFixed(2)}/milhão convertido).`
     : `Os melhores com preço até US$ ${data.ceiling.toFixed(2)}/milhão de tokens.`;
   if (tier === "tier2") return `Pelo menos ${Math.round(data.floor_share * 100)}% da nota do melhor do tier 1 (${floor ?? "?"}), pelo custo-benefício por ${prof?.unit ?? "tarefa"}; dois vizinhos só trocam de lugar quando a diferença passa das faixas.`;
-  return "Os melhores oferecidos de graça em algum provedor.";
+  return "Ordenados por menor custo a partir de US$ 0 (grátis no topo); em empate de custo, decide pela nota do cluster.";
 }
 
 /** ADR-0025: the first five Artificial Analysis picks for one tier of one cluster, opened from that

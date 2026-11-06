@@ -46,14 +46,17 @@ def test_each_pick_is_a_model_at_an_effort_within_the_ceiling_and_floor():
     assert r.partial == 1  # the model measured only on the retired suite is counted, not ranked
 
 
-def test_tier3_lists_only_models_a_provider_offers_free():
+def test_tier3_orders_from_floor_free_models_first_then_cheapest():
     entries = parse(RAW)
     free = free_offers(
         entries, [{"id": "acme/mid:free"}, {"id": "acme/unknown:free"}, {"id": "acme/cheap"}]
     )
     assert free == {"acme/mid": ["OpenRouter (acme/mid:free)"]}
     r = rank(entries, "engineering", free=free)
-    assert [p.aa_id for p in r.tier3] == ["acme/mid"] and r.tier3[0].free_at
+    # Tier 3 ranks from floor (0.0): free models first (at cost 0.0, score-ordered), then cheapest paid models
+    assert [p.aa_id for p in r.tier3] == ["acme/mid", "acme/cheap", "acme/big-max", "acme/pricey"]
+    assert r.tier3[0].free_at and r.tier3[0].price == 0.0
+    assert not r.tier3[1].free_at and r.tier3[1].price == 0.1
 
 
 def test_the_single_cluster_mixes_the_three_by_the_factorys_work():

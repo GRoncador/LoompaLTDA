@@ -377,6 +377,7 @@ class Policy:
 
     tier1_ceiling: float = 1.25  # blended USD per 1M tokens the reasoning tier may cost
     tier2_floor: float = 0.75  # fraction of tier 1's best rating the execution tier must reach
+    tier3_floor: float = 0.0  # minimum cost floor for tier 3 (0.0 includes free models)
     picks: int = 3  # candidates per tier (one per vendor, so a fallback is not the same outage)
     min_context: int = 128_000
     expiry_margin_days: int = 60
@@ -696,10 +697,14 @@ def rank_cluster(
         policy.picks,
     )
 
-    # Tier 3: highest score among free models
-    free_candidates = [m for m in free_eligible]
+    # Tier 3: from floor (default 0.0), free models at cost 0.0 first, then cheapest, ties broken by score
+    all_t3 = [
+        (m, score_fn(m) or 0.0, 0.0 if is_free(m.id) else (m.blended or 0.0))
+        for m in (*free_eligible, *eligible)
+        if score_fn(m) is not None and (is_free(m.id) or (m.blended or 0.0) >= getattr(policy, "tier3_floor", 0.0))
+    ]
     t3_picks = _one_per_vendor(
-        sorted(free_candidates, key=lambda m: (-(score_fn(m) or 0.0), m.id)),
+        [m for m, _, _ in sorted(all_t3, key=lambda x: (x[2], -x[1], x[0].id))],
         policy.picks,
     )
 

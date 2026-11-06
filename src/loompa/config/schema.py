@@ -522,6 +522,7 @@ class ModelsConfig(BaseModel):
     tier1_ceiling: float = Field(1.25, ge=0.0)
     tier1_ceilings: dict[str, float] = Field(default_factory=dict)
     tier2_floor: float = Field(0.75, ge=0.0, le=1.0)
+    tier3_floor: float = Field(0.0, ge=0.0)
     # The route of every slot that has no `route` of its own (plan 9.6).
     default_route: Literal["auto", "openrouter"] = "auto"
     # A trial slot the founder approved (ADR-0066): a promising model whose cost here is still

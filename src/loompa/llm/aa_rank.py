@@ -786,18 +786,27 @@ def _pick(
     aa: tuple[float, float] | None = None,
     **extra: Any,
 ) -> Pick:
+    is_free = bool(extra.get("free_at"))
+    price = 0.0 if is_free else e.price
     if cost is not None:
         extra |= {
-            "task_usd": cost.usd,
-            "task_low": cost.low,
-            "task_high": cost.high,
-            "task_basis": cost.basis,
+            "task_usd": 0.0 if is_free else cost.usd,
+            "task_low": 0.0 if is_free else cost.low,
+            "task_high": 0.0 if is_free else cost.high,
+            "task_basis": "free" if is_free else cost.basis,
             "task_weight": cost.weight,
             "task_calls": cost.calls,
             "task_tasks": cost.tasks,
             "task_prior": cost.prior_usd,
             "task_chain": cost.chain,
-            "task_value": round(s / cost.usd, 1) if cost.usd else None,
+            "task_value": round(s / cost.usd, 1) if (cost.usd and not is_free) else None,
+        }
+    elif is_free:
+        extra |= {
+            "task_usd": 0.0,
+            "task_low": 0.0,
+            "task_high": 0.0,
+            "task_basis": "free",
         }
     if aa is not None:
         extra |= {"score_aa": aa[0], "quality_weight": aa[1]}
@@ -809,7 +818,7 @@ def _pick(
         effort=e.effort,
         score=s,
         coverage=c,
-        price=e.price,
+        price=price,
         filled=filled,
         sources=dict(e.sources),
         evidence={k: v for k, v in e.evidence.items() if k in e.sources},
@@ -818,10 +827,10 @@ def _pick(
         observed_calls=e.observed_calls,
         price_est=e.price_est,
         cache_known=e.cache_known,
-        basis="observed" if e.observed_calls else "estimate" if e.price_est else "aa",
+        basis="free" if is_free else ("observed" if e.observed_calls else "estimate" if e.price_est else "aa"),
         value_aa=round(s / e.price_aa, 1) if e.price_aa else None,
         # score per dollar for every pick (the founder compares it across tiers); None unpriced
-        value=round(s / e.price, 1) if e.price else None,
+        value=round(s / price, 1) if price else None,
         speed=e.speed,
         ttft=e.ttft,
         **extra,
@@ -842,6 +851,7 @@ def rank(
     unit: str = "",
     prev: list[str] | None = None,
     scores: dict[str, tuple[float, float]] | None = None,
+    tier3_floor: float = 0.0,
 ) -> Ranking:
     """`free`: AA id -> where it is offered free (see `free_offers`). `costs` (ADR-0066): AA id ->
     `task_cost.TaskCost`; given, the tiers rank by US$ per unit against `ceiling_unit`, `scores`
@@ -850,7 +860,7 @@ def rank(
     if costs is not None:
         return _rank_per_unit(
             entries, profile, costs, ceiling_unit or 0.0, unit, floor_share, free, picks, mix,
-            prev, scores or {},
+            prev, scores or {}, tier3_floor=tier3_floor,
         )
     weights = PROFILES[profile] if profile in PROFILES else general_weights(mix)
     best = _best(entries, weights)
@@ -877,13 +887,26 @@ def rank(
             t2.append(x)
     t2 = t2[:picks]
     free = free or {}
-    t3 = _best_per_base([x for x in scored if x[0].aa_id in free])[:picks]
+
+    def t3_cost_rank(x: Scored) -> float | None:
+        if x[0].aa_id in free:
+            return 0.0
+        return x[0].price
+
+    t3_pool = [x for x in scored if (c := t3_cost_rank(x)) is not None and c >= tier3_floor]
+    seen_t3: set[str] = set()
+    t3 = []
+    for x in sorted(t3_pool, key=lambda x: (t3_cost_rank(x), -x[1], x[0].aa_id)):
+        if x[0].base not in seen_t3:
+            seen_t3.add(x[0].base)
+            t3.append(x)
+    t3 = t3[:picks]
     unpriced = _best_per_base([x for x in scored if x[0].price is None and x[1] >= floor])[:picks]
     return Ranking(
         profile=profile,
         tier1=[_pick(*x) for x in t1],
         tier2=[_pick(*x) for x in t2],
-        tier3=[_pick(*x, free_at=free[x[0].aa_id]) for x in t3],
+        tier3=[_pick(*x, free_at=free.get(x[0].aa_id, [])) for x in t3],
         floor=floor,
         considered=len(entries),
         partial=partial,
@@ -957,6 +980,7 @@ def _rank_per_unit(
     mix: dict[str, float] | None,
     prev: list[str] | None,
     house: dict[str, tuple[float, float]],
+    tier3_floor: float = 0.0,
 ) -> Ranking:
     weights, raw, partial = _scored(entries, profile, mix)
     # the AA score moved by the house record (`task_cost.quality`), kept beside it for the founder
@@ -994,7 +1018,22 @@ def _rank_per_unit(
     if picks:
         t2 = t2[:picks]
     free = free or {}
-    t3 = _best_per_base([x for x in scored if x[0].aa_id in free])
+
+    def t3_cost_unit(x: Scored) -> float | None:
+        if x[0].aa_id in free:
+            return 0.0
+        c = cost(x)
+        if c is not None:
+            return c.usd
+        return x[0].price
+
+    t3_pool = [x for x in scored if (c := t3_cost_unit(x)) is not None and c >= tier3_floor]
+    seen_t3: set[str] = set()
+    t3 = []
+    for x in sorted(t3_pool, key=lambda x: (t3_cost_unit(x), -x[1], x[0].aa_id)):
+        if x[0].base not in seen_t3:
+            seen_t3.add(x[0].base)
+            t3.append(x)
     if picks:
         t3 = t3[:picks]
     unpriced = _best_per_base([x for x in scored if cost(x) is None and x[1] >= floor])
@@ -1005,7 +1044,7 @@ def _rank_per_unit(
         profile=profile,
         tier1=[_pick(*x, cost=cost(x), aa=who(x)) for x in t1],
         tier2=[_pick(*x, cost=cost(x), aa=who(x)) for x in t2],
-        tier3=[_pick(*x, cost=cost(x), aa=who(x), free_at=free[x[0].aa_id]) for x in t3],
+        tier3=[_pick(*x, cost=cost(x), aa=who(x), free_at=free.get(x[0].aa_id, [])) for x in t3],
         floor=floor,
         considered=len(entries),
         partial=partial,
@@ -1199,6 +1238,7 @@ def suggest(
     base_of = {e.aa_id: e.base for e in entries}
     ceiling = config.models.tier1_ceiling
     floor = config.models.tier2_floor
+    tier3_floor = getattr(config.models, "tier3_floor", 0.0)
     # every cluster's ranking, whatever the factory uses: each tier of each cluster asks its own
     profiles = ["general", "strategy", "engineering", "routine"]  # the Founder's order (04/10)
     # ADR-0066: every tier ranks by US$ per unit, learned from the API and the factory
@@ -1223,6 +1263,7 @@ def suggest(
             unit=task_cost.UNIT_LABEL[c],
             prev=(prev or {}).get(p),
             scores=scores[c],
+            tier3_floor=tier3_floor,
         ).as_dict()
         prof_dict["ceiling"] = cluster_ceiling
         profiles_out.append(prof_dict)
