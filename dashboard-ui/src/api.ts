@@ -1,4 +1,4 @@
-import type { AASuggestion, PhoenixStatus, TrialStatus, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
+import type { KeySeen, AASuggestion, PhoenixStatus, TrialStatus, AvailableDTO, DemotedGate, FactoryFinding, FactoryScan, ProductFinding } from "./types";
 import type { Defect, LiveCall, Symptom, TraceDetail, TraceOutline, WonkaModel, WonkaOverview } from "./types";
 import type { DesignOverview, DesignReference, EpicDetail, GrowthView, ImageSuggestion, PhaseDetail, PreviewView, ProductSettings, ProductView, PublishView, StoryDesign, VisionSuggestion } from "./types";
 import type { WonkaActivity, WonkaDetails, ChatReply, SprintListItem, SprintReport, ConversationKind, FactoryRef, Message, ModelProposalDTO, Overview, ProbeResult, QuickStoryResult, Settings, SettingsPatch } from "./types";
@@ -33,6 +33,8 @@ export const api = {
   settings: (slug: string) => req<Settings>(`/api/factories/${slug}/settings`),
   updateSettings: (slug: string, patch: SettingsPatch) =>
     req<{ changes: string[]; settings: Settings }>(`/api/factories/${slug}/settings`, { method: "PUT", body: JSON.stringify(patch) }),
+  /** Each key's last test or last call through it (Founder, 06/11). */
+  keyStatus: (slug: string) => req<Record<string, KeySeen>>(`/api/factories/${slug}/settings/keys/status`),
   testProvider: (slug: string, name: string, model?: string) =>
     req<ProbeResult>(`/api/factories/${slug}/settings/providers/${encodeURIComponent(name)}/test`, { method: "POST", body: JSON.stringify({ model: model ?? null }) }),
   /** One minimal call on one cell of the matrix: does this model really answer on this provider? */

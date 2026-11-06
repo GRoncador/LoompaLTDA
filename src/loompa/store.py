@@ -987,6 +987,32 @@ class Store:
             tuple(row.values()),
         )
 
+    def last_call_by_provider(self, factory: str) -> dict[str, dict[str, Any]]:
+        """Each provider's most recent answered call here: when, which model, how fast."""
+        rows = self._q(
+            "SELECT u.provider, u.model, u.created_at, u.output_tokens, u.duration_ms FROM usage u "
+            "JOIN (SELECT provider, MAX(id) AS id FROM usage WHERE factory = ? AND tier NOT LIKE "
+            "'tool%' AND tier != 'hosting' GROUP BY provider) last ON last.id = u.id",
+            (factory,),
+        )
+        return {r["provider"]: r for r in rows}
+
+    def recent_call_failures(self, factory: str, limit: int = 500) -> list[dict[str, Any]]:
+        """The latest calls a provider refused or dropped (`llm.fallthrough`), newest first."""
+        rows = self._q(
+            "SELECT payload_json, created_at FROM events WHERE factory = ? AND "
+            "type = 'llm.fallthrough' ORDER BY id DESC LIMIT ?",
+            (factory, limit),
+        )
+        out = []
+        for r in rows:
+            try:
+                payload = json.loads(r["payload_json"] or "{}")
+            except ValueError:
+                continue
+            out.append({**payload, "created_at": r["created_at"]})
+        return out
+
     def usage_totals(
         self, factory: str | None = None, since_iso: str | None = None, story_id: str | None = None
     ) -> dict[str, Any]:

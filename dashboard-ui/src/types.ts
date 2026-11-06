@@ -680,6 +680,9 @@ export interface StackOption {
 }
 export interface Kickoff { vision: string; out_of_v1: string[]; stacks: StackOption[]; chosen: number | null; applied: boolean; existing?: boolean; portrait?: string; phase?: string }
 
+/** A key's latest sign of life (Founder, 06/11): its last test, or the factory's last call through it. */
+export interface KeySeen { kind: "test" | "use"; ok: boolean; at: string; detail: string; model?: string; latency_ms?: number; tok_s?: number | null }
+
 export interface ToolInfo { enabled: boolean; api_key_env: string; console_url: string; account_url?: string; key: KeyStatus }
 
 /** Plan 25.8c: a flat plan's allowance windows (hub-wide) and its price spread over the calls. */

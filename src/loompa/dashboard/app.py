@@ -1974,7 +1974,20 @@ def create_app(
             r = await probe_provider(
                 ctx.config, name, secrets=ctx.secrets, model=body.model if body else None
             )
+        from loompa.key_status import record_test
+
+        record_test(name, r.as_dict())  # shown under the key until the next test or call
         return r.as_dict()
+
+    @app.get("/api/factories/{slug}/settings/keys/status")
+    def key_status(slug: str) -> dict[str, Any]:
+        """Each key's latest sign of life: its last test, or this factory's last call through
+        it, answered or refused, whichever is newer (Founder, 06/11)."""
+        from loompa.key_status import status
+
+        ctx = hub.get(slug).ctx
+        names = [*ctx.config.providers, "tavily", "artificial_analysis"]
+        return status(ctx.store, ctx.slug, names)
 
     def _openrouter_ready(ctx: EngineContext) -> bool:
         """The catalogue, the ranking and the guided picker are OpenRouter features: without its

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { SettingsTab, TrialStatus, AAPick, AARoute, AAHouse, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch, UpstreamSort } from "../types";
+import type { SettingsTab, TrialStatus, AAPick, AARoute, KeySeen, AAHouse, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch, UpstreamSort } from "../types";
 import { KindPicker } from "./KindPicker";
 import { Modal } from "./Modal";
 import { PROVIDER_NAMES, ProviderBadge, ProviderIcon, cleanModelName, cleanModelId } from "./ProviderIcon";
@@ -731,10 +731,35 @@ function RouteChoice({ p, onSave }: { p: ProviderInfo; onSave: (patch: SettingsP
 
 // ------------------------------------------------------------------- providers + keys
 
+const whenBR = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : `${d.toLocaleDateString("pt-BR")} às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+};
+
+/** Under a key: when it last worked (tested, or used by the factory) and how fast; in red, when
+ *  the latest sign was a failure, with what failed and when (Founder, 06/11). */
+function SeenLine({ s }: { s: KeySeen }) {
+  const what = s.kind === "test" ? (s.ok ? "testada em" : "teste falhou em") : (s.ok ? "usada pela fábrica em" : "falhou na fábrica em");
+  const speed = s.ok ? (s.kind === "test" && s.latency_ms ? ` · ${s.latency_ms} ms` : s.tok_s ? ` · ${s.tok_s} tokens/s` : "") : "";
+  const tip = [s.model ? `Modelo: ${s.model}` : "", s.kind === "use" && s.ok ? "Velocidade: tokens escritos por segundo na última chamada." : ""].filter(Boolean).join("\n");
+  return (
+    <Tip text={tip || what}>
+      <div className={s.ok ? "text-emerald-300" : "text-red-300"}>
+        <Icon name={s.ok ? "check" : "x"} className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
+        {what} {whenBR(s.at)}{speed}
+        {!s.ok && s.detail && <div className="text-red-300/90">{s.detail}</div>}
+      </div>
+    </Tip>
+  );
+}
+
 export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onlyNeeded?: boolean }) {
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [scope, setScope] = useState<"hub" | "factory">("hub");
   const [probe, setProbe] = useState<Record<string, ProbeResult | "…">>({});
+  const [seen, setSeen] = useState<Record<string, KeySeen>>({});
+  const loadSeen = () => api.keyStatus(slug).then(setSeen).catch(() => {});
+  useEffect(() => { loadSeen(); }, [slug]);  // eslint-disable-line react-hooks/exhaustive-deps
   // keys of the external tools (not model providers): Tavily search, Artificial Analysis ratings
   const [toolKeys, setToolKeys] = useState<Record<string, string>>({});
   const isTool = (name: string) => name === "tavily" || name === "artificial_analysis";
@@ -754,6 +779,7 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
       const r = await api.testProvider(slug, name); setProbe((p) => ({ ...p, [name]: r }));
     }
     catch (e) { setProbe((p) => ({ ...p, [name]: { name, ok: false, detail: String(e), model: "", latency_ms: 0 } })); }
+    loadSeen();
   };
   const saveKeys = async () => {
     const patch: SettingsPatch = { providers: {}, tools: {} };
@@ -799,11 +825,13 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
           <span className={opts.configured ? "text-emerald-300" : "text-amber-300"}>{opts.keyLabel}</span>
           {opts.source && <span className="ml-1 text-slate-500">({opts.source})</span>}
           {r === "…" && <div className="text-slate-400">testando…</div>}
-          {r && r !== "…" && (
-            <div className={r.ok ? "text-emerald-300" : "text-red-300"}>
-              <Icon name={r.ok ? "check" : "x"} className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{r.detail}{r.latency_ms ? ` · ${r.latency_ms} ms` : ""}
-            </div>
-          )}
+          {r !== "…" && (opts.configured && seen[opts.name]
+            ? <SeenLine s={seen[opts.name]} />
+            : r && (
+              <div className={r.ok ? "text-emerald-300" : "text-red-300"}>
+                <Icon name={r.ok ? "check" : "x"} className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{r.detail}{r.latency_ms ? ` · ${r.latency_ms} ms` : ""}
+              </div>
+            ))}
         </div>
 
         <div className="min-w-0">
@@ -818,7 +846,13 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
           <button className="btn-ghost whitespace-nowrap text-xs" onClick={() => test(opts.name)} disabled={opts.needsKey && !opts.configured && !opts.value.trim()} title={opts.value.trim() ? "Guarda a chave digitada e testa a conexão" : undefined}>{opts.value.trim() ? "Guardar e testar" : "Testar"}</button>
           {hasKey && opts.onClear && (
             <Tip text="Apagar a chave">
-              <button className="btn-ghost px-2 text-xs text-rose-300 hover:text-rose-200" aria-label="Apagar a chave" onClick={opts.onClear}><Icon name="trash" className="h-3.5 w-3.5" /></button>
+              <button className="btn-ghost px-2 text-xs text-rose-300 hover:text-rose-200" aria-label="Apagar a chave"
+                onClick={() => {
+                  if (!window.confirm(`Apagar a chave de ${opts.label}?\n\nAs chamadas que dependem dela param até você colocar outra. Não dá para desfazer: a chave some deste computador.`)) return;
+                  opts.onClear!();
+                  setProbe((p) => { const { [opts.name]: _gone, ...rest } = p; return rest; });
+                  setSeen((p) => { const { [opts.name]: _gone, ...rest } = p; return rest; });
+                }}><Icon name="trash" className="h-3.5 w-3.5" /></button>
             </Tip>
           )}
         </div>

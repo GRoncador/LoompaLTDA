@@ -73,6 +73,12 @@ def _provider_rank(name: str) -> tuple[int, str]:
     )
 
 
+def forget_key_checks(name: str) -> None:
+    from loompa.key_status import forget
+
+    forget(name)
+
+
 def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
     """Everything the settings screen shows. Contains no secret values."""
     from loompa.llm.providers import is_openrouter_endpoint
@@ -323,11 +329,13 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
         if pp.clear_key and cfg.api_key_env:
             for scope in ("hub", "factory"):
                 store_key(root, cfg.api_key_env, None, scope=scope)
+            forget_key_checks(name)  # the old key's tests say nothing about the next one
             notes.append(f"chave de {name} removida")
         elif pp.api_key:
             if not cfg.api_key_env:
                 raise ValueError(f"defina api_key_env para {name} antes de guardar a chave")
             store_key(root, cfg.api_key_env, pp.api_key.strip(), scope=pp.scope)
+            forget_key_checks(name)
             notes.append(
                 f"chave de {name} guardada ({'esta fábrica' if pp.scope == 'factory' else 'hub'})"
             )
@@ -455,8 +463,10 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
         if tp.clear_key:
             for scope in ("hub", "factory"):
                 store_key(root, tool.api_key_env, None, scope=scope)
+            forget_key_checks(name)
             notes.append(f"chave {of} removida")
         elif tp.api_key:
             store_key(root, tool.api_key_env, tp.api_key.strip(), scope=tp.scope)
+            forget_key_checks(name)
             notes.append(f"chave {of} guardada")
     return notes
