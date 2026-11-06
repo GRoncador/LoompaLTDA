@@ -415,7 +415,7 @@ export interface LoompaEvent {
 export interface KeyStatus { env: string; configured: boolean; label: string; source: string | null }
 
 export interface ProviderInfo {
-  name: string; label: string; kind: string; base_url: string; api_key_env: string; console_url: string;
+  name: string; label: string; kind: string; base_url: string; api_key_env: string; console_url: string; account_url?: string;
   models_url: string; needs_key: boolean; recommended: boolean; key: KeyStatus;
   /** BYOK: the OpenRouter ids this maker also serves with its own key */
   byok_models?: string[];
@@ -680,7 +680,7 @@ export interface StackOption {
 }
 export interface Kickoff { vision: string; out_of_v1: string[]; stacks: StackOption[]; chosen: number | null; applied: boolean; existing?: boolean; portrait?: string; phase?: string }
 
-export interface ToolInfo { enabled: boolean; api_key_env: string; console_url: string; key: KeyStatus }
+export interface ToolInfo { enabled: boolean; api_key_env: string; console_url: string; account_url?: string; key: KeyStatus }
 
 /** Plan 25.8c: a flat plan's allowance windows (hub-wide) and its price spread over the calls. */
 export interface PlanWindow { key: string; hours: number; used_usd: number; limit_usd: number; fraction: number; model: string }

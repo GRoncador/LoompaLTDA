@@ -710,23 +710,22 @@ const ROUTES: { value: UpstreamSort; label: string; hint: string }[] = [
 /** How OpenRouter picks among a model's upstreams, on every call: SP-036 ran MiMo Pro on the
  * cheapest and slowest upstream for hours (02/11). "Faster" and "less waiting" are preferences on
  * top of OpenRouter's default routing, which keeps a conversation's cache (SP-039). */
+/** How OpenRouter picks among a model's upstreams: in the key's row, in place of the key field,
+ *  once the key is set (Founder, 06/11: a block of its own at the top took room even with no key). */
 function RouteChoice({ p, onSave }: { p: ProviderInfo; onSave: (patch: SettingsPatch) => Promise<void> | void }) {
   const current = p.upstream_sort ?? "";
   const hint = ROUTES.find((r) => r.value === current)?.hint ?? "";
+  const left = (p.ignore_upstreams?.length ?? 0) > 0 ? `\nFornecedores deixados de fora: ${p.ignore_upstreams!.join(", ")}.` : "";
   return (
-    <div className="mb-3 rounded-lg border border-line/60 bg-raised px-3 py-2 text-xs">
-      <label className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-slate-200">Rota da {p.label}</span>
-        <select className="rounded border border-line bg-ink px-2 py-1 text-xs text-slate-200" value={current}
+    <Tip text={`Rota: como a ${p.label} escolhe entre os fornecedores de um modelo. ${hint}${left}`}>
+      <label className="flex items-center gap-2 text-xs">
+        <span className="whitespace-nowrap text-slate-400">Rota</span>
+        <select className={select} value={current}
           onChange={(e) => onSave({ providers: { [p.name]: { upstream_sort: e.target.value as UpstreamSort } } })}>
           {ROUTES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
         </select>
-        <span className="text-slate-400">{hint}</span>
       </label>
-      {(p.ignore_upstreams?.length ?? 0) > 0 && (
-        <p className="mt-1 text-slate-500">Fornecedores deixados de fora: {p.ignore_upstreams!.join(", ")}.</p>
-      )}
-    </div>
+    </Tip>
   );
 }
 
@@ -770,9 +769,13 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
   const row = (opts: {
     name: string; label: string; note: string; recommended?: boolean;
     configured: boolean; keyLabel: string; source: string | null; env: string;
-    consoleUrl: string; modelsUrl?: string; needsKey: boolean;
+    consoleUrl: string; accountUrl?: string; modelsUrl?: string; needsKey: boolean;
     value: string; onChange: (v: string) => void; onClear?: () => void;
+    /** what takes the key field's place once the key is set (OpenRouter's route) */
+    whenSet?: React.ReactNode;
   }) => {
+    // a key that is set shows no field: test it or delete it; deleted, the field comes back
+    const hasKey = opts.needsKey && opts.configured;
     const r = probe[opts.name];
     return (
       <div key={opts.name} className="grid grid-cols-1 gap-2 border-t border-line/60 py-2.5 md:grid-cols-[minmax(190px,1.1fr)_minmax(150px,1fr)_minmax(190px,1.2fr)_auto] md:items-center">
@@ -785,7 +788,9 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
           </div>
           <div className="mt-0.5 text-[11px] text-slate-500">{opts.note}</div>
           <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px]">
-            {opts.consoleUrl && <a className="text-brand hover:underline" href={opts.consoleUrl} target="_blank" rel="noreferrer">criar chave ↗</a>}
+            {hasKey
+              ? (opts.accountUrl || opts.consoleUrl) && <a className="text-brand hover:underline" href={opts.accountUrl || opts.consoleUrl} target="_blank" rel="noreferrer">abrir console ↗</a>
+              : opts.consoleUrl && <a className="text-brand hover:underline" href={opts.consoleUrl} target="_blank" rel="noreferrer">criar chave ↗</a>}
             {opts.modelsUrl && <a className="text-slate-400 hover:text-brand hover:underline" href={opts.modelsUrl} target="_blank" rel="noreferrer">modelos disponíveis ↗</a>}
           </div>
         </div>
@@ -802,15 +807,19 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
         </div>
 
         <div className="min-w-0">
-          {opts.needsKey
-            ? <input type="password" autoComplete="off" placeholder={opts.env} className={input} value={opts.value} onChange={(e) => opts.onChange(e.target.value)} />
-            : <span className="text-xs text-slate-500">não precisa de chave</span>}
+          {!opts.needsKey
+            ? <span className="text-xs text-slate-500">não precisa de chave</span>
+            : hasKey
+              ? opts.whenSet ?? null
+              : <input type="password" autoComplete="off" placeholder={opts.env} className={input} value={opts.value} onChange={(e) => opts.onChange(e.target.value)} />}
         </div>
 
         <div className="flex items-center gap-1 md:justify-end">
           <button className="btn-ghost whitespace-nowrap text-xs" onClick={() => test(opts.name)} disabled={opts.needsKey && !opts.configured && !opts.value.trim()} title={opts.value.trim() ? "Guarda a chave digitada e testa a conexão" : undefined}>{opts.value.trim() ? "Guardar e testar" : "Testar"}</button>
-          {opts.configured && opts.needsKey && opts.onClear && (
-            <button className="btn-ghost px-2 text-xs text-rose-300 hover:text-rose-200" title="remover chave" onClick={opts.onClear}><Icon name="x" className="h-3 w-3" /></button>
+          {hasKey && opts.onClear && (
+            <Tip text="Apagar a chave">
+              <button className="btn-ghost px-2 text-xs text-rose-300 hover:text-rose-200" aria-label="Apagar a chave" onClick={opts.onClear}><Icon name="trash" className="h-3.5 w-3.5" /></button>
+            </Tip>
           )}
         </div>
       </div>
@@ -831,10 +840,6 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
         </label>
       </div>
 
-      {s.providers.filter((p) => p.routes_upstreams).map((p) => (
-        <RouteChoice key={p.name} p={p} onSave={onSave} />
-      ))}
-
       {!onlyNeeded && (
         <div className="rounded-lg border border-line/60 bg-raised px-3 pb-2">
           <div className="pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Serviços do painel — não são provedores de modelos</div>
@@ -848,6 +853,7 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
             source: s.tools.tavily.key.source,
             env: s.tools.tavily.api_key_env,
             consoleUrl: s.tools.tavily.console_url,
+            accountUrl: s.tools.tavily.account_url,
             needsKey: true,
             value: toolKeys.tavily ?? "",
             onChange: (v) => setToolKeys((k) => ({ ...k, tavily: v })),
@@ -863,6 +869,7 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
             source: s.tools.artificial_analysis.key.source,
             env: s.tools.artificial_analysis.api_key_env,
             consoleUrl: s.tools.artificial_analysis.console_url,
+            accountUrl: s.tools.artificial_analysis.account_url,
             needsKey: true,
             value: toolKeys.artificial_analysis ?? "",
             onChange: (v) => setToolKeys((k) => ({ ...k, artificial_analysis: v })),
@@ -883,7 +890,9 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
             source: p.key.source,
             env: p.api_key_env,
             consoleUrl: p.console_url,
+            accountUrl: p.account_url,
             modelsUrl: p.models_url,
+            whenSet: p.routes_upstreams ? <RouteChoice p={p} onSave={onSave} /> : undefined,
             needsKey: p.needs_key,
             value: keys[p.name] ?? "",
             onChange: (v) => setKeys({ ...keys, [p.name]: v }),

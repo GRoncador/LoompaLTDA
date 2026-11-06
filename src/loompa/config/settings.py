@@ -88,6 +88,7 @@ def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
                 "base_url": p.base_url,
                 "api_key_env": p.api_key_env,
                 "console_url": p.console_url,
+                "account_url": p.account_url or p.console_url,
                 "models_url": p.models_url,
                 "needs_key": bool(p.api_key_env),
                 "recommended": name in RECOMMENDED,
@@ -165,6 +166,7 @@ def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
                 "enabled": tool.enabled,
                 "api_key_env": tool.api_key_env,
                 "console_url": tool.console_url,
+                "account_url": tool.account_url or tool.console_url,
                 "key": secrets.status(tool.api_key_env),
             }
             for name, tool in (

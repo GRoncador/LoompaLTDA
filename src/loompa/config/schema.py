@@ -681,6 +681,7 @@ class ProviderConfig(BaseModel):
     extra_headers: dict[str, str] = Field(default_factory=dict)
     label: str = ""
     console_url: str = ""  # where the founder creates the key
+    account_url: str = ""  # the account's console once a key exists (usage, credit); "" = console_url
     # The vendor's own list of model ids. A provider that is not OpenRouter has no catalogue this
     # factory can read, so the settings screen links here instead of offering a picker.
     models_url: str = ""
@@ -750,6 +751,7 @@ class ToolProviderConfig(BaseModel):
     api_key_env: str = ""
     base_url: str = ""
     console_url: str = ""
+    account_url: str = ""  # the account's console once a key exists; "" = console_url
 
 
 class McpServerConfig(ToolProviderConfig):
@@ -793,6 +795,7 @@ def _tavily_default() -> McpServerConfig:
         api_key_env="TAVILY_API_KEY",
         base_url="https://api.tavily.com",
         console_url="https://app.tavily.com",
+        account_url="https://app.tavily.com/home",
         url=TAVILY_MCP_URL,
         allow=list(TAVILY_MCP_ALLOW),
         roles=list(TAVILY_ROLES),

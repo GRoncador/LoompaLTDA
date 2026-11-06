@@ -178,6 +178,7 @@ providers:
     base_url: https://openrouter.ai/api/v1
     api_key_env: OPENROUTER_API_KEY
     console_url: https://openrouter.ai/keys
+    account_url: https://openrouter.ai/activity
     models_url: https://openrouter.ai/models
     probe_model: z-ai/glm-5.3-flash
   gemini:
@@ -186,6 +187,7 @@ providers:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
     console_url: https://aistudio.google.com/apikey
+    account_url: https://aistudio.google.com/usage
     models_url: https://ai.google.dev/gemini-api/docs/models
     probe_model: gemini-3.5-flash-lite
   anthropic:
@@ -194,6 +196,7 @@ providers:
     base_url: https://api.anthropic.com
     api_key_env: ANTHROPIC_API_KEY
     console_url: https://console.anthropic.com/settings/keys
+    account_url: https://console.anthropic.com/usage
     models_url: https://docs.anthropic.com/en/docs/about-claude/models
     probe_model: claude-haiku-4-5
   openai:
@@ -202,6 +205,7 @@ providers:
     base_url: https://api.openai.com/v1
     api_key_env: OPENAI_API_KEY
     console_url: https://platform.openai.com/api-keys
+    account_url: https://platform.openai.com/usage
     models_url: https://platform.openai.com/docs/models
   xai:
     kind: openai_compatible
@@ -235,6 +239,7 @@ providers:
     base_url: https://api.deepseek.com/v1
     api_key_env: DEEPSEEK_API_KEY
     console_url: https://platform.deepseek.com/api_keys
+    account_url: https://platform.deepseek.com/usage
     models_url: https://api-docs.deepseek.com/quick_start/pricing
     probe_model: deepseek-flash
     takes_effort: false
@@ -270,6 +275,7 @@ providers:
     base_url: https://api.moonshot.ai/v1
     api_key_env: MOONSHOT_API_KEY
     console_url: https://platform.moonshot.ai/console/api-keys
+    account_url: https://platform.moonshot.ai/console
     models_url: https://platform.moonshot.ai/docs/pricing/chat
     probe_model: kimi-k2.6
     takes_effort: false
@@ -283,6 +289,7 @@ providers:
     base_url: https://api.minimax.io/v1
     api_key_env: MINIMAX_API_KEY
     console_url: https://platform.minimax.io/user-center/basic-information/interface-key
+    account_url: https://platform.minimax.io/user-center/basic-information
     models_url: https://platform.minimax.io/docs/guides/pricing
     probe_model: MiniMax-M3
     id_prefix: "minimax/"
@@ -303,6 +310,7 @@ providers:
     base_url: https://opencode.ai/inference/go/openai/v1
     api_key_env: OPENCODE_GO_API_KEY
     console_url: https://opencode.ai/auth
+    account_url: https://opencode.ai/console
     models_url: https://opencode.ai/docs/go/
     probe_model: claude-haiku-5-5   # hosted in the US: works whatever region the account allows
     subscription: go
@@ -404,6 +412,7 @@ tools:
     api_key_env: TAVILY_API_KEY
     base_url: https://api.tavily.com       # REST API, used only to tell a bad key from a bad connection
     console_url: https://app.tavily.com
+    account_url: https://app.tavily.com/home
     # The Analyst reaches Tavily through its MCP server (ADR-0009). The key travels in the
     # Authorization header, confirmed against the real server on 2026-09-20; if that is ever
     # refused, `auth: query` + `auth_name: tavilyApiKey` sends it as a URL parameter instead.
