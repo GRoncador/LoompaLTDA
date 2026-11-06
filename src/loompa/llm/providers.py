@@ -305,6 +305,8 @@ class LLMResponse:
     cost_usd: float | None = None
     served_by: str = ""  # who actually ran it behind a router (OpenRouter's `provider`)
     reasoning_tokens: int = 0  # part of `output_tokens` the model spent thinking
+    # The call at the list price, when the provider says it (OpenCode's `opencode.list_cost`)
+    list_cost_usd: float | None = None
 
     @property
     def text(self) -> str:
@@ -525,6 +527,16 @@ def reported_cost(usage: Mapping[str, Any]) -> float | None:
     return max(cost, 0.0)
 
 
+def list_cost(data: Mapping[str, Any]) -> float | None:
+    """OpenCode's `opencode.list_cost`: the call at list price, peak hours included. The docs put
+    the `opencode` block next to the usage data; both places are read."""
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    for block in (usage.get("opencode"), data.get("opencode")):
+        if isinstance(block, dict) and (value := _number(block.get("list_cost"))) is not None:
+            return max(value, 0.0)
+    return None
+
+
 def _reasoning_tokens(usage: Mapping[str, Any]) -> int:
     details = usage.get("completion_tokens_details")
     value = details.get("reasoning_tokens") if isinstance(details, dict) else None
@@ -560,6 +572,7 @@ def _parse_openai_response(data: Any, model: str, provider: str, duration_ms: in
         cost_usd=reported_cost(usage),
         served_by=served_by if isinstance(served_by, str) else "",
         reasoning_tokens=_reasoning_tokens(usage),
+        list_cost_usd=list_cost(data),
     )
 
 
@@ -645,6 +658,7 @@ class _StreamedAnswer:
         self.calls: dict[int, dict[str, Any]] = {}
         self.finish = ""
         self.usage: dict[str, Any] = {}
+        self.opencode: dict[str, Any] = {}
         self.model = ""
         self.provider = ""
         self.error: Any = None
@@ -704,6 +718,8 @@ class _StreamedAnswer:
             self.provider = chunk["provider"]
         if isinstance(chunk.get("usage"), dict):
             self.usage = chunk["usage"]
+        if isinstance(chunk.get("opencode"), dict):
+            self.opencode = chunk["opencode"]
         got = False
         for choice in chunk.get("choices") or []:
             delta = choice.get("delta") or {}
@@ -802,6 +818,8 @@ class _StreamedAnswer:
         }
         if self.provider:
             data["provider"] = self.provider
+        if self.opencode:
+            data["opencode"] = self.opencode
         return data
 
 

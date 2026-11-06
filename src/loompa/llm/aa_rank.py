@@ -820,6 +820,58 @@ def routes(entries: list[Entry], catalog: list[dict[str, Any]]) -> dict[str, str
     return out
 
 
+def provider_routes(config: Any, secrets: Any = None) -> Any:
+    """OpenRouter id -> every provider that serves it, for the benchmark's buttons (one per
+    provider): OpenRouter itself, then each provider whose own id is known, by its `byok_models`
+    and models.dev identity (a maker that did not opt in to BYOK still gets a button: the click
+    sets that slot to it on purpose). `keyed` says whether the factory has that key."""
+    from loompa.llm import modelsdev
+    from loompa.llm.providers import is_openrouter_endpoint, resolve_key
+
+    tables: list[tuple[str, Any, dict[str, str]]] = []
+    for name, cfg in config.providers.items():
+        if cfg.kind == "mock" or is_openrouter_endpoint(cfg.base_url):
+            continue
+        table = modelsdev.byok_table(config, name)
+        if not table:
+            ident = modelsdev.identity(config, name)
+            table = dict(ident.pairs) if ident is not None else {}
+            if cfg.refuse_ids:
+                from fnmatch import fnmatch
+
+                table = {
+                    o: m for o, m in table.items() if not any(fnmatch(m, x) for x in cfg.refuse_ids)
+                }
+        if table:
+            tables.append((name, cfg, table))
+    tables.sort(key=lambda t: not t[1].subscription)
+    router = next(
+        (n for n, c in config.providers.items() if is_openrouter_endpoint(c.base_url)), None
+    )
+
+    def keyed(cfg: Any) -> bool:
+        return not cfg.api_key_env or bool(resolve_key(cfg.api_key_env, secrets))
+
+    def of(oid: str | None) -> list[dict[str, Any]]:
+        if not oid:
+            return []
+        out = []
+        if router:
+            rc = config.providers[router]
+            out.append(
+                {"provider": router, "model": oid, "label": rc.label or router, "keyed": keyed(rc)}
+            )
+        for name, cfg, table in tables:
+            own = table.get(oid) or table.get(oid.split(":")[0])
+            if own:
+                out.append(
+                    {"provider": name, "model": own, "label": cfg.label or name, "keyed": keyed(cfg)}
+                )
+        return out
+
+    return of
+
+
 def free_offers(entries: list[Entry], catalog: list[dict[str, Any]]) -> dict[str, list[str]]:
     """AA ids offered free on OpenRouter (`:free` ids of the cached catalogue). The only provider
     data the ranking reads, and only for tier 3. The id is translated by one explicit rule (creator
@@ -852,6 +904,7 @@ def suggest(
     observe: bool = True,
     unit_stats: Any = None,
     prev: dict[str, list[str]] | None = None,
+    secrets: Any = None,
 ) -> dict[str, Any]:
     """Every profile's ranking from the cached AA list (no network). `house`: role -> OpenRouter
     id -> record (`house_roles_for`), shown next to the AA rating for the roles of each profile and
@@ -944,6 +997,7 @@ def suggest(
             have = table.setdefault(oid, {}).get(p)
             if have is None or moved > have["score"]:  # one per model: its best effort
                 table[oid][p] = row
+    routes_of = provider_routes(config, secrets)
     for prof in profiles_out:
         for key in ("tier1", "tier2", "tier3", "unpriced"):
             for pick in prof[key]:
@@ -952,6 +1006,7 @@ def suggest(
                 if key == "tier3" and pick.get("free_at"):
                     oid = pick["free_at"][0].removeprefix("OpenRouter (").removesuffix(")")
                 pick["openrouter_id"] = oid
+                pick["routes"] = routes_of(oid)
                 record = by_aa.get(pick["aa_id"]) or by_aa.get(base) or {}
                 # every judged role the model was measured in; the profile's own roles head the
                 # cell, the others reach the hover (Founder, 27/10: MiMo Flash's 699 Worker tasks

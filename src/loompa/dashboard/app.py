@@ -2042,6 +2042,7 @@ def create_app(
             usage=aa_rank.token_costs(ctx.store, ctx.slug),
             hub=True,
             prev=aa_rank.last_order(ctx.store),
+            secrets=ctx.secrets,
         )
         aa_rank.keep_order(ctx.store, result)
         result.pop("table", None)  # per-model numbers go with the catalogue (`/models/catalog`)

@@ -97,3 +97,23 @@ def test_the_router_routes_by_the_table_and_drops_a_refuted_pair():
         ("openrouter", "z-ai/glm-5.3"),
         ("openrouter", "qwen/qwen3.8-max-0902"),
     ]
+
+
+def test_several_own_ids_under_one_canonical_id_pair_none_of_them():
+    """models.dev (06/11) gave three DeepSeek ids the canonical deepseek-v4.1-flash-1017; the last
+    one read (a vision experiment) used to win. Ambiguous = no pair; the explicit one stands."""
+    from loompa.config import default_config
+    from loompa.llm.modelsdev import identity
+
+    data = {
+        "openrouter": {"models": {"deepseek/x-1017": {"canonical_model_id": "deepseek/x-1017"}}},
+        "deepseek": {
+            "models": {
+                "flash": {"canonical_model_id": "deepseek/x-1017"},
+                "vision-exp": {"canonical_model_id": "deepseek/x-1017"},
+            }
+        },
+    }
+    ident = identity(default_config(), "deepseek", data)
+    assert "deepseek/x-1017" not in ident.pairs
+    assert {"flash", "vision-exp"} <= set(ident.unmatched)

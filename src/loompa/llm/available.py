@@ -69,7 +69,9 @@ def _models_url(cfg: ProviderConfig) -> str:
 
 
 def _headers(cfg: ProviderConfig, key: str) -> dict[str, str]:
-    headers = dict(cfg.extra_headers)
+    from loompa.llm.providers import USER_AGENT
+
+    headers = {"User-Agent": USER_AGENT, **cfg.extra_headers}
     if cfg.kind == "anthropic":
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
     elif key:

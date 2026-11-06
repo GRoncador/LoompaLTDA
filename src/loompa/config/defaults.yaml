@@ -288,11 +288,15 @@ providers:
     id_prefix: "minimax/"
     byok_models:
       minimax/minimax-m3: MiniMax-M3
-  # Plan 25.8: OpenCode Go, a flat monthly plan (Go US$ 10, Go Plus US$ 40) whose terms allow
+  # Plan 25.8: OpenCode Go, a flat monthly plan (Go US$ 10, Go Plus US$ 40) whose docs allow
   # its API key in other coding agents and harnesses (opencode.ai/docs/go, read 2026-11-06).
-  # Its calls count US$ 0 against the caps; each model has a monthly allowance (5h = 20%,
-  # week = 50%), and once it runs out the call falls through to OpenRouter. Set `subscription`
-  # to go_plus on that plan. The ids below are the ones its docs list.
+  # The rules kept here (docs and Customer Terms §2c, read 2026-11-06): a stable session id per
+  # conversation, our own User-Agent, coding-agent traffic, the factory's own internal use (no
+  # key shared with third parties), never the free models (403 outside OpenCode). Each model
+  # has a monthly allowance (5h = 20%, week = 50%); once it runs out the call falls through to
+  # OpenRouter. Set `subscription` to go_plus on that plan. Pairs come from models.dev's
+  # `opencode-go` (canonical ids, refreshed daily) and so do the effort labels each model takes;
+  # the explicit pairs below cover what models.dev does not tie.
   opencode_go:
     kind: openai_compatible
     label: OpenCode Go (assinatura)
@@ -303,6 +307,8 @@ providers:
     probe_model: deepseek-v4.1-flash
     subscription: go
     session_header: x-opencode-session
+    models_dev_id: opencode-go
+    refuse_ids: ["*-free"]
     # its docs say nothing on `reasoning_effort`; a refusal falls through to OpenRouter
     byok_models:
       xiaomi/mimo-v2.6-pro: mimo-v2.6-pro
@@ -316,6 +322,7 @@ providers:
       qwen/qwen3.8-flash: qwen3.8-flash
       minimax/minimax-m3: minimax-m3
       anthropic/claude-haiku-5.5: claude-haiku-5-5
+      google/gemini-4-argon: gemini-4-argon
   ollama:
     kind: openai_compatible
     label: Ollama (local)

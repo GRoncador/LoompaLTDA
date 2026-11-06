@@ -233,9 +233,11 @@ class CostTracker:
 
         plan = self.config.providers.get(rec.provider)
         if plan is not None and plan.subscription:
-            # paid by the month: nothing against the caps, the list price kept as the saving
-            rec.list_cost_usd = self.list_cost(rec)
-            rec.cost_usd, rec.cost_source = 0.0, "subscription"
+            # paid by the month: only what the answer says was charged (0 inside the plan; the
+            # balance once Extra Usage takes over), the list price kept as the saving
+            rec.list_cost_usd = round(rec.list_cost_usd or self.list_cost(rec), 6)
+            rec.cost_usd = round(rec.reported_cost or 0.0, 6)
+            rec.cost_source = "subscription"
         elif rec.reported_cost is not None:
             rec.cost_usd, rec.cost_source = round(rec.reported_cost, 6), "reported"
         elif rec.cost_source == "estimate":

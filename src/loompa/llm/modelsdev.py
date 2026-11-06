@@ -229,6 +229,7 @@ def identity(
         for key in {or_id, str(raw.get("canonical_model_id") or "")} - {""}:
             by_key.setdefault(key, []).append(or_id)
     out = Identity(provider=provider)
+    claims: dict[str, list[str]] = {}
     for own_id, raw in maker.items():
         canonical = str(raw.get("canonical_model_id") or "")
         if canonical:
@@ -238,15 +239,23 @@ def identity(
         else:
             hits = []
         for or_id in hits:
-            out.pairs[or_id] = own_id
+            claims.setdefault(or_id, []).append(own_id)
         if not hits:
             out.unmatched.append(own_id)
+    # several own ids under one canonical id (DeepSeek's deepseek-flash, deepseek-v4-flash and
+    # deepseek-v4-flash-vision-exp all say deepseek-v4.1-flash-1017): which one serves it is a
+    # guess, so none is paired; an explicit `byok_models` pair still is
+    for or_id, owns in claims.items():
+        if len(owns) == 1:
+            out.pairs[or_id] = owns[0]
+        else:
+            out.unmatched.extend(owns)
     if cfg is not None:
         for or_id, own_id in cfg.byok_models.items():
             refuted = _refutes(router.get(or_id), maker.get(own_id))
             if refuted:
                 out.contradicted[or_id] = own_id
-    out.unmatched.sort()
+    out.unmatched = sorted(set(out.unmatched))
     return out
 
 
@@ -280,6 +289,7 @@ def byok_table(config: LoompaConfig, provider: str) -> dict[str, str]:
         cfg.id_prefix,
         cfg.models_dev_id,
         tuple(sorted(cfg.byok_models.items())),
+        tuple(cfg.refuse_ids),
     )
     if key in _tables:
         return _tables[key]
@@ -290,5 +300,9 @@ def byok_table(config: LoompaConfig, provider: str) -> dict[str, str]:
         table = {**ident.pairs, **cfg.byok_models}
         for or_id in ident.contradicted:
             table.pop(or_id, None)
+    if cfg.refuse_ids:
+        from fnmatch import fnmatch
+
+        table = {o: own for o, own in table.items() if not any(fnmatch(own, p) for p in cfg.refuse_ids)}
     _tables[key] = table
     return table

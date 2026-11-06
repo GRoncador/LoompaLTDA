@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { SettingsTab, TrialStatus, AAPick, AAHouse, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch, UpstreamSort } from "../types";
+import type { SettingsTab, TrialStatus, AAPick, AARoute, AAHouse, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch, UpstreamSort } from "../types";
 import { KindPicker } from "./KindPicker";
 import { Modal } from "./Modal";
 import { PROVIDER_NAMES, ProviderBadge, ProviderIcon, cleanModelName, cleanModelId } from "./ProviderIcon";
@@ -1503,12 +1503,11 @@ function ModelsPanel({
   const anyMakerKey = s.providers.some((p) => p.name !== "openrouter" && p.key.configured && (p.byok_models?.length ?? 0) > 0);
 
   useEffect(() => { api.modelsAA(slug).then(setAA).catch(() => {}); }, [slug]);
-  const useAA = (cluster: string, tier: string, p: AAPick) => {
-    if (!p.openrouter_id) return;
-    const slot: Candidate = { provider: "openrouter", model: p.openrouter_id, reasoning_effort: p.effort, effort_mode: "fixed" };
-    writeCell(cluster, tier, [slot, ...cell(cluster, tier).filter((c) => c.model !== p.openrouter_id)].slice(0, MAX_MODELS_PER_TIER));
+  const useAA = (cluster: string, tier: string, p: AAPick, r: AARoute) => {
+    const slot: Candidate = { provider: r.provider, model: r.model, reasoning_effort: p.effort, effort_mode: "fixed" };
+    writeCell(cluster, tier, [slot, ...cell(cluster, tier).filter((c) => !(c.provider === r.provider && c.model === r.model))].slice(0, MAX_MODELS_PER_TIER));
     setAAAt(null);
-    setSyncNote(`${p.name} entrou como 1º da vaga, com o esforço fixo. Salve para valer.`);
+    setSyncNote(`${p.name} entrou como 1º da vaga, pela ${r.label}, com o esforço fixo. Salve para valer.${r.keyed ? "" : " Falta a chave dele."}`);
   };
 
   // What each key can call (plan 9.1): the last answer from the cache; the button asks again.
@@ -2296,9 +2295,32 @@ function HouseCell({ house, roles, tier }: { house?: AAPick["house"]; roles?: st
   );
 }
 
+/** The providers that serve a pick, one button each (plan 25.8): OpenRouter, the flat plan and the
+ *  makers whose own id is known. Without `onUse` they are labels only. */
+function RouteButtons({ p, onUse }: { p: AAPick; onUse?: (p: AAPick, r: AARoute) => void }) {
+  const routes = p.routes ?? (p.openrouter_id ? [{ provider: "openrouter", model: p.openrouter_id, label: "OpenRouter", keyed: true }] : []);
+  if (routes.length === 0) return <span className="text-[10px] text-slate-500"><Tip text="Nenhum provedor conhecido serve este modelo: configure à mão.">—</Tip></span>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {routes.map((r) => {
+        const tip = `${r.label}: ${r.model}${r.keyed ? "" : " · sem chave nesta fábrica"}`;
+        return onUse ? (
+          <Tip key={r.provider} text={`Põe ${r.model} pela ${r.label} como 1º desta vaga, com o esforço fixo${r.keyed ? "" : ". Falta a chave dele: sem ela, a vaga pula este modelo"}`}>
+            <button className={`btn-ghost px-1.5 py-0 text-[10px] ${r.keyed ? "" : "opacity-50"}`} onClick={() => onUse(p, r)}>
+              <ProviderIcon provider={r.provider} /> {r.label}
+            </button>
+          </Tip>
+        ) : (
+          <Tip key={r.provider} text={tip}><span className={`text-[10px] ${r.keyed ? "text-slate-300" : "text-slate-500"}`}><ProviderIcon provider={r.provider} /> {r.label}</span></Tip>
+        );
+      })}
+    </span>
+  );
+}
+
 /** One tier of the Artificial Analysis ranking (ADR-0025): the same table in the popup of a slot and
  *  in the Benchmark tab. `onUse` adds the "usar" column (the popup only). */
-function AATable({ picks, onUse, tier, unit = "tarefa", ceilingUnit }: { picks: AAPick[]; onUse?: (p: AAPick) => void; tier: string; unit?: string; ceilingUnit?: number | null }) {
+function AATable({ picks, onUse, tier, unit = "tarefa", ceilingUnit }: { picks: AAPick[]; onUse?: (p: AAPick, r: AARoute) => void; tier: string; unit?: string; ceilingUnit?: number | null }) {
   // the column that orders the tier is yellow: the score in tiers 1 and 3, points per dollar in 2
   const byValue = tier === "tier2";
   const scoreColor = byValue ? "text-slate-100" : "text-amber-300";
@@ -2313,7 +2335,7 @@ function AATable({ picks, onUse, tier, unit = "tarefa", ceilingUnit }: { picks: 
             <th className="pr-2"><Tip text={`US$ por ${unit}: ● medido aqui, ◐ meio a meio, ○ estimativa da API corrigida pelo hub, com a faixa provável. Entre parênteses, US$ por milhão de tokens. Passe o mouse num valor para ver a conta, passo a passo.${unit === "chamada" ? " Este perfil não tem tarefas: planos, specs e reuniões são chamadas soltas." : ""}${ceilingUnit != null ? ` O teto do tier 1, na mesma unidade: US$ ${usd(ceilingUnit)}.` : ""}`}>{`US$/${unit} ($/M)`}{ceilingUnit != null && <span className="pl-1 font-normal text-amber-300/80">· teto {usd(ceilingUnit)}</span>}</Tip></th>
             <th className="pr-2"><Tip text={`Pontos de nota por dólar gasto por ${unit}; entre parênteses, por dólar do milhão de tokens.`}>nota/$ ($/M)</Tip></th>
             <th className="pr-2 text-right"><Tip text="Velocidade de saída medida pela Artificial Analysis (mediana, tokens por segundo); — quando ela não informa.">tok/s</Tip></th>
-            <th className="pr-2"><Tip text="Só consulta, não muda a ordem: quantas etapas julgadas deram certo com este modelo (tarefa concluída, plano aprovado, tela aprovada, relatório aprovado), nos papéis deste perfil e neste tier. Passe o mouse para ver cada papel em cada tier e a taxa geral.">na casa</Tip></th><th className="pr-2">rota OpenRouter</th>{onUse && <th />}
+            <th className="pr-2"><Tip text="Só consulta, não muda a ordem: quantas etapas julgadas deram certo com este modelo (tarefa concluída, plano aprovado, tela aprovada, relatório aprovado), nos papéis deste perfil e neste tier. Passe o mouse para ver cada papel em cada tier e a taxa geral.">na casa</Tip></th><th className="pr-2"><Tip text={onUse ? "Um botão por provedor que serve este modelo: clique no que deve atender a vaga. Apagado = a fábrica ainda não tem a chave dele." : "Os provedores que servem este modelo."}>{onUse ? "usar em" : "provedores"}</Tip></th>
           </tr>
         </thead>
         <tbody>
@@ -2327,14 +2349,9 @@ function AATable({ picks, onUse, tier, unit = "tarefa", ceilingUnit }: { picks: 
               <td className={`pr-2 font-mono ${valueColor}`}><UnitCost p={p} unit={unit} value /></td>
               <td className="pr-2 text-right font-mono text-slate-300">{p.speed ? Math.round(p.speed) : "—"}</td>
               <td className="pr-2 text-slate-300"><HouseCell house={p.house} roles={p.house_roles} tier={tier} /></td>
-              <td className="pr-2 font-mono text-[10px] text-slate-400">{p.openrouter_id ?? "-"}</td>
-              {onUse && (
-                <td className="text-right">
-                  <button className="btn-ghost px-2 py-0 text-[11px]" disabled={!p.openrouter_id}
-                    title={p.openrouter_id ? `Põe ${p.openrouter_id} como 1º desta vaga, com o esforço fixo` : "Sem rota conhecida na OpenRouter: configure à mão"}
-                    onClick={() => onUse(p)}>usar</button>
-                </td>
-              )}
+              <td className="pr-2">
+                <RouteButtons p={p} onUse={onUse} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -2374,7 +2391,7 @@ function tierNote(data: AASuggestion, tier: string, floor?: number, prof?: AAPro
  *  effort fixed (saved with the screen). The ten best, and the refresh, are in the Benchmark tab. */
 function SuggestPopup({ data, cluster, tier, onUse, onClose }: {
   data: AASuggestion; cluster: string; tier: string;
-  onUse: (cluster: string, tier: string, p: AAPick) => void; onClose: () => void;
+  onUse: (cluster: string, tier: string, p: AAPick, r: AARoute) => void; onClose: () => void;
 }) {
   const prof = data.profiles.find((p) => p.profile === cluster);
   const picks: AAPick[] = prof ? ((prof as unknown as Record<string, AAPick[]>)[tier] ?? []).slice(0, 5) : [];
@@ -2392,7 +2409,7 @@ function SuggestPopup({ data, cluster, tier, onUse, onClose }: {
         <p className="text-[11px] text-slate-400">
           {tierNote(data, tier, prof?.floor, prof)} A escolha e a chave são suas; “usar” põe o modelo como 1º desta vaga, com o esforço fixo.
         </p>
-        <AATable picks={picks} tier={tier} unit={prof?.unit} ceilingUnit={tier === "tier1" ? prof?.ceiling_unit : null} onUse={(p) => onUse(cluster, tier, p)} />
+        <AATable picks={picks} tier={tier} unit={prof?.unit} ceilingUnit={tier === "tier1" ? prof?.ceiling_unit : null} onUse={(p, r) => onUse(cluster, tier, p, r)} />
         <p className="text-[10px] text-amber-300/80">{data.price_note}</p>
         <AALegend />
       </div>
@@ -2655,10 +2672,9 @@ export function WonkaModelsEditor({ slug, value, onChange }: { slug: string; val
       )}
       {suggest && aa && (
         <SuggestPopup data={aa} cluster="engineering" tier="tier1" onClose={() => setSuggest(false)}
-          onUse={(_cluster, _tier, p) => {
-            if (!p.openrouter_id) return;
-            const slot: Candidate = { provider: "openrouter", model: p.openrouter_id, reasoning_effort: p.effort, effort_mode: "fixed" };
-            onChange([slot, ...value.filter((c) => c.model !== p.openrouter_id)].slice(0, MAX_MODELS_PER_TIER));
+          onUse={(_cluster, _tier, p, r) => {
+            const slot: Candidate = { provider: r.provider, model: r.model, reasoning_effort: p.effort, effort_mode: "fixed" };
+            onChange([slot, ...value.filter((c) => !(c.provider === r.provider && c.model === r.model))].slice(0, MAX_MODELS_PER_TIER));
             setSuggest(false);
           }} />
       )}

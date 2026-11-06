@@ -682,11 +682,16 @@ export interface Kickoff { vision: string; out_of_v1: string[]; stacks: StackOpt
 
 export interface ToolInfo { enabled: boolean; api_key_env: string; console_url: string; key: KeyStatus }
 
+/** One provider that serves an AA pick: clicking it puts `model` on `provider` in the slot. */
+export interface AARoute { provider: string; model: string; label: string; keyed: boolean }
+
 /** Plan 9.4 (revised 04/10): the suggestion from Artificial Analysis alone. */
 export interface AAPick {
   aa_id: string; name: string; creator: string; effort_tag: string; effort: string; score: number;
   coverage: number; filled?: string[]; price: number | null; price_aa?: number | null; observed?: boolean; observed_calls?: number; price_est?: number | null; cache_known?: boolean; basis?: "observed" | "estimate" | "aa"; value_aa?: number | null; value?: number | null; speed?: number | null; ttft?: number | null;
   free_at: string[]; openrouter_id?: string | null;
+  /** every provider that serves the model, OpenRouter first, then the flat plan, then the makers (plan 25.8) */
+  routes?: AARoute[];
   /** ADR-0066: US$ per unit (a delivered Worker task, or a call) and how much to trust it */
   task_usd?: number | null; task_low?: number | null; task_high?: number | null; task_basis?: "real" | "mixed" | "api" | "";
   task_weight?: number; task_calls?: number; task_tasks?: number; task_prior?: number | null; task_value?: number | null;

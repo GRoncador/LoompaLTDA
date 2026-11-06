@@ -21,6 +21,7 @@ import httpx
 from loompa.config.schema import ROLE_TASKS_BY_KEY, LoompaConfig, ModelCandidate
 from loompa.finance import CostTracker, UsageRecord
 from loompa.llm.modelsdev import byok_table
+from loompa.llm.modelsdev import card as modelsdev_card
 from loompa.llm.providers import (
     ContextOverflow,
     EnginePaused,
@@ -583,6 +584,15 @@ class ModelRouter:
         self._refusals.clear()
         self._unpaid.clear()  # a new key or a topped-up account is worth a try at once
 
+    def _card_takes(self, provider: str, model: str, effort: str | None) -> bool:
+        """The model's own effort list on models.dev, when it has one (OpenCode Go's DeepSeek V4.1
+        Flash takes low/high/max, not medium): an effort outside it is not sent there. No card,
+        or a card without a list, leaves the provider's `takes_effort` to decide."""
+        if not effort:
+            return True
+        c = modelsdev_card(self.config, provider, model)
+        return c is None or not c.efforts or effort in c.efforts
+
     def direct_first(
         self, cands: list[ModelCandidate], reasoning_effort: str | None = None
     ) -> list[ModelCandidate]:
@@ -612,8 +622,9 @@ class ModelRouter:
             effort = slot_effort(cand, reasoning_effort)
             for name, cfg, table in direct:
                 own = table.get(cand.model)
-                if own and (route == "direct" or cfg.takes(effort)):
-                    plain = not cfg.takes(effort)
+                takes = bool(own) and cfg.takes(effort) and self._card_takes(name, own, effort)
+                if own and (route == "direct" or takes):
+                    plain = not takes
                     out.append(
                         cand.model_copy(
                             update={"provider": name, "model": own, "plain_effort": plain}
@@ -1534,6 +1545,7 @@ class ModelRouter:
                 finish_reason=resp.finish_reason,
                 span_id=span.id if span else "",
                 cache_loss=cache_loss,
+                list_cost_usd=resp.list_cost_usd or 0.0,
             )
         )
 

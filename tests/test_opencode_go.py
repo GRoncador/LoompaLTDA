@@ -55,27 +55,66 @@ def test_the_plan_goes_before_the_makers_own_keys_and_openrouter_stays_the_reser
     assert [c.provider for c in no_key.direct_first(tier)] == ["openrouter"]
 
 
-def test_a_plan_call_costs_nothing_against_the_cap_and_keeps_the_list_price():
+def test_a_plan_call_counts_what_the_answer_charged_and_keeps_the_list_price():
+    """Inside the plan `usage.cost` is 0; with Extra Usage on, the balance pays and that counts
+    against the cap. The list price comes from `opencode.list_cost`, else from the table."""
     cfg = default_config()
     cfg.budget.cap_usd = 1.0
     store = Store(":memory:")
     t = CostTracker(store, cfg, "f")
-    rec = UsageRecord(
-        agent="worker",
-        role="worker",
-        provider="opencode_go",
-        model="mimo-v2.6-pro",
-        tier="tier2",
-        input_tokens=1_000_000,
-        output_tokens=1_000_000,
-        reported_cost=0.5,
-    )
-    assert t.record(rec) == 0.0
+
+    def rec(**kw) -> UsageRecord:
+        return UsageRecord(
+            agent="worker",
+            role="worker",
+            provider="opencode_go",
+            model="mimo-v2.6-pro",
+            tier="tier2",
+            input_tokens=1_000_000,
+            output_tokens=1_000_000,
+            **kw,
+        )
+
+    inside = rec(reported_cost=0.0)
+    assert t.record(inside) == 0.0
     listed = t.cost_of("xiaomi/mimo-v2.6-pro", 1_000_000, 1_000_000)
-    assert listed > 0 and rec.list_cost_usd == listed
+    assert listed > 0 and inside.list_cost_usd == listed
     assert t.status().period_cost_usd == 0.0
+    extra = rec(reported_cost=0.25, list_cost_usd=0.4)
+    assert t.record(extra) == 0.25 and extra.list_cost_usd == 0.4
+    assert t.status().period_cost_usd == 0.25
     plan = cost_report(store, "f")["subscription"]
-    assert plan == {"calls": 1, "list_cost_usd": listed}
+    assert plan == {"calls": 2, "list_cost_usd": round(listed + 0.4, 6)}
+
+
+def test_the_answer_gives_the_list_price_and_free_models_are_never_routed():
+    from loompa.llm.modelsdev import byok_table
+    from loompa.llm.providers import _parse_openai_response
+
+    data = {**OK, "usage": {**OK["usage"], "cost": 0, "opencode": {"list_cost": 0.012}}}
+    resp = _parse_openai_response(data, "mimo-v2.6-pro", "opencode_go", 1)
+    assert resp.cost_usd == 0.0 and resp.list_cost_usd == 0.012
+    cfg = default_config()
+    cfg.providers["opencode_go"].byok_models["reflection/beam"] = "beam-free"
+    assert "reflection/beam" not in byok_table(cfg, "opencode_go")
+
+
+def test_an_effort_the_model_card_does_not_list_stays_off_the_plan(monkeypatch):
+    """models.dev lists low/high/max for Go's DeepSeek V4.1 Flash: medium goes to OpenRouter."""
+    from loompa.llm import router as router_mod
+    from loompa.llm.modelsdev import ModelCard
+
+    def fake(config, provider, model, data=None):
+        if provider == "opencode_go":
+            return ModelCard(provider="opencode-go", id=model, efforts=("low", "high", "max"))
+        return None
+
+    monkeypatch.setattr(router_mod, "modelsdev_card", fake)
+    cfg = default_config()
+    tier = [ModelCandidate(provider="openrouter", model="deepseek/deepseek-v4.1-flash")]
+    r = ModelRouter(cfg, providers={}, secrets={"OPENCODE_GO_API_KEY": "k"})
+    assert [c.provider for c in r.direct_first(tier, "high")] == ["opencode_go", "openrouter"]
+    assert [c.provider for c in r.direct_first(tier, "medium")] == ["openrouter"]
 
 
 def test_go_plus_is_the_same_provider_with_another_plan_name():
@@ -93,3 +132,20 @@ def test_go_plus_is_the_same_provider_with_another_plan_name():
         output_tokens=10,
     )
     assert t.record(rec) == 0.0 and rec.cost_source == "subscription"
+
+
+def test_the_benchmark_offers_one_button_per_provider_that_serves_the_model():
+    """Plan 25.8: OpenRouter first, the flat plan next, then the makers; each says if it has a key.
+    A model only OpenRouter serves gets only its button."""
+    from loompa.llm.aa_rank import provider_routes
+
+    cfg = default_config()
+    of = provider_routes(cfg, {"OPENROUTER_API_KEY": "k", "OPENCODE_GO_API_KEY": "g"})
+    got = [(r["provider"], r["model"], r["keyed"]) for r in of("xiaomi/mimo-v2.6-pro")]
+    assert got[:2] == [
+        ("openrouter", "xiaomi/mimo-v2.6-pro", True),
+        ("opencode_go", "mimo-v2.6-pro", True),
+    ]
+    assert ("xiaomi", "mimo-v2.6-pro", False) in got
+    assert [r["provider"] for r in of("someone/only-on-openrouter")] == ["openrouter"]
+    assert of(None) == []
