@@ -64,6 +64,8 @@ async def test_the_first_meeting_waits_for_the_required_answers(git_repo, hub, t
     opening.on_answer(ctx, _note(ctx, opening.REF_GIT), FounderAnswer(option_key="local"))
     opening.on_answer(ctx, _note(ctx, opening.REF_DEPLOY), FounderAnswer(option_key="keep"))
     visibility.set_visibility(ctx, "private")
+    assert opening.pending_required(ctx) == ["Decidido o teto de gasto"]
+    opening.on_answer(ctx, _note(ctx, opening.REF_BUDGET), FounderAnswer(option_key="w5"))
     assert opening.pending_required(ctx) == []
     assert ctx.config.publish.platform == "local"
     ctx.close()
@@ -83,3 +85,60 @@ def test_status_and_panel_get_the_same_checklist(git_repo, hub, tmp_path):
     assert keys[0] == "kickoff" and "run" in keys
     json.dumps(opening.readiness(ctx))  # the panel sends it as is
     ctx.close()
+
+
+def test_the_budget_is_asked_once_with_what_the_other_factories_spend(git_repo, hub, tmp_path):
+    """Plan 27.3.12 (A5): each factory was born with US$ 5 a week without anyone choosing."""
+    ctx = _ctx(git_repo, hub, tmp_path)
+    assert opening.ask_budget(ctx) and not opening.ask_budget(ctx)
+    note = _note(ctx, opening.REF_BUDGET)
+    assert not note.executive_audit() and any(o.recommended for o in note.options)
+    assert opening.on_answer(ctx, note, FounderAnswer(option_key="w10"))
+    assert ctx.config.budget.cap_usd == 10.0 and ctx.config.budget.period == "weekly"
+    assert opening.on_answer(ctx, note, FounderAnswer(text="US$ 7,50 por semana"))
+    assert ctx.config.budget.cap_usd == 7.5
+    assert not opening.on_answer(ctx, note, FounderAnswer(text="não sei"))
+    ctx.close()
+
+
+def test_doctor_names_the_tools_the_product_declares(git_repo, hub, tmp_path):
+    """Plan 27.3.12 (A6): the doctor checked keys only, never node, uv or the Firebase CLI."""
+    from loompa.cli.setup import product_tools
+
+    (git_repo / "loompa.run.yaml").write_text(
+        'interface: none\ninstall: [python, -V, "&&", surely-not-installed-xyz, i]\n'
+    )
+    bootstrap_factory(git_repo, name="Tools", store=hub, force_mode="brownfield")
+    f = Factory.open(git_repo)
+    f.config.quality.test_command = "python -m pytest -q"
+    f.config.publish.platform = "firebase"
+    found = {prog: ok for prog, _why, ok in product_tools(f)}
+    assert found["python"] is True and found["surely-not-installed-xyz"] is False
+    assert "firebase" in found
+
+
+async def test_a_commercial_opening_is_told_to_fill_the_company_documents(git_repo, hub):
+    """Plan 27.3.12 (A2): the company documents stayed empty templates after the opening."""
+    from loompa.agents.brainstorm import COMMERCIAL_KICKOFF_DOCS
+    from loompa.agents.dryrun import dry_run_script
+
+    seen: list[str] = []
+
+    def script(model, messages, tools):
+        seen.append("\n".join(m.content or "" for m in messages if isinstance(m.content, str)))
+        return dry_run_script(model, messages, tools)
+
+    (git_repo / "main.py").unlink(missing_ok=True)
+    for kind, expected in (("comercial", True), ("pessoal", False)):
+        root = git_repo.parent / f"k-{kind}"
+        root.mkdir()
+        bootstrap_factory(root, name=f"K {kind}", store=hub, force_mode="greenfield", kind=kind)
+        ctx = make_ctx(Factory.open(root), script)
+        chats = Conversations(ctx)
+        conv = chats.open(ConversationKind.BRAINSTORM)
+        assert conv.draft.kickoff is not None
+        seen.clear()
+        await chats.say(conv.id, "Vendo bolos por encomenda para festas.")
+        heading = COMMERCIAL_KICKOFF_DOCS.strip().splitlines()[0]
+        assert any(heading in t for t in seen) is expected
+        await ctx.aclose()

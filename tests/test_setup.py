@@ -126,7 +126,10 @@ def probes(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture
-def demo(hub, brownfield_repo: Path) -> Path:
+def demo(hub, brownfield_repo: Path, monkeypatch) -> Path:
+    # these tests are about keys; the product's tools have their own test (test_opening), and
+    # this test PATH has no `uv`
+    monkeypatch.setattr("loompa.cli.setup.product_tools", lambda f: [])
     assert (
         runner.invoke(app, ["init", str(brownfield_repo), "--yes", "--name", "Demo"]).exit_code == 0
     )

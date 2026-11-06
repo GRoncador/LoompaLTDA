@@ -179,6 +179,64 @@ def _check_trace_export(f: Factory) -> None:
     console.print(f"[green]✓[/green] Rastro também enviado por OTLP para {endpoint}.")
 
 
+def product_tools(f: Factory) -> list[tuple[str, str, bool]]:
+    """The programs the product itself declares (plan 27.3.12, A6): the first word of its run
+    contract's install, start and login, of the test, lint and typecheck commands, the publishing
+    platform's CLI and, for a product with screens, the browser of the smoke check. Each as
+    (program, what needs it, found)."""
+    import shlex
+    import shutil
+
+    from loompa import run_contract
+    from loompa.smoke import find_chrome
+
+    need: dict[str, str] = {}
+
+    def add(argv: list[str], why: str) -> None:
+        for part in run_contract._parts(argv):
+            if part:
+                need.setdefault(part[0], why)
+
+    try:
+        contract = run_contract.load(f.root)
+    except run_contract.ContractError:
+        contract = None
+    if contract:
+        add(contract.install, "instalar o produto")
+        add(contract.start, "abrir o produto")
+        add(contract.login, "entrar no produto com a conta de teste")
+    q = f.config.quality
+    for cmd, why in (
+        (q.test_command, "rodar os testes"),
+        (q.lint_command, "conferir o estilo"),
+        (q.typecheck_command, "conferir os tipos"),
+    ):
+        try:
+            add(shlex.split(cmd or ""), why)
+        except ValueError:
+            pass
+    out = [(prog, why, bool(shutil.which(prog))) for prog, why in need.items()]
+    platform = f.config.publish.platform
+    cli = {"firebase": "firebase", "cloudflare": "wrangler"}.get(platform)
+    if cli:
+        found = bool(shutil.which(cli) or shutil.which("npx"))
+        out.append((cli, "publicar (ou npx, que o baixa)", found))
+    if contract and contract.opens:
+        out.append(("navegador Chrome", "conferir as telas", bool(find_chrome())))
+    return out
+
+
+def _check_product_tools(f: Factory) -> list[str]:
+    missing = []
+    for prog, why, found in product_tools(f):
+        if found:
+            console.print(f"[green]✓[/green] {prog} (para {why}).")
+        else:
+            console.print(f"[red]✗[/red] {prog} não está instalado: a fábrica precisa dele para {why}.")
+            missing.append(prog)
+    return missing
+
+
 def _check_memory(f: Factory) -> None:
     """The organizational memory's embedder (plan 13.1): every factory ran on hashed n-grams for
     weeks because the real one was never installed, and nothing said so. Never blocking."""
@@ -219,11 +277,15 @@ def doctor(
     print_checklist(services, console, probes)
     _check_trace_export(f)
     _check_memory(f)
+    tools_missing = _check_product_tools(f)
     failing = [
         s
         for s in services
         if s.blocking or (s.need == "required" and s.id in probes and not probes[s.id][0])
     ]
+    if tools_missing and not failing:
+        console.print("\nInstale as ferramentas que faltam e rode [bold]loompa doctor[/bold] de novo.")
+        raise typer.Exit(code=1)
     if failing:
         console.print("\nCorrija com [bold]loompa setup[/bold].")
         raise typer.Exit(code=1)

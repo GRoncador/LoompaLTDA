@@ -157,6 +157,16 @@ the v1 ideas and a chosen stack all exist.
 Add to your JSON: "vision": str, "out_of_v1": [str] (repeat them when they did not change).
 """
 
+COMMERCIAL_KICKOFF_DOCS = """
+## Company documents (a commercial product's opening)
+The direction documents listed in the material (customer, business model, positioning, pricing
+and the rest) are still empty templates. When the founder states a fact one of them holds (who
+pays, why they buy, the price, the alternatives they use today), propose a `doc_edit` with the
+sections that fact fills, in the founder's words. Why: every later role reads these documents
+instead of asking again. Only facts the founder said; a section nobody spoke about stays as it
+is, and a guess is a question, not an edit. The founder confirms each edit.
+"""
+
 EXISTING_KICKOFF_RULES = """
 ## Kickoff (this brainstorm opens a factory on a product that already exists)
 The product has code but the factory knows only a one-line mission: this session settles what the

@@ -527,6 +527,7 @@ class MasterAgent(LoompaAgent):
         from loompa.agents.brainstorm import (
             BRAINSTORM_CONTRACT,
             BRAINSTORM_SYSTEM,
+            COMMERCIAL_KICKOFF_DOCS,
             EXISTING_KICKOFF_RULES,
             KICKOFF_RULES,
             consult,
@@ -577,9 +578,11 @@ class MasterAgent(LoompaAgent):
                 + (
                     ""
                     if conv.draft.kickoff is None
-                    else EXISTING_KICKOFF_RULES
-                    if conv.draft.kickoff.existing
-                    else KICKOFF_RULES
+                    else (
+                        EXISTING_KICKOFF_RULES if conv.draft.kickoff.existing else KICKOFF_RULES
+                    )
+                    # a commercial factory's opening fills its company documents (27.3.12, A2)
+                    + (COMMERCIAL_KICKOFF_DOCS if self.ctx.config.factory.kind == "commercial" else "")
                 ),
             )
         finally:
