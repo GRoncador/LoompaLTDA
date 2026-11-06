@@ -821,7 +821,7 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-slate-400">
-          Uma chave da OpenRouter já alcança todos os modelos. As outras são opcionais — use a de quem você já tem conta.
+          O plano OpenCode Go atende os modelos dele sem custo por chamada, até o limite; a OpenRouter alcança todos os modelos e cobre quando o plano esgota. As outras são opcionais — use a de quem você já tem conta.
         </p>
         <label className="flex items-center gap-2 text-xs text-slate-400">Guardar novas chaves em
           <select className={select} value={scope} onChange={(e) => setScope(e.target.value as "hub" | "factory")}>
@@ -834,6 +834,42 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
       {s.providers.filter((p) => p.routes_upstreams).map((p) => (
         <RouteChoice key={p.name} p={p} onSave={onSave} />
       ))}
+
+      {!onlyNeeded && (
+        <div className="rounded-lg border border-line/60 bg-raised px-3 pb-2">
+          <div className="pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Serviços do painel — não são provedores de modelos</div>
+          {row({
+            name: "tavily",
+            label: "Tavily",
+            note: "pesquisa na web do Analista",
+            recommended: true,
+            configured: s.tools.tavily.key.configured,
+            keyLabel: s.tools.tavily.key.label,
+            source: s.tools.tavily.key.source,
+            env: s.tools.tavily.api_key_env,
+            consoleUrl: s.tools.tavily.console_url,
+            needsKey: true,
+            value: toolKeys.tavily ?? "",
+            onChange: (v) => setToolKeys((k) => ({ ...k, tavily: v })),
+            onClear: () => onSave({ tools: { tavily: { clear_key: true } } }),
+          })}
+          {s.tools.artificial_analysis && row({
+            name: "artificial_analysis",
+            label: "Artificial Analysis",
+            note: "notas dos modelos que ordenam as sugestões; a chave é gratuita",
+            recommended: true,
+            configured: s.tools.artificial_analysis.key.configured,
+            keyLabel: s.tools.artificial_analysis.key.label,
+            source: s.tools.artificial_analysis.key.source,
+            env: s.tools.artificial_analysis.api_key_env,
+            consoleUrl: s.tools.artificial_analysis.console_url,
+            needsKey: true,
+            value: toolKeys.artificial_analysis ?? "",
+            onChange: (v) => setToolKeys((k) => ({ ...k, artificial_analysis: v })),
+            onClear: () => onSave({ tools: { artificial_analysis: { clear_key: true } } }),
+          })}
+        </div>
+      )}
 
       <div className="rounded-lg border border-line/60 bg-raised px-3 pb-2">
         {providers.map((p) =>
@@ -854,34 +890,6 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
             onClear: () => onSave({ providers: { [p.name]: { clear_key: true } } }),
           })
         )}
-        {!onlyNeeded && row({
-          name: "tavily",
-          label: "Tavily",
-          note: "API de pesquisa na web — não é provedor de modelos",
-          configured: s.tools.tavily.key.configured,
-          keyLabel: s.tools.tavily.key.label,
-          source: s.tools.tavily.key.source,
-          env: s.tools.tavily.api_key_env,
-          consoleUrl: s.tools.tavily.console_url,
-          needsKey: true,
-          value: toolKeys.tavily ?? "",
-          onChange: (v) => setToolKeys((k) => ({ ...k, tavily: v })),
-          onClear: () => onSave({ tools: { tavily: { clear_key: true } } }),
-        })}
-        {!onlyNeeded && s.tools.artificial_analysis && row({
-          name: "artificial_analysis",
-          label: "Artificial Analysis",
-          note: "notas dos modelos (inteligência, código, agêntico) — não é provedor de modelos",
-          configured: s.tools.artificial_analysis.key.configured,
-          keyLabel: s.tools.artificial_analysis.key.label,
-          source: s.tools.artificial_analysis.key.source,
-          env: s.tools.artificial_analysis.api_key_env,
-          consoleUrl: s.tools.artificial_analysis.console_url,
-          needsKey: true,
-          value: toolKeys.artificial_analysis ?? "",
-          onChange: (v) => setToolKeys((k) => ({ ...k, artificial_analysis: v })),
-          onClear: () => onSave({ tools: { artificial_analysis: { clear_key: true } } }),
-        })}
       </div>
 
       <div className="text-right"><button className="btn-primary" disabled={!dirty} onClick={saveKeys}>Guardar chaves</button></div>
@@ -890,6 +898,7 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
 }
 
 const PROVIDER_NOTE: Record<string, string> = {
+  opencode_go: "plano mensal: os modelos dele sem custo por chamada, até o limite",
   openrouter: "uma chave para todos os modelos, com teto de gastos no painel deles",
   gemini: "modelos Gemini, do Google",
   anthropic: "modelos Claude, da Anthropic",

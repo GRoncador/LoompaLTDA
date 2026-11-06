@@ -204,11 +204,14 @@ def test_settings_api_never_returns_keys(client, hub):
     assert ".loompa/.env" in (root / ".gitignore").read_text()
     events = c.get("/api/factories/keys/events?after=0").text
     assert "sk-fake" not in events and FAKE_TAVILY not in events
-    # OpenRouter leads the list and is the one marked as recommended
+    # OpenCode Go and OpenRouter lead the list, the two marked as recommended
     listed = c.get("/api/factories/keys/settings").json()["providers"]
-    assert listed[0]["name"] == "openrouter" and listed[0]["recommended"]
-    assert [p["name"] for p in listed[1:4]] == ["gemini", "anthropic", "openai"]
-    assert not any(p["recommended"] for p in listed[1:])
+    assert [(p["name"], p["recommended"]) for p in listed[:2]] == [
+        ("opencode_go", True),
+        ("openrouter", True),
+    ]
+    assert [p["name"] for p in listed[2:5]] == ["gemini", "anthropic", "openai"]
+    assert not any(p["recommended"] for p in listed[2:])
     assert (
         c.put("/api/factories/keys/settings", json={"roles": {"worker": "nope"}}).status_code == 400
     )

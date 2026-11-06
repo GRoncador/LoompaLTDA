@@ -46,6 +46,7 @@ def store_key(root: Path, env_name: str, value: str | None, *, scope: Scope = "h
 # reaches every model, then the houses a founder already knows by name. Anything a factory adds
 # by hand keeps its own order after these.
 PROVIDER_ORDER: tuple[str, ...] = (
+    "opencode_go",  # the flat plan goes first: inside its allowance a call costs nothing (06/11)
     "openrouter",
     "gemini",
     "anthropic",
@@ -59,6 +60,11 @@ PROVIDER_ORDER: tuple[str, ...] = (
     "minimax",
     "ollama",
 )
+
+
+# OpenCode Go (a flat plan, the cheapest while its allowance lasts) and OpenRouter (every model,
+# and the reserve when the plan's window runs out): the Founder's pair, 06/11
+RECOMMENDED = frozenset({"opencode_go", "openrouter"})
 
 
 def _provider_rank(name: str) -> tuple[int, str]:
@@ -84,7 +90,7 @@ def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
                 "console_url": p.console_url,
                 "models_url": p.models_url,
                 "needs_key": bool(p.api_key_env),
-                "recommended": name == "openrouter",
+                "recommended": name in RECOMMENDED,
                 # BYOK: the OpenRouter models this key takes over (tried first, OpenRouter behind)
                 "byok_models": sorted(p.byok_models),
                 # OpenRouter's own routing among a model's upstreams (`provider.sort`), and the
