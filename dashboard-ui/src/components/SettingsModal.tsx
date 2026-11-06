@@ -15,30 +15,131 @@ export default function SettingsModal({ slug, onClose, initialTab = "providers" 
   const [err, setErr] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [panelDirty, setPanelDirty] = useState(false);
+  const [panelSave, setPanelSave] = useState<(() => Promise<void>) | null>(null);
+  const [panelDiscard, setPanelDiscard] = useState<(() => void) | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
   const load = () => api.settings(slug).then(setS).catch((e) => setErr(String(e)));
   useEffect(() => { load(); }, [slug]);
+
   const save = async (patch: SettingsPatch) => {
     setErr(null);
-    try { const r = await api.updateSettings(slug, patch); setS(r.settings); setNotes(r.changes); } catch (e) { setErr(String(e)); }
+    try {
+      const r = await api.updateSettings(slug, patch);
+      setS(r.settings);
+      setNotes(r.changes);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 3000);
+    } catch (e) {
+      setErr(String(e));
+      throw e;
+    }
   };
+
+  const onDirtyChange = (isDirty: boolean, saveFn: () => Promise<void>, discardFn: () => void) => {
+    setPanelDirty(isDirty);
+    setPanelSave(() => saveFn);
+    setPanelDiscard(() => discardFn);
+  };
+
+  const switchTab = (t: SettingsTab) => {
+    setTab(t);
+    setPanelDirty(false);
+    setPanelSave(null);
+    setPanelDiscard(null);
+    setErr(null);
+  };
+
   return (
-    <Modal title={<><Icon name="settings" className="mr-1.5 inline h-4 w-4 align-[-2px]" />Configurações da fábrica</>} onClose={onClose} className="w-[96vw] max-w-[1600px]">
+    <Modal
+      title={<><Icon name="settings" className="mr-1.5 inline h-4 w-4 align-[-2px]" />Configurações da fábrica</>}
+      onClose={onClose}
+      className="w-[96vw] max-w-[1600px]"
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2">
+            {saving ? (
+              <span className="flex items-center gap-1.5 text-amber-300 font-medium">
+                <Icon name="refresh" className="h-3.5 w-3.5 animate-spin" /> Salvando alterações…
+              </span>
+            ) : err ? (
+              <span className="flex items-center gap-1.5 text-rose-300 font-medium">
+                <Icon name="x" className="h-3.5 w-3.5 text-rose-400" /> {err}
+              </span>
+            ) : saveSuccess ? (
+              <span className="flex items-center gap-1.5 text-emerald-300 font-medium">
+                <Icon name="check" className="h-3.5 w-3.5 text-emerald-400" /> Alterações salvas com sucesso!
+              </span>
+            ) : panelDirty ? (
+              <span className="flex items-center gap-1.5 text-amber-300 font-medium">
+                <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" /> Alterações não salvas
+              </span>
+            ) : (
+              <span className="text-slate-500">Configurações salvas</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {panelDirty && panelDiscard && (
+              <button
+                type="button"
+                className="rounded border border-line bg-raised px-3 py-1.5 text-xs text-slate-300 hover:bg-raised-hover hover:text-white transition-colors"
+                onClick={() => {
+                  panelDiscard();
+                  setErr(null);
+                  setSaveSuccess(false);
+                }}
+              >
+                Descartar alterações
+              </button>
+            )}
+            <button
+              type="button"
+              className={`rounded px-4 py-1.5 text-xs font-semibold transition-all ${
+                panelDirty
+                  ? "bg-amber-500 hover:bg-amber-400 text-black shadow-lg shadow-amber-500/25 cursor-pointer font-bold"
+                  : "bg-slate-800 text-slate-500 cursor-not-allowed opacity-50"
+              }`}
+              disabled={!panelDirty || saving}
+              onClick={async () => {
+                if (!panelSave) return;
+                setSaving(true);
+                setErr(null);
+                setSaveSuccess(false);
+                try {
+                  await panelSave();
+                  setSaveSuccess(true);
+                  setTimeout(() => setSaveSuccess(false), 3000);
+                } catch (e) {
+                  setErr(String(e));
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              {saving ? "Salvando…" : "Salvar alterações"}
+            </button>
+          </div>
+        </div>
+      }
+    >
       {!s ? <p className="text-sm text-slate-400">{err ?? "carregando…"}</p> : (
-        <div className="scroll-thin max-h-[82vh] space-y-4 overflow-y-auto pr-1 text-sm">
+        <div className="space-y-4 pr-1 text-sm">
           <div className="flex gap-2 border-b border-line pb-2">
             {(["factory", "providers", "models", "budget", "benchmark"] as const).map((t) => (
-              <button key={t} className={tab === t ? "btn-primary" : "btn-ghost"} onClick={() => setTab(t)}>
+              <button key={t} className={tab === t ? "btn-primary" : "btn-ghost"} onClick={() => switchTab(t)}>
                 {t === "factory" ? "Fábrica" : t === "providers" ? "Provedores e chaves" : t === "models" ? "Modelos e papéis" : t === "budget" ? "Orçamento" : "Benchmark de modelos"}
               </button>
             ))}
           </div>
           {err && <p className="text-xs text-red-300">{err}</p>}
           {notes.length > 0 && <p className="flex items-center gap-1 text-xs text-emerald-300"><Icon name="check" className="h-3.5 w-3.5" />{notes.join(" · ")}</p>}
-          {tab === "factory" && <FactoryPanel s={s} onSave={save} />}
-          {tab === "providers" && <ProvidersPanel slug={slug} s={s} onSave={save} />}
-          {tab === "models" && <ModelsPanel slug={slug} s={s} onSave={save} onReload={load} />}
-          {tab === "budget" && <BudgetPanel s={s} onSave={save} />}
-          {tab === "benchmark" && <BenchmarkPanel slug={slug} s={s} onSave={save} />}
+          {tab === "factory" && <FactoryPanel s={s} onSave={save} onDirtyChange={onDirtyChange} />}
+          {tab === "providers" && <ProvidersPanel slug={slug} s={s} onSave={save} onDirtyChange={onDirtyChange} />}
+          {tab === "models" && <ModelsPanel slug={slug} s={s} onSave={save} onReload={load} onDirtyChange={onDirtyChange} />}
+          {tab === "budget" && <BudgetPanel s={s} onSave={save} onDirtyChange={onDirtyChange} />}
+          {tab === "benchmark" && <BenchmarkPanel slug={slug} s={s} onSave={save} onDirtyChange={onDirtyChange} />}
           <p className="text-[11px] text-slate-500">
             Chaves ficam só em <code>{s.secrets_files.hub}</code> (todas as fábricas) ou <code>{s.secrets_files.factory}</code> (esta fábrica). Nunca entram no config.yaml, no git ou em logs. Mudanças valem na próxima chamada, sem reiniciar.
           </p>
@@ -57,17 +158,45 @@ const GATE_OPTIONS: { key: DesignGate; title: string; note: string }[] = [
   { key: "off", title: "Desligado", note: "Sem telas antes do código." },
 ];
 
-function FactoryPanel({ s, onSave }: { s: Settings; onSave: (p: SettingsPatch) => Promise<void> }) {
+function FactoryPanel({ s, onSave, onDirtyChange }: { s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void }) {
   const [kind, setKind] = useState<FactoryKind>(s.factory?.kind ?? "personal");
   const [gate, setGate] = useState<DesignGate>(s.design?.gate ?? "auto");
   const [visionBlocks, setVisionBlocks] = useState(Boolean(s.design?.vision_blocks));
   const [figma, setFigma] = useState("");
   const [logo, setLogo] = useState<ImagesSettings["logo"]>(s.design?.images?.logo ?? "auto");
-  useEffect(() => {
+
+  const dirty = kind !== (s.factory?.kind ?? "personal") ||
+    gate !== (s.design?.gate ?? "auto") ||
+    visionBlocks !== Boolean(s.design?.vision_blocks) ||
+    logo !== (s.design?.images?.logo ?? "auto") ||
+    Boolean(figma.trim());
+
+  const save = async () => {
+    const patch: SettingsPatch = {
+      factory_kind: kind,
+      design_gate: gate,
+      vision_blocks: visionBlocks,
+      images: { ...s.design?.images, logo },
+    };
+    if (figma.trim()) patch.figma_key = figma.trim();
+    await onSave(patch);
+    setFigma("");
+  };
+
+  const discard = () => {
     setKind(s.factory?.kind ?? "personal");
     setLogo(s.design?.images?.logo ?? "auto");
     setGate(s.design?.gate ?? "auto");
     setVisionBlocks(Boolean(s.design?.vision_blocks));
+    setFigma("");
+  };
+
+  useEffect(() => {
+    onDirtyChange?.(dirty, save, discard);
+  }, [dirty, kind, gate, visionBlocks, logo, figma]);
+
+  useEffect(() => {
+    discard();
   }, [s]);
   return (
     <div className="max-w-3xl space-y-4">
@@ -198,8 +327,8 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
       </label>
       {open && slotLabel && (
         <SlotPopup title={`Imagem · ${slotLabel.label}`} note={`Ordenados por ${slotLabel.rankedBy}${open === "final" ? ` (teto US$ ${ceiling.toFixed(2)} por imagem)` : ""}.`}
-          warn={sug?.note} onClose={() => setOpen(null)}
-          onAddId={(id) => { add(open, id); setOpen(null); }} placeholder="id na OpenRouter, ex.: black-forest-labs/…">
+          warn={sug?.note} isImage onClose={() => setOpen(null)}
+          onAddId={(id) => { add(open, id); setOpen(null); }} placeholder="id na OpenRouter ou OpenAI, ex.: black-forest-labs/… ou openai:dall-e-3">
           <ImagePicksTable picks={(sug?.[open] ?? []).slice(0, 10)} sortBy={open === "final" ? "elo" : "value"} onUse={(_p, r) => { add(open, r.model, true); setOpen(null); }} />
         </SlotPopup>
       )}
@@ -207,35 +336,45 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
   );
 }
 
-/** ADR-0066: the trial slot — a promising model whose cost here is still an estimate gets the
- *  tier-2 calls of one story in N, ahead of the slot's models, until its budget is spent. */
-function TrialCard({ slug }: { slug: string }) {
+/** ADR-0066: the trial slot per cluster — a promising model whose cost here is still an estimate gets the
+ *  tier-2 calls of 1 story in 5, ahead of the slot's models, until its budget is spent. */
+function TrialCard({ slug, cluster, clusterLabel }: { slug: string; cluster?: string; clusterLabel?: string }) {
   const [t, setT] = useState<TrialStatus | null>(null);
-  const [every, setEvery] = useState(10);
+  const [every, setEvery] = useState(5);
   const [budget, setBudget] = useState(1);
   const [err, setErr] = useState<string | null>(null);
-  const load = () => api.modelsTrial(slug).then((x) => { setT(x); setEvery(x.every ?? 10); setBudget(x.budget_usd ?? 1); }).catch(() => {});
-  useEffect(() => { load(); }, [slug]);
+  const load = () => api.modelsTrial(slug, cluster).then((x) => {
+    setT(x);
+    setEvery(x.every ?? 5);
+    setBudget(x.budget_usd ?? 1);
+  }).catch(() => {});
+  useEffect(() => { load(); }, [slug, cluster]);
   const act = async (f: () => Promise<TrialStatus>) => {
     setErr(null);
-    try { const x = await f(); setT(x); setEvery(x.every ?? 10); setBudget(x.budget_usd ?? 1); } catch (e) { setErr(String(e)); }
+    try {
+      const x = await f();
+      setT(x);
+      setEvery(x.every ?? 5);
+      setBudget(x.budget_usd ?? 1);
+    } catch (e) { setErr(String(e)); }
   };
   if (!t) return null;
   const c = t.candidate;
   const changed = t.running && (every !== t.every || budget !== t.budget_usd);
+  const titleLabel = clusterLabel ? `Vaga de teste (${clusterLabel})` : "Vaga de teste";
   return (
-    <div className="space-y-1.5 rounded-lg border border-line/60 bg-raised p-2.5 text-xs">
+    <div className="space-y-1.5 rounded-lg border border-line/60 bg-raised p-2 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-semibold text-slate-100">
-          <Icon name="flask" className="h-3.5 w-3.5 text-slate-300" />Vaga de teste
-          <Tip text="Um modelo promissor cujo custo aqui ainda é só estimativa recebe as chamadas do tier 2 de 1 a cada N histórias não complexas, à frente dos modelos da vaga (que ficam como reserva), até o limite de gasto ou até o custo dele estar medido."><span className="text-[10px] font-normal text-slate-500">ⓘ</span></Tip>
+          <Icon name="flask" className="h-3.5 w-3.5 text-slate-300" />{titleLabel}
+          <Tip text="Um modelo promissor cujo custo aqui ainda é só estimativa recebe as chamadas do tier 2 de 1 a cada 5 histórias não complexas, à frente dos modelos da vaga (que ficam como reserva), até o limite de gasto ou até o custo dele estar medido."><span className="text-[10px] font-normal text-slate-500">ⓘ</span></Tip>
         </div>
         {t.running && <span className="rounded border border-emerald-800/60 bg-emerald-950/40 px-1.5 text-[10px] text-emerald-300">em andamento</span>}
       </div>
       {t.running ? (
         <>
           <div className="text-slate-300">
-            <span className="font-mono text-cyan-300">{t.name || t.model}</span> no tier 2 de {t.cluster_label}
+            <span className="font-mono text-cyan-300">{t.name || t.model}</span> no tier 2 de {t.cluster_label || clusterLabel}
             {t.reasoning_effort ? `, esforço ${t.reasoning_effort}` : ""} · desde {t.started_at ? new Date(t.started_at).toLocaleDateString("pt-BR") : "—"}
           </div>
           <div className="text-slate-400">Gasto: US$ {(t.spent_usd ?? 0).toFixed(2)} de US$ {(t.budget_usd ?? 0).toFixed(2)}</div>
@@ -246,17 +385,17 @@ function TrialCard({ slug }: { slug: string }) {
             <label className="text-[10px] text-slate-400">Limite de gasto (US$)
               <input type="number" min={0.1} step={0.5} className="mt-0.5 block w-24 rounded border border-line bg-ink px-1 py-0 text-[11px] text-slate-200" value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
             </label>
-            <button className="btn-primary text-xs" disabled={!changed} onClick={() => act(() => api.setModelsTrial(slug, { every, budget_usd: budget }))}>Salvar</button>
-            <button className="btn-ghost text-xs text-rose-300" onClick={() => act(() => api.stopModelsTrial(slug))}>Encerrar teste</button>
+            <button className="btn-primary text-xs" disabled={!changed} onClick={() => act(() => api.setModelsTrial(slug, { cluster, every, budget_usd: budget }))}>Salvar</button>
+            <button className="btn-ghost text-xs text-rose-300" onClick={() => act(() => api.stopModelsTrial(slug, cluster))}>Encerrar teste</button>
           </div>
         </>
       ) : c ? (
         <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
           <span>
-            Nenhum teste em andamento. Candidato: <span className="font-mono text-cyan-300">{c.name}</span> no tier 2 de {c.cluster_label} — nota {c.score.toFixed(0)},
-            custo estimado US$ {c.task_usd.toFixed(4)} por {c.unit} ({c.task_low.toFixed(4)}–{c.task_high.toFixed(4)}), 1 a cada {t.every} histórias, até US$ {(t.budget_usd ?? 1).toFixed(2)}.
+            Nenhum teste em andamento. Candidato: <span className="font-mono text-cyan-300">{c.name}</span> no tier 2 de {c.cluster_label || clusterLabel} — nota {c.score.toFixed(0)},
+            custo estimado US$ {c.task_usd.toFixed(4)} por {c.unit} ({c.task_low.toFixed(4)}–{c.task_high.toFixed(4)}), 1 a cada {t.every ?? 5} histórias, até US$ {(t.budget_usd ?? 1).toFixed(2)}.
           </span>
-          <button className="btn-primary text-xs" onClick={() => act(() => api.setModelsTrial(slug, { start: true }))}>Testar</button>
+          <button className="btn-primary text-xs" onClick={() => act(() => api.setModelsTrial(slug, { cluster, start: true }))}>Testar</button>
         </div>
       ) : (
         <p className="text-slate-400">Nenhum teste em andamento e nenhum modelo do tier 2 com custo ainda incerto vale um teste agora.</p>
@@ -286,30 +425,19 @@ export function CandidateRow({ c, i, last, providers, provider, info, cluster, m
           providers={providers}
           onChange={(name) => onChange({ provider: name, model: "" })}
         />
-        {c.provider === "openrouter" ? (
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 items-center justify-between rounded border border-line bg-ink px-1.5 py-0.5 text-left text-[11px] text-slate-200 transition-colors hover:border-brand/70"
-            onClick={() => onPick()}
-            title={info ? info.name : c.model || "Escolher um modelo"}
-          >
-            <span className="truncate font-mono font-medium text-cyan-300">
-              {c.model
-                ? info?.name ? cleanModelName(info.name) : cleanModelId(c.model)
-                : <span className="italic text-slate-500">Escolher…</span>}
-            </span>
-            <span className="ml-1 flex-shrink-0 text-[9px] text-slate-400">▾</span>
-          </button>
-        ) : (
-          <input
-            className="min-w-0 flex-1 rounded border border-line bg-ink px-1.5 py-0.5 font-mono text-[11px] text-slate-200"
-            value={c.model}
-            list={availList ? `avail-${c.provider}` : undefined}
-            placeholder="id do modelo neste provedor"
-            title={c.model}
-            onChange={(e) => onChange({ model: e.target.value })}
-          />
-        )}
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center justify-between rounded border border-line bg-ink px-1.5 py-0.5 text-left text-[11px] text-slate-200 transition-colors hover:border-brand/70"
+          onClick={() => onPick()}
+          title={info ? info.name : c.model || "Escolher um modelo"}
+        >
+          <span className="truncate font-mono font-medium text-cyan-300">
+            {c.model
+              ? info?.name ? cleanModelName(info.name) : cleanModelId(c.model)
+              : <span className="italic text-slate-500">Escolher modelo…</span>}
+          </span>
+          <span className="ml-1 flex-shrink-0 text-[9px] text-slate-400">▾</span>
+        </button>
         <div className="flex flex-shrink-0 items-center gap-0.5">
           <button type="button" className="btn-ghost px-1 py-0 text-[10px]" title="Testar conexão com este modelo"
             disabled={!c.model || probe === "…"} onClick={() => onTest()}>
@@ -343,32 +471,6 @@ export function CandidateRow({ c, i, last, providers, provider, info, cluster, m
           ))}
         </select>
       </div>
-
-      {c.provider === "openrouter" && c.model && maker && (() => {
-        const route = c.route || "";
-        const effective = route || defaultRoute;
-        // only where the maker's key is set, or a direct slot that needs it
-        if (!maker.key.configured && effective !== "direct") return null;
-        return (
-          <div className="ml-4 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
-            <span>rota</span>
-            <select
-              className="rounded border border-line bg-ink px-1 py-0 text-[10px] text-slate-200"
-              value={route}
-              title="Por onde esta vaga chama o modelo"
-              onChange={(e) => onChange({ route: e.target.value as Candidate["route"] })}
-            >
-              <option value="">Padrão da fábrica ({defaultRoute === "auto" ? "automático" : "só OpenRouter"})</option>
-              <option value="auto">Automático ({maker.label} primeiro)</option>
-              <option value="openrouter">Só OpenRouter</option>
-              <option value="direct">Só {maker.label}</option>
-            </select>
-            {!maker.key.configured && effective === "direct" && (
-              <span className="text-amber-300">sem a chave da {maker.label}: esta vaga será pulada</span>
-            )}
-          </div>
-        );
-      })()}
 
       {c.provider !== "openrouter" && provider?.models_url && (
         <a className="ml-4 block text-[10px] text-slate-500 hover:text-brand hover:underline" href={provider.models_url} target="_blank" rel="noreferrer">
@@ -525,8 +627,8 @@ function OverCeiling({ text }: { text: string }) {
 
 /** The suggestions of a slot, in the same window as the text clusters' lightbulb; a model the list
  *  does not have goes in by its OpenRouter id. */
-function SlotPopup({ title, note, warn, onClose, onAddId, placeholder, children }: {
-  title: string; note: string; warn?: string | null; onClose: () => void; onAddId: (id: string) => void; placeholder: string; children: ReactNode;
+function SlotPopup({ title, note, warn, onClose, onAddId, placeholder, isImage, children }: {
+  title: string; note: string; warn?: string | null; onClose: () => void; onAddId: (id: string) => void; placeholder: string; isImage?: boolean; children: ReactNode;
 }) {
   const [id, setId] = useState("");
   return (
@@ -538,6 +640,31 @@ function SlotPopup({ title, note, warn, onClose, onAddId, placeholder, children 
         </div>
         <p className="text-[11px] text-slate-400">{note} A escolha é sua; “usar” põe o modelo como 1º desta vaga.</p>
         {warn && <p className="text-[11px] text-amber-300">{warn}</p>}
+        {isImage && (
+          <div className="rounded border border-line/50 bg-raised/80 p-2 text-[11px] text-slate-300 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-slate-200">Provedores diretos suportados para imagem:</span>
+              <span className="text-[10px] text-slate-400">OpenCode Go não possui modelos de geração de imagem</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[10px] text-slate-400">OpenAI direta:</span>
+              <button
+                type="button"
+                className="rounded border border-line bg-panel px-2 py-0.5 font-mono text-[10px] text-amber-300 hover:bg-line"
+                onClick={() => onAddId("openai:dall-e-3")}
+              >
+                + openai:dall-e-3
+              </button>
+              <button
+                type="button"
+                className="rounded border border-line bg-panel px-2 py-0.5 font-mono text-[10px] text-amber-300 hover:bg-line"
+                onClick={() => onAddId("openai:dall-e-2")}
+              >
+                + openai:dall-e-2
+              </button>
+            </div>
+          </div>
+        )}
         {children}
         <div className="flex gap-1 border-t border-line/60 pt-2">
           <input className="min-w-0 flex-1 rounded border border-line bg-ink px-1.5 py-0.5 font-mono text-[11px] text-slate-200" placeholder={placeholder}
@@ -755,7 +882,7 @@ function SeenLine({ s }: { s: KeySeen }) {
   );
 }
 
-export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onlyNeeded?: boolean }) {
+export function ProvidersPanel({ slug, s, onSave, onlyNeeded, onDirtyChange }: { slug: string; s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onlyNeeded?: boolean; onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void }) {
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [scope, setScope] = useState<"hub" | "factory">("hub");
   const [probe, setProbe] = useState<Record<string, ProbeResult | "…">>({});
@@ -778,7 +905,14 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
         await onSave(isTool(name) ? { tools: { [name]: { api_key: typed, scope } } } : { providers: { [name]: { api_key: typed, scope } } });
         if (isTool(name)) setToolKeys((k) => ({ ...k, [name]: "" })); else setKeys((k) => ({ ...k, [name]: "" }));
       }
-      const r = await api.testProvider(slug, name); setProbe((p) => ({ ...p, [name]: r }));
+      const r = await api.testProvider(slug, name);
+      setProbe((p) => ({ ...p, [name]: r }));
+      if (r.ok) {
+        api.modelsAvailable(slug, true).catch(() => {});
+        if (name === "openrouter") {
+          api.modelsCatalog(slug).catch(() => {});
+        }
+      }
     }
     catch (e) { setProbe((p) => ({ ...p, [name]: { name, ok: false, detail: String(e), model: "", latency_ms: 0 } })); }
     loadSeen();
@@ -791,6 +925,15 @@ export function ProvidersPanel({ slug, s, onSave, onlyNeeded }: { slug: string; 
     setKeys({}); setToolKeys({});
   };
   const dirty = [...Object.values(keys), ...Object.values(toolKeys)].some((v) => v.trim());
+
+  const discard = () => {
+    setKeys({});
+    setToolKeys({});
+  };
+
+  useEffect(() => {
+    onDirtyChange?.(dirty, saveKeys, discard);
+  }, [dirty, keys, toolKeys]);
 
   /** One row of the list. Tavily is the same shape with a different subtitle: it is a search API,
    * not a model provider, and saying so in place is clearer than a footnote. */
@@ -1351,29 +1494,69 @@ function ModelPickerModal({
   onSelect,
   tierTarget,
   clusterTarget,
+  providerTarget = "openrouter",
   tier1Ceiling,
   tier2Floor,
   ceilingUnit,
   catalog,
   clusters,
+  availModels = [],
+  modelsMap = {},
 }: {
   onClose: () => void;
-  onSelect: (modelId: string) => void;
+  onSelect: (modelId: string, provider?: string) => void;
   tierTarget: TierKey;
   clusterTarget: ClusterName;
+  providerTarget?: string;
   tier1Ceiling: number;
   tier2Floor: number;
   ceilingUnit?: number | null;
   catalog: ModelProposalDTO | null;
   clusters: ClusterConfig[];
+  availModels?: string[];
+  modelsMap?: Record<string, ModelPick>;
 }) {
   const [extended, setExtended] = useState(false);
   const [search, setSearch] = useState("");
+  const [customId, setCustomId] = useState("");
   const [kind, setKind] = useState<"all" | "pinned" | "alias" | "free">("all");
   const [sort, setSort] = useState<SortKey>(tierTarget === "tier2" ? "value" : "score");
   const [cluster, setCluster] = useState<ClusterName | "all">(clusterTarget);
 
-  const all = catalog?.all_models ?? [];
+  const isDirect = Boolean(providerTarget && providerTarget !== "openrouter");
+
+  const providerModels = useMemo(() => {
+    if (!isDirect) return catalog?.all_models ?? [];
+    const list: ModelPick[] = [];
+    const seen = new Set<string>();
+    for (const rawId of availModels) {
+      if (!rawId || seen.has(rawId)) continue;
+      seen.add(rawId);
+      if (modelsMap[rawId]) {
+        list.push({ ...modelsMap[rawId], vendor: providerTarget });
+        continue;
+      }
+      const cleanRaw = cleanModelId(rawId).toLowerCase();
+      const match = (catalog?.all_models ?? []).find(
+        (m) => m.id.toLowerCase().endsWith(cleanRaw) || cleanModelId(m.id).toLowerCase() === cleanRaw
+      );
+      if (match) {
+        list.push({ ...match, id: rawId, vendor: providerTarget });
+      } else {
+        list.push({
+          id: rawId,
+          name: cleanModelName(rawId),
+          vendor: providerTarget,
+          alias: false,
+          quality: null,
+          price: 0,
+        });
+      }
+    }
+    return list;
+  }, [isDirect, providerTarget, availModels, catalog, modelsMap]);
+
+  const all = providerModels;
   const tier = TIERS_CONFIG.find((t) => t.key === tierTarget)!;
   const mode: "score" | "value" = tierTarget === "tier2" ? "value" : "score";
   const suggested = new Set(
@@ -1389,11 +1572,13 @@ function ModelPickerModal({
     return m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || (m.vendor ?? "").toLowerCase().includes(q);
   };
 
-  const recommended = recommendedFor(all, clusterTarget, tierTarget, tier1Ceiling, tier2Floor, ceilingUnit).filter(matches);
+  const recommended = (isDirect ? all : recommendedFor(all, clusterTarget, tierTarget, tier1Ceiling, tier2Floor, ceilingUnit)).filter(matches);
   const activeCluster: ClusterName | null = cluster === "all" ? null : cluster;
   const extendedList = sortModels(all.filter(matches), sort, activeCluster);
 
-  const pick = (id: string) => { onSelect(id); onClose(); };
+  const pick = (id: string) => { onSelect(id, providerTarget); onClose(); };
+
+  const providerLabel = isDirect ? (PROVIDER_NAMES[providerTarget!] || providerTarget) : "OpenRouter";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
@@ -1402,28 +1587,36 @@ function ModelPickerModal({
           <div className="min-w-0">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
               <Icon name={CLUSTER_ICON[clusterTarget]} className="h-3.5 w-3.5" />
-              {extended ? "Todos os modelos da OpenRouter" : `Modelos recomendados · ${tier.label}`}
+              {isDirect
+                ? `Modelos disponíveis em ${providerLabel} · ${tier.label}`
+                : extended
+                  ? "Todos os modelos da OpenRouter"
+                  : `Modelos recomendados · ${tier.label}`}
               <span className="chip bg-brand/20 font-mono text-xs text-brand">{tier.sublabel}</span>
             </h3>
             <p className="mt-0.5 text-xs text-slate-400">
-              {extended
-                ? "O catálogo inteiro, inclusive apelidos -latest e o que a recomendação descartou. Filtre por cluster para ver a nota dele."
-                : `Ordenados por ${tier.rankedBy}${tierTarget === "tier2" ? ` (${Math.round(tier2Floor * 100)}% da maior nota do Tier 1)` : ""}. A recomendação usa só versões fixas — apelidos -latest ficam em “mais modelos”.`}
+              {isDirect
+                ? `Modelos detectados na API ou catálogo do provedor ${providerLabel}. Escolha um da lista ou digite um ID manualmente.`
+                : extended
+                  ? "O catálogo inteiro, inclusive apelidos -latest e o que a recomendação descartou. Filtre por cluster para ver a nota dele."
+                  : `Ordenados por ${tier.rankedBy}${tierTarget === "tier2" ? ` (${Math.round(tier2Floor * 100)}% da maior nota do Tier 1)` : ""}. A recomendação usa só versões fixas — apelidos -latest ficam em “mais modelos”.`}
             </p>
           </div>
           <button className="btn-ghost py-1 text-xs" onClick={onClose}><Icon name="x" className="mr-1 inline h-3 w-3 align-[-1px]" />Fechar</button>
         </div>
 
         <div className="mb-3 space-y-2">
-          <input
-            type="text"
-            className="w-full rounded-md border border-line bg-ink px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-brand focus:outline-none"
-            placeholder="Buscar por fabricante, nome ou id (ex.: grok, glm, gemini, qwen)…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            autoFocus
-          />
-          {extended && (
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              className="flex-1 rounded-md border border-line bg-ink px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-brand focus:outline-none"
+              placeholder={`Buscar modelo em ${providerLabel} por nome ou id…`}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              autoFocus
+            />
+          </div>
+          {extended && !isDirect && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]">
               <span className="flex items-center gap-1">
                 <span className="text-slate-500">Nota do cluster:</span>
@@ -1459,14 +1652,17 @@ function ModelPickerModal({
         </div>
 
         <div className="scroll-thin flex-1 space-y-1.5 overflow-y-auto pr-1">
-          {(extended ? extendedList : recommended).length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-500">
-              {all.length === 0
-                ? "Nenhum catálogo carregado. Use “Consultar os provedores” no topo da matriz."
-                : "Nenhum modelo encontrado com os termos pesquisados."}
-            </p>
+          {(extended && !isDirect ? extendedList : recommended).length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400 space-y-2">
+              <p>Nenhum modelo encontrado com os termos pesquisados.</p>
+              {isDirect && (
+                <p className="text-[11px] text-slate-500">
+                  Dica: use o campo de ID manual abaixo se quiser informar um modelo recém-lançado ou específico de {providerLabel}.
+                </p>
+              )}
+            </div>
           ) : (
-            (extended ? extendedList : recommended).map((m) => (
+            (extended && !isDirect ? extendedList : recommended).map((m) => (
               <ModelRow
                 key={m.id}
                 m={m}
@@ -1480,15 +1676,36 @@ function ModelPickerModal({
           )}
         </div>
 
-        <div className="mt-3 border-t border-line pt-2 text-center">
-          <button
-            className="text-xs text-brand hover:underline"
-            onClick={() => { setExtended((e) => !e); setSearch(""); setKind("all"); }}
-          >
-            {extended
-              ? "← voltar aos recomendados deste tier"
-              : `mais modelos — buscar nos ${all.length} modelos do catálogo →`}
-          </button>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-xs">
+          <div className="flex items-center gap-2 flex-1 max-w-md">
+            <span className="text-[11px] text-slate-400 whitespace-nowrap">Ou ID manual:</span>
+            <input
+              type="text"
+              placeholder={`id do modelo em ${providerLabel}`}
+              className="flex-1 rounded border border-line bg-ink px-2 py-0.5 text-xs text-slate-200"
+              value={customId}
+              onChange={(e) => setCustomId(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && customId.trim()) pick(customId.trim()); }}
+            />
+            <button
+              type="button"
+              className="btn-ghost px-2 py-0.5 text-xs text-cyan-300"
+              disabled={!customId.trim()}
+              onClick={() => { if (customId.trim()) pick(customId.trim()); }}
+            >
+              Usar ID
+            </button>
+          </div>
+          {!isDirect && (
+            <button
+              className="text-xs text-brand hover:underline"
+              onClick={() => { setExtended((e) => !e); setSearch(""); setKind("all"); }}
+            >
+              {extended
+                ? "← voltar aos recomendados deste tier"
+                : `mais modelos — buscar nos ${all.length} modelos do catálogo →`}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -1506,11 +1723,13 @@ function ModelsPanel({
   s,
   onSave,
   onReload,
+  onDirtyChange,
 }: {
   slug: string;
   s: Settings;
   onSave: (p: SettingsPatch) => Promise<void>;
   onReload: () => void;
+  onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void;
 }) {
   const [matrix, setMatrix] = useState<ModelMatrix>(s.matrix ?? {});
   const [roles, setRoles] = useState<Record<string, string>>(s.roles);
@@ -1518,7 +1737,6 @@ function ModelsPanel({
     Object.fromEntries((s.role_tasks ?? []).map((t) => [t.key, t.tier]))
   );
   const [clustersEnabled, setClustersEnabled] = useState(s.models?.clusters_enabled ?? true);
-  const [defaultRoute, setDefaultRoute] = useState<"auto" | "openrouter">(s.models?.default_route ?? "auto");
   const imageSlotsOf = (x: Settings) => ({ draft: x.design?.images?.draft ?? [], final: x.design?.images?.final ?? [] });
   const [imageSlots, setImageSlots] = useState<Record<ImageSlot, string[]>>(imageSlotsOf(s));
   const [imageCeiling, setImageCeiling] = useState(s.design?.images?.final_ceiling_usd ?? 0.15);
@@ -1528,7 +1746,7 @@ function ModelsPanel({
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [proposal, setProposal] = useState<ModelProposalDTO | null>(null);
   const [catalog, setCatalog] = useState<ModelProposalDTO | null>(null);
-  const [pickerTarget, setPickerTarget] = useState<{ cluster: ClusterName; tier: TierKey; index?: number; vision?: boolean } | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<{ cluster: ClusterName; tier: TierKey; index?: number; vision?: boolean; provider?: string } | null>(null);
   const [probes, setProbes] = useState<Record<string, ProbeResult | "…">>({});
   const [avail, setAvail] = useState<AvailableDTO | null>(null);
   // ADR-0025: the Artificial Analysis suggestion, shown per tier of each cluster on demand
@@ -1541,20 +1759,22 @@ function ModelsPanel({
   const withKeys = s.providers.filter((p) => p.key.configured);
   const activeClusters: ClusterConfig[] = clustersEnabled ? [...CLUSTERS_CONFIG] : [GENERAL_CONFIG];
 
-  useEffect(() => {
+  const discard = () => {
     setMatrix(s.matrix ?? {});
     setRoles(s.roles);
     setRoleTasks(Object.fromEntries((s.role_tasks ?? []).map((t) => [t.key, t.tier])));
     setClustersEnabled(s.models?.clusters_enabled ?? true);
-    setDefaultRoute(s.models?.default_route ?? "auto");
     setImageSlots(imageSlotsOf(s));
     setImageCeiling(s.design?.images?.final_ceiling_usd ?? 0.15);
     setVisionSlots(s.design?.vision ?? []);
+  };
+
+  useEffect(() => {
+    discard();
   }, [s]);
 
   /** The maker that also serves an OpenRouter id with its own API, keyed or not (plan 9.6). */
   const makerOf = (model: string) => s.providers.find((p) => p.name !== "openrouter" && p.byok_models?.includes(model));
-  const anyMakerKey = s.providers.some((p) => p.name !== "openrouter" && p.key.configured && (p.byok_models?.length ?? 0) > 0);
 
   useEffect(() => { api.modelsAA(slug).then(setAA).catch(() => {}); }, [slug]);
   const useAA = (cluster: string, tier: string, p: AAPick, r: AARoute) => {
@@ -1627,10 +1847,26 @@ function ModelsPanel({
     JSON.stringify(roles) !== JSON.stringify(s.roles) ||
     JSON.stringify(roleTasks) !== JSON.stringify(Object.fromEntries((s.role_tasks ?? []).map((t) => [t.key, t.tier]))) ||
     clustersEnabled !== (s.models?.clusters_enabled ?? true) ||
-    defaultRoute !== (s.models?.default_route ?? "auto") ||
     JSON.stringify(imageSlots) !== JSON.stringify(imageSlotsOf(s)) ||
     imageCeiling !== (s.design?.images?.final_ceiling_usd ?? 0.15) ||
     JSON.stringify(visionSlots) !== JSON.stringify(s.design?.vision ?? []);
+
+  const patch = (): SettingsPatch => ({
+    matrix,
+    roles,
+    role_tasks: roleTasks,
+    clusters_enabled: clustersEnabled,
+    images: { ...imageSlots, final_ceiling_usd: imageCeiling },
+    vision: visionSlots,
+  });
+
+  const save = async () => {
+    await onSave(patch());
+  };
+
+  useEffect(() => {
+    onDirtyChange?.(dirty, save, discard);
+  }, [dirty, matrix, roles, roleTasks, clustersEnabled, imageSlots, imageCeiling, visionSlots]);
 
   const runSync = async (forceRefresh: boolean) => {
     if (!openrouterReady) { setSyncError(NO_OPENROUTER_HINT); setSyncNote(null); return; }
@@ -1701,16 +1937,6 @@ function ModelsPanel({
     } catch (e) { setSyncError(String(e)); } finally { setSyncing(false); }
   };
 
-  const patch = (): SettingsPatch => ({
-    matrix,
-    roles,
-    role_tasks: roleTasks,
-    clusters_enabled: clustersEnabled,
-    default_route: defaultRoute,
-    images: { ...imageSlots, final_ceiling_usd: imageCeiling },
-    vision: visionSlots,
-  });
-  const save = () => onSave(patch());
   // the other factories of the hub: "save for all" shows only when there is more than one
   const [others, setOthers] = useState<string[]>([]);
   useEffect(() => {
@@ -1777,27 +2003,6 @@ function ModelsPanel({
           ))}
         </div>
 
-        {anyMakerKey && (
-          <label className="flex flex-col gap-1 border-t border-line/60 pt-2 text-xs sm:flex-row sm:items-start sm:gap-2">
-            <select
-              className="rounded border border-line bg-ink px-1.5 py-0.5 text-[11px] text-slate-200"
-              value={defaultRoute}
-              onChange={(e) => setDefaultRoute(e.target.value as "auto" | "openrouter")}
-            >
-              <option value="auto">Automático</option>
-              <option value="openrouter">Só OpenRouter</option>
-            </select>
-            <span>
-              <span className="font-medium text-slate-200">Rota padrão das vagas</span>
-              <span className="mt-0.5 block text-slate-400">
-                Automático: um modelo que o fabricante também serve com a chave dele vai primeiro pela API do fabricante, e a
-                OpenRouter fica de reserva do mesmo modelo. Só OpenRouter: uma fatura só, com o teto e o rodízio de provedores
-                dela. Cada vaga pode escolher a sua rota.
-              </span>
-            </span>
-          </label>
-        )}
-
         <label className="flex cursor-pointer items-start gap-2 border-t border-line/60 pt-2 text-xs">
           <input
             type="checkbox"
@@ -1856,8 +2061,6 @@ function ModelsPanel({
         </div>
       )}
 
-      <TrialCard slug={slug} />
-
       {/* ------------------------------------------------------------ the matrix */}
       <div className={`grid grid-cols-1 gap-3 ${clustersEnabled ? "lg:grid-cols-2 2xl:grid-cols-4" : "lg:grid-cols-2"}`}>
         {activeClusters.map((col) => (
@@ -1903,7 +2106,7 @@ function ModelsPanel({
                           <button
                             type="button"
                             className="btn-ghost px-1 py-0 text-[10px] text-brand hover:text-white"
-                            onClick={() => addCandidate(col.key, t.key, "", withKeys[0]?.name ?? "openrouter")}
+                            onClick={() => setPickerTarget({ cluster: col.key as ClusterName, tier: t.key, provider: withKeys[0]?.name ?? "openrouter" })}
                           >
                             + modelo
                           </button>
@@ -1914,7 +2117,7 @@ function ModelsPanel({
                     {candidates.length === 0 ? (
                       <div className="py-2 text-center text-[10px] italic text-slate-500">
                         Nenhum modelo.{" "}
-                        <button type="button" className="text-brand hover:underline" onClick={() => addCandidate(col.key, t.key, "", withKeys[0]?.name ?? "openrouter")}>
+                        <button type="button" className="text-brand hover:underline" onClick={() => setPickerTarget({ cluster: col.key as ClusterName, tier: t.key, provider: withKeys[0]?.name ?? "openrouter" })}>
                           + adicionar
                         </button>
                       </div>
@@ -1924,17 +2127,18 @@ function ModelsPanel({
                           const info = modelsMap[c.model];
                           const provider = s.providers.find((p) => p.name === c.provider);
                           const unitCeiling = aa?.profiles.find((p) => p.profile === col.key)?.ceiling_unit;
-                          const overCeiling = t.key === "tier1" && overCeilingOf(info, col.key, ceiling, unitCeiling);
+                          const clusterCeil = s.models?.tier1_ceilings?.[col.key] ?? ceiling;
+                          const overCeiling = t.key === "tier1" && overCeilingOf(info, col.key, clusterCeil, unitCeiling);
                           const probeKey = `${col.key}:${t.key}:${i}`;
                           const probe = probes[probeKey];
                           return (
                             <CandidateRow
                               key={i} c={c} i={i} last={i === candidates.length - 1} providers={withKeys} provider={provider} info={info}
                               cluster={col.key as ClusterName} mode={t.key === "tier2" ? "value" : "score"} overCeiling={overCeiling}
-                              ceilingTip={ceilingText(col.key, ceiling, unitCeiling, info)} probe={probe}
-                              availList={Boolean(availOf(c.provider))} maker={c.model ? makerOf(c.model) : undefined} defaultRoute={defaultRoute}
+                              ceilingTip={ceilingText(col.key, clusterCeil, unitCeiling, info)} probe={probe}
+                              availList={Boolean(availOf(c.provider))} maker={c.model ? makerOf(c.model) : undefined} defaultRoute="auto"
                               onChange={(patch) => setCandidate(col.key, t.key, i, patch)}
-                              onPick={() => setPickerTarget({ cluster: col.key as ClusterName, tier: t.key, index: i })}
+                              onPick={() => setPickerTarget({ cluster: col.key as ClusterName, tier: t.key, index: i, provider: c.provider })}
                               onTest={() => testCell(col.key, t.key, i, c)}
                               onMove={(d) => moveCandidate(col.key, t.key, i, d)}
                               onRemove={() => removeCandidate(col.key, t.key, i)}
@@ -1947,12 +2151,16 @@ function ModelsPanel({
                 );
               })}
             </div>
+
+            <div className="border-t border-line/40 pt-2">
+              <TrialCard slug={slug} cluster={col.key} clusterLabel={col.label} />
+            </div>
           </div>
         ))}
-        <ImageClusterCard slug={slug} slots={imageSlots} setSlots={setImageSlots} ceiling={imageCeiling} setCeiling={setImageCeiling} vision={visionSlots} setVision={setVisionSlots} defaultRoute={defaultRoute} makerOf={makerOf}
+        <ImageClusterCard slug={slug} slots={imageSlots} setSlots={setImageSlots} ceiling={imageCeiling} setCeiling={setImageCeiling} vision={visionSlots} setVision={setVisionSlots} defaultRoute="auto" makerOf={makerOf}
           tools={{
             providers: withKeys, allProviders: s.providers, modelsMap, hasList: (p) => Boolean(availOf(p)), probes,
-            onPick: (i) => setPickerTarget({ cluster: "engineering", tier: "tier2", index: i, vision: true }),
+            onPick: (i) => setPickerTarget({ cluster: "engineering", tier: "tier2", index: i, vision: true, provider: "openrouter" }),
             onTest: (i, c) => testCell("vision", "", i, c),
           }} />
       </div>
@@ -1960,36 +2168,39 @@ function ModelsPanel({
       {/* ------------------------------------------------------------ roles */}
       <RolesPanel roles={roles} setRoles={setRoles} tasks={s.role_tasks ?? []} roleTasks={roleTasks} setRoleTasks={setRoleTasks} />
 
-      <div className="flex items-center justify-end gap-2">
-        {others.length > 0 && (
+      {others.length > 0 && (
+        <div className="flex items-center justify-end">
           <Tip text={`Salva estes modelos e papéis também em: ${others.join(", ")}.`}>
             <button className="btn-ghost" onClick={saveEverywhere}>Salvar em todas as fábricas</button>
           </Tip>
-        )}
-        <button className="btn-primary" disabled={!dirty} onClick={save}>Salvar modelos</button>
-      </div>
+        </div>
+      )}
 
       {pickerTarget && (
         <ModelPickerModal
           onClose={() => setPickerTarget(null)}
-          onSelect={(modelId) => {
+          onSelect={(modelId, prov) => {
+            const providerToUse = prov || pickerTarget.provider || "openrouter";
             if (pickerTarget.vision && pickerTarget.index !== undefined) {
               const at = pickerTarget.index;
-              setVisionSlots(visionSlots.map((c, j) => (j === at ? { ...c, provider: "openrouter", model: modelId } : c)));
+              setVisionSlots(visionSlots.map((c, j) => (j === at ? { ...c, provider: providerToUse, model: modelId } : c)));
             } else if (pickerTarget.index !== undefined) {
-              setCandidate(pickerTarget.cluster, pickerTarget.tier, pickerTarget.index, { model: modelId, provider: "openrouter" });
+              setCandidate(pickerTarget.cluster, pickerTarget.tier, pickerTarget.index, { model: modelId, provider: providerToUse });
             } else {
-              addCandidate(pickerTarget.cluster, pickerTarget.tier, modelId, "openrouter");
+              addCandidate(pickerTarget.cluster, pickerTarget.tier, modelId, providerToUse);
             }
             setPickerTarget(null);
           }}
           clusterTarget={pickerTarget.cluster}
           tierTarget={pickerTarget.tier}
-          tier1Ceiling={ceiling}
+          providerTarget={pickerTarget.provider || "openrouter"}
+          tier1Ceiling={s.models?.tier1_ceilings?.[pickerTarget.cluster] ?? ceiling}
           tier2Floor={s.models?.tier2_floor ?? 0.75}
           ceilingUnit={aa?.profiles.find((p) => p.profile === pickerTarget.cluster)?.ceiling_unit}
           catalog={catalog}
           clusters={activeClusters}
+          availModels={availOf(pickerTarget.provider || "openrouter") ?? s.providers.find((p) => p.name === pickerTarget.provider)?.byok_models ?? []}
+          modelsMap={modelsMap}
         />
       )}
     </div>
@@ -2062,13 +2273,27 @@ function RolesPanel({
 
 // ------------------------------------------------------------------------- budget
 
-function BudgetPanel({ s, onSave }: { s: Settings; onSave: (p: SettingsPatch) => Promise<void> }) {
+function BudgetPanel({ s, onSave, onDirtyChange }: { s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void }) {
   const [b, setB] = useState(s.budget);
   const [par, setPar] = useState(s.schedule.max_parallel);
 
-  useEffect(() => {
+  const dirty = JSON.stringify(b) !== JSON.stringify(s.budget) || par !== s.schedule.max_parallel;
+
+  const save = async () => {
+    await onSave({ budget: b, max_parallel: par });
+  };
+
+  const discard = () => {
     setB(s.budget);
     setPar(s.schedule.max_parallel);
+  };
+
+  useEffect(() => {
+    onDirtyChange?.(dirty, save, discard);
+  }, [dirty, b, par]);
+
+  useEffect(() => {
+    discard();
   }, [s]);
 
   const periodWord = b.period === "weekly" ? "semana" : "mês";
@@ -2449,41 +2674,60 @@ function Routes({ routes, onUse }: { routes: AARoute[]; onUse?: (r: AARoute) => 
 /** One tier of the Artificial Analysis ranking (ADR-0025): the same table in the popup of a slot and
  *  in the Benchmark tab. `onUse` adds the "usar" column (the popup only). */
 function AATable({ picks, onUse, tier, unit = "tarefa", ceilingUnit }: { picks: AAPick[]; onUse?: (p: AAPick, r: AARoute) => void; tier: string; unit?: string; ceilingUnit?: number | null }) {
+  const [showAll, setShowAll] = useState(false);
   // the column that orders the tier is yellow: the score in tiers 1 and 3, points per dollar in 2
   const byValue = tier === "tier2";
   const scoreColor = byValue ? "text-slate-100" : "text-amber-300";
   const valueColor = byValue ? "text-amber-300" : "text-slate-100";
   if (picks.length === 0) return <p className="text-xs text-slate-400">Nenhuma sugestão para este tier.</p>;
+  const displayed = showAll ? picks : picks.slice(0, 10);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-xs">
-        <thead className="text-left text-[10px] text-slate-500">
-          <tr>
-            <th className="py-1 pr-2">#</th><th className="pr-2">modelo</th><th className="pr-2">esforço</th><th className="pr-2"><Tip text="A nota que ordena: os benchmarks deste cluster, movida pelo que o modelo entregou aqui quando há etapas julgadas; entre parênteses, a da Artificial Analysis.">nota (AA)</Tip></th>
-            <th className="pr-2"><Tip text={`US$ por ${unit}: ● medido aqui, ◐ meio a meio, ○ estimativa da API corrigida pelo hub, com a faixa provável. Entre parênteses, US$ por milhão de tokens. Passe o mouse num valor para ver a conta, passo a passo.${unit === "chamada" ? " Este perfil não tem tarefas: planos, specs e reuniões são chamadas soltas." : ""}${ceilingUnit != null ? ` O teto do tier 1, na mesma unidade: US$ ${usd(ceilingUnit)}.` : ""}`}>{`US$/${unit} ($/M)`}{ceilingUnit != null && <span className="pl-1 font-normal text-amber-300/80">· teto {usd(ceilingUnit)}</span>}</Tip></th>
-            <th className="pr-2"><Tip text={`Pontos de nota por dólar gasto por ${unit}; entre parênteses, por dólar do milhão de tokens.`}>nota/$ ($/M)</Tip></th>
-            <th className="pr-2 text-right"><Tip text="Velocidade de saída medida pela Artificial Analysis (mediana, tokens por segundo); — quando ela não informa.">tok/s</Tip></th>
-            <th className="pr-2"><Tip text="Só consulta, não muda a ordem: quantas etapas julgadas deram certo com este modelo (tarefa concluída, plano aprovado, tela aprovada, relatório aprovado), nos papéis deste perfil e neste tier. Passe o mouse para ver cada papel em cada tier e a taxa geral.">na casa</Tip></th><th className="pr-2"><Tip text={onUse ? "Um botão por provedor que serve este modelo: clique no que deve atender a vaga. Apagado = a fábrica ainda não tem a chave dele." : "Os provedores que servem este modelo."}>{onUse ? "usar em" : "provedores"}</Tip></th>
-          </tr>
-        </thead>
-        <tbody>
-          {picks.map((p, i) => (
-            <tr key={p.aa_id} className="border-t border-line/50">
-              <td className="py-1 pr-2 font-mono text-slate-500">{i + 1}</td>
-              <td className="pr-2 text-slate-100">{p.name}</td>
-              <td className="pr-2 text-slate-300">{EFFORT_LABEL[p.effort] ?? p.effort}</td>
-              <td className={`pr-2 font-mono ${scoreColor}`}><ScoreCell p={p} />{(p.filled?.length ?? 0) > 0 ? <span className="text-slate-500"> <Tip text={`Sem medição em ${p.filled!.map((b) => (BENCH_LABEL[b] ?? b).split(" (")[0]).join(", ")}: no lugar entrou o Índice de Inteligência da Artificial Analysis do próprio modelo.`}>*</Tip></span> : null}</td>
-              <td className="pr-2 font-mono text-slate-300"><UnitCost p={p} unit={unit} /></td>
-              <td className={`pr-2 font-mono ${valueColor}`}><UnitCost p={p} unit={unit} value /></td>
-              <td className="pr-2 text-right font-mono text-slate-300">{p.speed ? Math.round(p.speed) : "—"}</td>
-              <td className="pr-2 text-slate-300"><HouseCell house={p.house} roles={p.house_roles} tier={tier} /></td>
-              <td className="pr-2">
-                <RouteButtons p={p} onUse={onUse} />
-              </td>
+    <div className="space-y-1.5">
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead className="text-left text-[10px] text-slate-500">
+            <tr>
+              <th className="py-1 pr-2">#</th><th className="pr-2">modelo</th><th className="pr-2">esforço</th><th className="pr-2"><Tip text="A nota que ordena: os benchmarks deste cluster, movida pelo que o modelo entregou aqui quando há etapas julgadas; entre parênteses, a da Artificial Analysis.">nota (AA)</Tip></th>
+              <th className="pr-2"><Tip text={`US$ por ${unit}: ● medido aqui, ◐ meio a meio, ○ estimativa da API corrigida pelo hub, com a faixa provável. Entre parênteses, US$ por milhão de tokens. Passe o mouse num valor para ver a conta, passo a passo.${unit === "chamada" ? " Este perfil não tem tarefas: planos, specs e reuniões são chamadas soltas." : ""}${ceilingUnit != null ? ` O teto do tier 1, na mesma unidade: US$ ${usd(ceilingUnit)}.` : ""}`}>{`US$/${unit} ($/M)`}{ceilingUnit != null && <span className="pl-1 font-normal text-amber-300/80">· teto {usd(ceilingUnit)}</span>}</Tip></th>
+              <th className="pr-2"><Tip text={`Pontos de nota por dólar gasto por ${unit}; entre parênteses, por dólar do milhão de tokens.`}>nota/$ ($/M)</Tip></th>
+              <th className="pr-2 text-right"><Tip text="Velocidade de saída medida pela Artificial Analysis (mediana, tokens por segundo); — quando ela não informa.">tok/s</Tip></th>
+              <th className="pr-2"><Tip text="Só consulta, não muda a ordem: quantas etapas julgadas deram certo com este modelo (tarefa concluída, plano aprovado, tela aprovada, relatório aprovado), nos papéis deste perfil e neste tier. Passe o mouse para ver cada papel em cada tier e a taxa geral.">na casa</Tip></th><th className="pr-2"><Tip text={onUse ? "Um botão por provedor que serve este modelo: clique no que deve atender a vaga. Apagado = a fábrica ainda não tem a chave dele." : "Os provedores que servem este modelo."}>{onUse ? "usar em" : "provedores"}</Tip></th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {displayed.map((p, i) => (
+              <tr key={p.aa_id} className="border-t border-line/50">
+                <td className="py-1 pr-2 font-mono text-slate-500">{i + 1}</td>
+                <td className="pr-2 text-slate-100">{p.name}</td>
+                <td className="pr-2 text-slate-300">{EFFORT_LABEL[p.effort] ?? p.effort}</td>
+                <td className={`pr-2 font-mono ${scoreColor}`}><ScoreCell p={p} />{(p.filled?.length ?? 0) > 0 ? <span className="text-slate-500"> <Tip text={`Sem medição em ${p.filled!.map((b) => (BENCH_LABEL[b] ?? b).split(" (")[0]).join(", ")}: no lugar entrou o Índice de Inteligência da Artificial Analysis do próprio modelo.`}>*</Tip></span> : null}</td>
+                <td className="pr-2 font-mono text-slate-300"><UnitCost p={p} unit={unit} /></td>
+                <td className={`pr-2 font-mono ${valueColor}`}><UnitCost p={p} unit={unit} value /></td>
+                <td className="pr-2 text-right font-mono text-slate-300">{p.speed ? Math.round(p.speed) : "—"}</td>
+                <td className="pr-2 text-slate-300"><HouseCell house={p.house} roles={p.house_roles} tier={tier} /></td>
+                <td className="pr-2">
+                  <RouteButtons p={p} onUse={onUse} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {picks.length > 10 && (
+        <div className="pt-1 text-center">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-brand hover:underline"
+            onClick={() => setShowAll(!showAll)}
+          >
+            {showAll ? (
+              <>▲ Mostrar apenas o top 10</>
+            ) : (
+              <>▼ Exibir ranking completo ({picks.length} modelos avaliados)</>
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -2547,30 +2791,69 @@ function SuggestPopup({ data, cluster, tier, onUse, onClose }: {
 
 /** ADR-0025: the whole Artificial Analysis ranking, every cluster whatever the factory uses, ten per
  *  tier; the price ceiling that bounds tier 1 is set here, and the benchmark is refreshed here. */
-function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave: (p: SettingsPatch) => Promise<void> }) {
+function BenchmarkPanel({
+  slug,
+  s,
+  onSave,
+  onDirtyChange,
+}: {
+  slug: string;
+  s: Settings;
+  onSave: (p: SettingsPatch) => Promise<void>;
+  onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void;
+}) {
   const [data, setData] = useState<AASuggestion | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [ceiling, setCeiling] = useState(s.models?.tier1_ceiling ?? 1.25);
+
+  const baseCeiling = s.models?.tier1_ceiling ?? 1.25;
+  const initialCeilings: Record<string, number> = useMemo(() => ({
+    strategy: s.models?.tier1_ceilings?.strategy ?? baseCeiling,
+    engineering: s.models?.tier1_ceilings?.engineering ?? baseCeiling,
+    routine: s.models?.tier1_ceilings?.routine ?? baseCeiling,
+    general: s.models?.tier1_ceilings?.general ?? baseCeiling,
+  }), [s.models?.tier1_ceiling, s.models?.tier1_ceilings, baseCeiling]);
+
+  const [clusterCeilings, setClusterCeilings] = useState<Record<string, number>>(initialCeilings);
+
   const load = () => api.modelsAA(slug).then(setData).catch((e) => setErr(String(e)));
   useEffect(() => { load(); }, [slug]);
-  useEffect(() => { setCeiling(s.models?.tier1_ceiling ?? 1.25); }, [s]);
+  useEffect(() => { setClusterCeilings(initialCeilings); }, [initialCeilings]);
+
   const refresh = async () => {
     setBusy(true); setErr(null);
     try { setData(await api.refreshModelsAA(slug)); } catch (e) { setErr(String(e)); } finally { setBusy(false); }
   };
-  const saveCeiling = async () => { await onSave({ tier1_ceiling: Number(ceiling.toFixed(4)) }); await load(); };
-  // ADR-0066: US$ per million -> per delivered task, the conversion the server uses for the ceiling
-  const engineering = data?.profiles.find((p) => p.profile === "engineering");
-  const perTask = engineering?.ceiling_unit && data?.ceiling ? engineering.ceiling_unit / data.ceiling : 0.58;
-  const perCall = (["strategy", "routine"] as const).flatMap((c) => {
-    const prof = data?.profiles.find((p) => p.profile === c);
-    return prof?.ceiling_unit && data?.ceiling ? [[MIX_LABEL[c] ?? c, (prof.ceiling_unit / data.ceiling) * ceiling] as [string, number]] : [];
-  });
-  const quarter = Math.round(((s.budget?.cap_usd ?? 0) / 4) * 100) / 100;
+
+  const dirty = JSON.stringify(clusterCeilings) !== JSON.stringify(initialCeilings);
+
+  const saveCeilings = async () => {
+    await onSave({
+      tier1_ceilings: clusterCeilings,
+      tier1_ceiling: clusterCeilings.engineering ?? baseCeiling,
+    });
+    await load();
+  };
+
+  const discardCeilings = () => {
+    setClusterCeilings(initialCeilings);
+  };
+
+  useEffect(() => {
+    onDirtyChange?.(dirty, saveCeilings, discardCeilings);
+  }, [dirty, clusterCeilings]);
+
   // the same switch as Modelos e papéis: the general profile alone, or the three split ones
   const split = s.models?.clusters_enabled ?? true;
   const shown = (data?.profiles ?? []).filter((p) => (p.profile === "general") !== split);
+  const activeClusterKeys = split ? ["strategy", "engineering", "routine"] : ["general"];
+
+  const getPerUnitFactor = (c: string) => {
+    const prof = data?.profiles.find((p) => p.profile === c);
+    if (prof?.ceiling_unit && data?.ceiling) return prof.ceiling_unit / data.ceiling;
+    return c === "engineering" ? 0.58 : 0.001;
+  };
+
   const [img, setImg] = useState<ImageSuggestion | null>(null);
   const [imgBusy, setImgBusy] = useState(false);
   useEffect(() => { api.imageSuggest(slug).then(setImg).catch(() => {}); }, [slug]);
@@ -2581,17 +2864,32 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
     try { setImg(await api.imageSuggest(slug, true)); } catch (e) { setErr(String(e)); } finally { setImgBusy(false); }
   };
   const imgCeiling = s.design?.images?.final_ceiling_usd ?? 0.15;
+
   return (
     <div className="space-y-4">
-      <div className="space-y-2 rounded-lg border border-line/60 bg-raised p-3">
+      <div className="space-y-3 rounded-lg border border-line/60 bg-raised p-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1 text-xs text-slate-400">
             <div className="text-sm font-semibold text-slate-100">Benchmark de modelos (Artificial Analysis)</div>
-            <p>
-              Todos os modelos que a Artificial Analysis avalia, cada um num nível de esforço, ranqueados para cada cluster com os benchmarks do que ele faz,
-              sem olhar suas chaves ou provedores. Mostra o cluster geral ou os três separados, conforme Modelos e papéis, e sempre o de Imagem. Os 10 melhores de cada tier; a lâmpada de cada vaga em Modelos e papéis mostra os 5 primeiros e põe um deles na vaga.
+            <p className="text-slate-300">
+              Modelos ranqueados por cluster e tier com base em qualidade e custo real ou estimado pela fábrica.
+              Por padrão são exibidos os 10 melhores de cada tier, com opção de ver o ranking completo.
             </p>
-            {data && <p>{aaDate(data)} · {data.entries} modelos avaliados · {data.attribution}</p>}
+            {data && <p className="text-[11px] text-slate-400">{aaDate(data)} · {data.entries} modelos avaliados · {data.attribution}</p>}
+          </div>
+          <button className="btn-ghost whitespace-nowrap text-xs" disabled={busy || (data ? !data.key : true)}
+            title={data?.key ? "Consulta a Artificial Analysis agora (1 das 100 consultas do dia)" : "Configure a chave em Provedores e chaves"} onClick={refresh}>
+            {busy ? "consultando…" : <><Icon name="radio" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Atualizar benchmark</>}
+          </button>
+        </div>
+
+        {/* Collapsible section for technical calibrations and formulas (Item 8) */}
+        <details className="group rounded border border-line/40 bg-panel/40 p-2 text-[11px] text-slate-400">
+          <summary className="flex cursor-pointer select-none items-center gap-1.5 font-medium text-slate-300 hover:text-white">
+            <Icon name="bookOpen" className="h-3.5 w-3.5 text-brand" />
+            <span>Saiba mais sobre fontes, calibração e correção de estimativas</span>
+          </summary>
+          <div className="mt-2 space-y-1.5 border-t border-line/30 pt-2 text-slate-400">
             {data?.hybrid && (
               <p>
                 Sem o plano Pro da Artificial Analysis: {data.hybrid.snapshot ? "as notas partem da lista completa de 04/11" : "esta fábrica não tem a lista completa de 04/11; as escalas vêm da calibração que acompanha o Loompa"}; modelos novos, preços e velocidades vêm da lista gratuita, e o que falta é estimado por fontes gratuitas, cada uma levada à escala da AA. Uma fonte só entra se acompanhar a AA (correlação de 0,8 ou mais em 8 modelos ou mais), e uma estimativa conta na cobertura o quanto ela explica (r²):{" "}
@@ -2611,33 +2909,77 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
               </p>
             )}
           </div>
-          <button className="btn-ghost whitespace-nowrap text-xs" disabled={busy || (data ? !data.key : true)}
-            title={data?.key ? "Consulta a Artificial Analysis agora (1 das 100 consultas do dia)" : "Configure a chave em Provedores e chaves"} onClick={refresh}>
-            {busy ? "consultando…" : <><Icon name="radio" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Atualizar benchmark</>}
-          </button>
-        </div>
-        <div className="flex flex-col gap-1 border-t border-line/60 pt-2 text-xs sm:flex-row sm:items-end sm:gap-3">
-          <label className="block text-slate-400">
-            Teto do tier 1 por tarefa (US$; uma tarefa do Programador entregue)
-            <input type="number" min={0} step={0.01} className={`${input} mt-1 w-40`} value={Number((ceiling * perTask).toFixed(4))}
-              onChange={(e) => setCeiling(Number(e.target.value) / perTask)} />
-          </label>
-          <label className="block text-slate-400">
-            = US$ por 1M de tokens
-            <input type="number" min={0} step={0.25} className={`${input} mt-1 w-32`} value={Number(ceiling.toFixed(3))} onChange={(e) => setCeiling(Number(e.target.value))} />
-          </label>
-          <button className="btn-primary text-xs" disabled={ceiling === (s.models?.tier1_ceiling ?? 1.25)} onClick={saveCeiling}>Salvar teto</button>
-          {perCall.length > 0 && (
-            <span className="text-[11px] text-slate-500">
-              ≈ {perCall.map(([label, v]) => `US$ ${usd(v)} por chamada em ${label}`).join(" · ")}
-              <Tip text="O mesmo teto nas unidades das tabelas que não têm tarefa, pela conta que a fábrica usa: tokens por chamada medidos no hub × o preço × a correção da estimativa da API. Uma tarefa do Programador junta várias chamadas."><span className="pl-1 text-slate-400">ⓘ</span></Tip>
-            </span>
-          )}
-          {quarter > 0 && Math.abs(ceiling - quarter) > 0.01 && (
-            <button type="button" className="text-[11px] text-brand hover:underline" onClick={() => setCeiling(quarter)}>
-              usar US$ {quarter.toFixed(2)} (um quarto do teto de gastos)
-            </button>
-          )}
+        </details>
+
+        {/* Per-cluster Tier 1 ceiling configuration (Item 5 & Item 6) */}
+        <div className="border-t border-line/60 pt-2.5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-200">Tetos máximos do Tier 1 por cluster</span>
+            {dirty && (
+              <button type="button" className="btn-primary px-3 py-1 text-xs" onClick={saveCeilings}>
+                Salvar tetos
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            {activeClusterKeys.map((cKey) => {
+              const cName = MIX_LABEL[cKey] ?? cKey;
+              const prof = data?.profiles.find((p) => p.profile === cKey);
+              const unit = prof?.unit ?? (cKey === "engineering" ? "tarefa" : "chamada");
+              const factor = getPerUnitFactor(cKey);
+              const curCeiling = clusterCeilings[cKey] ?? baseCeiling;
+              const unitVal = curCeiling * factor;
+
+              return (
+                <div key={cKey} className="rounded-md border border-line/50 bg-panel/60 p-2.5 space-y-1.5 text-xs">
+                  <div className="flex items-center gap-1.5 font-medium text-slate-200">
+                    {PROFILE_ICON[cKey] && <Icon name={PROFILE_ICON[cKey]} className="h-3.5 w-3.5 text-amber-400" />}
+                    <span>{cName}</span>
+                    <span className="text-[10px] text-slate-500">({unit})</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block text-[11px] text-slate-400">
+                      US$/{unit}
+                      <input
+                        type="number"
+                        min={0}
+                        step={unit === "tarefa" ? 0.01 : 0.0005}
+                        className={`${input} mt-0.5 w-full text-xs font-mono`}
+                        value={Number(unitVal.toFixed(unit === "tarefa" ? 3 : 4))}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setClusterCeilings({
+                            ...clusterCeilings,
+                            [cKey]: factor > 0 ? v / factor : v,
+                          });
+                        }}
+                      />
+                    </label>
+                    <label className="block text-[11px] text-slate-400">
+                      US$/1M tok
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.1}
+                        className={`${input} mt-0.5 w-full text-xs font-mono`}
+                        value={Number(curCeiling.toFixed(2))}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setClusterCeilings({
+                            ...clusterCeilings,
+                            [cKey]: v,
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    1M tok = US$ {curCeiling.toFixed(2)} ≈ US$ {usd(unitVal)}/{unit}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
       {err && <p className="text-xs text-red-300">{err}</p>}
@@ -2653,7 +2995,7 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
           {(["tier1", "tier2", "tier3"] as const).map((tier) => (
             <div key={tier}>
               <div className="mb-1 mt-2 text-[10px] uppercase tracking-wide text-slate-500">{TIER_TITLE[tier]} · <span className="normal-case">{tierNote(data, tier, prof.floor, prof)}</span></div>
-              <AATable picks={prof[tier]} tier={tier} unit={prof.unit} ceilingUnit={tier === "tier1" ? (prof.ceiling_unit ?? 0) / (data.ceiling || 1) * ceiling : null} />
+              <AATable picks={prof[tier]} tier={tier} unit={prof.unit} ceilingUnit={tier === "tier1" ? prof.ceiling_unit : null} />
             </div>
           ))}
         </div>

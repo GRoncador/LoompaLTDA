@@ -164,10 +164,10 @@ export const api = {
   sprintReport: (slug: string, id: string) => req<SprintReport>(`/api/factories/${slug}/sprints/${id}/report`),
   report: (slug: string) => req<Message>(`/api/factories/${slug}/report`, { method: "POST" }),
   visionSuggest: (slug: string) => req<VisionSuggestion>(`/api/factories/${slug}/vision/suggest`),
-  modelsTrial: (slug: string) => req<TrialStatus>(`/api/factories/${slug}/models/trial`),
-  setModelsTrial: (slug: string, body: { start?: boolean; every?: number; budget_usd?: number }) =>
+  modelsTrial: (slug: string, cluster?: string) => req<TrialStatus>(`/api/factories/${slug}/models/trial${cluster ? `?cluster=${encodeURIComponent(cluster)}` : ""}`),
+  setModelsTrial: (slug: string, body: { cluster?: string; start?: boolean; every?: number; budget_usd?: number }) =>
     req<TrialStatus>(`/api/factories/${slug}/models/trial`, { method: "PUT", body: JSON.stringify(body) }),
-  stopModelsTrial: (slug: string) => req<TrialStatus>(`/api/factories/${slug}/models/trial`, { method: "DELETE" }),
+  stopModelsTrial: (slug: string, cluster?: string) => req<TrialStatus>(`/api/factories/${slug}/models/trial${cluster ? `?cluster=${encodeURIComponent(cluster)}` : ""}`, { method: "DELETE" }),
   imageSuggest: (slug: string, refresh = false) => req<ImageSuggestion>(`/api/factories/${slug}/images/suggest${refresh ? "?refresh=true" : "?cached=true"}`),
   growth: (slug: string) => req<GrowthView>(`/api/factories/${slug}/growth`),
   publish: (slug: string) => req<PublishView>(`/api/factories/${slug}/publish`),

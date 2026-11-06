@@ -123,11 +123,19 @@ class DesignerAgent(LoompaAgent):
         if self.ctx.tracker.status().over and self.ctx.config.budget.on_exceed == "pause":
             raise ImageBudgetSpent("the period's budget is spent")
         models = [model] if model else (images.final if slot == "final" else images.draft)
-        gen = image_generator(self.ctx)
         last: Exception | None = None
         for m in models:
+            p_override: str | None = None
+            m_target = m
+            if ":" in m and not m.startswith("http"):
+                p_override, _, m_target = m.partition(":")
+            elif m in ("dall-e-3", "dall-e-2"):
+                p_cfg = self.ctx.config.providers.get("openai")
+                if p_cfg and self.ctx.secrets.get(p_cfg.api_key_env or ""):
+                    p_override = "openai"
+            gen = image_generator(self.ctx, p_override)
             try:
-                out = await gen.generate(m, prompt, references=references, params=params)
+                out = await gen.generate(m_target, prompt, references=references, params=params)
             except Exception as exc:  # noqa: BLE001 - the next model of the slot is tried
                 last = exc
                 self.ctx.emit("designer.image_failed", model=m, error=str(exc)[:200])

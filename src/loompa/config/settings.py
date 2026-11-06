@@ -136,6 +136,7 @@ def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
         "providers": providers,
         "models": {
             "tier1_ceiling": config.models.tier1_ceiling,
+            "tier1_ceilings": config.models.tier1_ceilings,
             "tier2_floor": config.models.tier2_floor,
             "clusters_enabled": config.models.clusters_enabled,
             "default_route": config.models.default_route,
@@ -231,6 +232,7 @@ class SettingsPatch(BaseModel):
     role_tasks: dict[str, str] | None = None
     clusters_enabled: bool | None = None
     tier1_ceiling: float | None = None
+    tier1_ceilings: dict[str, float] | None = None
     tier2_floor: float | None = None
     default_route: Literal["auto", "openrouter"] | None = None
     budget: BudgetPatch | None = None
@@ -343,18 +345,19 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
         if config.providers.pop(name, None) is not None:
             notes.append(f"provedor {name} removido")
     if patch.matrix is not None:
+        cleaned_matrix = {
+            cluster: {t: [c for c in cs if c.model.strip()] for t, cs in tier_map.items()}
+            for cluster, tier_map in patch.matrix.items()
+        }
         unknown = {
             c.provider
-            for cluster_tiers in patch.matrix.values()
+            for cluster_tiers in cleaned_matrix.values()
             for cs in cluster_tiers.values()
             for c in cs
         } - set(config.providers)
         if unknown:
             raise ValueError("provedores desconhecidos na matriz: " + ", ".join(sorted(unknown)))
-        config.models.matrix = {
-            cluster: {t: [c for c in cs if c.model.strip()] for t, cs in tier_map.items()}
-            for cluster, tier_map in patch.matrix.items()
-        }
+        config.models.matrix = cleaned_matrix
         # Keep the flat fallback tiers in sync. With the cluster split off, `general` is the list
         # every role actually uses, so it is what the fallback must mirror.
         m = config.models.matrix
@@ -422,6 +425,9 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
     if patch.tier1_ceiling is not None:
         config.models.tier1_ceiling = patch.tier1_ceiling
         notes.append(f"teto de custo Tier 1: US$ {patch.tier1_ceiling:.2f}/M")
+    if patch.tier1_ceilings is not None:
+        config.models.tier1_ceilings.update(patch.tier1_ceilings)
+        notes.append("tetos de custo Tier 1 por cluster atualizados")
     if patch.tier2_floor is not None:
         config.models.tier2_floor = patch.tier2_floor
     if patch.default_route is not None and patch.default_route != config.models.default_route:

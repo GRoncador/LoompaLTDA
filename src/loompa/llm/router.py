@@ -670,36 +670,40 @@ class ModelRouter:
         """The trial slot's model for this call (ADR-0066), or None: only tier-2 calls of the
         slot's cluster, of one story in `every` (picked by the story's id, so a story keeps one
         model), never a COMPLEX one, and only while the trial's budget lasts."""
-        t = self.config.models.trial
+        cluster = self.config.models.cluster_for_role(role)
+        trials_map = getattr(self.config.models, "trials", {}) or {}
+        t = trials_map.get(cluster)
+        if t is None and self.config.models.trial and self.config.models.trial.cluster == cluster:
+            t = self.config.models.trial
         if t is None or not story_id or tier != "tier2":
-            return None
-        if self.config.models.cluster_for_role(role) != t.cluster:
             return None
         if str(complexity or "").upper() == "COMPLEX":
             return None
         if zlib.crc32(story_id.encode()) % t.every:
             return None
-        if self.trial_spent() >= t.budget_usd:
+        if self.trial_spent(t.model, t.started_at) >= t.budget_usd:
             return None
         return ModelCandidate(
             provider=t.provider, model=t.model, reasoning_effort=t.reasoning_effort
         )
 
-    def trial_spent(self) -> float:
+    def trial_spent(self, model: str | None = None, started_at: str | None = None) -> float:
         """The trial's spend so far, re-read at most once a minute (0 without a store)."""
         t = self.config.models.trial
-        if t is None or self.tracker is None:
-            return 0.0
+        m = model or (t.model if t else None)
+        s = started_at or (t.started_at if t else "")
+        if not m or not s or self.tracker is None:
+            return getattr(self, "_trial_spent", 0.0)
         now = time.monotonic()
-        if now - self._trial_checked_at > self.BUDGET_RECHECK_S:
+        if now - getattr(self, "_trial_checked_at", 0.0) > self.BUDGET_RECHECK_S:
             self._trial_checked_at = now
             try:
                 self._trial_spent = self.tracker.store.model_cost_since(
-                    self.tracker.factory, t.model, t.started_at
+                    self.tracker.factory, m, s
                 )
             except Exception:  # noqa: BLE001 - accounting must never break a call
                 pass
-        return self._trial_spent
+        return getattr(self, "_trial_spent", 0.0)
 
     def budget_downgrade(self) -> bool:
         """True while the period's cap is spent and the founder chose free models over a pause.

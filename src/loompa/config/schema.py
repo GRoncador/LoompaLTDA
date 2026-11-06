@@ -199,7 +199,7 @@ class TrialSlot(BaseModel):
     model: str
     name: str = ""  # as the ranking shows it
     reasoning_effort: str = ""
-    every: int = Field(10, ge=2)
+    every: int = Field(5, ge=2)
     budget_usd: float = Field(1.0, gt=0)
     started_at: str = ""
 
@@ -520,6 +520,7 @@ class ModelsConfig(BaseModel):
     # Off: every role shares the `general` cluster, one 3-tier list instead of three.
     clusters_enabled: bool = True
     tier1_ceiling: float = Field(1.25, ge=0.0)
+    tier1_ceilings: dict[str, float] = Field(default_factory=dict)
     tier2_floor: float = Field(0.75, ge=0.0, le=1.0)
     # The route of every slot that has no `route` of its own (plan 9.6).
     default_route: Literal["auto", "openrouter"] = "auto"
@@ -528,6 +529,7 @@ class ModelsConfig(BaseModel):
     # COMPLEX), first in the list with the slot's own models behind it, until `budget_usd` is
     # spent or its estimate is measured. None = no trial.
     trial: TrialSlot | None = None
+    trials: dict[str, TrialSlot] = Field(default_factory=dict)
 
     def _on_tier_updated(self, tier: str, cands: list[ModelCandidate]) -> None:
         if not hasattr(self, "matrix") or not self.matrix:

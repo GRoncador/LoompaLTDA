@@ -111,6 +111,60 @@ class OpenRouterImages(ImageGenerator):
         )
 
 
+class OpenAIImages(ImageGenerator):
+    name = "openai"
+
+    def __init__(
+        self, base_url: str, api_key: str, *, client: httpx.AsyncClient | None = None
+    ) -> None:
+        self.base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
+        self.api_key = api_key
+        self.client = client
+
+    async def generate(self, model, prompt, *, references=None, params=None) -> GeneratedImage:
+        body: dict[str, Any] = {
+            "model": model or "dall-e-3",
+            "prompt": prompt,
+            "response_format": "b64_json",
+            "n": 1,
+            **(params or {}),
+        }
+        own = self.client is None
+        client = self.client or httpx.AsyncClient(timeout=180)
+        started = time.monotonic()
+        try:
+            r = await client.post(
+                f"{self.base_url}/images/generations",
+                json=body,
+                headers={"Authorization": f"Bearer {self.api_key}"},
+            )
+        except httpx.HTTPError as exc:
+            raise LLMError(f"image API unreachable: {exc}", retryable=True) from exc
+        finally:
+            if own:
+                await client.aclose()
+        if r.status_code >= 400:
+            raise LLMError(
+                f"image API answered {r.status_code}: {r.text[:300]}",
+                retryable=r.status_code in (408, 429) or r.status_code >= 500,
+            )
+        data = r.json()
+        items = data.get("data") or []
+        if not items or not items[0].get("b64_json"):
+            raise LLMError("image API returned no picture")
+        first = items[0]
+        cost = 0.040 if "dall-e-3" in str(model).lower() else (0.020 if "dall-e-2" in str(model).lower() else None)
+        return GeneratedImage(
+            data=base64.b64decode(first["b64_json"]),
+            media_type="image/png",
+            model=model,
+            cost_usd=cost,
+            seed=(params or {}).get("seed"),
+            prompt=prompt,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+
+
 class PlaceholderImages(ImageGenerator):
     """A flat picture with the prompt's first words: the dry run's stand-in, free and offline."""
 
@@ -134,19 +188,26 @@ class PlaceholderImages(ImageGenerator):
         return GeneratedImage(out.getvalue(), "image/png", model, 0.0, prompt=prompt)
 
 
-def image_generator(ctx: Any) -> ImageGenerator:
-    """OpenRouter when its key is set and the engine is live; the placeholder otherwise."""
-    cached = getattr(ctx, "_images", None)
-    if cached is not None:
-        return cached
-    provider = ctx.config.providers.get("openrouter")
+def image_generator(ctx: Any, provider_name: str | None = None) -> ImageGenerator:
+    """Returns the image generator for the given provider (or OpenRouter/OpenAI by default)."""
+    p_name = provider_name or "openrouter"
+    cached_map = getattr(ctx, "_image_generators", {})
+    if p_name in cached_map:
+        return cached_map[p_name]
+
+    provider = ctx.config.providers.get(p_name)
     key = ctx.secrets.get(provider.api_key_env) if provider and provider.api_key_env else None
     gen: ImageGenerator
     if ctx.dry_run or not provider or not key:
         gen = PlaceholderImages()
+    elif p_name == "openai":
+        gen = OpenAIImages(provider.base_url or "https://api.openai.com/v1", key)
     else:
         gen = OpenRouterImages(provider.base_url or "https://openrouter.ai/api/v1", key)
-    ctx._images = gen
+
+    if not hasattr(ctx, "_image_generators"):
+        ctx._image_generators = {}
+    ctx._image_generators[p_name] = gen
     return gen
 
 

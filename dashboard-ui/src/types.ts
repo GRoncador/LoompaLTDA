@@ -536,7 +536,7 @@ export interface Settings {
   factory?: { name: string; kind: FactoryKind; kinds: { key: FactoryKind; label: string; hint: string }[] };
   design?: { gate: DesignGate; diff_threshold: number; figma_token_env: string; figma_key: { configured: boolean; label?: string }; vision: Candidate[]; vision_blocks?: boolean; images: ImagesSettings };
   providers: ProviderInfo[];
-  models?: { tier1_ceiling: number; tier2_floor: number; clusters_enabled: boolean; default_route?: "auto" | "openrouter" };
+  models?: { tier1_ceiling: number; tier1_ceilings?: Record<string, number>; tier2_floor: number; clusters_enabled: boolean; default_route?: "auto" | "openrouter" };
   tiers: Record<string, Candidate[]>;
   matrix?: ModelMatrix;
   role_clusters?: Record<string, string>;
@@ -557,6 +557,7 @@ export interface SettingsPatch {
   role_tasks?: Record<string, string>;
   clusters_enabled?: boolean;
   tier1_ceiling?: number;
+  tier1_ceilings?: Record<string, number>;
   tier2_floor?: number;
   default_route?: "auto" | "openrouter";
   budget?: { period?: BudgetPeriod; cap_usd?: number; warn_at_fraction?: number; on_exceed?: OnExceed; story_cap_usd?: number; story_percentile?: number };
@@ -852,6 +853,7 @@ export interface TrialStatus {
   cluster?: string; cluster_label?: string; model?: string; name?: string; reasoning_effort?: string;
   every?: number; budget_usd?: number; started_at?: string; spent_usd?: number;
   candidate?: { name: string; openrouter_id: string; effort: string; score: number; task_usd: number; task_low: number; task_high: number; cluster: string; cluster_label: string; unit: string } | null;
+  trials?: Record<string, TrialStatus>;
 }
 
 /** A model call of a meeting or brainstorm as it streams (never stored), `conv:<id>` on the live channel. */

@@ -31,7 +31,7 @@ ANSWERED_AT = KEY + "answered_at"  # kv: when the founder last answered a propos
 DECLINE_REST_DAYS = 30
 PROPOSAL_REST_DAYS = 7
 BUDGET_USD = 1.0
-EVERY = 10
+EVERY = 5
 WIDE = 0.2  # a range wider than this (relative) is still worth measuring
 DONE_WEIGHT = 0.5  # the trial ends once the factory's share of the estimate reaches this
 SENDER = "Ops Loompa"
@@ -53,6 +53,7 @@ def candidate(
     config: Any,
     declined: set[str],
     shares: dict[str, float] | None = None,
+    target_cluster: str | None = None,
 ) -> dict[str, Any] | None:
     """The tier-2 pick worth a trial, from `aa_rank.suggest`: still mostly an estimate with a wide
     range, not in any slot, with an OpenRouter route, best at the low end of its range against
@@ -64,7 +65,10 @@ def candidate(
     split = config.models.clusters_enabled
     best = None
     for prof in result.get("profiles") or []:
-        if (prof["profile"] == "general") == split:
+        if target_cluster:
+            if prof["profile"] != target_cluster:
+                continue
+        elif (prof["profile"] == "general") == split:
             continue  # the clusters the factory runs: the three, or the single one
         cluster = prof["profile"]
         # values per call and per task differ by orders of magnitude: each pick is measured
@@ -190,60 +194,71 @@ def on_answer(ctx: Any, msg: Any, answer: Any) -> bool:
 
 
 def review(ctx: Any, result: dict[str, Any] | None = None) -> bool:
-    """At engine start: end a trial whose budget is spent or whose estimate is mostly measured,
-    and tell the founder what it found. True when it ended."""
+    """At engine start: end trials whose budget is spent or whose estimate is mostly measured,
+    and tell the founder what it found. True when any ended."""
     from loompa.comms import FounderMessage, MessageKind
     from loompa.llm import aa_rank
 
-    t = ctx.config.models.trial
-    if t is None:
+    trials_map = dict(getattr(ctx.config.models, "trials", {}) or {})
+    if ctx.config.models.trial and ctx.config.models.trial.cluster not in trials_map:
+        trials_map[ctx.config.models.trial.cluster] = ctx.config.models.trial
+
+    if not trials_map:
         return False
-    spent = ctx.store.model_cost_since(ctx.slug, t.model, t.started_at)
-    if result is None or not result.get("fresh"):
-        # the trial looks at today's numbers, without moving the weekly snapshot the ranking reads
-        result = aa_rank.suggest(
-            ctx.config, hub=True, unit_stats=task_cost.hub_stats(fresh=True, save=False)
+
+    ended_any = False
+    for cluster, t in list(trials_map.items()):
+        spent = ctx.store.model_cost_since(ctx.slug, t.model, t.started_at)
+        if result is None or not result.get("fresh"):
+            result = aa_rank.suggest(
+                ctx.config, hub=True, unit_stats=task_cost.hub_stats(fresh=True, save=False)
+            )
+            result["fresh"] = True
+        pick = next(
+            (
+                x
+                for p in result.get("profiles") or []
+                if p["profile"] == t.cluster
+                for tier in ("tier1", "tier2")
+                for x in p[tier]
+                if x.get("openrouter_id") == t.model
+            ),
+            None,
         )
-        result["fresh"] = True
-    pick = next(
-        (
-            x
-            for p in result.get("profiles") or []
-            if p["profile"] == t.cluster
-            for tier in ("tier1", "tier2")
-            for x in p[tier]
-            if x.get("openrouter_id") == t.model
-        ),
-        None,
-    )
-    measured = pick is not None and pick.get("task_weight", 0) >= DONE_WEIGHT
-    if spent < t.budget_usd and not measured:
-        return False
-    ctx.config.models.trial = None
-    ctx.factory.save()
-    unit = task_cost.UNIT_LABEL[task_cost.unit_cluster(t.cluster)]
-    if pick is not None:
-        found = (
-            f"Custo por {unit} agora: {_usd(pick['task_usd'], 4)} (entre "
-            f"{_usd(pick['task_low'], 4)} e {_usd(pick['task_high'], 4)}); nota {pick['score']:.0f}."
+        measured = pick is not None and pick.get("task_weight", 0) >= DONE_WEIGHT
+        if spent < t.budget_usd and not measured:
+            continue
+
+        if hasattr(ctx.config.models, "trials") and cluster in ctx.config.models.trials:
+            del ctx.config.models.trials[cluster]
+        if ctx.config.models.trial and ctx.config.models.trial.model == t.model:
+            ctx.config.models.trial = None
+        ctx.factory.save()
+        ended_any = True
+        unit = task_cost.UNIT_LABEL[task_cost.unit_cluster(t.cluster)]
+        if pick is not None:
+            found = (
+                f"Custo por {unit} agora: {_usd(pick['task_usd'], 4)} (entre "
+                f"{_usd(pick['task_low'], 4)} e {_usd(pick['task_high'], 4)}); nota {pick['score']:.0f}."
+            )
+        else:
+            found = "Com o que mediu, ele saiu dos primeiros do ranking."
+        ctx.inbox(
+            FounderMessage(
+                factory=ctx.slug,
+                kind=MessageKind.INFO,
+                sender=SENDER,
+                title=f"Teste de {(t.name or t.model)[:40]} ({CLUSTER_LABEL.get(t.cluster, t.cluster)}) terminou",
+                context=f"Gasto no teste: {_usd(spent)}. {found}",
+                impact="Ele voltou para fora das vagas. Veja a aba Benchmark e ponha-o numa vaga "
+                "se valer a pena.",
+                allow_free_text=False,
+                settings_tab="models",
+            )
         )
-    else:
-        found = "Com o que mediu, ele saiu dos primeiros do ranking."
-    ctx.inbox(
-        FounderMessage(
-            factory=ctx.slug,
-            kind=MessageKind.INFO,
-            sender=SENDER,
-            title=f"Teste de {(t.name or t.model)[:40]} terminou",
-            context=f"Gasto no teste: {_usd(spent)}. {found}",
-            impact="Ele voltou para fora das vagas. Veja a aba Benchmark e ponha-o numa vaga "
-            "se valer a pena.",
-            allow_free_text=False,
-            settings_tab="models",
-        )
-    )
-    ctx.emit("models.trial_ended", model=t.model, spent=round(spent, 4), measured=measured)
-    return True
+        ctx.emit("models.trial_ended", model=t.model, cluster=t.cluster, spent=round(spent, 4), measured=measured)
+
+    return ended_any
 
 
 def at_start(ctx: Any) -> None:
@@ -255,27 +270,32 @@ def at_start(ctx: Any) -> None:
         propose(ctx, result)
 
 
-def status(ctx: Any) -> dict[str, Any]:
-    """What the Models screen shows: the running trial with its spend, or the candidate."""
-    from loompa.llm import aa_rank
-
-    t = ctx.config.models.trial
+def _cluster_status(
+    ctx: Any,
+    cluster: str,
+    result: dict[str, Any],
+    shares: dict[str, float],
+    declined: set[str],
+) -> dict[str, Any]:
+    trials_map = getattr(ctx.config.models, "trials", {}) or {}
+    t = trials_map.get(cluster)
+    if t is None and ctx.config.models.trial and ctx.config.models.trial.cluster == cluster:
+        t = ctx.config.models.trial
     if t is not None:
         spent = ctx.store.model_cost_since(ctx.slug, t.model, t.started_at)
         return {
             "running": True,
             **t.model_dump(),
             "spent_usd": round(spent, 4),
-            "cluster_label": CLUSTER_LABEL.get(t.cluster, t.cluster),
+            "cluster": cluster,
+            "cluster_label": CLUSTER_LABEL.get(cluster, cluster),
         }
-    result = aa_rank.suggest(ctx.config, hub=True)
-    shares = aa_rank.work_mix(ctx.store, ctx.slug, ctx.config) or aa_rank.DEFAULT_MIX
-    declined = set(json.loads(ctx.store.get(DECLINED) or "[]"))
-    pick = candidate(result, ctx.config, declined, shares)
+    pick = candidate(result, ctx.config, declined, shares, target_cluster=cluster)
     if pick is None:
-        return {"running": False, "candidate": None}
+        return {"running": False, "cluster": cluster, "candidate": None}
     return {
         "running": False,
+        "cluster": cluster,
         "candidate": {
             k: pick.get(k)
             for k in ("name", "openrouter_id", "effort", "score", "task_usd", "task_low",
@@ -290,17 +310,71 @@ def status(ctx: Any) -> dict[str, Any]:
     }
 
 
+def status(ctx: Any, cluster: str | None = None) -> dict[str, Any]:
+    """What the Models screen shows: running trial(s) or candidates per cluster."""
+    from loompa.llm import aa_rank
+
+    result = aa_rank.suggest(ctx.config, hub=True)
+    shares = aa_rank.work_mix(ctx.store, ctx.slug, ctx.config) or aa_rank.DEFAULT_MIX
+    declined = set(json.loads(ctx.store.get(DECLINED) or "[]"))
+
+    if cluster:
+        return _cluster_status(ctx, cluster, result, shares, declined)
+
+    clusters = (
+        ["strategy", "engineering", "routine"]
+        if ctx.config.models.clusters_enabled
+        else ["general"]
+    )
+    by_cluster = {c: _cluster_status(ctx, c, result, shares, declined) for c in clusters}
+
+    # default top-level status for backwards compatibility:
+    running_trial = next((t for t in by_cluster.values() if t.get("running")), None)
+    if running_trial:
+        return {**running_trial, "trials": by_cluster}
+
+    first_cand = next((t for t in by_cluster.values() if t.get("candidate")), None)
+    if first_cand:
+        return {**first_cand, "trials": by_cluster}
+
+    return {"running": False, "candidate": None, "trials": by_cluster}
+
+
 def configure(
-    ctx: Any, *, start: bool = False, every: Any = None, budget_usd: Any = None
+    ctx: Any,
+    *,
+    cluster: str | None = None,
+    start: bool = False,
+    every: Any = None,
+    budget_usd: Any = None,
 ) -> None:
     """The founder's settings: start the candidate as the trial, or change the running one."""
     from loompa.config.schema import TrialSlot
 
-    t = ctx.config.models.trial
+    target_cluster = cluster
+    trials_map = getattr(ctx.config.models, "trials", {}) or {}
+
+    if not target_cluster:
+        if ctx.config.models.trial:
+            target_cluster = ctx.config.models.trial.cluster
+        else:
+            cand = status(ctx).get("candidate")
+            target_cluster = cand.get("cluster") if cand else "engineering"
+
+    t = trials_map.get(target_cluster)
+    if t is None and ctx.config.models.trial and ctx.config.models.trial.cluster == target_cluster:
+        t = ctx.config.models.trial
+
     if start and t is None:
-        info = status(ctx).get("candidate")
+        try:
+            st = status(ctx, cluster=target_cluster) if target_cluster else status(ctx)
+        except TypeError:
+            st = status(ctx)
+        info = st.get("candidate")
+        if not info and "trials" in st:
+            info = (st["trials"].get(target_cluster) or {}).get("candidate")
         if not info:
-            raise ValueError("nenhum modelo vale um teste agora")
+            raise ValueError(f"nenhum modelo vale um teste agora em {CLUSTER_LABEL.get(target_cluster, target_cluster)}")
         t = TrialSlot(
             cluster=info["cluster"],
             model=info["openrouter_id"],
@@ -312,8 +386,9 @@ def configure(
         )
         for old in ctx.store.list_messages(ctx.slug, status="pending"):
             if ctx.store.get(KEY + old.id) is not None:
-                ctx.store.withdraw_message(old.id)  # the proposal is answered by the screen
+                ctx.store.withdraw_message(old.id)
         ctx.emit("models.trial_started", model=t.model, cluster=t.cluster)
+
     if t is None:
         raise ValueError("não há teste em andamento")
     if every is not None:
@@ -324,17 +399,29 @@ def configure(
         if float(budget_usd) <= 0:
             raise ValueError("o limite do teste precisa ser maior que zero")
         t.budget_usd = float(budget_usd)
+
+    if not hasattr(ctx.config.models, "trials") or ctx.config.models.trials is None:
+        ctx.config.models.trials = {}
+    ctx.config.models.trials[target_cluster] = t
     ctx.config.models.trial = t
     ctx.factory.save()
 
 
-def stop(ctx: Any) -> None:
+def stop(ctx: Any, cluster: str | None = None) -> None:
     """End the trial now: the founder's call, so no note follows."""
-    t = ctx.config.models.trial
+    trials_map = getattr(ctx.config.models, "trials", {}) or {}
+    target_cluster = cluster
+    if not target_cluster and ctx.config.models.trial:
+        target_cluster = ctx.config.models.trial.cluster
+
+    t = trials_map.get(target_cluster) if target_cluster else ctx.config.models.trial
     if t is None:
         return
     spent = ctx.store.model_cost_since(ctx.slug, t.model, t.started_at)
-    ctx.config.models.trial = None
+    if target_cluster and target_cluster in trials_map:
+        del ctx.config.models.trials[target_cluster]
+    if ctx.config.models.trial and ctx.config.models.trial.model == t.model:
+        ctx.config.models.trial = None
     ctx.factory.save()
-    ctx.emit("models.trial_ended", model=t.model, spent=round(spent, 4), by="founder")
+    ctx.emit("models.trial_ended", model=t.model, cluster=t.cluster, spent=round(spent, 4), by="founder")
 

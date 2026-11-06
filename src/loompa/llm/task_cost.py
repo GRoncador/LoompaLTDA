@@ -248,15 +248,22 @@ def per_unit(
     st: Stats,
     cal: Calibration,
     real: Record | None = None,
+    *,
+    think_usd: float = 0.0,
+    unmeasured_think_usd: float = 0.0,
 ) -> TaskCost | None:
     """One model's US$ per unit in one cluster. `price_1m`: its API price per million at the
-    factory's mix (the estimate, never the observed one: the evidence enters below)."""
+    factory's mix (the estimate, never the observed one: the evidence enters below). `think_usd`:
+    extra output cost per call from AA's measured thinking time on a higher-effort variant."""
     if not price_1m:
         return None
-    prior_call = price_1m * st.tokens[cluster] / 1_000_000 * cal.factor
+    prior_call = price_1m * st.tokens[cluster] / 1_000_000 * cal.factor + think_usd
     rec = real or Record()
-    call, w = blend(prior_call, rec.per_call, rec.priced, K_CALLS)
-    err = cal.error * math.sqrt(K_CALLS / (rec.priced + K_CALLS))
+    obs_call = (rec.per_call + unmeasured_think_usd) if rec.per_call else None
+    call, w = blend(prior_call, obs_call, rec.priced, K_CALLS)
+    if unmeasured_think_usd > 0 and obs_call and rec.per_call:
+        w = w * (rec.per_call / obs_call)
+    err = cal.error * math.sqrt(max(0.0, 1.0 - w))
     usd, prior, weight = call, prior_call, w
     chain: dict[str, Any] = {
         "price_1m": round(price_1m, 4),
@@ -264,7 +271,7 @@ def per_unit(
         "tokens_source": st.source.get(cluster, "default"),
         "factor": cal.factor,
         "prior_call": round(prior_call, 6),
-        "real_call": round(rec.per_call, 6) if rec.per_call else None,
+        "real_call": round(obs_call, 6) if obs_call else None,
         "real_calls": rec.priced,
         "call": round(call, 6),
     }

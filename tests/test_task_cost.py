@@ -199,9 +199,9 @@ def test_the_founder_starts_tunes_and_ends_the_trial_from_the_screen(factory, mo
         }} if c.config.models.trial is None else {"running": True}
     )
     trial.configure(ctx, start=True)
-    assert ctx.config.models.trial.model == "acme/new" and ctx.config.models.trial.every == 10
-    trial.configure(ctx, every=5, budget_usd=2.5)
-    assert ctx.config.models.trial.every == 5 and ctx.config.models.trial.budget_usd == 2.5
+    assert ctx.config.models.trial.model == "acme/new" and ctx.config.models.trial.every == 5
+    trial.configure(ctx, every=4, budget_usd=2.5)
+    assert ctx.config.models.trial.every == 4 and ctx.config.models.trial.budget_usd == 2.5
     import pytest
 
     with pytest.raises(ValueError):
@@ -219,3 +219,132 @@ def test_a_house_record_reaches_the_benchmark_by_a_dated_id_and_in_every_role():
     assert house_aa_id("deepseek/deepseek-v4-flash-0420", known) == ("deepseek/deepseek-v4-flash-0420", False)
     assert house_aa_id("deepseek/deepseek-v4-flash-0731", known) == ("deepseek/deepseek-v4-flash", True)
     assert house_aa_id("deepseek/deepseek-v4-pro-0731", known) == (None, False)
+
+
+def test_max_effort_pays_for_extra_thinking_and_unmeasured_entries_never_hold_back_measured_ones():
+    """Founder, 06/11: GPT-6 Luna (Max) and Claude Haiku 5.5 (Max) showed $0.0014/call in Strategy
+    Tier 2 ahead of MiMo-V2.6-Flash because (1) a single looping `max` slot gave `max` a smaller
+    output share than `*`, (2) AA entries with only explicit efforts missed default-effort factory
+    records, (3) `(Max)` paid nothing for 120s-275s of extra thinking tokens in `ttft * speed`, and
+    (4) an unmeasured model in `prev` held back measured or Pareto-superior neighbours."""
+    from loompa.llm.aa_rank import Entry, house_mix, price_observed, rank, unit_costs
+
+    # (1) a `max` slot with lower output share than `*` falls back to `*`
+    mix = house_mix(
+        {"loop": (200, 97_000, 3_000, 1.0, 80_000), "avg": (500, 90_000, 10_000, 1.0, 50_000)},
+        {"loop": {"max"}, "avg": {""}},
+    )
+    assert "max" not in mix and "*" in mix
+
+    # (2) & (3) explicit-effort models receive default-effort records and `(Max)` pays for `ttft * speed`
+    entries = [
+        Entry(
+            aa_id="anthropic/claude-haiku-5-5-low",
+            base="anthropic/claude-haiku-5-5",
+            name="Claude Haiku 5.5 (Low)",
+            creator="anthropic",
+            effort_tag="Low",
+            effort="low",
+            price=1.25,
+            price_aa=1.25,
+            price_est=0.25,
+            price_in=0.5,
+            price_out=2.5,
+            speed=200.0,
+            ttft=5.0,
+            bench={"hle": 0.4, "lcr": 0.6, "tau2": 0.7, "terminalbench_hard": 0.5},
+        ),
+        Entry(
+            aa_id="anthropic/claude-haiku-5-5-max",
+            base="anthropic/claude-haiku-5-5",
+            name="Claude Haiku 5.5 (Max)",
+            creator="anthropic",
+            effort_tag="Max",
+            effort="max",
+            price=1.25,
+            price_aa=1.25,
+            price_est=0.25,
+            price_in=0.5,
+            price_out=2.5,
+            speed=200.0,
+            ttft=255.0,  # 250s * 200 tok/s = 50,000 extra thinking tokens ($0.125/call)
+            bench={"hle": 0.55, "lcr": 0.65, "tau2": 0.75, "terminalbench_hard": 0.6},
+        ),
+        Entry(
+            aa_id="openai/gpt-6-luna-none",
+            base="openai/gpt-6-luna",
+            name="GPT-6 Luna (Non-reasoning)",
+            creator="openai",
+            effort_tag="Non-reasoning",
+            effort="none",
+            price=0.5,
+            price_aa=0.5,
+            price_est=0.1,
+            price_in=0.2,
+            price_out=1.25,
+            speed=100.0,
+            ttft=1.0,
+            bench={"hle": 0.3, "lcr": 0.5, "tau2": 0.6, "terminalbench_hard": 0.4},
+        ),
+        Entry(
+            aa_id="openai/gpt-6-luna-max",
+            base="openai/gpt-6-luna",
+            name="GPT-6 Luna (Max)",
+            creator="openai",
+            effort_tag="Max",
+            effort="max",
+            price=0.5,
+            price_aa=0.5,
+            price_est=0.1,
+            price_in=0.2,
+            price_out=1.25,
+            speed=100.0,
+            ttft=121.0,  # 120s * 100 tok/s = 12,000 extra thinking tokens ($0.015/call)
+            bench={"hle": 0.5, "lcr": 0.6, "tau2": 0.7, "terminalbench_hard": 0.55},
+        ),
+        Entry(
+            aa_id="xiaomi/mimo-v2-6-flash",
+            base="xiaomi/mimo-v2-6-flash",
+            name="MiMo-V2.6-Flash",
+            creator="xiaomi",
+            effort_tag="",
+            effort="",
+            price=0.4,
+            price_aa=0.4,
+            price_est=0.04,
+            price_in=0.15,
+            price_out=1.2,
+            speed=35.0,
+            ttft=2.0,
+            bench={"hle": 0.52, "lcr": 0.62, "tau2": 0.72, "terminalbench_hard": 0.58},
+        ),
+    ]
+    assert price_observed(
+        entries,
+        {"anthropic/claude-haiku-5.5": (150, 100_000, 50_000, 1.5, 0)},
+        {"anthropic/claude-haiku-5.5": {""}},
+    ) == 2
+
+    st = task_cost.stats([])
+    st.real["strategy"] = {
+        "anthropic/claude-haiku-5.5": task_cost.Record(15.0, 1_000_000, 1000),
+        "xiaomi/mimo-v2.6-flash": task_cost.Record(1.4, 1_000_000, 1000),
+    }
+    known = {e.aa_id for e in entries} | {e.base for e in entries}
+    costs, _scores, _cal = unit_costs(entries, st, {}, known)
+    strat = costs["strategy"]
+    assert strat["anthropic/claude-haiku-5-5-low"].basis == "real"
+    assert strat["anthropic/claude-haiku-5-5-max"].usd > strat["anthropic/claude-haiku-5-5-low"].usd * 3
+    assert strat["openai/gpt-6-luna-max"].usd > strat["openai/gpt-6-luna-none"].usd * 5
+
+    # (4) MiMo (measured, higher score, lower cost) is not held behind an unmeasured model in `prev`
+    r = rank(
+        entries,
+        "strategy",
+        costs=strat,
+        ceiling_unit=0.20,
+        unit="chamada",
+        prev=["openai/gpt-6-luna", "xiaomi/mimo-v2-6-flash"],
+    )
+    assert r.tier2[0].aa_id == "xiaomi/mimo-v2-6-flash"
+

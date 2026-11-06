@@ -2115,12 +2115,12 @@ def create_app(
         }
 
     @app.get("/api/factories/{slug}/models/trial")
-    def get_models_trial(slug: str) -> dict[str, Any]:
+    def get_models_trial(slug: str, cluster: str | None = None) -> dict[str, Any]:
         """ADR-0066: the trial slot as it stands (model, share, budget, spend), or the model
         that would be proposed when none runs."""
         from loompa.llm import trial
 
-        return trial.status(hub.get(slug).ctx)
+        return trial.status(hub.get(slug).ctx, cluster=cluster)
 
     @app.put("/api/factories/{slug}/models/trial")
     def put_models_trial(slug: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -2128,25 +2128,27 @@ def create_app(
         from loompa.llm import trial
 
         ctx = hub.get(slug).ctx
+        cluster = body.get("cluster")
         try:
             trial.configure(
                 ctx,
+                cluster=cluster,
                 start=bool(body.get("start")),
                 every=body.get("every"),
                 budget_usd=body.get("budget_usd"),
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
-        return trial.status(ctx)
+        return trial.status(ctx, cluster=cluster)
 
     @app.delete("/api/factories/{slug}/models/trial")
-    def delete_models_trial(slug: str) -> dict[str, Any]:
+    def delete_models_trial(slug: str, cluster: str | None = None) -> dict[str, Any]:
         """End the trial now (the founder's call): nothing more goes to its model."""
         from loompa.llm import trial
 
         ctx = hub.get(slug).ctx
-        trial.stop(ctx)
-        return trial.status(ctx)
+        trial.stop(ctx, cluster=cluster)
+        return trial.status(ctx, cluster=cluster)
 
     @app.post("/api/factories/{slug}/models/aa/refresh")
     async def refresh_models_aa(slug: str) -> dict[str, Any]:

@@ -174,6 +174,14 @@ def house_mix(
         total = fresh + cached + o
         if n >= MIN_CALLS and total:
             out[key] = (fresh / total, cached / total, o / total)
+    star = out.get("*")
+    if star:
+        # a heavier effort ("medium", "high", "max") never writes a smaller output share than
+        # the factory's average call: a single model looping on cached context at `max` must not
+        # price every `(Max)` reasoning entry as if thinking saved output tokens
+        for key in ("medium", "high", "max"):
+            if key in out and out[key][2] < star[2]:
+                del out[key]
     return out
 
 
@@ -299,13 +307,19 @@ def price_observed(
             m = per_aa.get(aid, (0, 0, 0, 0.0, set()))
             sent = (efforts or {}).get(model, set())
             per_aa[aid] = (m[0] + n, m[1] + i, m[2] + o, m[3] + c, m[4] | sent)
+    has_default = {e.base for e in entries if e.effort == ""}
     done = 0
     for e in entries:
         e.price_aa = e.price
         n, i, o, c, sent = per_aa.get(e.aa_id) or per_aa.get(e.base) or (0, 0, 0, 0.0, set())
         if n < MIN_CALLS or not (i + o) or c <= 0:
             continue
-        if efforts is not None and e.effort not in (sent or {""}):
+        allowed = sent or {""}
+        if (
+            efforts is not None
+            and e.effort not in allowed
+            and not ("" in allowed and e.base not in has_default)
+        ):
             continue  # measured at another effort: AA rates each effort apart
         e.observed_calls = n
         e.price = round(c / (i + o) * 1_000_000, 3)
@@ -955,23 +969,37 @@ def _rank_per_unit(
     cost = lambda x: costs.get(x[0].aa_id)  # noqa: E731
     priced = [x for x in scored if cost(x) is not None]
     under = [x for x in priced if cost(x).usd <= ceiling]
-    t1 = _best_per_base(under)[:picks]
+    t1 = _best_per_base(under)
+    if picks:
+        t1 = t1[:picks]
     top = t1[0][1] if t1 else 0.0
     floor = round(top * floor_share, 1)
     # every priced model competes: an API estimate carries a wide range, which the screen shows
     pool = [x for x in under if x[1] >= floor]
     value = lambda x: x[1] / cost(x).usd if cost(x).usd else 0.0  # noqa: E731
-    band = lambda x, y: math.hypot(cost(x).error, cost(y).error)  # noqa: E731
+    # an unmeasured or strictly dominated neighbour never holds back a model with more factory
+    # evidence or with at least the same score at a lower/equal cost
+    band = lambda x, y: (  # noqa: E731
+        0.0
+        if (x[1] >= y[1] and cost(x).usd <= cost(y).usd) or cost(x).weight > cost(y).weight
+        else math.hypot(cost(x).error, cost(y).error)
+    )
     seen: set[str] = set()
     t2 = []
     for x in sorted(pool, key=lambda x: (-value(x), x[0].aa_id)):
         if x[0].base not in seen:
             seen.add(x[0].base)
             t2.append(x)
-    t2 = hold(t2, value, prev, band)[:picks]
+    t2 = hold(t2, value, prev, band)
+    if picks:
+        t2 = t2[:picks]
     free = free or {}
-    t3 = _best_per_base([x for x in scored if x[0].aa_id in free])[:picks]
-    unpriced = _best_per_base([x for x in scored if cost(x) is None and x[1] >= floor])[:picks]
+    t3 = _best_per_base([x for x in scored if x[0].aa_id in free])
+    if picks:
+        t3 = t3[:picks]
+    unpriced = _best_per_base([x for x in scored if cost(x) is None and x[1] >= floor])
+    if picks:
+        unpriced = unpriced[:picks]
     who = lambda x: aa[x[0].aa_id]  # noqa: E731
     return Ranking(
         profile=profile,
@@ -1133,6 +1161,7 @@ def suggest(
     unit_stats: Any = None,
     prev: dict[str, list[str]] | None = None,
     secrets: Any = None,
+    picks: int | None = None,
 ) -> dict[str, Any]:
     """Every profile's ranking from the cached AA list (no network). `house`: role -> OpenRouter
     id -> record (`house_roles_for`), shown next to the AA rating for the roles of each profile and
@@ -1180,26 +1209,30 @@ def suggest(
     profiles_out = []
     for p in profiles:
         c = task_cost.unit_cluster(p)
-        profiles_out.append(
-            rank(
-                entries,
-                p,
-                ceiling=ceiling,
-                floor_share=floor,
-                free=free,
-                mix=mix,
-                costs=units[c],
-                ceiling_unit=task_cost.ceiling_per_unit(ceiling, c, st, cal[c]),
-                unit=task_cost.UNIT_LABEL[c],
-                prev=(prev or {}).get(p),
-                scores=scores[c],
-            ).as_dict()
-        )
+        cluster_ceiling = getattr(config.models, "tier1_ceilings", {}).get(p, config.models.tier1_ceiling)
+        prof_dict = rank(
+            entries,
+            p,
+            ceiling=cluster_ceiling,
+            floor_share=floor,
+            free=free,
+            picks=picks,
+            mix=mix,
+            costs=units[c],
+            ceiling_unit=task_cost.ceiling_per_unit(cluster_ceiling, c, st, cal[c]),
+            unit=task_cost.UNIT_LABEL[c],
+            prev=(prev or {}).get(p),
+            scores=scores[c],
+        ).as_dict()
+        prof_dict["ceiling"] = cluster_ceiling
+        profiles_out.append(prof_dict)
     # every entry with a route, per profile: the numbers the ranking used (ADR-0066), for the
     # model picker and the OpenRouter list proposal
     table: dict[str, dict[str, dict[str, Any]]] = {}
     for p in profiles:
         c = task_cost.unit_cluster(p)
+        cluster_ceiling = getattr(config.models, "tier1_ceilings", {}).get(p, config.models.tier1_ceiling)
+        ceiling_u = task_cost.ceiling_per_unit(cluster_ceiling, c, st, cal[c])
         _w, raw, _n = _scored(entries, p, mix)
         for e, sc, _cov, _f in raw:
             oid = route.get(e.aa_id) or route.get(e.base)
@@ -1223,7 +1256,11 @@ def suggest(
                 "task_value": round(moved / cost.usd, 1) if cost and cost.usd else None,
             }
             have = table.setdefault(oid, {}).get(p)
-            if have is None or moved > have["score"]:  # one per model: its best effort
+            in_ceil = cost is not None and cost.usd <= ceiling_u
+            have_in_ceil = (
+                have is not None and have["task_usd"] is not None and have["task_usd"] <= ceiling_u
+            )
+            if have is None or (in_ceil, moved) > (have_in_ceil, have["score"]):
                 table[oid][p] = row
     routes_of = provider_routes(config, secrets)
     for prof in profiles_out:
@@ -1287,36 +1324,80 @@ def unit_costs(
     entries: list[Entry], st: Any, efforts: dict[str, set[str]], known: set[str]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, tuple[float, float]]], dict[str, Any]]:
     """(cluster -> AA id -> `TaskCost`, cluster -> AA id -> (house factor on the score, its
-    weight), cluster -> `Calibration`). A factory record counts for an entry only at the effort the model's slots
-    send (AA rates each effort apart), as `price_observed` does. The prior prices at the API
-    estimate (`price_est`, else AA's 3:1), never at the observed price: that one is the evidence."""
+    weight), cluster -> `Calibration`). Every entry of a base model learns from the factory's
+    record for that model, while higher-effort entries (`(Max)`, `(High)`, `(Xhigh)`) also pay for
+    the extra thinking tokens AA measured in `ttft * speed` above the base model's lightest entry.
+    The prior prices at the API estimate (`price_est`, else AA's 3:1), never at the observed price:
+    that one is the evidence."""
     from loompa.llm import task_cost
 
+    by_base: dict[str, list[Entry]] = {}
+    for e in entries:
+        by_base.setdefault(e.base, []).append(e)
+    extra_think: dict[str, float] = {}
+    for grp in by_base.values():
+        if len(grp) <= 1:
+            continue
+        ttfts = [e.ttft for e in grp if e.ttft is not None and e.ttft >= 0]
+        min_ttft = min(ttfts) if ttfts else 0.0
+        for e in grp:
+            dt = max(0.0, (e.ttft or 0.0) - min_ttft)
+            extra_think[e.aa_id] = dt * (e.speed or 0.0) * (e.price_out or 0.0) / 1_000_000
+
     by_entry: dict[str, dict[str, Any]] = {c: {} for c in task_cost.CLUSTERS}
+    cal_entries: dict[str, dict[str, Any]] = {c: {} for c in task_cost.CLUSTERS}
+    sent_by_base: dict[str, set[str]] = {}
     for cluster in task_cost.CLUSTERS:
         for model, rec in (st.real.get(cluster) or {}).items():
             aid = aa_id_of(model, known)
             if not aid:
                 continue
             sent = efforts.get(model) or {""}
+            sent_by_base[aid] = sent_by_base.get(aid, set()) | sent
             for e in entries:
-                if aid in (e.aa_id, e.base) and e.effort in sent:
+                if aid in (e.aa_id, e.base):
                     by_entry[cluster].setdefault(e.aa_id, rec)
+                    if e.effort in sent and not extra_think.get(e.aa_id):
+                        cal_entries[cluster].setdefault(aid, (e.aa_id, rec))
     api = {e.aa_id: e.price_est or e.price_aa for e in entries}
     cal = {}
     for cluster in task_cost.CLUSTERS:
         pairs = [
-            (rec.per_call, api[aid] * st.tokens[cluster] / 1_000_000)
-            for aid, rec in by_entry[cluster].items()
-            if rec.priced >= task_cost.MIN_CALIBRATION and rec.per_call and api.get(aid)
+            (rec.per_call, api[eid] * st.tokens[cluster] / 1_000_000)
+            for eid, rec in cal_entries[cluster].values()
+            if rec.priced >= task_cost.MIN_CALIBRATION and rec.per_call and api.get(eid)
         ]
         cal[cluster] = task_cost.calibrate(pairs)
     costs: dict[str, dict[str, Any]] = {}
     for cluster in task_cost.CLUSTERS:
         out = {}
         for e in entries:
+            rec = by_entry[cluster].get(e.aa_id)
+            think = extra_think.get(e.aa_id, 0.0)
+            unmeasured_think = 0.0
+            if rec is not None and think > 0:
+                sent = sent_by_base.get(e.base) or {""}
+                if e.effort not in sent:
+                    sent_think = max(
+                        (
+                            extra_think.get(s.aa_id, 0.0)
+                            for s in by_base.get(e.base, ())
+                            if s.effort in sent
+                        ),
+                        default=0.0,
+                    )
+                    p1m = api.get(e.aa_id) or 0.0
+                    base_prior = (p1m * st.tokens[cluster] / 1_000_000) * cal[cluster].factor
+                    measured_extra = max(sent_think, max(0.0, rec.per_call - base_prior))
+                    unmeasured_think = max(0.0, think - measured_extra)
             c = task_cost.per_unit(
-                cluster, api[e.aa_id], st, cal[cluster], by_entry[cluster].get(e.aa_id)
+                cluster,
+                api[e.aa_id],
+                st,
+                cal[cluster],
+                rec,
+                think_usd=think,
+                unmeasured_think_usd=unmeasured_think,
             )
             if c is not None:
                 out[e.aa_id] = c
