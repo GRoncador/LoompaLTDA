@@ -694,6 +694,8 @@ export interface AAPick {
   aa_id: string; name: string; creator: string; effort_tag: string; effort: string; score: number;
   coverage: number; filled?: string[]; price: number | null; price_aa?: number | null; observed?: boolean; observed_calls?: number; price_est?: number | null; cache_known?: boolean; basis?: "observed" | "estimate" | "aa"; value_aa?: number | null; value?: number | null; speed?: number | null; ttft?: number | null;
   free_at: string[]; openrouter_id?: string | null;
+  /** plan 25.9: benchmarks that did not come from AA itself -> "tbench" | "tau" | "proxy" */
+  sources?: Record<string, string>;
   /** every provider that serves the model, OpenRouter first, then the flat plan, then the makers (plan 25.8) */
   routes?: AARoute[];
   /** ADR-0066: US$ per unit (a delivered Worker task, or a call) and how much to trust it */
@@ -729,6 +731,8 @@ export interface AAProfile {
 export interface AASuggestion {
   fetched_at: number | null; entries: number; ceiling: number; floor_share: number; attribution: string;
   price_note: string; profiles: AAProfile[]; key: boolean; stale: boolean;
+  /** plan 25.9: the free sources the list used and how each maps onto AA's scale */
+  hybrid?: { fits: { source: string; bench: string; n: number; r: number | null; used: boolean }[]; values: Record<string, number>; added: number; snapshot: boolean; errors: string[] } | null;
   units?: Record<string, { tokens: number; source: "hub" | "default"; factor: number; error: number; models: number }>;
   calls_per_task?: number;
   stats_at?: number | null;

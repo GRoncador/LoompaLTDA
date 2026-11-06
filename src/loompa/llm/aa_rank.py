@@ -43,16 +43,17 @@ from typing import Any
 
 import httpx
 
+from loompa.llm.bench_hybrid import PROXY_WEIGHT
+
 # The legacy /data/llms/models was retired on 2026-11-04 (410 Gone). Its replacement with the
-# benchmarks the profiles weigh is the Pro list; the free one has only the domain indices
-# (no Terminal-Bench, SciCode, LCR, HLE or tau), so it never replaces a cache that has them.
+# benchmarks the profiles weigh is the Pro list (US$ 499/month, declined 06/11); without it the
+# list is the hybrid one (`refresh_hybrid`, plan 25.9).
 URL_PATH = "/language/models"
 FREE_PATH = "/language/models/free"
-
-
-class ProRequired(RuntimeError):  # noqa: N818 - a state the founder decides on, not a bug
-    """The benchmark list needs Artificial Analysis Pro; the cached list stays."""
 CACHE_FILE = "artificial_analysis.json"
+# plan 25.9: the last full list AA gave for free (04/11), never overwritten: the hybrid list
+# starts from it every week
+SNAPSHOT_FILE = "artificial_analysis_snapshot.json"
 STALE_S = 7 * 24 * 3600
 # The weight a model must have really measured to be ranked. 70% in the two profiles the Worker's
 # work weighs on: without Terminal-Bench v4.0 the other benchmarks of either sum to at most 64.45%,
@@ -349,6 +350,8 @@ class Entry:
     speed: float | None = None  # output tokens per second
     ttft: float | None = None  # seconds to the first token
     bench: dict[str, float] = field(default_factory=dict)
+    # plan 25.9: where each benchmark came from ("aa", "tbench", "tau", "proxy"); empty = AA
+    sources: dict[str, str] = field(default_factory=dict)
 
     def composite(
         self, profile: dict[str, float], best: dict[str, float]
@@ -357,7 +360,10 @@ class Entry:
         score is None when a benchmark is missing and AA has no intelligence index to fill it."""
         weights = {k: w for k, w in profile.items() if best.get(k)}
         have = {k: w for k, w in weights.items() if k in self.bench}
-        covered = sum(have.values())
+        # a benchmark read from an index counts half toward the coverage (plan 25.9)
+        covered = sum(
+            w * (PROXY_WEIGHT if self.sources.get(k) == "proxy" else 1.0) for k, w in have.items()
+        )
         if not covered:
             return None, 0.0, []
         filled = sorted(k for k in weights if k not in have)
@@ -414,6 +420,11 @@ def parse(raw: list[dict[str, Any]]) -> list[Entry]:
                 speed=m.get("median_output_tokens_per_second") or None,
                 ttft=m.get("median_time_to_first_token_seconds") or None,
                 bench=bench,
+                sources={
+                    k: str(v)
+                    for k, v in (m.get("_sources") or {}).items()
+                    if k in bench and v != "aa"
+                },
             )
         )
     return out
@@ -440,9 +451,10 @@ async def refresh(
     cache_dir: Path | None = None,
     client: httpx.AsyncClient | None = None,
     timeout_s: float = 60.0,
+    catalog: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """The Pro list, every page; the old cache stays on any failure. Without Pro (403) it raises
-    `ProRequired`: the free list lacks every benchmark the profiles weigh."""
+    """The Pro list, every page; the old cache stays on any failure. Without Pro (403), the
+    hybrid list: the free one lacks every benchmark the profiles weigh."""
     own = client is None
     client = client or httpx.AsyncClient()
     data: list[Any] = []
@@ -455,8 +467,15 @@ async def refresh(
                 headers={"x-api-key": key},
                 timeout=timeout_s,
             )
-            if resp.status_code == 403:
-                raise ProRequired(resp.text[:200])
+            if resp.status_code == 403:  # no Pro: the hybrid list
+                return await refresh_hybrid(
+                    key,
+                    base_url,
+                    cache_dir=cache_dir,
+                    client=client,
+                    timeout_s=timeout_s,
+                    catalog=catalog,
+                )
             resp.raise_for_status()
             body = resp.json()
             rows = body.get("data") if isinstance(body, dict) else None
@@ -476,6 +495,123 @@ async def refresh(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(saved), encoding="utf-8")
     return saved
+
+
+async def _pages(
+    client: httpx.AsyncClient, url: str, key: str, timeout_s: float
+) -> list[dict[str, Any]]:
+    """Every page of one of AA's 2026-11 lists."""
+    out: list[dict[str, Any]] = []
+    for page in range(1, 51):
+        resp = await client.get(
+            url, params={"page": page}, headers={"x-api-key": key}, timeout=timeout_s
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        rows = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError("Artificial Analysis: unexpected shape")
+        out += rows
+        if not (body.get("pagination") or {}).get("has_more"):
+            break
+    return out
+
+
+def snapshot(cache_dir: Path | None = None) -> list[dict[str, Any]]:
+    """The frozen full list (plan 25.9). Made once from the cache while the cache still is
+    AA's full list (no `hybrid` mark); never overwritten after."""
+    path = _cache_path(cache_dir).parent / SNAPSHOT_FILE
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))["data"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    cached = load(cache_dir)
+    if cached.get("hybrid") or not cached.get("data"):
+        return []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cached), encoding="utf-8")
+    return cached["data"]
+
+
+async def refresh_hybrid(
+    key: str,
+    base_url: str,
+    *,
+    cache_dir: Path | None = None,
+    client: httpx.AsyncClient | None = None,
+    timeout_s: float = 60.0,
+    catalog: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Plan 25.9: without Pro, the frozen full list + AA's free list (prices, speeds, new models,
+    the intelligence index) + the public leaderboards, each on AA's scale (`bench_hybrid`)."""
+    from loompa.llm import bench_hybrid
+
+    base = snapshot(cache_dir)
+    own = client is None
+    client = client or httpx.AsyncClient()
+    try:
+        free = await _pages(client, base_url.rstrip("/") + FREE_PATH, key, timeout_s)
+        public = await bench_hybrid.fetch(client)
+    finally:
+        if own:
+            await client.aclose()
+    free = _legacy_shape(free, base)
+    if catalog is None:
+        from loompa.llm.catalog import CATALOG_CACHE_DIR, CATALOG_CACHE_FILE
+
+        try:
+            catalog = json.loads((CATALOG_CACHE_DIR / CATALOG_CACHE_FILE).read_text())["data"]
+        except (OSError, ValueError, KeyError, TypeError):
+            catalog = []
+    ids = {
+        f"{(m.get('model_creator') or {}).get('slug')}/{m.get('slug')}": str(m.get("slug"))
+        for m in (*base, *free)
+        if isinstance(m, dict) and m.get("slug")
+    }
+    known = set(ids)
+
+    def or_to_aa(oid: str, _slugs: set[str]) -> str | None:
+        aid = aa_id_of(oid, known)
+        return ids.get(aid) if aid else None
+
+    data, used = bench_hybrid.merge(
+        base,
+        free,
+        tbench=public["tbench"],
+        tau=public["tau"],
+        scicode=public["scicode"],
+        indices=bench_hybrid.or_indices(catalog),
+        or_to_aa=or_to_aa,
+    )
+    saved = {
+        "fetched_at": time.time(),
+        "data": data,
+        "hybrid": {
+            **used,
+            "snapshot": bool(base),
+            "errors": public["errors"],
+            "counts": {
+                "tbench": len(public["tbench"]),
+                "tau": len(public["tau"]),
+                "scicode": len(public["scicode"]),
+                "free": len(free),
+            },
+        },
+    }
+    path = _cache_path(cache_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    return saved
+
+
+def _attribution(cached: dict[str, Any]) -> str:
+    if not cached.get("hybrid"):
+        return "Notas: Artificial Analysis (artificialanalysis.ai)"
+    return (
+        "Notas: Artificial Analysis (artificialanalysis.ai; lista completa de 04/11 e lista "
+        "gratuita), Terminal-Bench (tbench.ai), τ-bench (taubench.com), Epoch AI (epoch.ai, "
+        "CC BY 4.0) e OpenRouter"
+    )
 
 
 def _legacy_shape(rows: list[Any], known: list[Any]) -> list[Any]:
@@ -530,6 +666,8 @@ class Pick:
     coverage: float
     price: float | None
     filled: list[str] = field(default_factory=list)  # benchmarks taken from the intelligence index
+    # plan 25.9: benchmarks that did not come from AA itself -> their source
+    sources: dict[str, str] = field(default_factory=dict)
     price_aa: float | None = None  # AA's estimate at 3 input tokens to 1 output
     observed: bool = False  # `price` is what this factory's calls cost
     observed_calls: int = 0
@@ -639,6 +777,7 @@ def _pick(
         coverage=c,
         price=e.price,
         filled=filled,
+        sources=dict(e.sources),
         price_aa=e.price_aa,
         observed=bool(e.observed_calls),
         observed_calls=e.observed_calls,
@@ -1079,7 +1218,9 @@ def suggest(
         "estimated": estimated,
         "mix_source": mix_source if mix_now else "",
         "floor_share": floor,
-        "attribution": "Notas: Artificial Analysis (artificialanalysis.ai)",
+        "attribution": _attribution(cached),
+        # plan 25.9: which sources the list used and how each was mapped onto AA's scale
+        "hybrid": cached.get("hybrid"),
         # AA prices per token; a higher effort spends more reasoning tokens, which AA does not give
         # ADR-0066: what ranks is US$ per unit; the per-million price stays beside it
         "price_note": "O que ordena é o custo por tarefa (Engenharia e Geral: uma tarefa do "

@@ -2202,13 +2202,31 @@ function ScoreCell({ p }: { p: AAPick }) {
   const tip = moved
     ? `Nota que ordena: a da Artificial Analysis (${p.score_aa!.toFixed(1)}) movida pelo que o modelo entregou aqui (taxa de etapas concluídas contra a média do hub), com peso ${w}%.`
     : "Nota da Artificial Analysis com os benchmarks deste cluster; a fábrica ainda não tem etapas julgadas suficientes deste modelo para movê-la.";
+  const outside = Object.entries(p.sources ?? {});
+  const from = outside.length
+    ? "\n\nDe fora da Artificial Analysis, já na escala dela:\n" + outside.map(([b, s]) => `• ${(BENCH_LABEL[b] ?? b).split(" (")[0]}: ${SOURCE_LABEL[s] ?? s}${s === "proxy" ? " (conta metade na cobertura)" : ""}`).join("\n")
+    : "";
   return (
-    <Tip text={tip}>
+    <Tip text={tip + from}>
       {p.score.toFixed(1)}
       {moved && <span className="pl-1 text-[10px] text-slate-500">({p.score_aa!.toFixed(1)})</span>}
+      {outside.length > 0 && <span className="text-slate-500">†</span>}
     </Tip>
   );
 }
+
+const HYBRID_SOURCE: Record<string, string> = {
+  tbench: "Terminal-Bench",
+  tau: "τ-bench",
+  "proxy:coding_index": "índice de programação",
+  "proxy:agentic_index": "índice de agente",
+};
+
+const SOURCE_LABEL: Record<string, string> = {
+  tbench: "ranking oficial do Terminal-Bench",
+  tau: "ranking oficial do τ-bench",
+  proxy: "índice de programação ou de agente da Artificial Analysis",
+};
 
 const LEGEND: [string, string][] = [
   ["●", "custo por tarefa quase todo medido nas fábricas do hub (80% ou mais)"],
@@ -2218,6 +2236,7 @@ const LEGEND: [string, string][] = [
   ["( )", "na nota: a da Artificial Analysis antes do que o modelo entregou aqui; no custo: o preço por milhão de tokens, só consulta"],
   ["$/un.", "custo por tarefa (Engenharia, Geral) ou por chamada (Estratégia, Rotina: não têm tarefas); a conta, passo a passo, no hover"],
   ["*", "na nota: um benchmark não medido, substituído pelo Índice de Inteligência do modelo"],
+  ["†", "na nota: um benchmark vindo de fora da Artificial Analysis (ranking oficial ou índice), calibrado para a escala dela"],
   ["*", "na casa: amostra pequena, menos de 8 etapas"],
   ["cinza", "na casa: sem etapas neste tier, a taxa geral dos papéis do perfil; com °, medido só em outro papel"],
   ["⚠", "na casa: bem abaixo do melhor modelo deste papel (só consulta); em negrito, um bom resultado"],
@@ -2464,6 +2483,13 @@ function BenchmarkPanel({ slug, s, onSave }: { slug: string; s: Settings; onSave
               sem olhar suas chaves ou provedores. Mostra o cluster geral ou os três separados, conforme Modelos e papéis, e sempre o de Imagem. Os 10 melhores de cada tier; a lâmpada de cada vaga em Modelos e papéis mostra os 5 primeiros e põe um deles na vaga.
             </p>
             {data && <p>{aaDate(data)} · {data.entries} modelos avaliados · {data.attribution}</p>}
+            {data?.hybrid && (
+              <p>
+                Sem o plano Pro da Artificial Analysis: as notas partem da lista completa de 04/11; modelos novos, preços e velocidades vêm da lista gratuita, e o que falta vem dos rankings oficiais, cada um ajustado à escala da AA pelos modelos que os dois mediram. Uma fonte só entra se concordar com a AA (correlação de 0,8 ou mais em 8 modelos ou mais):{" "}
+                {data.hybrid.fits.map((f) => `${HYBRID_SOURCE[f.source] ?? f.source} → ${(BENCH_LABEL[f.bench] ?? f.bench).split(" (")[0]} (r ${f.r?.toFixed(2) ?? "—"}, ${f.n} modelos${f.used ? "" : ", fora"})`).join(" · ")}
+                {data.hybrid.errors.length > 0 && <span className="text-amber-300"> · sem resposta nesta semana: {data.hybrid.errors.map((e) => e.split(":")[0]).join(", ")}</span>}
+              </p>
+            )}
             {data && <p className="text-amber-300/90">{data.price_note}</p>}
             {data?.units && (
               <p>

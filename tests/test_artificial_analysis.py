@@ -49,25 +49,6 @@ async def test_the_probe_counts_the_rated_models_and_says_a_refused_key_plainly(
 
 
 @respx.mock
-async def test_the_benchmark_list_needs_pro_and_the_cached_one_stays(tmp_path):
-    """Since 04/11 the list with the benchmarks is Pro only: a 403 keeps the cache as it was."""
-    import json
-
-    import pytest
-
-    from loompa.llm import aa_rank
-
-    cache = tmp_path / aa_rank.CACHE_FILE
-    cache.write_text(json.dumps({"fetched_at": 1.0, "data": [{"slug": "old"}]}))
-    respx.get("https://artificialanalysis.ai/api/v2/language/models").respond(
-        403, json={"error": "Language models list requires a Pro subscription"}
-    )
-    with pytest.raises(aa_rank.ProRequired):
-        await aa_rank.refresh(FAKE_AA, "https://artificialanalysis.ai/api/v2", cache_dir=tmp_path)
-    assert json.loads(cache.read_text())["data"] == [{"slug": "old"}]
-
-
-@respx.mock
 async def test_the_pro_list_is_read_page_by_page_into_the_shape_the_ranking_reads(tmp_path):
     import json
 
