@@ -707,7 +707,7 @@ export interface AAPick {
   /** every provider that serves the model, OpenRouter first, then the flat plan, then the makers (plan 25.8) */
   routes?: AARoute[];
   /** ADR-0066: US$ per unit (a delivered Worker task, or a call) and how much to trust it */
-  task_usd?: number | null; task_low?: number | null; task_high?: number | null; task_basis?: "real" | "mixed" | "api" | "";
+  task_usd?: number | null; task_low?: number | null; task_high?: number | null; task_basis?: "real" | "mixed" | "api" | "free" | "";
   task_weight?: number; task_calls?: number; task_tasks?: number; task_prior?: number | null; task_value?: number | null;
   /** the conversion behind task_usd, step by step (per million -> per call -> per task) */
   task_chain?: AAChain;

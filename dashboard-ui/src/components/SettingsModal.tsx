@@ -2451,7 +2451,7 @@ function Measured({ basis, first, aa, digits, calls, cache }: { basis?: string; 
 }
 
 const TASK_MARK: Record<string, string> = { free: "○", real: "●", mixed: "◐", api: "○" };
-const usd = (n: number) => (n === 0 ? "0.00" : n < 0.01 ? n.toFixed(4) : n.toFixed(3));
+const usd = (n?: number | null) => (n == null || isNaN(n) ? "–" : n === 0 ? "0.00" : n < 0.01 ? n.toFixed(4) : n.toFixed(3));
 const BASIS_NOTE: Record<string, string> = {
   free: "gratuito em algum provedor (custo zero na rota free)",
   real: "● quase todo medido nas fábricas do hub",
@@ -2459,19 +2459,23 @@ const BASIS_NOTE: Record<string, string> = {
   api: "○ quase só estimativa da API, corrigida pelo hub",
 };
 const taskTip = (p: AAPick, unit: string) => {
+  if (p.task_basis === "free" || p.price === 0) {
+    const freeProviders = p.free_at && p.free_at.length > 0 ? `\nDisponível em: ${p.free_at.join(", ")}.` : "";
+    return `US$ 0.00 por ${unit}. Gratuito em algum provedor (custo zero na rota free).${freeProviders}\nEntre parênteses, o preço por milhão de tokens. Ordena a lista.`;
+  }
   const c = p.task_chain;
   const range = p.task_low != null && p.task_high != null ? `Faixa provável: US$ ${usd(p.task_low)} a US$ ${usd(p.task_high)}; estreita conforme o modelo é usado.` : "";
   const basis = BASIS_NOTE[p.task_basis ?? ""] ?? "";
-  if (!c) return [`US$ por ${unit}. ${basis}`, range, "Ordena a lista."].filter(Boolean).join("\n");
-  const tokens = `${Math.round(c.tokens_call).toLocaleString("pt-BR")} tokens por chamada (${c.tokens_source === "hub" ? "média do hub" : "padrão, até o hub ter a sua"})`;
-  const prior = `estimativa da API: US$ ${c.price_1m.toFixed(2)}/1M × ${tokens} × correção ${c.factor.toFixed(2)} = US$ ${usd(c.prior_call)}`;
-  const real = c.real_call != null ? `medido: US$ ${usd(c.real_call)} em ${c.real_calls} chamadas` : "ainda não medido";
+  if (!c || c.price_1m == null) return [`US$ por ${unit}. ${basis}`, range, "Entre parênteses, o preço por milhão de tokens: só consulta. Ordena a lista."].filter(Boolean).join("\n");
+  const tokens = `${Math.round(c.tokens_call ?? 0).toLocaleString("pt-BR")} tokens por chamada (${c.tokens_source === "hub" ? "média do hub" : "padrão, até o hub ter a sua"})`;
+  const prior = `estimativa da API: US$ ${(c.price_1m ?? 0).toFixed(2)}/1M × ${tokens} × correção ${(c.factor ?? 1).toFixed(2)} = US$ ${usd(c.prior_call)}`;
+  const real = c.real_call != null ? `medido: US$ ${usd(c.real_call)} em ${c.real_calls ?? 0} chamadas` : "ainda não medido";
   const call = `• Por chamada: ${prior}; ${real}. Juntos (o medido pesa mais quanto mais chamadas): US$ ${usd(c.call)}.`;
   const lines = unit === "tarefa" && c.cpt != null
     ? [
         `US$ ${usd(p.task_usd ?? 0)} por tarefa = US$ ${usd(c.call)} por chamada × ${c.cpt.toLocaleString("pt-BR")} chamadas por tarefa.`,
         call,
-        `• Chamadas por tarefa: média do hub ${c.hub_cpt?.toLocaleString("pt-BR")}; ${c.real_cpt != null ? `este modelo, ${c.real_cpt.toLocaleString("pt-BR")} em ${Math.round(c.real_tasks ?? 0)} tarefas entregues` : "este modelo ainda sem tarefas entregues"}. Juntos: ${c.cpt.toLocaleString("pt-BR")}.`,
+        `• Chamadas por tarefa: média do hub ${c.hub_cpt?.toLocaleString("pt-BR") ?? "—"}; ${c.real_cpt != null ? `este modelo, ${c.real_cpt.toLocaleString("pt-BR")} em ${Math.round(c.real_tasks ?? 0)} tarefas entregues` : "este modelo ainda sem tarefas entregues"}. Juntos: ${c.cpt.toLocaleString("pt-BR")}.`,
       ]
     : [`US$ ${usd(p.task_usd ?? 0)} por chamada.`, call];
   return [...lines, basis, range, "Entre parênteses, o preço por milhão de tokens: só consulta. Ordena a lista."].filter(Boolean).join("\n");
@@ -2498,7 +2502,7 @@ function UnitCost({ p, unit, value }: { p: AAPick; unit: string; value?: boolean
         </Tip>
       </span>
       <span className="inline-block w-16 text-left text-slate-500">
-        {per != null ? <Tip text="Por milhão de tokens (real ou estimado aqui): não mede quanto o modelo gasta numa tarefa; só consulta.">({value ? Math.round(per) : per.toFixed(2)})</Tip> : null}
+        {per != null && !isNaN(per) ? <Tip text="Por milhão de tokens (real ou estimado aqui): não mede quanto o modelo gasta numa tarefa; só consulta.">({value ? Math.round(per) : per.toFixed(2)})</Tip> : null}
       </span>
     </span>
   );
@@ -2509,7 +2513,7 @@ function ScoreCell({ p }: { p: AAPick }) {
   const moved = p.score_aa != null && Math.abs(p.score - p.score_aa) >= 0.1;
   const w = Math.round((p.quality_weight ?? 0) * 100);
   const tip = moved
-    ? `Nota que ordena: a da Artificial Analysis (${p.score_aa!.toFixed(1)}) movida pelo que o modelo entregou aqui (taxa de etapas concluídas contra a média do hub), com peso ${w}%.`
+    ? `Nota que ordena: a da Artificial Analysis (${p.score_aa != null ? p.score_aa.toFixed(1) : "—"}) movida pelo que o modelo entregou aqui (taxa de etapas concluídas contra a média do hub), com peso ${w}%.`
     : "Nota da Artificial Analysis com os benchmarks deste cluster; a fábrica ainda não tem etapas julgadas suficientes deste modelo para movê-la.";
   const outside = Object.entries(p.sources ?? {});
   const from = outside.length
@@ -2521,8 +2525,8 @@ function ScoreCell({ p }: { p: AAPick }) {
     : "";
   return (
     <Tip text={tip + from}>
-      {p.score.toFixed(1)}
-      {moved && <span className="pl-1 text-[10px] text-slate-500">({p.score_aa!.toFixed(1)})</span>}
+      {p.score != null ? p.score.toFixed(1) : "—"}
+      {moved && p.score_aa != null && <span className="pl-1 text-[10px] text-slate-500">({p.score_aa.toFixed(1)})</span>}
       {outside.length > 0 && <span className="text-slate-500">†</span>}
     </Tip>
   );
