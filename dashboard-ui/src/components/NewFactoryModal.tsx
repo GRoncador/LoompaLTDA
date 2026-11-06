@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { FactoryKind, Settings, SettingsPatch } from "../types";
+import type { FactoryKind, FactoryRef, Settings, SettingsPatch } from "../types";
 import { Modal } from "./Modal";
 import { KindPicker } from "./KindPicker";
 import { ProvidersPanel } from "./SettingsModal";
@@ -22,6 +22,15 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
   const [settings, setSettings] = useState<Settings | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  // the models and tiers another factory calibrated live (plan 27.3.6); the active one by default
+  const [others, setOthers] = useState<FactoryRef[]>([]);
+  const [modelsFrom, setModelsFrom] = useState("");
+  useEffect(() => {
+    api.factories().then((r) => {
+      setOthers(r.factories);
+      if (r.active && r.factories.some((f) => f.slug === r.active)) setModelsFrom(r.active);
+    }).catch(() => undefined);
+  }, []);
   useEffect(() => {
     api.hub().then((h) => {
       setProjectsDir(h.projects_dir);
@@ -37,7 +46,7 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
   const submit = async () => {
     setBusy(true); setErr(null);
     try {
-      const r = await api.addFactory({ folder, name: name || undefined, stack, mission, kind });
+      const r = await api.addFactory({ folder, name: name || undefined, stack, mission, kind, models_from: modelsFrom || undefined });
       setReport(r.report); setSlug(r.slug); setStep(2);
     } catch (e) { setErr(String(e)); } finally { setBusy(false); }
   };
@@ -74,10 +83,19 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
             <select value={stack} onChange={(e) => setStack(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-ink px-2 py-1">
               <option value="python-fastapi">Python + FastAPI + PostgreSQL</option>
               <option value="python-cli">Python CLI (Typer)</option>
-              <option value="node-react">TypeScript + React (Vite) + Tailwind</option>
+              <option value="node-react">TypeScript + React (Vite)</option>
               <option value="custom">Custom / brownfield</option>
             </select>
           </label>
+          {others.length > 0 && (
+            <label className="block">Modelos e tiers
+              <select value={modelsFrom} onChange={(e) => setModelsFrom(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-ink px-2 py-1">
+                {others.map((f) => <option key={f.slug} value={f.slug}>Copiar de {f.name}</option>)}
+                <option value="">Padrão da Loompa</option>
+              </select>
+              <span className="mt-1 block text-xs text-slate-400">Copiar traz os modelos que já foram ajustados em outra fábrica; as chaves continuam onde estão.</span>
+            </label>
+          )}
           <p className="rounded-md border border-line/60 bg-slate-900/50 p-2 text-xs text-slate-400">
             A fábrica nasce usando a OpenRouter: uma chave alcança todos os modelos. No próximo passo você cola
             a chave, e em <strong className="text-slate-300">Configurações › Modelos</strong> escolhe quais modelos cada

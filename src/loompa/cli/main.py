@@ -83,6 +83,11 @@ def init(
         "--publish",
         help="Onde publicar: local | undecided | firebase | cloudflare (decide-se depois também).",
     ),
+    models_from: str | None = typer.Option(
+        None,
+        "--models-from",
+        help="Copia modelos, tiers e provedores de outra fábrica do hub (pelo slug).",
+    ),
 ) -> None:
     """Conecta a fábrica a um repositório novo (greenfield) ou existente (brownfield)."""
     path = _init_root(target, yes)
@@ -111,6 +116,17 @@ def init(
             kind = typer.prompt("Tipo da fábrica (pessoal|comercial)", default="pessoal")
     if kind is not None and parse_kind(kind) is None:
         raise typer.BadParameter("use pessoal ou comercial", param_hint="--kind")
+    if models_from is None and not yes:
+        # the models another factory calibrated live, instead of the defaults (plan 27.3.6)
+        registry = ConfigStore().load()
+        others = [f for f in registry.factories if Path(f.path).resolve() != path.resolve()]
+        if others:
+            console.print("Modelos e tiers: copiar de uma fábrica que já roda? (vazio = padrão)")
+            for f in others:
+                console.print(f"  [cyan]{f.slug:20}[/cyan] {f.name}")
+            default = registry.active if any(f.slug == registry.active for f in others) else ""
+            picked = typer.prompt("Copiar de", default=default or "", show_default=bool(default))
+            models_from = picked.strip() or None
 
     result = bootstrap_factory(
         path,
@@ -118,6 +134,7 @@ def init(
         preset=stack or "custom",
         mission=mission,
         kind=kind,
+        models_from=models_from,
         force_mode=mode,
         overwrite_constitution=overwrite_constitution,
     )

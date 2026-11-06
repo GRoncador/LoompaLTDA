@@ -265,6 +265,25 @@ def factory_folder(projects_dir: Path, folder: str) -> Path:
     return Path(projects_dir) / name
 
 
+def _reference_config(store: ConfigStore | None, slug: str) -> LoompaConfig:
+    """The config of the hub factory a new one takes its models from (plan 27.3.6, A1)."""
+    registry = (store or ConfigStore()).load()
+    ref = next((f for f in registry.factories if f.slug == slug), None)
+    if ref is None or not (Path(ref.path) / LOOMPA_DIR / "config.yaml").is_file():
+        raise ValueError(f"fábrica de referência não encontrada: {slug}")
+    return load_config(Path(ref.path))
+
+
+def inherit_models(config: LoompaConfig, reference: LoompaConfig) -> None:
+    """Models, tiers, providers and prices calibrated live in another factory, instead of the
+    defaults (plan 27.3.6, A1: the tamagotchi's 23 calibrated fields). Keys are not copied: a
+    provider names the variable, the value stays in the secrets files."""
+    config.models = reference.models.model_copy(deep=True)
+    config.providers = {k: v.model_copy(deep=True) for k, v in reference.providers.items()}
+    config.pricing = {k: v.model_copy(deep=True) for k, v in reference.pricing.items()}
+    config.worker = reference.worker.model_copy(deep=True)
+
+
 def bootstrap_factory(
     root: Path,
     *,
@@ -275,9 +294,11 @@ def bootstrap_factory(
     force_mode: str | None = None,
     store: ConfigStore | None = None,
     overwrite_constitution: bool = False,
+    models_from: str | None = None,
 ) -> BootstrapResult:
     """Implementation of `loompa init`: detect stage, calibrate, create `.loompa/`, register.
     `kind` is the founder's answer (16.1); None keeps what the config has (personal if new)."""
+    reference = _reference_config(store, models_from) if models_from else None
     parsed_kind = parse_kind(kind)
     if kind is not None and parsed_kind is None:
         raise ValueError(f"tipo de fábrica desconhecido: {kind} (use pessoal ou comercial)")
@@ -293,6 +314,8 @@ def bootstrap_factory(
     config.factory.name = name
     config.factory.slug = slug
     config.factory.mode = mode  # type: ignore[assignment]
+    if reference is not None:
+        inherit_models(config, reference)
     if parsed_kind is not None:
         config.factory.kind = parsed_kind
 

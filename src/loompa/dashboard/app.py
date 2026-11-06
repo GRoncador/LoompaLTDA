@@ -256,6 +256,7 @@ class FactoryBody(BaseModel):
     secrets_scope: str = "hub"
     mission: str = ""
     kind: str | None = None  # "personal" | "commercial" (16.1); None keeps the config's
+    models_from: str | None = None  # a hub factory's slug: its models and tiers (plan 27.3.6)
 
 
 class HubBody(BaseModel):
@@ -664,6 +665,7 @@ def create_app(
                 mission=body.mission,
                 kind=body.kind,
                 store=hub.store,
+                models_from=body.models_from or None,
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None

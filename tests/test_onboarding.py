@@ -209,3 +209,28 @@ def test_the_node_react_skeleton_has_what_its_commands_need(tmp_path: Path):
     assert pkg["name"] == "bolos" and {"test", "lint", "dev"} <= set(pkg["scripts"])
     assert {"vitest", "eslint", "typescript-eslint", "@types/react"} <= set(pkg["devDependencies"])
     assert '"Bolos"' in (tmp_path / "src" / "title.ts").read_text()
+
+
+def test_a_new_factory_takes_its_models_from_a_reference_factory(tmp_path: Path, hub):
+    """Plan 27.3.6 (A1): the models, tiers and providers another factory calibrated live,
+    instead of the defaults; keys stay where they are."""
+    from loompa.config.store import load_config, save_config
+
+    ref_root = tmp_path / "ref"
+    bootstrap_factory(ref_root, name="Ref", store=hub, force_mode="greenfield")
+    cfg = load_config(ref_root)
+    tier = next(iter(cfg.models.tiers))
+    cfg.models.tiers[tier][0].model = "vendor/calibrated-model"
+    cfg.pricing["vendor/calibrated-model"] = cfg.price_for("x").model_copy(update={"input": 0.42})
+    save_config(ref_root, cfg)
+
+    new = bootstrap_factory(
+        tmp_path / "nova", name="Nova", store=hub, force_mode="greenfield", models_from="ref"
+    ).factory.config
+    assert new.models.tiers[tier][0].model == "vendor/calibrated-model"
+    assert new.pricing["vendor/calibrated-model"].input == 0.42
+    assert new.factory.name == "Nova"  # only the models came across
+    plain = bootstrap_factory(tmp_path / "outra", name="Outra", store=hub, force_mode="greenfield")
+    assert plain.factory.config.models.tiers[tier][0].model != "vendor/calibrated-model"
+    with pytest.raises(ValueError, match="referência"):
+        bootstrap_factory(tmp_path / "x", name="X", store=hub, models_from="nao-existe")
