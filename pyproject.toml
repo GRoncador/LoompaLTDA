@@ -143,6 +143,7 @@ ignore = ["E501", "B008", "SIM102", "SIM105"]
 "tests/test_git_remote_policy.py" = ["F811"]
 "tests/test_existing_services.py" = ["F811"]
 "tests/test_product_env.py" = ["F811"]
+"tests/test_cleanup.py" = ["F811"]
 
 [tool.mypy]
 python_version = "3.11"

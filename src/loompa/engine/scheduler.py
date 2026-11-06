@@ -753,6 +753,7 @@ class Scheduler:
             SIDE_TASKS.add(task)  # held here: a Scheduler made for one reply does not outlive it
             task.add_done_callback(SIDE_TASKS.discard)
         from loompa.baseline import on_answer as baseline_on_answer
+        from loompa.cleanup import on_answer as cleanup_on_answer
         from loompa.factory_review import on_answer as wonka_on_answer
 
         work = (
@@ -761,6 +762,7 @@ class Scheduler:
             or Adopter(self.ctx).on_answer(msg, answer)
             or Previews(self.ctx).on_answer(msg, answer)  # the Testar note (ADR-0047 §4)
             or baseline_on_answer(self.ctx, msg, answer)  # the base at the opening (27.3.8)
+            or cleanup_on_answer(self.ctx, msg, answer)  # the cleaning inventory (27.3.13)
         )
         if work is not None:
             # a deploy or a model call (ADR-0044): beside the reply, which returns at once

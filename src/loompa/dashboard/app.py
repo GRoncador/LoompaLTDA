@@ -1155,8 +1155,12 @@ def create_app(
         async def run() -> None:
             try:
                 await run_baseline(rt.ctx)
+                # the inventory after the base: cleaning is offered only on a green one (27.4)
+                from loompa import cleanup
+
+                await asyncio.to_thread(cleanup.ask, rt.ctx)
             except Exception:  # noqa: BLE001 - nothing reaches the founder half-done
-                log.exception("baseline %s failed", slug)
+                log.exception("opening checks %s failed", slug)
 
         task = asyncio.create_task(run(), name=f"opening:{slug}")
         rt.background.add(task)

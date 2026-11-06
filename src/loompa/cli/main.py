@@ -169,6 +169,10 @@ def init(
             if result.mode == "brownfield":
                 console.print("Rodando a base do produto (instalação, testes e estilo) uma vez…")
                 base = asyncio.run(run_baseline(bctx))
+                from loompa import cleanup
+
+                if cleanup.ask(bctx):  # after the base: cleaning waits for a green one (27.4)
+                    console.print("Inventário de limpeza: nota na Caixa de Entrada.")
         finally:
             bctx.close()
     if not yes and base is not None:
