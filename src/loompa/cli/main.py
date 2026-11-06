@@ -139,9 +139,10 @@ def init(
         overwrite_constitution=overwrite_constitution,
     )
     f = result.factory
-    # `--yes` asks nothing, scripts included. A greenfield preset's skeleton owes the opening too:
-    # it has code but no vision (plan 27.3.5, G1)
-    if not yes:
+    # A greenfield preset's skeleton owes the opening too: code but no vision (plan 27.3.5, G1).
+    # `--yes` asks nothing, but an existing product still owes it: without it there is no
+    # portrait and no run card (plan 27.3.10, A4)
+    if not yes or result.mode == "brownfield":
         from loompa.kickoff import owe_opening
         from loompa.store import Store
 
@@ -154,14 +155,17 @@ def init(
         # product, the base (27.3.8); each result goes to the inbox with its choice
         import asyncio
 
-        from loompa import visibility
+        from loompa import opening
         from loompa.baseline import green, run_baseline
         from loompa.cli.ops import build_context
 
         bctx = build_context(f)
         try:
-            if visibility.ask(bctx):
-                console.print("Visibilidade do repositório: pergunta na Caixa de Entrada.")
+            if asked := opening.ask_all(bctx):
+                console.print(
+                    f"{len(asked)} pergunta(s) da abertura na Caixa de Entrada "
+                    "(GitHub, publicação, ambiente das checagens)."
+                )
             if result.mode == "brownfield":
                 console.print("Rodando a base do produto (instalação, testes e estilo) uma vez…")
                 base = asyncio.run(run_baseline(bctx))
@@ -347,6 +351,25 @@ def factories_remove(slug: str) -> None:
 # ---------------------------------------------------------------------------- status
 
 
+def _print_readiness(f: Factory) -> None:
+    """The opening's checklist, until the first sprint exists (plan 27.3.10)."""
+    from loompa.cli.ops import build_context
+    from loompa.opening import readiness
+    from loompa.sprints import SprintBoard
+
+    ctx = build_context(f)
+    try:
+        if SprintBoard(ctx.store, ctx.slug).sprints():
+            return
+        items = readiness(ctx)
+    finally:
+        ctx.close()
+    console.print("[bold]Pronta para o 1º sprint[/bold]")
+    for i in items:
+        mark = "[green]✓[/green]" if i["ok"] else ("[red]✗[/red]" if i["required"] else "·")
+        console.print(f"  {mark} {i['label']}" + ("" if i["required"] else " (opcional)"))
+
+
 @app.command()
 def status(
     factory: str | None = typer.Option(None, "--factory", "-f", help="Slug da fábrica."),
@@ -371,6 +394,7 @@ def status(
     )
     table.add_row("Constituição", "ok" if f.paths.constitution.is_file() else "[red]ausente[/red]")
     console.print(table)
+    _print_readiness(f)
     try:
         from loompa.cli.ops import print_runtime_status
 

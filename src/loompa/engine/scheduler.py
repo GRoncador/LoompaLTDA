@@ -744,6 +744,9 @@ class Scheduler:
         from loompa import visibility
 
         visibility.on_answer(self.ctx, msg, answer)  # who can read the repository (27.3.9)
+        from loompa import opening
+
+        opening.on_answer(self.ctx, msg, answer)  # git policy, who publishes (27.3.10)
         if (piece := growth_answer(self.ctx, msg, answer)) and piece["status"] == "adjusting":
             # a new round calls models: it runs beside the reply, which returns at once
             task = asyncio.create_task(growth_redo(self.ctx))

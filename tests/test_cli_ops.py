@@ -20,6 +20,9 @@ def test_costs_reports_on_a_new_factory(git_repo: Path, hub, monkeypatch):
 def test_meeting_run_inbox_dry_run(git_repo: Path, hub, monkeypatch):
     monkeypatch.chdir(git_repo)
     assert runner.invoke(app, ["init", ".", "--yes", "--name", "Ops"]).exit_code == 0
+    from test_chat import opening_done
+
+    opening_done(git_repo)
     r = runner.invoke(app, ["meeting", "Cadastro de clientes; Relatório mensal", "--dry-run"])
     assert r.exit_code == 0, r.stdout
     assert "SF-001" in r.stdout and "SF-002" in r.stdout and "loompa sprint start" in r.stdout

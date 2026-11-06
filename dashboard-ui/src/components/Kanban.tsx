@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import LoompaFigure from "./LoompaFigure";
-import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryResult, SprintSummary, StoryActivity, StoryCard } from "../types";
+import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryResult, ReadinessItem, SprintSummary, StoryActivity, StoryCard } from "../types";
 import { Icon, type IconName } from "./Icon";
 import { MarkerBadge } from "./MarkerBadge";
 import { loompaName } from "../names";
@@ -33,8 +33,8 @@ const KIND_LABEL: Record<string, string> = {
   upkeep: "manutenção",
 };
 
-export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, wonkaStories = [], epics = {}, runningEpics = [], phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
-  onOpenSprint: (id: string) => void; kickoff?: boolean; wonkaStories?: string[];
+export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, readiness = [], wonkaStories = [], epics = {}, runningEpics = [], phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
+  onOpenSprint: (id: string) => void; kickoff?: boolean; readiness?: ReadinessItem[]; wonkaStories?: string[];
   epics?: Record<string, string>; // product epics by id (plan 16.7)
   runningEpics?: { id: string; name: string }[]; // the epics in progress, for the header
   phase?: { name: string; percent: number; cards: number } | null; onProduct?: (tab: "epics" | "phases", id?: string) => void;
@@ -107,6 +107,7 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
   const next: "backlog" | "brainstorm" | "meeting" | null =
     title.trim() && !reading ? "backlog"
     : kickoff || backlogEmpty ? "brainstorm"
+    : readiness.some((i) => i.required && !i.ok) ? null  // the inbox's questions come first
     : !meetingOpen && sprint?.status !== "running" ? "meeting"
     : null;
   const tone = (step: typeof next) => (next === step ? "btn-primary" : "btn-ghost");
@@ -127,6 +128,16 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
   };
   return (
     <>
+      {readiness.some((i) => !i.ok) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3 py-1.5 text-xs">
+          <span className="font-semibold text-slate-300">Pronta para o 1º sprint</span>
+          {readiness.map((i) => (
+            <span key={i.key} className={i.ok ? "text-emerald-300" : i.required ? "text-amber-300" : "text-slate-500"}>
+              {i.ok ? "✓" : i.required ? "•" : "·"} {i.label}{!i.ok && !i.required ? " (opcional)" : ""}
+            </span>
+          ))}
+        </div>
+      )}
       {/* title on the left, what is active now in the middle, the founder's next steps on the right */}
       <div className="grid grid-cols-1 items-center gap-2 border-b border-line px-3 py-2 md:grid-cols-[1fr_auto_1fr]">
         <div className="flex items-center gap-2">

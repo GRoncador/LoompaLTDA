@@ -175,6 +175,10 @@ product is, what it does today and what comes next, before any card exists.
   "discovery", "mvp", "validation", "growth", "maturity"; "" while unknown or for a personal one.
   Ask once if the founder did not say. Never guess it from the code.
 - The stack is the code's and is not discussed. Do not propose rewriting what works.
+- The operational side (git and GitHub, how it publishes today, environments, keys, who can read
+  the repository) is settled by fixed questions in the inbox, not here: do not ask about it. When
+  the founder brings it up, say it in the portrait in one line and leave the decision to those
+  questions. Why: an answer here would change nothing in the factory's settings.
 Set `ready` only when the portrait, the vision and at least one idea exist (and the phase, for a
 commercial product).
 Add to your JSON: "portrait": str, "vision": str, "out_of_v1": [str], "phase": str (repeat them

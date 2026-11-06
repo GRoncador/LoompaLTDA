@@ -190,7 +190,7 @@ export default function App() {
             onOpenSprint={setSprintsAt}
             columns={overview?.columns ?? []} slots={overview?.factory.slots ?? 0} busy={(overview?.factory.in_flight ?? []).length} agents={overview?.factory.engine ? overview.agents : []} sprint={overview?.sprint ?? null} nextSprint={overview?.next_sprint ?? null} conversations={overview?.conversations ?? []} live={live} now={now} storyCap={overview?.finance.story_cap_usd ?? 0} engine={overview?.factory.engine_state ? overview.factory.engine_state === "running" : !!overview?.factory.engine}
             pausing={overview?.factory.engine_state === "pausing" ? (overview.factory.in_flight ?? []).map((f) => f.story) : []}
-            kickoff={!!overview?.factory.kickoff} wonkaStories={(wonka?.running ?? []).map((r) => r.story_id)}
+            kickoff={!!overview?.factory.kickoff} readiness={overview?.factory.readiness ?? []} wonkaStories={(wonka?.running ?? []).map((r) => r.story_id)}
             epics={overview?.epics ?? {}} runningEpics={overview?.epics_running ?? []} phase={overview?.phase ?? null} onProduct={(tab, id) => setDeliveries({ tab, id })}
             onChat={(kind, resumeId, text) => setChat({ kind, resumeId, text })} onOpen={setStoryId}
             onCreate={createStory}

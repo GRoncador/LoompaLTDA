@@ -173,6 +173,19 @@ def test_the_morning_meeting_endpoint_keeps_its_shape(client: TestClient):
 def init_factory(git_repo: Path, monkeypatch) -> None:
     monkeypatch.chdir(git_repo)
     assert runner.invoke(app, ["init", ".", "--yes", "--name", "Chat"]).exit_code == 0
+    opening_done(git_repo)
+
+
+def opening_done(root: Path) -> None:
+    """`init --yes` on a repository with code owes the opening brainstorm (plan 27.3.10, A4):
+    these tests start where it is already behind."""
+    from loompa.factory import FactoryPaths
+    from loompa.kickoff import DONE_KEY
+    from loompa.store import Store
+
+    store = Store(FactoryPaths(root).state_db)
+    store.set(DONE_KEY, "1")
+    store.close()
 
 
 def test_chat_meeting_starts_a_sprint_from_the_terminal(git_repo: Path, hub, monkeypatch):

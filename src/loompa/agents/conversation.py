@@ -355,6 +355,19 @@ class Conversations:
         kickoff = needs_kickoff(self.ctx)
         if kickoff and kind == ConversationKind.MEETING:
             raise ConversationError(gate_text(self.ctx))
+        if kind == ConversationKind.MEETING:
+            # the first sprint waits for the opening's required answers (plan 27.3.10)
+            from loompa.opening import pending_required
+            from loompa.sprints import SprintBoard
+
+            if not SprintBoard(self.ctx.store, self.ctx.slug).sprints() and (
+                lacking := pending_required(self.ctx)
+            ):
+                raise ConversationError(
+                    "Antes do primeiro sprint, falta responder na Caixa de Entrada: "
+                    + "; ".join(lacking).lower()
+                    + "."
+                )
         conv = self.board.create(kind, title)
         if kickoff and kind == ConversationKind.BRAINSTORM:
             # plan 10.10: the opening of a factory with no code; the first question is fixed

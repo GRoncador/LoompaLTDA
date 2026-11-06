@@ -382,7 +382,7 @@ export interface ChatReply {
 export interface SprintClosing { sprint_id: string; step: string; label: string; since: string; step_since: string }
 
 export interface Overview {
-  factory: { slug: string; name: string; mode: string; language: string; engine: boolean; dry_run: boolean; kickoff?: boolean; slots?: number; kind?: string;
+  factory: { slug: string; name: string; mode: string; language: string; engine: boolean; dry_run: boolean; kickoff?: boolean; readiness?: ReadinessItem[]; slots?: number; kind?: string;
     engine_state?: EngineState; in_flight?: InFlight[]; closing?: SprintClosing | null };
   columns: Column[];
   agents: Agent[];
@@ -397,6 +397,9 @@ export interface Overview {
   conversations: ConversationSummary[];
   last_event_id: number;
 }
+
+/** One item of the opening's checklist, until the first sprint (plan 27.3.10). */
+export interface ReadinessItem { key: string; label: string; ok: boolean; required: boolean }
 
 export interface FactoryRef { slug: string; name: string; path: string; engine: boolean; exists: boolean }
 

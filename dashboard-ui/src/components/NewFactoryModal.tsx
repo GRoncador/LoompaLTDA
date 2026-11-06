@@ -25,6 +25,11 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
   // the models and tiers another factory calibrated live (plan 27.3.6); the active one by default
   const [others, setOthers] = useState<FactoryRef[]>([]);
   const [modelsFrom, setModelsFrom] = useState("");
+  // plan 27.3.10 (A3): a folder anywhere, the mode and where it publishes
+  const [fullPath, setFullPath] = useState(false);
+  const [path, setPath] = useState("");
+  const [mode, setMode] = useState<"" | "greenfield" | "brownfield">("");
+  const [publish, setPublish] = useState("local");
   useEffect(() => {
     api.factories().then((r) => {
       setOthers(r.factories);
@@ -46,7 +51,11 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
   const submit = async () => {
     setBusy(true); setErr(null);
     try {
-      const r = await api.addFactory({ folder, name: name || undefined, stack, mission, kind, models_from: modelsFrom || undefined });
+      const r = await api.addFactory({
+        ...(fullPath ? { path } : { folder }),
+        name: name || undefined, stack, mission, kind,
+        models_from: modelsFrom || undefined, mode: mode || undefined, publish,
+      });
       setReport(r.report); setSlug(r.slug); setStep(2);
       // the opening's checks run once now; their notes reach the inbox (plan 27.3.8-9)
       api.opening(r.slug).catch(() => undefined);
@@ -69,6 +78,11 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
               <p className="text-xs text-slate-400">Escolhida uma vez: cada nova fábrica é só uma pasta aqui dentro.</p>
               <div className="text-right"><button className="btn-ghost" disabled={!dirDraft.trim()} onClick={saveDir}>Usar esta pasta</button></div>
             </div>
+          ) : fullPath ? (
+            <label className="block">Caminho completo da pasta (nova ou já existente)
+              <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="~/Projetos/minha-loja" className="mt-1 w-full rounded-md border border-line bg-ink px-2 py-1" />
+              <button type="button" className="mt-1 text-xs text-slate-400 underline" onClick={() => setFullPath(false)}>usar a pasta das fábricas</button>
+            </label>
           ) : (
             <label className="block">Pasta da fábrica (nova ou já existente)
               <div className="mt-1 flex items-center gap-1">
@@ -76,6 +90,7 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
                 <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="meu-saas" className="min-w-0 flex-1 rounded-md border border-line bg-ink px-2 py-1" />
               </div>
               <button type="button" className="mt-1 text-xs text-slate-400 underline" onClick={() => setEditingDir(true)}>trocar a pasta das fábricas</button>
+              <button type="button" className="ml-3 mt-1 text-xs text-slate-400 underline" onClick={() => setFullPath(true)}>usar um caminho completo</button>
             </label>
           )}
           <label className="block">Nome do produto<input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-ink px-2 py-1" /></label>
@@ -89,6 +104,23 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
               <option value="custom">Custom / brownfield</option>
             </select>
           </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">Projeto
+              <select value={mode} onChange={(e) => setMode(e.target.value as "" | "greenfield" | "brownfield")} className="mt-1 w-full rounded-md border border-line bg-ink px-2 py-1">
+                <option value="">Detectar pela pasta</option>
+                <option value="greenfield">Novo, do zero</option>
+                <option value="brownfield">Já existe</option>
+              </select>
+            </label>
+            <label className="block">Publicação
+              <select value={publish} onChange={(e) => setPublish(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-ink px-2 py-1">
+                <option value="local">Só nesta máquina</option>
+                <option value="undecided">Na internet, a decidir onde</option>
+                <option value="firebase">Firebase</option>
+                <option value="cloudflare">Cloudflare</option>
+              </select>
+            </label>
+          </div>
           {others.length > 0 && (
             <label className="block">Modelos e tiers
               <select value={modelsFrom} onChange={(e) => setModelsFrom(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-ink px-2 py-1">
@@ -104,7 +136,7 @@ export default function NewFactoryModal({ onClose }: { onClose: (createdSlug?: s
             Loompa usa (ou pede uma sugestão inteligente).
           </p>
           {err && <p className="text-xs text-red-300">{err}</p>}
-          <div className="text-right"><button className="btn-primary" disabled={busy || editingDir || !folder.trim()} onClick={submit}>{busy ? "Escaneando…" : "Conectar fábrica"}</button></div>
+          <div className="text-right"><button className="btn-primary" disabled={busy || editingDir || !(fullPath ? path.trim() : folder.trim())} onClick={submit}>{busy ? "Escaneando…" : "Conectar fábrica"}</button></div>
         </div>
       )}
       {step === 2 && (

@@ -257,6 +257,8 @@ class FactoryBody(BaseModel):
     mission: str = ""
     kind: str | None = None  # "personal" | "commercial" (16.1); None keeps the config's
     models_from: str | None = None  # a hub factory's slug: its models and tiers (plan 27.3.6)
+    mode: str | None = None  # greenfield | brownfield; None detects (plan 27.3.10, A3)
+    publish: str = "local"  # local | undecided | firebase | cloudflare (plan 27.3.10, A3)
 
 
 class HubBody(BaseModel):
@@ -641,6 +643,18 @@ def create_app(
             raise HTTPException(404, slug) from None
         return {"active": slug}
 
+    def readiness_before_first_sprint(ctx: Any) -> list[dict[str, Any]]:
+        from loompa.opening import readiness
+        from loompa.sprints import SprintBoard
+
+        if SprintBoard(ctx.store, ctx.slug).sprints():
+            return []
+        try:
+            return readiness(ctx)
+        except Exception:  # noqa: BLE001 - the board shows without its checklist
+            log.exception("readiness")
+            return []
+
     @app.post("/api/factories")
     def add_factory(body: FactoryBody) -> dict[str, Any]:
         from loompa.factory import bootstrap_factory, factory_folder, typed_path
@@ -666,10 +680,18 @@ def create_app(
                 kind=body.kind,
                 store=hub.store,
                 models_from=body.models_from or None,
+                force_mode=body.mode if body.mode in ("greenfield", "brownfield") else None,
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
         f = result.factory
+        if body.publish and body.publish != "local":
+            from loompa.publishing import CHOICES
+
+            if body.publish not in CHOICES:
+                raise HTTPException(400, "publicação desconhecida")
+            f.config.publish.platform = body.publish  # type: ignore[assignment]
+            f.save()
         # the opening is owed: brownfield reads the product, a preset has no vision (27.3.5)
         from loompa.kickoff import owe_opening
         from loompa.store import Store
@@ -806,6 +828,8 @@ def create_app(
                 "dry_run": hub.dry_run,
                 "kind": ctx.config.factory.kind,  # plan 16.1
                 "kickoff": needs_kickoff(ctx),  # plan 10.10: only the opening brainstorm
+                # plan 27.3.10: what the opening settled, until the first sprint exists
+                "readiness": readiness_before_first_sprint(ctx),
                 "slots": ctx.config.schedule.max_parallel,  # the WIP limit on the board's headers
                 "closing": sprint_closing(ctx),  # a closed sprint's close still running (02/11)
             },
@@ -1120,11 +1144,11 @@ def create_app(
     # product the base (install, tests, lint), each with its note in the inbox
     @app.post("/api/factories/{slug}/opening")
     async def opening_checks(slug: str) -> dict[str, Any]:
-        from loompa import visibility
+        from loompa import opening
         from loompa.baseline import last, run_baseline
 
         rt = hub.get(slug)
-        await asyncio.to_thread(visibility.ask, rt.ctx)
+        await asyncio.to_thread(opening.ask_all, rt.ctx)
         if last(rt.ctx) or rt.ctx.config.factory.mode != "brownfield":
             return {"started": False}
 

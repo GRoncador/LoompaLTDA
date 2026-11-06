@@ -25,7 +25,7 @@ export const api = {
   hub: () => req<{ projects_dir: string | null; suggested_projects_dir: string }>("/api/hub"),
   setProjectsDir: (projects_dir: string) =>
     req<{ projects_dir: string }>("/api/hub", { method: "PUT", body: JSON.stringify({ projects_dir }) }),
-  addFactory: (body: { folder?: string; path?: string; name?: string; stack?: string; mission?: string; kind?: "personal" | "commercial"; keys?: Record<string, string>; secrets_scope?: "hub" | "factory"; models_from?: string }) =>
+  addFactory: (body: { folder?: string; path?: string; name?: string; stack?: string; mission?: string; kind?: "personal" | "commercial"; keys?: Record<string, string>; secrets_scope?: "hub" | "factory"; models_from?: string; mode?: "greenfield" | "brownfield"; publish?: string }) =>
     req<{ slug: string; mode: string; report: string }>("/api/factories", { method: "POST", body: JSON.stringify(body) }),
   opening: (slug: string) => req<{ started: boolean }>(`/api/factories/${slug}/opening`, { method: "POST" }),
   storyTrace: (slug: string, id: string, known?: string | null) => req<TraceOutline>(`/api/factories/${slug}/stories/${id}/trace${known ? `?known=${encodeURIComponent(known)}` : ""}`),
