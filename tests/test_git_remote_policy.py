@@ -3,6 +3,8 @@ before a story's worktree is made, telling the founder when `origin` moved ahead
 
 from pathlib import Path
 
+import pytest
+
 from conftest import git
 from loompa.config.schema import LoompaConfig
 from loompa.worktrees import WorktreeManager
@@ -116,3 +118,32 @@ async def test_origin_ahead_is_told_once_per_new_commit_there(factory, tmp_path)
     graph._check_origin(ctx, StoryState(story_id="S-107", title="x"))
     assert len(notes) == 1
     ctx.close()
+
+
+def test_a_merge_never_switches_the_founders_branch(git_repo):
+    """Plan 27.3.11 (B11): `git checkout <base>` switched the founder's branch under him."""
+    from loompa.worktrees import MainCheckoutBusy
+
+    root = WorktreeManager(git_repo).as_role("deployer")
+    wt = root.create("S-301", title="aside")
+    (wt.path / "story.txt").write_text("story\n")
+    root.commit_all(wt, "feat: story")
+    git("checkout", "-q", "-b", "founder-work", cwd=git_repo)
+    (git_repo / "mine.txt").write_text("mine, not saved\n")
+    sha = root.merge_into_base(wt)
+    assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=git_repo) == "founder-work"
+    assert (git_repo / "mine.txt").read_text() == "mine, not saved\n"
+    assert git("rev-parse", "--short", "main", cwd=git_repo) == sha
+    assert "story.txt" in git("ls-tree", "--name-only", "main", cwd=git_repo)
+    assert not (git_repo / "story.txt").exists()  # his checkout is untouched
+    assert root.commit_records(["mine.txt"], message="records") is None  # not on his branch
+
+    git("checkout", "-q", "main", cwd=git_repo)
+    wt2 = root.create("S-302", title="busy")
+    (wt2.path / "story.txt").write_text("changed by the story\n")
+    root.commit_all(wt2, "feat: story 2")
+    (git_repo / "story.txt").write_text("the founder's edit\n")
+    with pytest.raises(MainCheckoutBusy) as exc:
+        root.merge_into_base(wt2)
+    assert exc.value.files == ["story.txt"]
+    assert (git_repo / "story.txt").read_text() == "the founder's edit\n"

@@ -161,7 +161,7 @@ from loompa.triage import (
 from loompa.triage import Route as TriageRoute
 from loompa.triage import route as triage_route
 from loompa.triage import signals as triage_signals
-from loompa.worktrees import GitError, MergeConflict, Worktree
+from loompa.worktrees import GitError, MainCheckoutBusy, MergeConflict, Worktree
 
 log = logging.getLogger(__name__)
 
@@ -3410,6 +3410,9 @@ async def _merge_after_approval(
             except MergeConflict as exc:  # the base moved again under the checks
                 error = str(exc)
                 continue
+            except MainCheckoutBusy as exc:  # the founder's own edits: his call (27.3.11)
+                dequeue(state.extra)
+                return await _main_checkout_busy(ctx, state, exc)
             except GitError as exc:
                 error = str(exc)[-2000:]
                 break
@@ -3490,6 +3493,35 @@ async def _approved_back_to_work(
         ctx.emit("story.reintegrating", story_id=state.story_id, after=after)
         return goto(state, "dev")
     return await block(ctx, state, BlockedReason.CONFLICT, problem, resume="review")
+
+
+async def _main_checkout_busy(
+    ctx: EngineContext, state: StoryState, exc: MainCheckoutBusy
+) -> StoryState:
+    """The founder has unsaved changes in files the approved delivery also changes: merging now
+    would mix them, and no model should decide that. The story waits for him (plan 27.3.11)."""
+    return await block(
+        ctx,
+        state,
+        BlockedReason.CONFLICT,
+        str(exc),
+        resume="review",
+        message=FounderMessage(
+            factory=ctx.slug,
+            story_id=state.story_id,
+            kind=MessageKind.BLOCKED,
+            sender="Deployer Loompa",
+            title="A entrega espera você salvar o que está editando",
+            context=(
+                f"• Na pasta do produto há {len(exc.files)} arquivo(s) com mudanças suas ainda "
+                "não salvas no histórico, que esta entrega também muda.\n"
+                "• Juntar agora misturaria as duas coisas.\n"
+                "• Salve (ou descarte) as suas mudanças nesses arquivos e responda aqui."
+            ),
+            options=[Option(key="retry", label="Pronto, pode juntar", recommended=True)],
+            allow_free_text=False,
+        ),
+    )
 
 
 async def _diagnose_merge(

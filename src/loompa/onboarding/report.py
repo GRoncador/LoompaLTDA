@@ -68,6 +68,11 @@ def executive_onboarding_summary(audit: RepoAudit, name: str) -> str:
     lines.append(
         "- Trabalha só nesta máquina: nada vai ao GitHub, a menos que você peça nas Configurações."
     )
+    lines.append(
+        "- Junta as entregas aprovadas sem trocar a versão em que você está trabalhando nesta "
+        "pasta; se você também edita o produto, o mais tranquilo é a fábrica ter uma pasta só "
+        "dela (uma cópia do repositório) e você seguir na sua."
+    )
     if audit.warnings:
         lines.append("")
         lines.append("## Pontos de atenção")

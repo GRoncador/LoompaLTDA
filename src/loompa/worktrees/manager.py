@@ -27,6 +27,17 @@ class GitError(RuntimeError):
     pass
 
 
+class MainCheckoutBusy(GitError):
+    """The founder has uncommitted changes in files the merge also changes (plan 27.3.11)."""
+
+    def __init__(self, files: list[str]):
+        self.files = files
+        super().__init__(
+            "main checkout busy: uncommitted changes in files this merge changes: "
+            + ", ".join(files[:10])
+        )
+
+
 class GitAuthorityError(GitError):
     """A role other than the Deployer tried an operation that changes shared history."""
 
@@ -829,9 +840,14 @@ class WorktreeManager:
         if conflicts:
             raise MergeConflict(wt.branch, conflicts)
         current = self.git("rev-parse", "--abbrev-ref", "HEAD")
-        if current != wt.base:
-            self.git("checkout", "-q", wt.base)
         msg = message or f"merge: {wt.branch}"
+        if current != wt.base:
+            # the founder works on another branch in this folder: the merge happens in a
+            # throw-away checkout of the base, and his branch and files are never touched
+            # (plan 27.3.11, B11: `git checkout <base>` switched it under him)
+            return self._merge_aside(wt, msg)
+        if busy := self.founder_edits_in_the_way(wt):
+            raise MainCheckoutBusy(busy)
         try:
             self.git(*_BOT, "merge", "--no-ff", "-q", "-m", msg, wt.branch)
         except GitError:
@@ -843,6 +859,42 @@ class WorktreeManager:
             raise
         return self.git("rev-parse", "--short", "HEAD")
 
+    def founder_edits_in_the_way(self, wt: Worktree) -> list[str]:
+        """Files with uncommitted changes in the main checkout that this merge also changes
+        (the factory's own records under `.loompa/` left out). Other edits are kept by git."""
+        # staged or not, against HEAD; `status --porcelain` loses its first column to the strip
+        dirty = {
+            p
+            for p in self.git("diff", "--name-only", "HEAD", check=False).splitlines()
+            if p.strip() and not p.startswith(".loompa/")
+        }
+        if not dirty:
+            return []
+        changed = set(
+            self.git("diff", "--name-only", f"{wt.base}...{wt.branch}", check=False).splitlines()
+        )
+        return sorted(dirty & changed)
+
+    def _merge_aside(self, wt: Worktree, msg: str) -> str:
+        path = self.dir / f"_merge-{uuid.uuid4().hex[:8]}"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.git("worktree", "add", "-q", str(path), wt.base)
+        try:
+            try:
+                self.git(*_BOT, "merge", "--no-ff", "-q", "-m", msg, wt.branch, cwd=path)
+            except GitError:
+                left = self.git(
+                    "diff", "--name-only", "--diff-filter=U", cwd=path, check=False
+                ).splitlines()
+                self.git("merge", "--abort", cwd=path, check=False)
+                if left:
+                    raise MergeConflict(wt.branch, [f for f in left if f.strip()]) from None
+                raise
+            return self.git("rev-parse", "--short", "HEAD", cwd=path)
+        finally:
+            self.git("worktree", "remove", "--force", str(path), check=False)
+            self.git("worktree", "prune", check=False)
+
     def commit_records(self, paths: list[str], *, message: str) -> str | None:
         """Commit the factory's record of a story (its spec, plan and ADR under `.loompa/`) in
         the main checkout, and nothing else: whatever else is staged or edited there (the
@@ -851,6 +903,10 @@ class WorktreeManager:
         nothing to record."""
         self._require_deployer("git commit")
         if self.base_merge_in_progress():
+            return None
+        if self.git("rev-parse", "--abbrev-ref", "HEAD", check=False) != self.default_branch():
+            # the founder is on another branch here: his branch never gets the factory's
+            # records; they wait on disk for the next commit on the base (plan 27.3.11)
             return None
         rels = [p for p in paths if (self.repo_root / p).exists()]
         if not rels:
