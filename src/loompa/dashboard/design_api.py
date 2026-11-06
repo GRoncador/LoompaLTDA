@@ -237,6 +237,32 @@ def register(app: FastAPI, hub: Any) -> None:
             final_ceiling=images.final_ceiling_usd,
             observed=image_catalog.observed_costs(ctx.store, ctx.slug),
         )
+        # pictures are generated through OpenRouter's image API alone (llm/images.py): its
+        # button is the only one, and only with its key
+        from loompa.llm.providers import is_openrouter_endpoint
+
+        router = next(
+            (
+                (n, c)
+                for n, c in ctx.config.providers.items()
+                if is_openrouter_endpoint(c.base_url) and ctx.secrets.get(c.api_key_env)
+            ),
+            None,
+        )
+        for key_ in ("draft", "final"):
+            for pick in ranked.get(key_) or []:
+                pick["routes"] = (
+                    [
+                        {
+                            "provider": router[0],
+                            "model": pick["id"],
+                            "label": router[1].label or router[0],
+                            "keyed": True,
+                        }
+                    ]
+                    if router
+                    else []
+                )
         return {
             **ranked,
             "fetched_at": cached_list.get("fetched_at"),
@@ -252,7 +278,10 @@ def register(app: FastAPI, hub: Any) -> None:
         from loompa.llm import vision_catalog
 
         ctx = hub.get(slug).ctx
-        return {**vision_catalog.suggest_cached(ctx.config), "sees": bool(ctx.config.models.vision)}
+        return {
+            **vision_catalog.suggest_cached(ctx.config, secrets=ctx.secrets),
+            "sees": bool(ctx.config.models.vision),
+        }
 
     @app.delete("/api/factories/{slug}/design/references/{ref_id}")
     def design_remove_reference(slug: str, ref_id: str) -> dict[str, Any]:

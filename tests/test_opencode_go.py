@@ -135,18 +135,22 @@ def test_go_plus_is_the_same_provider_with_another_plan_name():
 
 
 def test_the_benchmark_offers_one_button_per_provider_that_serves_the_model():
-    """Plan 25.8: OpenRouter first, the flat plan next, then the makers; each says if it has a key.
-    A model only OpenRouter serves gets only its button."""
+    """Plan 25.8, revised 06/11: only the providers with a key, in the settings screen's order
+    (OpenCode Go, OpenRouter, then the makers). A model only OpenRouter serves gets its button."""
     from loompa.llm.aa_rank import provider_routes
 
     cfg = default_config()
-    of = provider_routes(cfg, {"OPENROUTER_API_KEY": "k", "OPENCODE_GO_API_KEY": "g"})
-    got = [(r["provider"], r["model"], r["keyed"]) for r in of("xiaomi/mimo-v2.6-pro")]
-    assert got[:2] == [
-        ("openrouter", "xiaomi/mimo-v2.6-pro", True),
-        ("opencode_go", "mimo-v2.6-pro", True),
+    of = provider_routes(
+        cfg, {"OPENROUTER_API_KEY": "k", "OPENCODE_GO_API_KEY": "g", "XIAOMI_API_KEY": "x"}
+    )
+    got = [(r["provider"], r["model"]) for r in of("xiaomi/mimo-v2.6-pro")]
+    assert got == [
+        ("opencode_go", "mimo-v2.6-pro"),
+        ("openrouter", "xiaomi/mimo-v2.6-pro"),
+        ("xiaomi", "mimo-v2.6-pro"),
     ]
-    assert ("xiaomi", "mimo-v2.6-pro", False) in got
+    no_maker_key = provider_routes(cfg, {"OPENROUTER_API_KEY": "k"})
+    assert [r["provider"] for r in no_maker_key("xiaomi/mimo-v2.6-pro")] == ["openrouter"]
     assert [r["provider"] for r in of("someone/only-on-openrouter")] == ["openrouter"]
     assert of(None) == []
 

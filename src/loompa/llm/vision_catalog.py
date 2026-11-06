@@ -150,7 +150,7 @@ def suggest(
     }
 
 
-def suggest_cached(config: Any, home: Path | None = None) -> dict[str, Any]:
+def suggest_cached(config: Any, home: Path | None = None, secrets: Any = None) -> dict[str, Any]:
     """`suggest` from the caches on disk: AA's list, OpenRouter's catalogue, the vision bench."""
     from loompa.bench.vision import measured
     from loompa.llm import aa_rank
@@ -161,4 +161,9 @@ def suggest_cached(config: Any, home: Path | None = None) -> dict[str, Any]:
     except (OSError, ValueError, KeyError, TypeError):
         catalog = []
     configured = [c.model for c in config.models.vision]
-    return suggest(aa_rank.load().get("data") or [], catalog, measured(home), configured=configured)
+    out = suggest(aa_rank.load().get("data") or [], catalog, measured(home), configured=configured)
+    # the providers that serve each pick, like the text clusters' suggestions (06/11)
+    routes_of = aa_rank.provider_routes(config, secrets)
+    for pick in out.get("picks") or []:
+        pick["routes"] = routes_of(pick.get("openrouter_id"))
+    return out

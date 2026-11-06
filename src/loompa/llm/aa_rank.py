@@ -1044,11 +1044,12 @@ def routes(entries: list[Entry], catalog: list[dict[str, Any]]) -> dict[str, str
     return out
 
 
-def provider_routes(config: Any, secrets: Any = None) -> Any:
-    """OpenRouter id -> every provider that serves it, for the benchmark's buttons (one per
-    provider): OpenRouter itself, then each provider whose own id is known, by its `byok_models`
+def provider_routes(config: Any, secrets: Any = None, *, keyed_only: bool = True) -> Any:
+    """OpenRouter id -> every provider that serves it, for the suggestions' buttons (one per
+    provider): OpenRouter itself and each provider whose own id is known, by its `byok_models`
     and models.dev identity (a maker that did not opt in to BYOK still gets a button: the click
-    sets that slot to it on purpose). `keyed` says whether the factory has that key."""
+    sets that slot to it on purpose). Only the providers with a key, in the order the settings
+    screen lists them (Founder, 06/11: OpenCode Go, OpenRouter, then the makers)."""
     from loompa.llm import modelsdev
     from loompa.llm.providers import is_openrouter_endpoint, resolve_key
 
@@ -1068,7 +1069,6 @@ def provider_routes(config: Any, secrets: Any = None) -> Any:
                 }
         if table:
             tables.append((name, cfg, table))
-    tables.sort(key=lambda t: not t[1].subscription)
     router = next(
         (n for n, c in config.providers.items() if is_openrouter_endpoint(c.base_url)), None
     )
@@ -1076,10 +1076,12 @@ def provider_routes(config: Any, secrets: Any = None) -> Any:
     def keyed(cfg: Any) -> bool:
         return not cfg.api_key_env or bool(resolve_key(cfg.api_key_env, secrets))
 
+    from loompa.config.settings import _provider_rank
+
     def of(oid: str | None) -> list[dict[str, Any]]:
         if not oid:
             return []
-        out = []
+        out: list[dict[str, Any]] = []
         if router:
             rc = config.providers[router]
             out.append(
@@ -1091,7 +1093,9 @@ def provider_routes(config: Any, secrets: Any = None) -> Any:
                 out.append(
                     {"provider": name, "model": own, "label": cfg.label or name, "keyed": keyed(cfg)}
                 )
-        return out
+        if keyed_only:
+            out = [r for r in out if r["keyed"]]
+        return sorted(out, key=lambda r: _provider_rank(r["provider"]))
 
     return of
 

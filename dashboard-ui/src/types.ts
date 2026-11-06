@@ -518,7 +518,7 @@ export type ModelMatrix = Record<string, Record<string, Candidate[]>>;
 export type FactoryKind = "personal" | "commercial";
 export type DesignGate = "auto" | "full" | "light" | "off";
 export interface ImagesSettings { draft: string[]; final: string[]; final_ceiling_usd: number; vector_model: string; per_story: number; logo: "auto" | "on" | "off" }
-export interface ImagePick { id: string; name: string; price: number; elo: number; edit_elo: number | null; value: number; references: number; price_list?: number | null; observed?: boolean; observed_images?: number; billing?: "image" | "token" | "" }
+export interface ImagePick { id: string; name: string; price: number; elo: number; edit_elo: number | null; value: number; references: number; price_list?: number | null; observed?: boolean; observed_images?: number; billing?: "image" | "token" | ""; routes?: AARoute[] }
 export interface ImageSuggestion { draft: ImagePick[]; final: ImagePick[]; fetched_at?: number; note: string; attribution: string }
 
 /** The vision slot's suggestion: the factory's vision bench when it ran, else AA's general index
@@ -526,6 +526,8 @@ export interface ImageSuggestion { draft: ImagePick[]; final: ImagePick[]; fetch
 export interface VisionPick {
   openrouter_id: string; name: string; price_in: number; price_out: number | null;
   aa_index: number | null; value: number | null; configured: boolean;
+  /** the providers with a key that serve it, in the settings' order (06/11) */
+  routes?: AARoute[];
   bench: { accuracy: number; correct: number; cases: number; invented: number; cost_per_case_usd: number; at?: string } | null;
 }
 export interface VisionSuggestion { basis: "bench" | "aa_index"; note: string; attribution: string; picks: VisionPick[]; considered: number; sees: boolean }

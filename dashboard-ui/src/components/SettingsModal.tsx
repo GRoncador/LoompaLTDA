@@ -119,7 +119,8 @@ const IMAGE_SLOTS = [
 type ImageSlot = (typeof IMAGE_SLOTS)[number]["key"];
 const MAX_MODELS_PER_SLOT = 4;
 
-function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, setVision, defaultRoute, makerOf }: {
+function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, setVision, defaultRoute, makerOf, tools }: {
+  tools: VisionTools;
   defaultRoute: "auto" | "openrouter";
   makerOf: (model: string) => Maker | undefined;
   slug: string;
@@ -190,7 +191,7 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
           </SlotBox>
         );
       })}
-      <VisionSlot slug={slug} vision={vision} setVision={setVision} defaultRoute={defaultRoute} makerOf={makerOf} />
+      <VisionSlot slug={slug} vision={vision} setVision={setVision} defaultRoute={defaultRoute} makerOf={makerOf} tools={tools} />
       <label className="flex items-center gap-2 text-[10px] text-slate-400">
         Teto por imagem na vaga final (US$)
         <input type="number" min={0} step={0.01} className="w-20 rounded border border-line bg-ink px-1 py-0 text-[11px] text-slate-200" value={ceiling} onChange={(e) => setCeiling(Number(e.target.value))} />
@@ -199,7 +200,7 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
         <SlotPopup title={`Imagem · ${slotLabel.label}`} note={`Ordenados por ${slotLabel.rankedBy}${open === "final" ? ` (teto US$ ${ceiling.toFixed(2)} por imagem)` : ""}.`}
           warn={sug?.note} onClose={() => setOpen(null)}
           onAddId={(id) => { add(open, id); setOpen(null); }} placeholder="id na OpenRouter, ex.: black-forest-labs/…">
-          <ImagePicksTable picks={(sug?.[open] ?? []).slice(0, 10)} sortBy={open === "final" ? "elo" : "value"} onUse={(p) => { add(open, p.id, true); setOpen(null); }} />
+          <ImagePicksTable picks={(sug?.[open] ?? []).slice(0, 10)} sortBy={open === "final" ? "elo" : "value"} onUse={(_p, r) => { add(open, r.model, true); setOpen(null); }} />
         </SlotPopup>
       )}
     </div>
@@ -434,7 +435,7 @@ function SlotBox({ label, sublabel, badge, count, onSuggest, onAdd, empty, child
           )}
           <span className="font-mono text-[9px] text-slate-500">{count}/{MAX_MODELS_PER_SLOT}</span>
           {onAdd && count < MAX_MODELS_PER_SLOT && (
-            <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-brand hover:text-white" onClick={onAdd}>+</button>
+            <button type="button" className="btn-ghost px-1 py-0 text-[10px] text-brand hover:text-white" onClick={onAdd}>+ modelo</button>
           )}
         </div>
       </div>
@@ -551,45 +552,46 @@ function SlotPopup({ title, note, warn, onClose, onAddId, placeholder, children 
 /** The Image cluster's reading slot: the models that look at pictures (the UX checking its own
  * screens and comparing the built page with the approved one, the Designer picking a draft).
  * Text models billed per token, so the suggestion has its own table. */
-function VisionSlot({ slug, vision, setVision, defaultRoute, makerOf }: {
+/** What the reading slot needs from the models tab to work like a text cluster's tier (06/11):
+ *  the providers with a key, the catalogue's records, the model picker and the cell test. */
+type VisionTools = {
+  providers: ProviderInfo[]; allProviders: ProviderInfo[]; modelsMap: Record<string, ModelPick>;
+  hasList: (provider: string) => boolean; onPick: (index: number) => void;
+  onTest: (index: number, c: Candidate) => void; probes: Record<string, ProbeResult | "…">;
+};
+
+function VisionSlot({ slug, vision, setVision, defaultRoute, makerOf, tools }: {
   slug: string; vision: Candidate[]; setVision: (v: Candidate[]) => void;
-  defaultRoute: "auto" | "openrouter"; makerOf: (model: string) => Maker | undefined;
+  defaultRoute: "auto" | "openrouter"; makerOf: (model: string) => Maker | undefined; tools: VisionTools;
 }) {
   const [sug, setSug] = useState<VisionSuggestion | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => { api.visionSuggest(slug).then(setSug).catch(() => {}); }, [slug]);
-  const known = useMemo(() => Object.fromEntries((sug?.picks ?? []).map((p) => [p.openrouter_id, p])), [sug]);
   const write = (list: Candidate[]) => setVision(list.slice(0, MAX_MODELS_PER_SLOT));
-  const add = (id: string, first = false) => {
-    const clean = id.trim(); if (!clean) return;
-    const slash = clean.indexOf("/");
-    const cand: Candidate = clean.startsWith("openrouter/") ? { provider: "openrouter", model: clean.slice(11) } : slash > 0 && !clean.includes("/", slash + 1) ? { provider: "openrouter", model: clean } : { provider: clean.slice(0, slash), model: clean.slice(slash + 1) };
-    const rest = vision.filter((c) => c.model !== cand.model);
-    write(first ? [cand, ...rest] : [...rest, cand]);
-  };
+  const use = (cand: Candidate) => write([cand, ...vision.filter((c) => !(c.provider === cand.provider && c.model === cand.model))]);
   const move = (i: number, d: number) => { const l = [...vision]; const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; write(l); };
   return (
     <>
       <SlotBox label="Leitura" sublabel="Olhar telas e imagens · UX, Inspector e Designer" badge="text-emerald-300 border-emerald-800/60 bg-emerald-950/40"
-        count={vision.length} onSuggest={() => setOpen(true)} onAdd={() => setOpen(true)}
+        count={vision.length} onSuggest={() => setOpen(true)}
+        onAdd={() => write([...vision, { provider: tools.providers[0]?.name ?? "openrouter", model: "" }])}
         empty={<span className="not-italic text-amber-300">A fábrica está sem visão: o UX não olha as próprias telas e ninguém compara a página construída com a aprovada por imagem. A conferência em código continua.</span>}>
-        {vision.map((c, i) => {
-          const info = known[c.model];
-          return (
-            <SlotRow key={`${c.provider}/${c.model}`} index={i} name={info?.name ?? c.model} title={`${c.provider}/${c.model}`}
-              first={i === 0} last={i === vision.length - 1} onOpen={() => setOpen(true)}
-              onUp={() => move(i, -1)} onDown={() => move(i, 1)} onRemove={() => write(vision.filter((_, j) => j !== i))}>
-              {info?.bench && <MetricBadge strong tip="Acertos na bancada de visão da fábrica">acertou {info.bench.correct}/{info.bench.cases}</MetricBadge>}
-              <SlotControls c={c} defaultRoute={defaultRoute} maker={makerOf(c.model)}
-                onChange={(patch) => write(vision.map((x, j) => (j === i ? { ...x, ...patch } : x)))} />
-            </SlotRow>
-          );
-        })}
+        {vision.map((c, i) => (
+          <CandidateRow
+            key={i} c={c} i={i} last={i === vision.length - 1} providers={tools.providers}
+            provider={tools.allProviders.find((p) => p.name === c.provider)} info={tools.modelsMap[c.model]}
+            cluster="engineering" mode="score" overCeiling={false} ceilingTip="" probe={tools.probes[`vision::${i}`]}
+            availList={tools.hasList(c.provider)} maker={c.model ? makerOf(c.model) as ProviderInfo | undefined : undefined} defaultRoute={defaultRoute}
+            onChange={(patch) => write(vision.map((x, j) => (j === i ? { ...x, ...patch } : x)))}
+            onPick={() => tools.onPick(i)} onTest={() => tools.onTest(i, c)}
+            onMove={(d) => move(i, d)} onRemove={() => write(vision.filter((_, j) => j !== i))}
+          />
+        ))}
       </SlotBox>
       {open && (
         <SlotPopup title="Imagem · Leitura" note={sug?.basis === "bench" ? "Ordenados pelos acertos na bancada de visão da fábrica." : "Ordenados pelo índice geral da Artificial Analysis por preço (não mede leitura de tela)."}
-          warn={sug?.note} onClose={() => setOpen(false)} onAddId={(id) => { add(id); setOpen(false); }} placeholder="id na OpenRouter, ex.: google/gemini-…">
-          {sug ? <VisionPicksTable sug={sug} limit={10} onUse={(m) => { add(m.openrouter_id, true); setOpen(false); }} /> : <p className="text-[10px] text-slate-500">carregando…</p>}
+          warn={sug?.note} onClose={() => setOpen(false)} onAddId={(id) => { use({ provider: "openrouter", model: id.trim().replace(/^openrouter\//, "") }); setOpen(false); }} placeholder="id na OpenRouter, ex.: google/gemini-…">
+          {sug ? <VisionPicksTable sug={sug} limit={10} onUse={(_m, r) => { use({ provider: r.provider, model: r.model }); setOpen(false); }} /> : <p className="text-[10px] text-slate-500">carregando…</p>}
           {sug && <p className="text-[9px] text-slate-500">{sug.attribution}</p>}
         </SlotPopup>
       )}
@@ -597,7 +599,7 @@ function VisionSlot({ slug, vision, setVision, defaultRoute, makerOf }: {
   );
 }
 
-function ImagePicksTable({ picks, onUse, sortBy }: { picks: ImagePick[]; onUse?: (p: ImagePick) => void; sortBy: "elo" | "value" }) {
+function ImagePicksTable({ picks, onUse, sortBy }: { picks: ImagePick[]; onUse?: (p: ImagePick, r: AARoute) => void; sortBy: "elo" | "value" }) {
   if (picks.length === 0) return <p className="text-[10px] text-slate-500">Sem modelos com preço e nota: atualize a lista na aba Benchmark de modelos.</p>;
   // the column that orders the slot is yellow: ELO in the final slot, ELO per dollar in the draft
   const tint = (col: "elo" | "value") => (col === sortBy ? "text-amber-300" : "text-slate-100");
@@ -609,7 +611,7 @@ function ImagePicksTable({ picks, onUse, sortBy }: { picks: ImagePick[]; onUse?:
         <th className="text-right font-normal"><Tip text={IMAGE_PRICE_NOTE}>$/imagem</Tip></th>
         <th className="text-right font-normal"><Tip text="ELO por dólar de uma imagem.">ELO/$</Tip></th>
         <th className="text-right font-normal"><Tip text="Nota na arena de edição de imagens (ELO); — quando o modelo não foi avaliado lá.">ELO edição</Tip></th>
-        {onUse && <th />}
+        <th className="pl-2 text-left font-normal"><Tip text="Um botão por provedor com chave que gera esta imagem. Hoje a fábrica gera imagens só pela API de imagens da OpenRouter.">{onUse ? "usar em" : "provedores"}</Tip></th>
       </tr></thead>
       <tbody>
         {picks.map((m) => (
@@ -619,7 +621,7 @@ function ImagePicksTable({ picks, onUse, sortBy }: { picks: ImagePick[]; onUse?:
             <td className="text-right tabular-nums text-slate-300"><ImagePrice m={m} /></td>
             <td className={`text-right tabular-nums ${tint("value")}`}>{Math.round(m.value)}</td>
             <td className="text-right tabular-nums text-slate-300">{m.edit_elo ? Math.round(m.edit_elo) : "—"}</td>
-            {onUse && <td className="text-right"><button type="button" className="text-brand hover:underline" onClick={() => onUse(m)}>usar</button></td>}
+            <td className="pl-2"><Routes routes={m.routes ?? []} onUse={onUse ? (r) => onUse(m, r) : undefined} /></td>
           </tr>
         ))}
       </tbody>
@@ -651,7 +653,7 @@ const IMAGE_PRICE_NOTE =
 
 /** The reading slot's candidates: the factory's vision bench when it ran (the share it got right
  *  orders), else AA's general index per price (it does not measure reading a screen). */
-function VisionPicksTable({ sug, onUse, limit = 8 }: { sug: VisionSuggestion; onUse?: (p: VisionPick) => void; limit?: number }) {
+function VisionPicksTable({ sug, onUse, limit = 8 }: { sug: VisionSuggestion; onUse?: (p: VisionPick, r: AARoute) => void; limit?: number }) {
   if (sug.picks.length === 0) return <p className="text-[10px] text-slate-500">Sem modelos com preço e nota: atualize as listas na aba Benchmark de modelos.</p>;
   const bench = sug.basis === "bench";
   return (
@@ -671,7 +673,7 @@ function VisionPicksTable({ sug, onUse, limit = 8 }: { sug: VisionSuggestion; on
             <th className="text-right font-normal"><Tip text="Índice por dólar; só entre os modelos com índice de pelo menos 80% do melhor.">índice/$</Tip></th>
           </>
         )}
-        {onUse && <th />}
+        <th className="pl-2 text-left font-normal"><Tip text="Um botão por provedor com chave que serve este modelo, na ordem de Provedores e chaves.">{onUse ? "usar em" : "provedores"}</Tip></th>
       </tr></thead>
       <tbody>
         {sug.picks.slice(0, limit).map((m) => (
@@ -690,7 +692,7 @@ function VisionPicksTable({ sug, onUse, limit = 8 }: { sug: VisionSuggestion; on
                 <td className="text-right tabular-nums text-amber-300">{m.value != null ? Math.round(m.value) : "—"}</td>
               </>
             )}
-            {onUse && <td className="text-right"><button type="button" className="text-brand hover:underline" onClick={() => onUse(m)}>usar</button></td>}
+            <td className="pl-2"><Routes routes={m.routes ?? []} onUse={onUse ? (r) => onUse(m, r) : undefined} /></td>
           </tr>
         ))}
       </tbody>
@@ -1526,7 +1528,7 @@ function ModelsPanel({
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [proposal, setProposal] = useState<ModelProposalDTO | null>(null);
   const [catalog, setCatalog] = useState<ModelProposalDTO | null>(null);
-  const [pickerTarget, setPickerTarget] = useState<{ cluster: ClusterName; tier: TierKey; index?: number } | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<{ cluster: ClusterName; tier: TierKey; index?: number; vision?: boolean } | null>(null);
   const [probes, setProbes] = useState<Record<string, ProbeResult | "…">>({});
   const [avail, setAvail] = useState<AvailableDTO | null>(null);
   // ADR-0025: the Artificial Analysis suggestion, shown per tier of each cluster on demand
@@ -1947,7 +1949,12 @@ function ModelsPanel({
             </div>
           </div>
         ))}
-        <ImageClusterCard slug={slug} slots={imageSlots} setSlots={setImageSlots} ceiling={imageCeiling} setCeiling={setImageCeiling} vision={visionSlots} setVision={setVisionSlots} defaultRoute={defaultRoute} makerOf={makerOf} />
+        <ImageClusterCard slug={slug} slots={imageSlots} setSlots={setImageSlots} ceiling={imageCeiling} setCeiling={setImageCeiling} vision={visionSlots} setVision={setVisionSlots} defaultRoute={defaultRoute} makerOf={makerOf}
+          tools={{
+            providers: withKeys, allProviders: s.providers, modelsMap, hasList: (p) => Boolean(availOf(p)), probes,
+            onPick: (i) => setPickerTarget({ cluster: "engineering", tier: "tier2", index: i, vision: true }),
+            onTest: (i, c) => testCell("vision", "", i, c),
+          }} />
       </div>
 
       {/* ------------------------------------------------------------ roles */}
@@ -1966,7 +1973,10 @@ function ModelsPanel({
         <ModelPickerModal
           onClose={() => setPickerTarget(null)}
           onSelect={(modelId) => {
-            if (pickerTarget.index !== undefined) {
+            if (pickerTarget.vision && pickerTarget.index !== undefined) {
+              const at = pickerTarget.index;
+              setVisionSlots(visionSlots.map((c, j) => (j === at ? { ...c, provider: "openrouter", model: modelId } : c)));
+            } else if (pickerTarget.index !== undefined) {
               setCandidate(pickerTarget.cluster, pickerTarget.tier, pickerTarget.index, { model: modelId, provider: "openrouter" });
             } else {
               addCandidate(pickerTarget.cluster, pickerTarget.tier, modelId, "openrouter");
@@ -2407,8 +2417,13 @@ function HouseCell({ house, roles, tier }: { house?: AAPick["house"]; roles?: st
 /** The providers that serve a pick, one button each (plan 25.8): OpenRouter, the flat plan and the
  *  makers whose own id is known. Without `onUse` they are labels only. */
 function RouteButtons({ p, onUse }: { p: AAPick; onUse?: (p: AAPick, r: AARoute) => void }) {
-  const routes = p.routes ?? (p.openrouter_id ? [{ provider: "openrouter", model: p.openrouter_id, label: "OpenRouter", keyed: true }] : []);
-  if (routes.length === 0) return <span className="text-[10px] text-slate-500"><Tip text="Nenhum provedor conhecido serve este modelo: configure à mão.">—</Tip></span>;
+  return <Routes routes={p.routes ?? []} onUse={onUse ? (r) => onUse(p, r) : undefined} />;
+}
+
+/** One small square per provider (with its key) that serves a suggestion, in the settings' order;
+ *  the same in every cluster, the image one included (Founder, 06/11). */
+function Routes({ routes, onUse }: { routes: AARoute[]; onUse?: (r: AARoute) => void }) {
+  if (routes.length === 0) return <span className="text-[10px] text-slate-500"><Tip text="Nenhum provedor com chave serve este modelo: configure a chave em Provedores e chaves.">—</Tip></span>;
   return (
     <span className="flex flex-wrap gap-1">
       {routes.map((r) => {
@@ -2417,7 +2432,7 @@ function RouteButtons({ p, onUse }: { p: AAPick; onUse?: (p: AAPick, r: AARoute)
         const square = `flex h-6 w-6 items-center justify-center rounded border border-line ${r.keyed ? "" : "opacity-50"}`;
         return onUse ? (
           <Tip key={r.provider} text={`${r.label}: põe ${r.model} como 1º desta vaga, com o esforço fixo${r.keyed ? "" : ". Falta a chave dele: sem ela, a vaga pula este modelo"}`}>
-            <button type="button" aria-label={`Usar pela ${r.label}`} className={`${square} hover:bg-line`} onClick={() => onUse(p, r)}>
+            <button type="button" aria-label={`Usar pela ${r.label}`} className={`${square} hover:bg-line`} onClick={() => onUse(r)}>
               <ProviderIcon provider={r.provider} className="h-3.5 w-3.5" />
             </button>
           </Tip>
