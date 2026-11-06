@@ -738,6 +738,9 @@ class Scheduler:
         trial.on_answer(self.ctx, msg, answer)  # the trial slot (ADR-0066)
         Lifecycle(self.ctx).on_answer(msg, answer)  # phases, epics, discovery (plan 16)
         Notebook(self.ctx).on_answer(msg, answer)  # a lesson proposed for the constitution (20.17)
+        from loompa import product_env
+
+        product_env.on_answer(self.ctx, msg, answer)  # the checks' environment (27.3.3)
         if (piece := growth_answer(self.ctx, msg, answer)) and piece["status"] == "adjusting":
             # a new round calls models: it runs beside the reply, which returns at once
             task = asyncio.create_task(growth_redo(self.ctx))

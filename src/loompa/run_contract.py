@@ -9,7 +9,12 @@ ready: /                           # optional: the path that answers 200 once it
 login:                             # optional: how the factory signs in to see screens behind it
   command: [npm, run, test:login]  # signs in at $LOOMPA_BASE_URL, writes $LOOMPA_SESSION_FILE
   env: [TEST_USER_EMAIL, TEST_USER_PASSWORD]   # names only; the values live in the secrets files
+env: [SUPABASE_URL, SUPABASE_ANON_KEY, STRIPE_SECRET_KEY]   # optional: what the product reads
 ```
+
+`env` names the variables the product itself reads (its outside services' keys); install,
+start, tests, lint and smoke get them from the secrets files, for the environment the founder
+chose for the checks (`checks.target`, plan 27.3.3; `loompa/product_env.py`).
 
 The Architect writes it when the stack is chosen and the Developer updates it in the story that
 changes how the product starts; the Inspector opens the product with it on every delivery, so a
@@ -36,7 +41,7 @@ import yaml
 
 CONTRACT = "loompa.run.yaml"
 INTERFACES = ("web", "none")
-KEYS = ("interface", "install", "start", "ready", "login")
+KEYS = ("interface", "install", "start", "ready", "login", "env")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 PORT = "{port}"
 # programs a contract may never run: they delete, escalate, download, open a shell or reach git
@@ -77,6 +82,8 @@ EXAMPLE = (
     "and writes the session (Playwright storageState JSON: cookies and origins) to "
     "$LOOMPA_SESSION_FILE\n"
     "  env: [<SECRET_NAME>...]   # the test account's variable names, never their values\n"
+    "env: [<VARIABLE_NAME>...]   # optional, the variables the product reads (its services' "
+    "keys and addresses), names only: the values are the factory's secrets\n"
     "Commands are argument lists, run without a shell."
 )
 # what the Inspector tells the Developer (English: a model reads it)
@@ -99,6 +106,7 @@ class RunContract:
     source: str = CONTRACT  # or "config" for `quality.smoke_command`
     login: list[str] = field(default_factory=list)  # signs in and writes the session file
     login_env: list[str] = field(default_factory=list)  # the secrets it reads, by name
+    env: list[str] = field(default_factory=list)  # the product's own variables, by name
 
     @property
     def opens(self) -> bool:
@@ -163,6 +171,14 @@ def parse(text: str) -> RunContract:
                 problems.append("`login.env` lists variable NAMES in capitals, never values")
             else:
                 login_env = list(names)
+    env: list[str] = []
+    if (names := data.get("env")) is not None:
+        if not isinstance(names, list) or not all(
+            isinstance(n, str) and ENV_NAME.match(n) for n in names
+        ):
+            problems.append("`env` lists variable NAMES in capitals, never values")
+        else:
+            env = list(dict.fromkeys(names))
     if problems:
         raise ContractError(f"{CONTRACT}: " + "; ".join(problems) + f". Expected {EXAMPLE}")
     return RunContract(
@@ -172,6 +188,7 @@ def parse(text: str) -> RunContract:
         ready=ready,
         login=login,
         login_env=login_env,
+        env=env,
     )
 
 
@@ -274,11 +291,14 @@ def _root_untracked(root: Path) -> set[str]:
 
 
 async def _run_install(root: Path, contract: RunContract, stamp: Path, mark: str) -> str:
+    from loompa.product_env import product_env, redact
+
+    penv = product_env(root).values
     try:
         proc = await asyncio.create_subprocess_exec(
             *contract.install,
             cwd=root,
-            env=os.environ.copy(),
+            env={**os.environ, **penv},
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             stdin=asyncio.subprocess.DEVNULL,
@@ -292,7 +312,7 @@ async def _run_install(root: Path, contract: RunContract, stamp: Path, mark: str
             proc.kill()
         return f"`{' '.join(contract.install)}` took longer than {INSTALL_TIMEOUT_S}s"
     if proc.returncode != 0:
-        tail = out.decode("utf-8", "replace").strip()[-600:]
+        tail = redact(out.decode("utf-8", "replace"), penv).strip()[-600:]
         return f"`{' '.join(contract.install)}` exited {proc.returncode}: {tail}"
     stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.write_text(mark)

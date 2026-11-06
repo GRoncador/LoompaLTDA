@@ -402,6 +402,11 @@ class Previews:
         url = f"http://127.0.0.1:{port}/"
         argv = run.start_argv(port)
         command = " ".join(argv)
+        from loompa import product_env as penv
+        from loompa.product_env import product_env
+
+        penv.ask(self.ctx, root)  # the product names keys of its own (27.3.3)
+
         self.dir.mkdir(parents=True, exist_ok=True)
         logfile = self.dir / f"{target.lower()}.log"
         before = untracked(root)
@@ -409,7 +414,7 @@ class Previews:
             proc = subprocess.Popen(  # noqa: S603 - the product's own start command
                 argv,
                 cwd=root,
-                env={**os.environ, "PORT": str(port)},
+                env={**os.environ, **product_env(root).values, "PORT": str(port)},
                 stdout=out,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,

@@ -955,6 +955,20 @@ class GitConfig(BaseModel):
     fetch: bool = True
 
 
+ChecksTarget = Literal["undecided", "none", "test", "production"]
+
+
+class ChecksConfig(BaseModel):
+    """Which environment the factory's checks (install, start, tests, smoke, Testar) run against
+    when the product's run contract names variables of its own (plan 27.3.3, B5). `undecided`
+    until the founder answers: nothing is passed. `none`: never pass them. `test`: the values in
+    the secrets files are test or staging keys, and one that looks like a production key is held
+    back. `production`: the founder chose to check against the real services."""
+
+    target: ChecksTarget = "undecided"
+    asked: bool = False  # the question went to the inbox once
+
+
 class UpkeepConfig(BaseModel):
     """Periodic upkeep of a published product (ADR-0044 §6): never real time."""
 
@@ -1025,6 +1039,7 @@ class LoompaConfig(BaseModel):
     trace: TraceConfig = Field(default_factory=TraceConfig)
     publish: PublishConfig = Field(default_factory=PublishConfig)
     git: GitConfig = Field(default_factory=GitConfig)
+    checks: ChecksConfig = Field(default_factory=ChecksConfig)
     upkeep: UpkeepConfig = Field(default_factory=UpkeepConfig)
     stack: StackProfile = Field(default_factory=StackProfile)
     product: ProductConfig = Field(default_factory=ProductConfig)

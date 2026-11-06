@@ -152,6 +152,14 @@ def _kill(proc: asyncio.subprocess.Process) -> None:
             pass
 
 
+def _masked(text: str, product: dict[str, str]) -> str:
+    if not product:
+        return text
+    from loompa.product_env import redact
+
+    return redact(text, product)
+
+
 async def run_command(
     command: str,
     cwd: Path,
@@ -172,12 +180,24 @@ async def run_command(
     loop = asyncio.get_running_loop()
     start = loop.time()
     _forget_bytecode(cwd)
+    # the product's own variables (plan 27.3.3): never for git, which reads none of them
+    product: dict[str, str] = {}
+    if not command.lstrip().startswith("git "):
+        from loompa.product_env import product_env
+
+        product = product_env(Path(cwd)).values
+    if product and on_output is not None:
+        from loompa.product_env import redact
+
+        heard = on_output
+        on_output = lambda piece: heard(redact(piece, product))  # noqa: E731
     merged_env = {
         **{k: v for k, v in os.environ.items() if k not in FORCES_COLOR},
         "CI": "1",
         "NO_COLOR": "1",
         "PYTHONUNBUFFERED": "1",
         "PYTHONPYCACHEPREFIX": str(PYC_CACHE),
+        **product,
         **(env or {}),
     }
     if (
@@ -235,8 +255,8 @@ async def run_command(
     return CommandResult(
         command=command,
         returncode=proc.returncode if proc.returncode is not None else -1,
-        stdout=out.decode("utf-8", "replace")[-max_output:],
-        stderr=err.decode("utf-8", "replace")[-max_output:],
+        stdout=_masked(out.decode("utf-8", "replace"), product)[-max_output:],
+        stderr=_masked(err.decode("utf-8", "replace"), product)[-max_output:],
         timed_out=timed_out,
         duration_ms=duration,
         idle=idle,

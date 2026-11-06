@@ -107,7 +107,11 @@ def parse_state(raw: str) -> Session:
 
 
 def login_env(
-    contract: RunContract, secrets: Mapping[str, str], base_url: str, out: Path
+    contract: RunContract,
+    secrets: Mapping[str, str],
+    base_url: str,
+    out: Path,
+    root: Path | None = None,
 ) -> dict[str, str]:
     env = {k: v for k in BASE_ENV if (v := os.environ.get(k))}
     missing = [n for n in contract.login_env if not secrets.get(n)]
@@ -115,6 +119,19 @@ def login_env(
         raise SignInError(
             "the test account is not set up: missing " + ", ".join(missing) + " in the secrets"
         )
+    from loompa.product_env import resolve
+
+    # the product's own variables too: its login page talks to the same services (27.3.3)
+    if contract.env:
+        from loompa.product_env import factory_root
+
+        target = "undecided"
+        if root is not None and (home := factory_root(root)):
+            from loompa.config.store import load_config
+
+            with contextlib.suppress(Exception):
+                target = load_config(home).checks.target
+        env.update(resolve(contract.env, target, secrets).values)
     env.update({n: str(secrets.get(n)) for n in contract.login_env})
     env.update(LOOMPA_BASE_URL=base_url, LOOMPA_SESSION_FILE=str(out), CI="1")
     return env
@@ -130,8 +147,9 @@ async def sign_in(
     if not is_local(base_url):
         raise SignInError(f"the factory signs in only on this machine, not at {base_url}")
     out = folder / "session.json"
-    env = login_env(contract, secrets, base_url, out)
+    env = login_env(contract, secrets, base_url, out, root)
     values = [str(secrets.get(n)) for n in contract.login_env]
+    values += [v for k, v in env.items() if k in contract.env]
     try:
         proc = await asyncio.create_subprocess_exec(
             *contract.login,

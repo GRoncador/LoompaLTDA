@@ -2284,6 +2284,9 @@ def _ensure_worktree(ctx: EngineContext, state: StoryState) -> Worktree:
             conflicts = deployer.sync_with_base(state, wt, _sync_refs(ctx, state, wt))
             if conflicts:  # with no work of its own, never; the old base stays as before
                 deployer.git.abort_merge(wt)
+    from loompa import product_env
+
+    product_env.ask(ctx, wt.path)  # the product names keys of its own: which environment (27.3.3)
     state.worktree = str(wt.path)
     state.branch = wt.branch
     return wt

@@ -517,7 +517,9 @@ async def served(root: Path, command: str | list[str], ready: str = "/"):  # typ
     argv = shlex.split(command) if isinstance(command, str) else list(command)
     argv = [a.replace("{port}", str(port)) for a in argv]
     shown = " ".join(argv)
-    env = {**os.environ, "PORT": str(port)}
+    from loompa.product_env import product_env
+
+    env = {**os.environ, **product_env(root).values, "PORT": str(port)}
     base = f"http://127.0.0.1:{port}/"
     probe = base + ready.lstrip("/")
     server = await _spawn(argv, root, env)
