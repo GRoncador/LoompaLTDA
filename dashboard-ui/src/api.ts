@@ -35,6 +35,9 @@ export const api = {
     req<{ changes: string[]; settings: Settings }>(`/api/factories/${slug}/settings`, { method: "PUT", body: JSON.stringify(patch) }),
   /** Each key's last test or last call through it (Founder, 06/11). */
   keyStatus: (slug: string) => req<Record<string, KeySeen>>(`/api/factories/${slug}/settings/keys/status`),
+  /** The same models patch on every factory of the hub, this one first (Founder, 06/11). */
+  updateSettingsEverywhere: (slug: string, patch: SettingsPatch) =>
+    req<{ applied: string[]; failed: Record<string, string>; settings: Settings }>(`/api/factories/${slug}/settings/all-factories`, { method: "PUT", body: JSON.stringify(patch) }),
   testProvider: (slug: string, name: string, model?: string) =>
     req<ProbeResult>(`/api/factories/${slug}/settings/providers/${encodeURIComponent(name)}/test`, { method: "POST", body: JSON.stringify({ model: model ?? null }) }),
   /** One minimal call on one cell of the matrix: does this model really answer on this provider? */

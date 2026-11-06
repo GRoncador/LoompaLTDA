@@ -1699,16 +1699,32 @@ function ModelsPanel({
     } catch (e) { setSyncError(String(e)); } finally { setSyncing(false); }
   };
 
-  const save = () =>
-    onSave({
-      matrix,
-      roles,
-      role_tasks: roleTasks,
-      clusters_enabled: clustersEnabled,
-      default_route: defaultRoute,
-      images: { ...imageSlots, final_ceiling_usd: imageCeiling },
-      vision: visionSlots,
-    });
+  const patch = (): SettingsPatch => ({
+    matrix,
+    roles,
+    role_tasks: roleTasks,
+    clusters_enabled: clustersEnabled,
+    default_route: defaultRoute,
+    images: { ...imageSlots, final_ceiling_usd: imageCeiling },
+    vision: visionSlots,
+  });
+  const save = () => onSave(patch());
+  // the other factories of the hub: "save for all" shows only when there is more than one
+  const [others, setOthers] = useState<string[]>([]);
+  useEffect(() => {
+    api.factories().then((r) => setOthers(r.factories.filter((f) => f.slug !== slug).map((f) => f.name || f.slug))).catch(() => {});
+  }, [slug]);
+  const saveEverywhere = async () => {
+    if (!window.confirm(`Salvar estes modelos e papéis nesta fábrica e em mais ${others.length}?\n\n${others.map((n) => `• ${n}`).join("\n")}\n\nO que cada uma tinha nesta aba é substituído. Chaves, orçamento e o resto não mudam.`)) return;
+    try {
+      const r = await api.updateSettingsEverywhere(slug, patch());
+      const failed = Object.entries(r.failed);
+      setSyncNote(`Salvo em ${r.applied.length} fábrica${r.applied.length === 1 ? "" : "s"}.${failed.length ? ` Não salvou em: ${failed.map(([f, why]) => `${f} (${why})`).join("; ")}.` : ""}`);
+      onReload();
+    } catch (e) {
+      setSyncNote(`Não salvou: ${String(e)}`);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -1937,7 +1953,12 @@ function ModelsPanel({
       {/* ------------------------------------------------------------ roles */}
       <RolesPanel roles={roles} setRoles={setRoles} tasks={s.role_tasks ?? []} roleTasks={roleTasks} setRoleTasks={setRoleTasks} />
 
-      <div className="text-right">
+      <div className="flex items-center justify-end gap-2">
+        {others.length > 0 && (
+          <Tip text={`Salva estes modelos e papéis também em: ${others.join(", ")}.`}>
+            <button className="btn-ghost" onClick={saveEverywhere}>Salvar em todas as fábricas</button>
+          </Tip>
+        )}
         <button className="btn-primary" disabled={!dirty} onClick={save}>Salvar modelos</button>
       </div>
 

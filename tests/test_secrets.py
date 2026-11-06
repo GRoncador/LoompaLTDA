@@ -238,3 +238,23 @@ def test_repo_never_ships_secrets():
     files += [p for p in (root / "src" / "loompa").rglob("*.py")]
     for path in files:
         assert not pattern.search(path.read_text(encoding="utf-8", errors="ignore")), path
+
+
+def test_models_can_be_saved_for_every_factory_of_the_hub(git_repo: Path, tmp_path: Path, hub):
+    """Founder, 06/11: the models tab's patch on each factory; keys never travel this way."""
+    git("commit", "-qm", "base", "--allow-empty", cwd=git_repo)
+    bootstrap_factory(git_repo, name="One", store=hub)
+    other = tmp_path / "other"
+    other.mkdir()
+    git("init", "-q", cwd=other)
+    git("commit", "-qm", "base", "--allow-empty", cwd=other)
+    bootstrap_factory(other, name="Two", store=hub)
+    app = create_app(dry_run=True, run_engine=False, store=hub)
+    with TestClient(app) as c:
+        r = c.put("/api/factories/one/settings/all-factories", json={"roles": {"analyst": "tier1"}})
+        assert r.status_code == 200, r.text
+        assert sorted(r.json()["applied"]) == ["one", "two"] and r.json()["failed"] == {}
+        two = c.get("/api/factories/two/settings").json()
+        assert two["roles"]["analyst"] == "tier1"
+        keys = {"providers": {"deepseek": {"api_key": "sk-fakefakefakefakefake0002"}}}
+        assert c.put("/api/factories/one/settings/all-factories", json=keys).status_code == 400

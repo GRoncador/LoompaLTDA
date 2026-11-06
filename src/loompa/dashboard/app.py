@@ -1957,6 +1957,41 @@ def create_app(
         ctx.emit("settings.updated", changes=notes)
         return {"changes": notes, "settings": describe_settings(ctx.config, ctx.secrets)}
 
+    @app.put("/api/factories/{slug}/settings/all-factories")
+    def update_settings_everywhere(slug: str, patch: SettingsPatch) -> dict[str, Any]:
+        """The models tab's "save for every factory" (Founder, 06/11): the same patch on each
+        factory of the hub, this one first. A factory that refuses it (a provider it does not
+        have) is named and left as it was; the others are saved."""
+        from loompa.config import SecretInConfigError
+        from loompa.config.settings import apply_settings, describe_settings
+
+        if patch.providers or patch.tools:
+            raise HTTPException(400, "Só modelos e papéis valem para todas as fábricas.")
+        slugs = [slug, *(r.slug for r in hub.store.load().factories if r.slug != slug)]
+        applied, failed = [], {}
+        for each in slugs:
+            try:
+                rt = hub.get(each)
+            except Exception:  # noqa: BLE001 - a factory whose folder is gone is skipped
+                failed[each] = "não consegui abrir esta fábrica"
+                continue
+            try:
+                notes = apply_settings(rt.ctx.root, rt.ctx.config, patch)
+                rt.factory.save()
+            except (ValueError, SecretInConfigError) as exc:
+                failed[each] = str(exc)
+                continue
+            rt.ctx.emit("settings.updated", changes=notes)
+            applied.append(each)
+        if slug in failed:
+            raise HTTPException(400, failed[slug])
+        ctx = hub.get(slug).ctx
+        return {
+            "applied": applied,
+            "failed": failed,
+            "settings": describe_settings(ctx.config, ctx.secrets),
+        }
+
     @app.post("/api/factories/{slug}/settings/providers/{name}/test")
     async def test_provider(slug: str, name: str, body: ProbeBody | None = None) -> dict[str, Any]:
         from loompa.llm import probe_provider, probe_tavily
