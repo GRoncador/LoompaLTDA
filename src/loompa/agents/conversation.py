@@ -359,8 +359,12 @@ class Conversations:
         if kickoff and kind == ConversationKind.BRAINSTORM:
             # plan 10.10: the opening of a factory with no code; the first question is fixed
             from loompa.conversations import Kickoff
+            from loompa.kickoff import preset_stack
 
             conv.draft.kickoff = Kickoff(existing=existing_product(self.ctx))
+            if not conv.draft.kickoff.existing and (preset := preset_stack(self.ctx)):
+                # the preset already wrote the skeleton: its stack is chosen (plan 27.3.5)
+                conv.draft.kickoff.stacks, conv.draft.kickoff.chosen = [preset], 1
             conv.turns.append(
                 Turn(who="agent", name=self.agent_for(kind).name, text=opening_question(self.ctx))
             )
@@ -773,7 +777,7 @@ class Conversations:
             first, title = (
                 (add_run_card(conv.draft, self.ctx.root), RUN_TITLE)
                 if kickoff.existing
-                else (add_skeleton(conv.draft), SKELETON_TITLE)
+                else (add_skeleton(conv.draft, self.ctx.root), SKELETON_TITLE)
             )
             if first is not None and conv.turns:
                 conv.turns[-1].changes.insert(

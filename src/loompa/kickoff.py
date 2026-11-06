@@ -104,7 +104,31 @@ def needs_kickoff(ctx: EngineContext) -> bool:
         return False
     if existing_product(ctx):
         return True
-    return ctx.config.factory.mode == "greenfield" and not has_code(ctx.root)
+    if ctx.config.factory.mode != "greenfield":
+        return False
+    # a preset's skeleton is code, but no vision: the opening is still owed when a founder's door
+    # created the factory (plan 27.3.5, G1); the gate looks at the vision, not only the code
+    return not has_code(ctx.root) or bool(ctx.store.get(OWED_KEY))
+
+
+def preset_stack(ctx: EngineContext) -> StackOption | None:
+    """The stack a greenfield preset already wrote, as the opening's chosen option: the opening
+    settles the vision and the v1, not a stack the skeleton already has (plan 27.3.5)."""
+    if ctx.config.factory.mode != "greenfield" or not has_code(ctx.root):
+        return None
+    st, q = ctx.config.stack, ctx.config.quality
+    if not st.languages:
+        return None
+    return StackOption(
+        languages=list(st.languages),
+        frameworks=list(st.frameworks),
+        package_managers=list(st.package_managers),
+        test_frameworks=list(st.test_frameworks),
+        test_command=q.test_command or "",
+        lint_command=q.lint_command or "",
+        summary=", ".join(st.languages + st.frameworks),
+        reason="a do esqueleto criado com a fábrica",
+    )
 
 
 def existing_product(ctx: EngineContext) -> bool:
@@ -376,10 +400,11 @@ def _replace_section(text: str, title: str, body: str) -> str:
     return text.rstrip("\n") + f"\n\n## {title}\n{body}\n"
 
 
-def add_skeleton(draft: Draft) -> DraftItem | None:
-    """Second OK's shape: the skeleton card first, every other new card depending on it."""
+def add_skeleton(draft: Draft, root: Path | None = None) -> DraftItem | None:
+    """Second OK's shape: the skeleton card first, every other new card depending on it. None
+    when the repository already has the skeleton (a preset wrote it, plan 27.3.5)."""
     k = draft.kickoff
-    if k is None or not draft.split:
+    if k is None or not draft.split or (root is not None and has_code(root)):
         return None
     opt = k.stack()
     skeleton = next((i for i in draft.split if i.title == SKELETON_TITLE), None)

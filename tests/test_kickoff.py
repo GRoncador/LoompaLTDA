@@ -186,3 +186,49 @@ def test_an_existing_factory_or_one_made_by_code_opens_as_before(git_repo, hub):
     bootstrap_factory(git_repo, name="Antiga", store=hub)
     ctx = make_ctx(Factory.open(git_repo))
     assert ctx.config.factory.mode == "brownfield" and not needs_kickoff(ctx)
+
+
+async def test_a_preset_skeleton_still_owes_the_opening_with_its_stack_chosen(tmp_path, hub):
+    """Plan 27.3.5 (G1): a preset wrote code, but no vision. From a founder's door the opening
+    is still owed; its stack is the preset's, and no second skeleton card is filed."""
+    from loompa.kickoff import owe_opening
+    from loompa.store import Store
+
+    root = tmp_path / "tarefas"
+    root.mkdir()
+    bootstrap_factory(root, name="Tarefas", store=hub, force_mode="greenfield", preset="python-cli")
+    f = Factory.open(root)
+    ctx = make_ctx(f)
+    assert not needs_kickoff(ctx)  # made by code: as before
+    ctx.close()
+    store = Store(f.paths.state_db)
+    owe_opening(store)
+    store.close()
+    ctx = make_ctx(
+        f,
+        master(
+            {
+                "reply": "Entendi.",
+                "direction": "Um app de tarefas pessoal no terminal.",
+                "vision": "App de tarefas pessoal no terminal.",
+                "ops": [
+                    {"op": "add", "title": "Registrar tarefa", "description": "com prazo"},
+                    {"op": "add", "title": "Listar tarefas", "description": "por prazo"},
+                ],
+                "ready": True,
+            }
+        ),
+    )
+    assert needs_kickoff(ctx)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    k = conv.draft.kickoff
+    assert k is not None and not k.existing and k.chosen == 1
+    assert k.stack().languages == ["Python"] and k.stack().test_command
+    await chats.say(conv.id, "Quero um app de tarefas no terminal.")
+    conv = chats.board.require(conv.id)
+    assert not any(t.name.startswith("Architect") for t in conv.turns)  # no stack proposed
+    await chats.approve(conv.id)
+    split = chats.board.require(conv.id).draft.split
+    assert split and all(i.title != SKELETON_TITLE for i in split)
+    await ctx.aclose()

@@ -38,6 +38,17 @@ def _py_ruff_immutable(calls: list[str]) -> str:
     return f"\n[tool.ruff.lint.flake8-bugbear]\nextend-immutable-calls = [{names}]\n"
 
 
+def _run_contract(interface: str, install: list[str], start: list[str] | None = None) -> str:
+    """The skeleton's `loompa.run.yaml` (ADR-0048, plan 27.3.5 G3): without it the Inspector
+    refuses a delivery of a product with screens, and nothing else wrote one."""
+    import json
+
+    lines = [f"interface: {interface}", f"install: {json.dumps(install)}"]
+    if start:
+        lines += [f"start: {json.dumps(start)}", "ready: /"]
+    return "\n".join(lines) + "\n"
+
+
 def _node_gitignore() -> str:
     return "node_modules/\ndist/\n.env\n.loompa/worktrees/\n.loompa/*.db*\n"
 
@@ -73,6 +84,7 @@ STACK_PRESETS: dict[str, StackPreset] = {
         },
         files={
             ".gitignore": _py_gitignore(),
+            "loompa.run.yaml": _run_contract("none", ["uv", "sync"]),
             "pyproject.toml": '[project]\nname = "{slug}"\nversion = "0.1.0"\nrequires-python = ">=3.11"\ndependencies = ["fastapi", "uvicorn[standard]", "pydantic", "sqlalchemy", "alembic"]\n\n[dependency-groups]\ndev = ["pytest", "httpx", "ruff", "mypy"]\n\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
             + _py_ruff_immutable(
                 [
@@ -107,6 +119,7 @@ STACK_PRESETS: dict[str, StackPreset] = {
         },
         files={
             ".gitignore": _py_gitignore(),
+            "loompa.run.yaml": _run_contract("none", ["uv", "sync"]),
             "pyproject.toml": '[project]\nname = "{slug}"\nversion = "0.1.0"\nrequires-python = ">=3.11"\ndependencies = ["typer", "rich"]\n\n[project.scripts]\n{slug} = "{pkg}.cli:app"\n\n[dependency-groups]\ndev = ["pytest", "ruff"]\n'
             + _py_ruff_immutable(["typer.Option", "typer.Argument"])
             + _py_build_system(),
@@ -119,29 +132,45 @@ STACK_PRESETS: dict[str, StackPreset] = {
     ),
     "node-react": StackPreset(
         key="node-react",
-        label="TypeScript + React (Vite) + Tailwind",
+        label="TypeScript + React (Vite)",
         profile=StackProfile(
             languages=["TypeScript"],
-            frameworks=["React", "Vite", "Tailwind CSS"],
+            frameworks=["React", "Vite"],
             package_managers=["npm"],
             test_frameworks=["Vitest"],
-            linters=["ESLint", "Prettier"],
+            linters=["ESLint"],
         ),
         allowed_libraries=[
             "react",
             "react-dom",
             "vite",
-            "tailwindcss",
+            "@vitejs/plugin-react",
             "vitest",
             "eslint",
-            "prettier",
+            "@eslint/js",
+            "typescript-eslint",
+            "globals",
             "typescript",
+            "@types/react",
+            "@types/react-dom",
         ],
         commands={"test": "npm test", "lint": "npm run lint", "typecheck": "npx tsc --noEmit"},
+        # verified 06/11 (plan 27.3.5, G2): npm install, npm test, npm run lint, tsc --noEmit
+        # and vite build all pass on this skeleton as written
         files={
             ".gitignore": _node_gitignore(),
-            "package.json": '{{\n  "name": "{slug}",\n  "private": true,\n  "version": "0.1.0",\n  "type": "module",\n  "scripts": {{ "dev": "vite", "build": "tsc && vite build", "test": "vitest run", "lint": "eslint ." }},\n  "dependencies": {{ "react": "^18.3.0", "react-dom": "^18.3.0" }},\n  "devDependencies": {{ "typescript": "^5.5.0", "vite": "^5.4.0", "vitest": "^2.0.0", "eslint": "^9.0.0", "tailwindcss": "^3.4.0" }}\n}}\n',
-            "src/App.tsx": "export default function App() {{\n  return <h1>{name}</h1>;\n}}\n",
+            "loompa.run.yaml": _run_contract(
+                "web", ["npm", "install"], ["npm", "run", "dev", "--", "--port", "{{port}}", "--strictPort"]
+            ),
+            'package.json': '{{\n  "name": "{slug}",\n  "private": true,\n  "version": "0.1.0",\n  "type": "module",\n  "scripts": {{\n    "dev": "vite",\n    "build": "tsc --noEmit && vite build",\n    "test": "vitest run",\n    "lint": "eslint .",\n    "typecheck": "tsc --noEmit"\n  }},\n  "dependencies": {{ "react": "^18.3.1", "react-dom": "^18.3.1" }},\n  "devDependencies": {{\n    "@eslint/js": "^9.17.0",\n    "@types/react": "^18.3.12",\n    "@types/react-dom": "^18.3.1",\n    "@vitejs/plugin-react": "^4.3.4",\n    "eslint": "^9.17.0",\n    "globals": "^15.14.0",\n    "typescript": "~5.6.3",\n    "typescript-eslint": "^8.18.2",\n    "vite": "^5.4.11",\n    "vitest": "^2.1.8"\n  }}\n}}\n',
+            'index.html': '<!doctype html>\n<html lang="pt-BR">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>{name}</title>\n  </head>\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/src/main.tsx"></script>\n  </body>\n</html>\n',
+            'vite.config.ts': 'import react from "@vitejs/plugin-react";\nimport {{ defineConfig }} from "vite";\n\nexport default defineConfig({{ plugins: [react()] }});\n',
+            'tsconfig.json': '{{\n  "compilerOptions": {{\n    "target": "ES2022",\n    "lib": ["ES2022", "DOM", "DOM.Iterable"],\n    "module": "ESNext",\n    "moduleResolution": "bundler",\n    "jsx": "react-jsx",\n    "strict": true,\n    "noEmit": true,\n    "skipLibCheck": true,\n    "isolatedModules": true,\n    "types": ["vite/client"]\n  }},\n  "include": ["src", "vite.config.ts"]\n}}\n',
+            'eslint.config.js': 'import js from "@eslint/js";\nimport globals from "globals";\nimport tseslint from "typescript-eslint";\n\nexport default tseslint.config(\n  {{ ignores: ["dist", "node_modules", ".loompa"] }},\n  {{\n    files: ["**/*.{{ts,tsx}}"],\n    extends: [js.configs.recommended, ...tseslint.configs.recommended],\n    languageOptions: {{ globals: globals.browser }},\n  }},\n);\n',
+            'src/main.tsx': 'import {{ StrictMode }} from "react";\nimport {{ createRoot }} from "react-dom/client";\nimport App from "./App";\n\ncreateRoot(document.getElementById("root")!).render(\n  <StrictMode>\n    <App />\n  </StrictMode>,\n);\n',
+            'src/App.tsx': 'import {{ title }} from "./title";\n\nexport default function App() {{\n  return <h1>{{title()}}</h1>;\n}}\n',
+            'src/title.ts': 'export function title(): string {{\n  return "{name}";\n}}\n',
+            'src/title.test.ts': 'import {{ expect, test }} from "vitest";\nimport {{ title }} from "./title";\n\ntest("the page has the product\'s name", () => {{\n  expect(title()).toBe("{name}");\n}});\n',
             "README.md": "# {name}\n",
         },
     ),

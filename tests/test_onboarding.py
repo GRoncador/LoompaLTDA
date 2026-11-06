@@ -72,7 +72,8 @@ def test_greenfield_initializer_writes_skeleton(tmp_path: Path):
     files = init.write_skeleton()
     assert (tmp_path / "src" / "bolos" / "main.py").is_file()
     assert (tmp_path / "tests" / "test_health.py").read_text().startswith("from fastapi.testclient")
-    assert len(files) == 5
+    assert len(files) == 6  # with the run contract (plan 27.3.5, G3)
+    assert (tmp_path / "loompa.run.yaml").is_file()
     assert init.write_skeleton() == []  # idempotent
     assert "FastAPI" in init.constitution() and "vender bolos" in init.constitution()
 
@@ -153,3 +154,58 @@ def test_a_python_skeleton_passes_its_own_test(tmp_path: Path, preset: str):
     # parameter factories immutable, or every such parameter fails the lint gate.
     immutable = meta["tool"]["ruff"]["lint"]["flake8-bugbear"]["extend-immutable-calls"]
     assert ("typer.Option" if preset == "python-cli" else "fastapi.Depends") in immutable
+
+
+def test_every_preset_writes_a_run_contract_and_node_react_is_whole(tmp_path: Path):
+    """Plan 27.3.5 (G2, G3): node-react had only package.json and App.tsx, and no preset wrote
+    `loompa.run.yaml`. The node skeleton was checked by hand on 06/11 (npm install, test, lint,
+    tsc and build green); here, that every file it needs is there and every contract parses."""
+    from loompa import run_contract
+    from loompa.onboarding.greenfield import STACK_PRESETS
+
+    for key in STACK_PRESETS:
+        if key == "custom":
+            continue
+        root = tmp_path / key
+        GreenfieldInitializer(root, name="Loja", slug="loja", preset=key).write_skeleton()
+        contract = run_contract.load(root)
+        assert contract is not None and contract.install
+    node = tmp_path / "node-react"
+    for rel in ("index.html", "src/main.tsx", "vite.config.ts", "tsconfig.json",
+                "eslint.config.js", "src/title.test.ts"):
+        assert (node / rel).is_file(), rel
+    assert run_contract.load(node).opens
+    assert "Tailwind" not in STACK_PRESETS["node-react"].label  # it was promised, never set up
+
+
+@pytest.mark.parametrize("preset", ["python-fastapi", "python-cli", "node-react"])
+def test_every_preset_writes_a_run_contract_that_loads(tmp_path: Path, preset: str):
+    """Plan 27.3.5 (G3): the Inspector refuses a product with screens and no contract."""
+    from loompa import run_contract
+
+    GreenfieldInitializer(tmp_path, name="Bolos", slug="bolos", preset=preset).write_skeleton()
+    contract = run_contract.load(tmp_path)
+    assert contract is not None and contract.install
+    assert contract.opens == (preset == "node-react")
+
+
+def test_the_node_react_skeleton_has_what_its_commands_need(tmp_path: Path):
+    """Plan 27.3.5 (G2): it was package.json, App.tsx and a README, and every command failed.
+    Run for real on 06/11 (npm install, test, lint, tsc, build); here, what each one reads."""
+    import json
+
+    GreenfieldInitializer(tmp_path, name="Bolos", slug="bolos", preset="node-react").write_skeleton()
+    for rel in (
+        "index.html",
+        "src/main.tsx",
+        "src/App.tsx",
+        "vite.config.ts",
+        "tsconfig.json",
+        "eslint.config.js",
+        "src/title.test.ts",
+    ):
+        assert (tmp_path / rel).is_file(), rel
+    pkg = json.loads((tmp_path / "package.json").read_text())
+    assert pkg["name"] == "bolos" and {"test", "lint", "dev"} <= set(pkg["scripts"])
+    assert {"vitest", "eslint", "typescript-eslint", "@types/react"} <= set(pkg["devDependencies"])
+    assert '"Bolos"' in (tmp_path / "src" / "title.ts").read_text()

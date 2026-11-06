@@ -668,13 +668,13 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
         f = result.factory
-        if result.mode == "brownfield":  # its opening brainstorm reads the product first
-            from loompa.kickoff import owe_opening
-            from loompa.store import Store
+        # the opening is owed: brownfield reads the product, a preset has no vision (27.3.5)
+        from loompa.kickoff import owe_opening
+        from loompa.store import Store
 
-            factory_store = Store(f.paths.state_db)
-            owe_opening(factory_store)
-            factory_store.close()
+        factory_store = Store(f.paths.state_db)
+        owe_opening(factory_store)
+        factory_store.close()
         if body.keys:
             from loompa.config.settings import store_key
 

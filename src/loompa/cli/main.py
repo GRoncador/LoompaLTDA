@@ -122,7 +122,9 @@ def init(
         overwrite_constitution=overwrite_constitution,
     )
     f = result.factory
-    if result.mode == "brownfield" and not yes:  # `--yes` asks nothing, scripts included
+    # `--yes` asks nothing, scripts included. A greenfield preset's skeleton owes the opening too:
+    # it has code but no vision (plan 27.3.5, G1)
+    if not yes:
         from loompa.kickoff import owe_opening
         from loompa.store import Store
 
