@@ -309,8 +309,10 @@ def bootstrap_factory(
         constitution = init.constitution()
         report = (
             f"# Relatório de Onboarding — {name}\n\n"
-            f"Projeto novo criado com o preset **{init.preset.label}**. "
-            "A Constituição está pronta para o primeiro épico.\n"
+            f"Projeto novo criado com o preset **{init.preset.label}**.\n\n"
+            "## Próximo passo\n"
+            "- A conversa de abertura com o Product Owner, no painel: a visão do produto, o que "
+            "entra na primeira versão e o que fica de fora.\n"
         )
     else:
         audit = BrownfieldScanner(root).scan()

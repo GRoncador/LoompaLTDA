@@ -750,11 +750,12 @@ class BrownfieldScanner:
             setattr(s, field, seen)
         if not audit.test_file_count and not s.test_frameworks:
             audit.warnings.append(
-                "nenhum teste automatizado encontrado — o Inspector Loompa começará criando a suíte base"
+                "nenhum teste automatizado encontrado: cada história traz os testes do que muda, "
+                "e o que já existe segue sem testes até uma história pedir"
             )
         if not s.linters:
             audit.warnings.append(
-                "nenhum linter configurado — o Architect Loompa proporá um no primeiro ADR"
+                "nenhuma ferramenta de estilo configurada: as checagens rodam sem ela"
             )
         if audit.git.dirty:
             audit.warnings.append("há alterações não commitadas no repositório")

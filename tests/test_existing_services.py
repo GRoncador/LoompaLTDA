@@ -158,3 +158,21 @@ def test_the_cloudflare_adapter_keeps_an_existing_wrangler_config(tmp_path):
     cfg = PublishConfig(platform="cloudflare", cloudflare_kind="workers")
     reqs = {r.key: r for r in CloudflarePlatform(cfg, tmp_path, {}, slug="app").requirements()}
     assert "sem reescrevê-la" in reqs["cloudflare.files"].title
+
+
+def test_the_opening_report_promises_only_what_the_code_does(tmp_path):
+    """Plan 27.3.4 (B9): no "answer 'confirmo'" with no message behind it, no base suite or
+    linter some Loompa was said to bring, no memory indexing that never ran."""
+    from loompa.comms import audit_executive_text
+    from loompa.onboarding import executive_onboarding_summary
+
+    root = tmp_path / "bare"
+    root.mkdir()
+    (root / "app.py").write_text("print(1)\n")
+    audit = BrownfieldScanner(root).scan()
+    text = executive_onboarding_summary(audit, "Bare")
+    for gone in ("confirmo", "Indexou", "suíte base", "proporá", "começará"):
+        assert gone not in text
+    assert "conversa de abertura" in text
+    body = "\n".join(ln.lstrip("#- ") for ln in text.splitlines())
+    assert not audit_executive_text(body)
