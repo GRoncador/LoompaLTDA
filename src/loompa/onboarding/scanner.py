@@ -321,6 +321,9 @@ class RepoAudit(BaseModel):
     git: GitInfo = Field(default_factory=GitInfo)
     suggested_commands: dict[str, str] = Field(default_factory=dict)
     firebase: FirebaseInfo | None = None
+    # folders below the root with a package of their own (`functions/`, `apps/web/`): their
+    # tests and lint join the root's in the gate (plan 27.3.7, B6)
+    subpackages: list[str] = Field(default_factory=list)
     services: list[ExternalService] = Field(default_factory=list)
     deploy_workflows: list[DeployWorkflow] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -730,6 +733,43 @@ class BrownfieldScanner:
             elif "typescript" in js.dev_dependencies:
                 cmds.setdefault("typecheck", "npx tsc --noEmit")
             audit.stack.package_managers.append(pm)
+        self._subpackages(audit)
+
+    def _subpackages(self, audit: RepoAudit) -> None:
+        """Each package below the root (a monorepo's `functions/`, `apps/*`) joins the gate: its
+        test, lint and typecheck are chained after the root's, run from the root by the package
+        manager's own folder flag (no shell, plan 27.3.7)."""
+        cmds = audit.suggested_commands
+        seen: set[str] = set()
+        for m in audit.manifests:
+            folder = str(Path(m.path).parent)
+            if folder == "." or folder in seen or len(Path(folder).parts) > 2:
+                continue
+            seen.add(folder)
+            pm = m.scripts.get("package_manager", "")
+            own: dict[str, str] = {}
+            if m.kind == "package.json":
+                run = {
+                    "pnpm": f"pnpm --dir {folder} run",
+                    "yarn": f"yarn --cwd {folder}",
+                    "bun": f"bun run --cwd {folder}",
+                }.get(pm, f"npm --prefix {folder} run")
+                for key in ("test", "lint", "typecheck"):
+                    script = m.scripts.get(key, "")
+                    if script and "no test specified" not in script:
+                        own[key] = f"{run} {key}"
+            elif m.kind == "pyproject.toml":
+                deps = {*m.dependencies, *m.dev_dependencies}
+                pre = f"uv run --directory {folder} " if pm == "uv" else ""
+                if pre and "pytest" in deps:
+                    own["test"] = f"{pre}pytest -q"
+                if pre and "ruff" in deps:
+                    own["lint"] = f"{pre}ruff check ."
+            if not own:
+                continue
+            audit.subpackages.append(folder)
+            for key, cmd in own.items():
+                cmds[key] = f"{cmds[key]} && {cmd}" if cmds.get(key) else cmd
 
     @staticmethod
     def _dedupe(audit: RepoAudit) -> None:

@@ -448,6 +448,11 @@ def run_hints(root: Path) -> list[str]:
             hints.append(
                 "scripts do package.json: " + "; ".join(f"{k}: {scripts[k]}" for k in wanted)
             )
+    # a monorepo's packages each install on their own (plan 27.3.7): the contract's `install`
+    # may chain them with `&&`, as an argument list
+    for sub in sorted(root.glob("*/package.json")) + sorted(root.glob("*/*/package.json")):
+        if "node_modules" not in sub.parts:
+            hints.append(f"pacote próprio em {sub.parent.relative_to(root)}/ (install dele também)")
     for rel in ("manage.py", "app.py", "main.py", "server.py", "wsgi.py", "asgi.py",
                 "index.html", "public/index.html", "src/index.html", "Procfile",
                 "docker-compose.yml", "Makefile"):  # fmt: skip

@@ -13,6 +13,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 @dataclass
@@ -152,6 +153,46 @@ def _kill(proc: asyncio.subprocess.Process) -> None:
             pass
 
 
+async def _chain(tokens: list[str], cwd: Path, *, timeout: int, **kw: Any) -> CommandResult:
+    """`a && b`: no shell runs a command, so a chain is run part by part, stopping at the first
+    that fails (plan 27.3.7: a monorepo's packages; `detect_test_command` already chained
+    pytest and npm, and the `&&` went to pytest as an argument). The time limit is the whole
+    chain's."""
+    parts: list[list[str]] = [[]]
+    for tok in tokens:
+        if tok == "&&":
+            parts.append([])
+        else:
+            parts[-1].append(tok)
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout
+    outs: list[str] = []
+    errs: list[str] = []
+    last: CommandResult | None = None
+    total = 0
+    for argv in (p for p in parts if p):
+        left = max(1, int(end - loop.time()))
+        last = await run_command(shlex.join(argv), cwd, timeout=left, **kw)
+        outs.append(last.stdout)
+        errs.append(last.stderr)
+        total += last.duration_ms
+        if not last.ok:
+            break
+    command = " && ".join(shlex.join(p) for p in parts if p)
+    if last is None:
+        return CommandResult(command=command, returncode=0, stdout="", stderr="")
+    return CommandResult(
+        command=command,
+        returncode=last.returncode,
+        stdout="".join(outs),
+        stderr="".join(errs),
+        timed_out=last.timed_out,
+        duration_ms=total,
+        idle=last.idle,
+        leftover=last.leftover,
+    )
+
+
 def _masked(text: str, product: dict[str, str]) -> str:
     if not product:
         return text
@@ -177,6 +218,15 @@ async def run_command(
     together), for the panel's live terminal (27/10); the result holds all of it either way.
     `idle_timeout`: end it when nothing comes out for that long (a hung run, SP-031: suites
     that sat silent until the 900 s limit). A run ended either way keeps what it wrote."""
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = []
+    if "&&" in tokens:
+        return await _chain(
+            tokens, cwd, timeout=timeout, max_output=max_output, env=env,
+            on_output=on_output, idle_timeout=idle_timeout,
+        )  # fmt: skip
     loop = asyncio.get_running_loop()
     start = loop.time()
     _forget_bytecode(cwd)

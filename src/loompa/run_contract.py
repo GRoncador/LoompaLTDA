@@ -3,7 +3,8 @@ code it describes.
 
 ```yaml
 interface: web                     # web: opens in a browser · none: no screens (CLI, library, API)
-install: [npm, ci]                 # optional: once per tree, again when the lockfiles change
+install: [npm, ci, "&&", npm, --prefix, functions, ci]   # optional: once per tree, again when
+                                   # the lockfiles change; `&&` chains a monorepo's packages
 start: [npm, run, dev, --, --port, "{port}"]   # serves the app on {port} (also given as $PORT)
 ready: /                           # optional: the path that answers 200 once it is up
 login:                             # optional: how the factory signs in to see screens behind it
@@ -123,10 +124,23 @@ def _argv(key: str, raw: object, problems: list[str]) -> list[str]:
         problems.append(f"`{key}` must be a list of arguments, e.g. [npm, ci] (no shell)")
         return []
     argv = [str(a) for a in raw]
-    program = Path(argv[0]).name.lower()
-    if program in DENY:
-        problems.append(f"`{key}` may not run {argv[0]!r}")
+    # a monorepo chains its packages' installs with "&&" (plan 27.3.7): each part is checked
+    for part in _parts(argv):
+        if not part:
+            problems.append(f"`{key}` has an empty part around `&&`")
+        elif Path(part[0]).name.lower() in DENY:
+            problems.append(f"`{key}` may not run {part[0]!r}")
     return argv
+
+
+def _parts(argv: list[str]) -> list[list[str]]:
+    out: list[list[str]] = [[]]
+    for a in argv:
+        if a == "&&":
+            out.append([])
+        else:
+            out[-1].append(a)
+    return out
 
 
 def parse(text: str) -> RunContract:
@@ -232,11 +246,14 @@ INSTALL_MANIFESTS = (
 
 def _fingerprint(root: Path, contract: RunContract) -> str:
     h = hashlib.sha1(" ".join(contract.install).encode())
-    for name in (*LOCKFILES, *INSTALL_MANIFESTS):
-        p = Path(root) / name
-        if p.is_file():
-            h.update(name.encode())
-            h.update(p.read_bytes())
+    # a chained install's packages (a folder the contract names) count too (plan 27.3.7)
+    folders = [""] + sorted({a for a in contract.install if (Path(root) / a).is_dir()})
+    for folder in folders:
+        for name in (*LOCKFILES, *INSTALL_MANIFESTS):
+            p = Path(root) / folder / name
+            if p.is_file():
+                h.update(f"{folder}/{name}".encode())
+                h.update(p.read_bytes())
     return h.hexdigest()
 
 
@@ -294,9 +311,19 @@ async def _run_install(root: Path, contract: RunContract, stamp: Path, mark: str
     from loompa.product_env import product_env, redact
 
     penv = product_env(root).values
+    for part in _parts(contract.install):
+        why = await _run_install_part(root, part, penv, redact)
+        if why:
+            return why
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(mark)
+    return ""
+
+
+async def _run_install_part(root: Path, argv: list[str], penv: dict[str, str], redact) -> str:  # noqa: ANN001
     try:
         proc = await asyncio.create_subprocess_exec(
-            *contract.install,
+            *argv,
             cwd=root,
             env={**os.environ, **penv},
             stdout=asyncio.subprocess.PIPE,
@@ -304,16 +331,14 @@ async def _run_install(root: Path, contract: RunContract, stamp: Path, mark: str
             stdin=asyncio.subprocess.DEVNULL,
         )
     except OSError as exc:
-        return f"`{' '.join(contract.install)}` could not start: {exc}"
+        return f"`{' '.join(argv)}` could not start: {exc}"
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), INSTALL_TIMEOUT_S)
     except TimeoutError:
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
-        return f"`{' '.join(contract.install)}` took longer than {INSTALL_TIMEOUT_S}s"
+        return f"`{' '.join(argv)}` took longer than {INSTALL_TIMEOUT_S}s"
     if proc.returncode != 0:
         tail = redact(out.decode("utf-8", "replace"), penv).strip()[-600:]
-        return f"`{' '.join(contract.install)}` exited {proc.returncode}: {tail}"
-    stamp.parent.mkdir(parents=True, exist_ok=True)
-    stamp.write_text(mark)
+        return f"`{' '.join(argv)}` exited {proc.returncode}: {tail}"
     return ""

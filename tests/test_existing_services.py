@@ -4,6 +4,8 @@ such at the opening, and the Firebase adapter keeps its project and its `firebas
 import json
 from pathlib import Path
 
+import pytest
+
 from loompa.config.schema import PublishConfig
 from loompa.factory import bootstrap_factory
 from loompa.onboarding import BrownfieldScanner
@@ -176,3 +178,45 @@ def test_the_opening_report_promises_only_what_the_code_does(tmp_path):
     assert "conversa de abertura" in text
     body = "\n".join(ln.lstrip("#- ") for ln in text.splitlines())
     assert not audit_executive_text(body)
+
+
+def test_a_monorepos_packages_join_the_gate(tmp_path):
+    """Plan 27.3.7 (B6): `functions/` had its own tests and lint, outside the gate."""
+    root = tmp_path / "mono"
+    (root / "functions").mkdir(parents=True)
+    (root / "package.json").write_text(json.dumps({"scripts": {"test": "vitest run"}}))
+    (root / "functions" / "package.json").write_text(
+        json.dumps({"scripts": {"test": "jest", "lint": "eslint ."}})
+    )
+    audit = BrownfieldScanner(root).scan()
+    assert audit.subpackages == ["functions"]
+    assert audit.suggested_commands["test"] == "npm run test && npm --prefix functions run test"
+    assert audit.suggested_commands["lint"] == "npm --prefix functions run lint"
+
+    from loompa.kickoff import run_hints
+
+    assert any("functions/" in h for h in run_hints(root))
+
+
+async def test_a_chained_command_runs_part_by_part_and_stops_at_the_first_failure(tmp_path):
+    from loompa.aci.runner import run_command
+
+    ok = await run_command('python -c "print(1)" && python -c "print(2)"', tmp_path)
+    assert ok.ok and ok.stdout.split() == ["1", "2"]
+    bad = await run_command('python -c "import sys; sys.exit(3)" && python -c "print(2)"', tmp_path)
+    assert bad.returncode == 3 and "2" not in bad.stdout
+
+
+async def test_a_contracts_install_chains_its_packages(tmp_path):
+    from loompa import run_contract
+
+    with pytest.raises(run_contract.ContractError):
+        run_contract.parse('interface: none\ninstall: [npm, ci, "&&", rm, -rf, x]\n')
+    (tmp_path / "functions").mkdir()
+    contract = run_contract.parse(
+        "interface: none\n"
+        "install: [python, -c, \"open('a','w').close()\", \"&&\","
+        " python, -c, \"open('b','w').close()\"]\n"
+    )
+    assert await run_contract.install(tmp_path, contract) == ""
+    assert (tmp_path / "a").is_file() and (tmp_path / "b").is_file()
