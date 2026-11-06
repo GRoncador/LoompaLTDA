@@ -258,3 +258,25 @@ def test_models_can_be_saved_for_every_factory_of_the_hub(git_repo: Path, tmp_pa
         assert two["roles"]["analyst"] == "tier1"
         keys = {"providers": {"deepseek": {"api_key": "sk-fakefakefakefakefake0002"}}}
         assert c.put("/api/factories/one/settings/all-factories", json=keys).status_code == 400
+
+
+def test_matrix_changes_persist_per_cluster_without_reverting(git_repo: Path, hub):
+    git("commit", "-qm", "base", "--allow-empty", cwd=git_repo)
+    bootstrap_factory(git_repo, name="One", store=hub)
+    app = create_app(dry_run=True, run_engine=False, store=hub)
+    with TestClient(app) as c:
+        cur = c.get("/api/factories/one/settings").json()
+        mat = cur["matrix"]
+        # Set distinct models in strategy vs engineering
+        mat["strategy"]["tier1"] = [{"provider": "openrouter", "model": "strategy-special-model"}]
+        mat["engineering"]["tier1"] = [{"provider": "openrouter", "model": "engineering-special-model"}]
+        mat["routine"]["tier3"] = [{"provider": "openrouter", "model": "routine-tier3-model"}]
+
+        r = c.put("/api/factories/one/settings", json={"matrix": mat})
+        assert r.status_code == 200, r.text
+
+        after = c.get("/api/factories/one/settings").json()
+        assert after["matrix"]["strategy"]["tier1"][0]["model"] == "strategy-special-model"
+        assert after["matrix"]["engineering"]["tier1"][0]["model"] == "engineering-special-model"
+        assert after["matrix"]["routine"]["tier3"][0]["model"] == "routine-tier3-model"
+

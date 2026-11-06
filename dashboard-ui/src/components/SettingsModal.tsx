@@ -10,6 +10,13 @@ import { Icon, type IconName } from "./Icon";
 const input = "w-full rounded-md border border-line bg-ink px-2 py-1 text-sm";
 const select = "rounded-md border border-line bg-ink px-2 py-1 text-sm";
 
+export type DirtyChangeFn = (
+  isDirty: boolean,
+  saveFn: () => Promise<void>,
+  discardFn: () => void,
+  extra?: { saveEverywhere?: () => Promise<void>; saveLabel?: string }
+) => void;
+
 export default function SettingsModal({ slug, onClose, initialTab = "providers" }: { slug: string; onClose: () => void; initialTab?: SettingsTab }) {
   const [s, setS] = useState<Settings | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -18,6 +25,8 @@ export default function SettingsModal({ slug, onClose, initialTab = "providers" 
   const [panelDirty, setPanelDirty] = useState(false);
   const [panelSave, setPanelSave] = useState<(() => Promise<void>) | null>(null);
   const [panelDiscard, setPanelDiscard] = useState<(() => void) | null>(null);
+  const [panelSaveEverywhere, setPanelSaveEverywhere] = useState<(() => Promise<void>) | null>(null);
+  const [panelSaveLabel, setPanelSaveLabel] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
@@ -38,10 +47,12 @@ export default function SettingsModal({ slug, onClose, initialTab = "providers" 
     }
   };
 
-  const onDirtyChange = (isDirty: boolean, saveFn: () => Promise<void>, discardFn: () => void) => {
+  const onDirtyChange: DirtyChangeFn = (isDirty, saveFn, discardFn, extra) => {
     setPanelDirty(isDirty);
     setPanelSave(() => saveFn);
     setPanelDiscard(() => discardFn);
+    setPanelSaveEverywhere(extra?.saveEverywhere ? () => extra.saveEverywhere! : null);
+    setPanelSaveLabel(extra?.saveLabel ?? null);
   };
 
   const switchTab = (t: SettingsTab) => {
@@ -49,6 +60,8 @@ export default function SettingsModal({ slug, onClose, initialTab = "providers" 
     setPanelDirty(false);
     setPanelSave(null);
     setPanelDiscard(null);
+    setPanelSaveEverywhere(null);
+    setPanelSaveLabel(null);
     setErr(null);
   };
 
@@ -94,6 +107,26 @@ export default function SettingsModal({ slug, onClose, initialTab = "providers" 
                 Descartar alterações
               </button>
             )}
+            {panelSaveEverywhere && (
+              <button
+                type="button"
+                className="rounded border border-line bg-raised px-3 py-1.5 text-xs text-slate-300 hover:bg-raised-hover hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  setErr(null);
+                  try {
+                    await panelSaveEverywhere();
+                  } catch (e) {
+                    setErr(String(e));
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+              >
+                Salvar em todas as fábricas
+              </button>
+            )}
             <button
               type="button"
               className={`rounded px-4 py-1.5 text-xs font-semibold transition-all ${
@@ -118,7 +151,7 @@ export default function SettingsModal({ slug, onClose, initialTab = "providers" 
                 }
               }}
             >
-              {saving ? "Salvando…" : "Salvar alterações"}
+              {saving ? "Salvando…" : (panelSaveLabel ?? "Salvar alterações")}
             </button>
           </div>
         </div>
@@ -158,7 +191,7 @@ const GATE_OPTIONS: { key: DesignGate; title: string; note: string }[] = [
   { key: "off", title: "Desligado", note: "Sem telas antes do código." },
 ];
 
-function FactoryPanel({ s, onSave, onDirtyChange }: { s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void }) {
+function FactoryPanel({ s, onSave, onDirtyChange }: { s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onDirtyChange?: DirtyChangeFn }) {
   const [kind, setKind] = useState<FactoryKind>(s.factory?.kind ?? "personal");
   const [gate, setGate] = useState<DesignGate>(s.design?.gate ?? "auto");
   const [visionBlocks, setVisionBlocks] = useState(Boolean(s.design?.vision_blocks));
@@ -882,7 +915,7 @@ function SeenLine({ s }: { s: KeySeen }) {
   );
 }
 
-export function ProvidersPanel({ slug, s, onSave, onlyNeeded, onDirtyChange }: { slug: string; s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onlyNeeded?: boolean; onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void }) {
+export function ProvidersPanel({ slug, s, onSave, onlyNeeded, onDirtyChange }: { slug: string; s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onlyNeeded?: boolean; onDirtyChange?: DirtyChangeFn }) {
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [scope, setScope] = useState<"hub" | "factory">("hub");
   const [probe, setProbe] = useState<Record<string, ProbeResult | "…">>({});
@@ -1180,8 +1213,8 @@ const TIERS_CONFIG = [
   {
     key: "tier3",
     label: "Tier 3",
-    sublabel: "Rotina / Custo US$ 0",
-    rankedBy: "maior nota entre os modelos gratuitos",
+    sublabel: "Rotina / Custo US$ 0+",
+    rankedBy: "menor custo (a partir de US$ 0, incluindo gratuitos; desempate por nota do cluster)",
     badgeColor: "text-emerald-300 border-emerald-800/60 bg-emerald-950/40",
   },
 ] as const;
@@ -1367,7 +1400,15 @@ function recommendedFor(all: ModelPick[], cluster: ClusterName, tier: TierKey, c
     const ranked = eligible.filter((m) => m.ranked && clusterScore(m, cluster) != null);
     const cost = (m: ModelPick) => m.task?.[cluster]?.task_usd ?? null;
     if (tier === "tier3") {
-      return ranked.filter(isFree).sort((a, b) => (clusterScore(b, cluster) ?? 0) - (clusterScore(a, cluster) ?? 0)).slice(0, RECOMMENDED_PER_TIER);
+      return ranked
+        .filter((m) => (cost(m) != null ? cost(m)! >= 0 : m.price >= 0))
+        .sort((a, b) => {
+          const costA = cost(a) ?? a.price;
+          const costB = cost(b) ?? b.price;
+          if (costA !== costB) return costA - costB;
+          return (clusterScore(b, cluster) ?? 0) - (clusterScore(a, cluster) ?? 0);
+        })
+        .slice(0, RECOMMENDED_PER_TIER);
     }
     const under = ranked.filter((m) => !isFree(m) && cost(m) != null && (ceilingUnit == null || cost(m)! <= ceilingUnit));
     const byScore = [...under].sort((a, b) => (clusterScore(b, cluster) ?? 0) - (clusterScore(a, cluster) ?? 0));
@@ -1380,8 +1421,11 @@ function recommendedFor(all: ModelPick[], cluster: ClusterName, tier: TierKey, c
   }
   if (tier === "tier3") {
     return eligible
-      .filter(isFree)
-      .sort((a, b) => (clusterScore(b, cluster) ?? 0) - (clusterScore(a, cluster) ?? 0))
+      .filter((m) => m.price >= 0)
+      .sort((a, b) => {
+        if (a.price !== b.price) return a.price - b.price;
+        return (clusterScore(b, cluster) ?? 0) - (clusterScore(a, cluster) ?? 0);
+      })
       .slice(0, RECOMMENDED_PER_TIER);
   }
   const under = eligible.filter((m) => !isFree(m) && m.price > 0 && m.price <= ceiling);
@@ -1404,7 +1448,12 @@ function sortModels(list: ModelPick[], by: SortKey, cluster: ClusterName | null)
   ranked.sort((a, b) => {
     switch (by) {
       case "value": return value(b) - value(a);
-      case "price": return a.price - b.price;
+      case "price": {
+        const costA = a.price;
+        const costB = b.price;
+        if (costA !== costB) return costA - costB;
+        return score(b) - score(a);
+      }
       case "new": return (b.created ?? "").localeCompare(a.created ?? "");
       case "name": return a.name.localeCompare(b.name);
       default: return score(b) - score(a);
@@ -1520,7 +1569,7 @@ function ModelPickerModal({
   const [search, setSearch] = useState("");
   const [customId, setCustomId] = useState("");
   const [kind, setKind] = useState<"all" | "pinned" | "alias" | "free">("all");
-  const [sort, setSort] = useState<SortKey>(tierTarget === "tier2" ? "value" : "score");
+  const [sort, setSort] = useState<SortKey>(tierTarget === "tier2" ? "value" : tierTarget === "tier3" ? "price" : "score");
   const [cluster, setCluster] = useState<ClusterName | "all">(clusterTarget);
 
   const isDirect = Boolean(providerTarget && providerTarget !== "openrouter");
@@ -1729,7 +1778,7 @@ function ModelsPanel({
   s: Settings;
   onSave: (p: SettingsPatch) => Promise<void>;
   onReload: () => void;
-  onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void;
+  onDirtyChange?: DirtyChangeFn;
 }) {
   const [matrix, setMatrix] = useState<ModelMatrix>(s.matrix ?? {});
   const [roles, setRoles] = useState<Record<string, string>>(s.roles);
@@ -1860,13 +1909,42 @@ function ModelsPanel({
     vision: visionSlots,
   });
 
+  // the other factories of the hub: "save for all" shows only when there is more than one
+  const [others, setOthers] = useState<string[]>([]);
+  useEffect(() => {
+    api.factories()
+      .then((r) => setOthers(r.factories.filter((f) => f.slug !== slug && f.exists !== false).map((f) => f.name || f.slug)))
+      .catch(() => {});
+  }, [slug]);
+
+  const saveEverywhere = async () => {
+    const listText = others.length > 0 ? others.map((n) => `• ${n}`).join("\n") : "• (nenhuma outra fábrica configurada)";
+    if (!window.confirm(`Salvar estes modelos e papéis nesta fábrica e em mais ${others.length}?\n\n${listText}\n\nO que cada uma tinha nesta aba é substituído. Chaves, orçamento e o resto não mudam.`)) return;
+    try {
+      const r = await api.updateSettingsEverywhere(slug, patch());
+      const failed = Object.entries(r.failed);
+      setSyncNote(`Salvo em ${r.applied.length} fábrica${r.applied.length === 1 ? "" : "s"}.${failed.length ? ` Não salvou em: ${failed.map(([f, why]) => `${f} (${why})`).join("; ")}.` : ""}`);
+      onReload();
+    } catch (e) {
+      setSyncError(`Não salvou: ${String(e)}`);
+    }
+  };
+
   const save = async () => {
-    await onSave(patch());
+    setSyncError(null);
+    try {
+      await onSave(patch());
+      setSyncNote("Modelos salvos com sucesso.");
+      setTimeout(() => setSyncNote(null), 3000);
+    } catch (e) {
+      setSyncError(String(e));
+      throw e;
+    }
   };
 
   useEffect(() => {
-    onDirtyChange?.(dirty, save, discard);
-  }, [dirty, matrix, roles, roleTasks, clustersEnabled, imageSlots, imageCeiling, visionSlots]);
+    onDirtyChange?.(dirty, save, discard, { saveEverywhere, saveLabel: "Salvar modelos" });
+  }, [dirty, matrix, roles, roleTasks, clustersEnabled, imageSlots, imageCeiling, visionSlots, others]);
 
   const runSync = async (forceRefresh: boolean) => {
     if (!openrouterReady) { setSyncError(NO_OPENROUTER_HINT); setSyncNote(null); return; }
@@ -1937,23 +2015,6 @@ function ModelsPanel({
     } catch (e) { setSyncError(String(e)); } finally { setSyncing(false); }
   };
 
-  // the other factories of the hub: "save for all" shows only when there is more than one
-  const [others, setOthers] = useState<string[]>([]);
-  useEffect(() => {
-    api.factories().then((r) => setOthers(r.factories.filter((f) => f.slug !== slug).map((f) => f.name || f.slug))).catch(() => {});
-  }, [slug]);
-  const saveEverywhere = async () => {
-    if (!window.confirm(`Salvar estes modelos e papéis nesta fábrica e em mais ${others.length}?\n\n${others.map((n) => `• ${n}`).join("\n")}\n\nO que cada uma tinha nesta aba é substituído. Chaves, orçamento e o resto não mudam.`)) return;
-    try {
-      const r = await api.updateSettingsEverywhere(slug, patch());
-      const failed = Object.entries(r.failed);
-      setSyncNote(`Salvo em ${r.applied.length} fábrica${r.applied.length === 1 ? "" : "s"}.${failed.length ? ` Não salvou em: ${failed.map(([f, why]) => `${f} (${why})`).join("; ")}.` : ""}`);
-      onReload();
-    } catch (e) {
-      setSyncNote(`Não salvou: ${String(e)}`);
-    }
-  };
-
   return (
     <div className="space-y-4">
       {aa && aaAt && <SuggestPopup data={aa} cluster={aaAt.cluster} tier={aaAt.tier} onUse={useAA} onClose={() => setAAAt(null)} />}
@@ -1967,10 +2028,36 @@ function ModelsPanel({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="flex items-center gap-1.5 whitespace-nowrap btn-ghost text-xs font-semibold" disabled={availBusy} onClick={refreshAvail}
-              title="Pergunta a lista de modelos a cada provedor com chave nesta fábrica e renova a lista da OpenRouter usada para escolher modelos">
+            <button
+              type="button"
+              className="flex items-center gap-1.5 whitespace-nowrap btn-ghost text-xs font-semibold"
+              disabled={availBusy}
+              onClick={refreshAvail}
+              title="Pergunta a lista de modelos a cada provedor com chave nesta fábrica e renova a lista da OpenRouter usada para escolher modelos"
+            >
               <span aria-hidden="true">{availBusy ? <Icon name="refresh" className="h-3.5 w-3.5" /> : <Icon name="key" className="h-3.5 w-3.5" />}</span>
               {availBusy ? "Consultando…" : "Consultar os provedores"}
+            </button>
+            <button
+              type="button"
+              className="flex items-center gap-1.5 whitespace-nowrap rounded border border-line bg-raised-hover px-2.5 py-1 text-xs text-slate-300 hover:text-white transition-colors"
+              onClick={saveEverywhere}
+              title={others.length > 0 ? `Salva estes modelos e papéis nesta fábrica e em mais ${others.length}: ${others.join(", ")}` : "Salva estes modelos e papéis em todas as fábricas"}
+            >
+              <Icon name="building" className="h-3.5 w-3.5 text-brand" />
+              Salvar em todas as fábricas
+            </button>
+            <button
+              type="button"
+              className={`rounded px-3 py-1 text-xs font-semibold transition-all ${
+                dirty
+                  ? "bg-amber-500 hover:bg-amber-400 text-black shadow-md shadow-amber-500/20 cursor-pointer font-bold"
+                  : "bg-slate-800 text-slate-500 cursor-not-allowed opacity-50"
+              }`}
+              disabled={!dirty || syncing}
+              onClick={save}
+            >
+              Salvar modelos
             </button>
           </div>
         </div>
@@ -2168,13 +2255,38 @@ function ModelsPanel({
       {/* ------------------------------------------------------------ roles */}
       <RolesPanel roles={roles} setRoles={setRoles} tasks={s.role_tasks ?? []} roleTasks={roleTasks} setRoleTasks={setRoleTasks} />
 
-      {others.length > 0 && (
-        <div className="flex items-center justify-end">
-          <Tip text={`Salva estes modelos e papéis também em: ${others.join(", ")}.`}>
-            <button className="btn-ghost" onClick={saveEverywhere}>Salvar em todas as fábricas</button>
-          </Tip>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line/60 bg-raised p-3">
+        <div className="text-xs text-slate-400">
+          {others.length > 0 ? (
+            <span>Outras fábricas no hub: <strong className="text-slate-300">{others.join(", ")}</strong></span>
+          ) : (
+            <span>Apenas esta fábrica configurada no hub.</span>
+          )}
         </div>
-      )}
+        <div className="flex items-center gap-2">
+          <Tip text={others.length > 0 ? `Salva estes modelos e papéis também em: ${others.join(", ")}.` : "Salva estes modelos e papéis em todas as fábricas do hub."}>
+            <button
+              type="button"
+              className="rounded border border-line bg-raised-hover px-3 py-1.5 text-xs text-slate-300 hover:text-white transition-colors"
+              onClick={saveEverywhere}
+            >
+              Salvar em todas as fábricas
+            </button>
+          </Tip>
+          <button
+            type="button"
+            className={`rounded px-4 py-1.5 text-xs font-semibold transition-all ${
+              dirty
+                ? "bg-amber-500 hover:bg-amber-400 text-black shadow-lg shadow-amber-500/25 cursor-pointer font-bold"
+                : "bg-slate-800 text-slate-500 cursor-not-allowed opacity-50"
+            }`}
+            disabled={!dirty || syncing}
+            onClick={save}
+          >
+            Salvar modelos
+          </button>
+        </div>
+      </div>
 
       {pickerTarget && (
         <ModelPickerModal
@@ -2273,7 +2385,7 @@ function RolesPanel({
 
 // ------------------------------------------------------------------------- budget
 
-function BudgetPanel({ s, onSave, onDirtyChange }: { s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void }) {
+function BudgetPanel({ s, onSave, onDirtyChange }: { s: Settings; onSave: (p: SettingsPatch) => Promise<void>; onDirtyChange?: DirtyChangeFn }) {
   const [b, setB] = useState(s.budget);
   const [par, setPar] = useState(s.schedule.max_parallel);
 
@@ -2807,7 +2919,7 @@ function BenchmarkPanel({
   slug: string;
   s: Settings;
   onSave: (p: SettingsPatch) => Promise<void>;
-  onDirtyChange?: (d: boolean, sv: () => Promise<void>, disc: () => void) => void;
+  onDirtyChange?: DirtyChangeFn;
 }) {
   const [data, setData] = useState<AASuggestion | null>(null);
   const [busy, setBusy] = useState(false);

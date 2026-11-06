@@ -1967,7 +1967,14 @@ def create_app(
 
         if patch.providers or patch.tools:
             raise HTTPException(400, "Só modelos e papéis valem para todas as fábricas.")
-        slugs = [slug, *(r.slug for r in hub.store.load().factories if r.slug != slug)]
+        slugs = [
+            slug,
+            *(
+                r.slug
+                for r in hub.store.load().factories
+                if r.slug != slug and (r.path / ".loompa" / "config.yaml").is_file()
+            ),
+        ]
         applied, failed = [], {}
         for each in slugs:
             try:

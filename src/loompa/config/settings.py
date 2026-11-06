@@ -344,6 +344,16 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
     for name in patch.remove_providers:
         if config.providers.pop(name, None) is not None:
             notes.append(f"provedor {name} removido")
+    if (
+        patch.clusters_enabled is not None
+        and patch.clusters_enabled != config.models.clusters_enabled
+    ):
+        config.models.clusters_enabled = patch.clusters_enabled
+        notes.append(
+            "modelos separados por cluster de agentes"
+            if patch.clusters_enabled
+            else "um cluster geral para todos os agentes"
+        )
     if patch.matrix is not None:
         cleaned_matrix = {
             cluster: {t: [c for c in cs if c.model.strip()] for t, cs in tier_map.items()}
@@ -363,9 +373,8 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
         m = config.models.matrix
         prefer = (
             [GENERAL_CLUSTER, "engineering", "strategy", "routine"]
-            if patch.clusters_enabled is False
-            or (patch.clusters_enabled is None and not config.models.clusters_enabled)
-            else ["engineering", "strategy", "routine"]
+            if not config.models.clusters_enabled
+            else ["engineering", "strategy", "routine", GENERAL_CLUSTER]
         )
 
         def _first(tier: str) -> list[ModelCandidate]:
@@ -375,7 +384,11 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
                     return [c.model_copy() for c in cands]
             return []
 
-        config.models.tiers = {t: _first(t) for t in TIERS}
+        from loompa.config.schema import ModelsConfig, _SyncedDict
+
+        super(ModelsConfig, config.models).__setattr__(
+            "tiers", _SyncedDict(config.models, {t: _first(t) for t in TIERS})
+        )
         notes.append("matriz de modelos atualizada")
     if patch.tiers is not None:
         unknown = {c.provider for cs in patch.tiers.values() for c in cs} - set(config.providers)
@@ -412,16 +425,6 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
             else:
                 config.models.role_tasks[key] = tier
         notes.append("tiers por tarefa atualizados")
-    if (
-        patch.clusters_enabled is not None
-        and patch.clusters_enabled != config.models.clusters_enabled
-    ):
-        config.models.clusters_enabled = patch.clusters_enabled
-        notes.append(
-            "modelos separados por cluster de agentes"
-            if patch.clusters_enabled
-            else "um cluster geral para todos os agentes"
-        )
     if patch.tier1_ceiling is not None:
         config.models.tier1_ceiling = patch.tier1_ceiling
         notes.append(f"teto de custo Tier 1: US$ {patch.tier1_ceiling:.2f}/M")
