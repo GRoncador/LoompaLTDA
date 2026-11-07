@@ -1599,19 +1599,21 @@ class WorkerAgent(LoompaAgent):
         # a live prompt experiment (ADR-0035) gives a share of the stories a variant of the rules
         system, prompt_arm = prompt_for(self.ctx, state, "worker.SYSTEM", SYSTEM)
         screens = approved_html(self.ctx.root, state.story_id)
+        # Factory-wide invariants first (rules, constitution, repo outline), then story-wide
+        # artifacts (spec, plan, screens), so prompt cache hits across stories on the same node.
         stable = (
             system.format(language=self.language)
-            + f"\n## Story {state.story_id} — {state.title}\n\n## Allowed paths\n{json.dumps(state.allowed_paths, ensure_ascii=False)}\n\n"
-            f"## Spec\n{fit_sections(spec, SPEC_ROOM, SPEC_FOR_BUILDING)}\n\n"
-            f"## Plan\n{fit_sections(plan, PLAN_ROOM, PLAN_FOR_BUILDING)}\n\n"
-            + (f"\n{VISUAL_RULE}\n" if screens else "")
-            + screens
-            + f"{self.grounding(3000)}\n"
+            + f"\n{self.grounding(3000)}\n"
             + (
                 f"\n## Repository outline (at the start of this run)\n{outline}\n"
                 if outline
                 else ""
             )
+            + f"\n## Story {state.story_id} — {state.title}\n\n## Allowed paths\n{json.dumps(state.allowed_paths, ensure_ascii=False)}\n\n"
+            f"## Spec\n{fit_sections(spec, SPEC_ROOM, SPEC_FOR_BUILDING)}\n\n"
+            f"## Plan\n{fit_sections(plan, PLAN_ROOM, PLAN_FOR_BUILDING)}\n\n"
+            + (f"\n{VISUAL_RULE}\n" if screens else "")
+            + screens
         )
         done_before = (
             f"\n## Already changed in this story (earlier commits)\n{changed.strip()[-1500:]}\n"

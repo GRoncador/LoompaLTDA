@@ -525,13 +525,37 @@ def test_task(task: str) -> bool:
     return bool(paths) and is_test_path(paths[0])
 
 
+_NON_CODE_SUFFIXES = (
+    *_DOC_SUFFIXES,
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".svg",
+    ".ico",
+    ".gif",
+    ".webp",
+    ".lock",
+    ".jsonl",
+    ".csv",
+    ".tsv",
+)
+
+
+def _is_substantive_code_path(p: str) -> bool:
+    """Only substantive product code paths count toward structural complexity:
+    excludes documentation, test files, fixtures, and static assets."""
+    if p.startswith((".loompa/", "docs/", ".github/")):
+        return False
+    if is_test_path(p) or is_test_path(f"{p.rstrip('/')}/x"):
+        return False
+    return not p.endswith(_NON_CODE_SUFFIXES)
+
+
 def size_signals(tasks: list[str], files: list[str]) -> list[str]:
-    """Only product paths count: tamagotchi S-061 (12.1) changed three source files, and the six
+    """Only substantive product paths count: tamagotchi S-061 (12.1) changed three source files, and the six
     old tests founder had let it adjust (pixel-exact ones) made it "9 paths", COMPLEX, and a
-    pre-flight that added two more test files."""
-    product = [
-        p for p in _product(files) if not is_test_path(p) and not is_test_path(f"{p.rstrip('/')}/x")
-    ]
+    pre-flight that added two more test files. Excludes tests, docs, and assets from the fence count."""
+    product = [p for p in _product(files) if _is_substantive_code_path(p)]
     out = []
     if len(tasks) > MAX_TASKS:
         out.append(f"{len(tasks)} tasks (over {MAX_TASKS})")

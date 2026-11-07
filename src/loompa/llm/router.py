@@ -323,6 +323,8 @@ class ModelRouter:
         # session -> the upstream its previous call went to ("" for none): a count is judged
         # only on the first call on an upstream, before it can hold anything of its own
         self._before_upstream: dict[str, str] = {}
+        # models that refused `reasoning_effort` (HTTP 400): remember and omit it on future calls
+        self._no_effort: set[str] = set()
 
     def _resting_until(self, cand: ModelCandidate) -> float:
         """Loop time until which `cand` is skipped (0 when it is not): its own cooldown or its
@@ -590,6 +592,7 @@ class ModelRouter:
         self._cooldown.clear()
         self._refusals.clear()
         self._unpaid.clear()  # a new key or a topped-up account is worth a try at once
+        self._no_effort.clear()
 
     def _card_takes(self, provider: str, model: str, effort: str | None) -> bool:
         """The model's own effort list on models.dev, when it has one (OpenCode Go's DeepSeek V4.1
@@ -1154,8 +1157,8 @@ class ModelRouter:
                 calls.errors.append(f"{key}: sem chave de API")
                 continue
             effort = slot_effort(cand, reasoning_effort)
-            if cand.plain_effort:
-                effort = ""  # a "direct" slot runs at the maker's default (plan 9.6)
+            if cand.plain_effort or key in self._no_effort:
+                effort = ""  # a "direct" slot runs at the maker's default, or model rejects effort
             budget = min(
                 max(self._room(effort, max_tokens, cand), self._fitted.get((key, role), 0)),
                 self._ceiling(cand),
@@ -1292,6 +1295,24 @@ class ModelRouter:
                         error=str(exc)[:300],
                         ms=int((loop.time() - started) * 1000),
                     )
+                    # If the provider/model rejected reasoning_effort (HTTP 400), retry without the tag
+                    if effort and (
+                        "reasoning_effort" in str(exc).lower()
+                        or ("effort" in str(exc).lower() and exc.status == 400)
+                    ):
+                        self._no_effort.add(key)
+                        cand.plain_effort = True
+                        effort = ""
+                        self._event(
+                            "llm.retry",
+                            story_id,
+                            who,
+                            model=key,
+                            role=role,
+                            error=f"reasoning_effort rejeitado ({str(exc)[:100]}); reenviando sem a tag",
+                            lost_s=round(loop.time() - started, 1),
+                        )
+                        continue
                     if context_overflow(exc):
                         # the request does not fit: the next model gets the same one; the caller
                         # compacts its history and calls again

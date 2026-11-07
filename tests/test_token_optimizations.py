@@ -224,3 +224,98 @@ def test_a_compaction_leaves_room_so_the_next_rounds_keep_the_cache():
         msgs += read(n)
         assert prune_tool_history(msgs, keep_last=6, keep_files_chars=25_000, budget_chars=100_000) == 0
     assert [m.content for m in msgs[: len(before)]] == before
+
+
+def test_size_signals_excludes_docs_assets_and_tests():
+    """Ancillary files like docs, icons and tests should not inflate the fence count to promote stories to COMPLEX."""
+    from loompa.plan_check import size_signals
+
+    tasks = ["T1: change button", "T2: update docs"]
+    mixed_files = [
+        "src/components/button.tsx",
+        "src/components/theme.ts",
+        "README.md",
+        "docs/architecture.md",
+        "docs/guide.txt",
+        "assets/logo.svg",
+        "public/favicon.ico",
+        "tests/test_button.test.ts",
+        "tests/fixtures/data.jsonl",
+    ]
+    # 9 total files, but only 2 substantive code files -> fence count should not exceed MAX_FILES (8)
+    assert size_signals(tasks, mixed_files) == []
+
+    # 9 substantive code files -> fence count exceeds 8
+    real_code_files = [f"src/module_{i}.py" for i in range(9)]
+    signals = size_signals(tasks, real_code_files)
+    assert len(signals) == 1
+    assert "9 paths in the fence (over 8)" in signals[0]
+
+
+async def test_router_reasoning_effort_unsupported_fallback():
+    """If a provider rejects `reasoning_effort` with HTTP 400, the router retries without it."""
+    from loompa.config import default_config
+    from loompa.llm import LLMError, MockProvider, ModelRouter
+
+    calls_seen: list[str] = []
+
+    def mock_script(model, messages, tools=None):
+        effort = provider.calls[-1]["reasoning_effort"]
+        calls_seen.append(effort)
+        if effort:
+            raise LLMError("unsupported parameter: 'reasoning_effort'", status=400)
+        return "ok"
+
+    cfg = default_config()
+    provider = MockProvider("mock", script=mock_script)
+    router = ModelRouter(cfg, providers=dict.fromkeys(cfg.providers, provider), max_retries=1)
+
+    res = await router.complete("worker", [Message("user", "hi")], reasoning_effort="low")
+    assert res.response.text == "ok"
+    assert len(calls_seen) == 2
+    assert calls_seen[0] == "low"
+    assert calls_seen[1] == ""
+
+
+async def test_worker_stable_prompt_invariants_first(tmp_path, monkeypatch):
+    """Factory-wide invariants (constitution, grounding, outline) must appear before story spec/plan in stable prompt."""
+    from loompa.agents.worker import WorkerAgent
+    from loompa.engine.context import EngineContext
+    from loompa.engine.state import StoryState
+    from loompa.factory import bootstrap_factory
+    from loompa.llm import MockProvider, ModelRouter
+
+    monkeypatch.setenv("LOOMPA_HOME", str(tmp_path / "hub"))
+    f = bootstrap_factory(tmp_path / "repo", name="P", preset="custom").factory
+    system_prompts: list[str] = []
+
+    def script(model, messages, tools=None):
+        for m in messages:
+            if m.role == "system":
+                system_prompts.append(m.content)
+        return [ToolCall("1", "done", {})]
+
+    provider = MockProvider("mock", script=script)
+    ctx = EngineContext.build(
+        f, router=ModelRouter(f.config, providers=dict.fromkeys(f.config.providers, provider)), dry_run=True
+    )
+    state = StoryState(story_id="S-001", title="Login Feature", allowed_paths=["src/"])
+    aci = ctx.aci_for(tmp_path / "repo")
+    res = await WorkerAgent(ctx)._run_task(
+        state, aci, 1, "task one", "SPEC CONTENT", "PLAN CONTENT", "- [ ] T1: task one", outline="OUTLINE CONTENT"
+    )
+    assert res.ok
+    assert len(system_prompts) > 0
+    sys_content = system_prompts[0]
+    idx_outline = sys_content.find("## Repository outline")
+    idx_story = sys_content.find("## Story S-001")
+    idx_spec = sys_content.find("## Spec")
+    idx_plan = sys_content.find("## Plan")
+
+    assert idx_outline != -1
+    assert idx_story != -1
+    assert idx_spec != -1
+    assert idx_plan != -1
+    # Invariant outline must come BEFORE story, spec and plan
+    assert idx_outline < idx_story < idx_spec < idx_plan
+    await ctx.aclose()

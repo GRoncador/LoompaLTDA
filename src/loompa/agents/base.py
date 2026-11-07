@@ -432,11 +432,13 @@ class LoompaAgent:
         # the upstream that holds the system block, the tools and the spec in its cache (cost
         # analysis of November, C2: a loop's first call read 23% from the cache on the same
         # upstream, 6% on another). Outside a story, one per loop as before.
-        key = (
-            f"{story.story_id}:{self.name}"
-            if story
-            else f"-:{self.name}:{uuid.uuid4().hex[:12]}"
-        )
+        factory_slug = getattr(getattr(self.ctx, "factory", None), "slug", "")
+        if factory_slug and story:
+            key = f"{factory_slug}:{story.story_id}:{self.name}"
+        elif story:
+            key = f"{story.story_id}:{self.name}"
+        else:
+            key = f"-:{self.name}:{uuid.uuid4().hex[:12]}"
         toolbox.story = story
         guard = kw.get("guard") or LoopGuard(toolbox.aci)
         kw["guard"] = guard
