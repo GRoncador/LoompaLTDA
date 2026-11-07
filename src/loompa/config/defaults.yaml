@@ -70,6 +70,8 @@ models:
           model: deepseek/deepseek-v4-flash-0731
       tier3:
         - provider: openrouter
+          model: deepseek/deepseek-v4-flash-0731
+        - provider: openrouter
           model: nvidia/nemotron-3-ultra-550b-a55b:free
         - provider: openrouter
           model: openrouter/free
@@ -86,6 +88,8 @@ models:
           model: deepseek/deepseek-v4-flash-0731
       tier3:
         - provider: openrouter
+          model: deepseek/deepseek-v4-flash-0731
+        - provider: openrouter
           model: nvidia/nemotron-3-ultra-550b-a55b:free
         - provider: openrouter
           model: openrouter/free
@@ -101,6 +105,8 @@ models:
         - provider: openrouter
           model: z-ai/glm-5.3-flash
       tier3:
+        - provider: openrouter
+          model: deepseek/deepseek-v4-flash-0731
         - provider: openrouter
           model: nvidia/nemotron-3-ultra-550b-a55b:free
         - provider: openrouter
@@ -119,6 +125,8 @@ models:
           model: deepseek/deepseek-v4-flash-0731
       tier3:
         - provider: openrouter
+          model: deepseek/deepseek-v4-flash-0731
+        - provider: openrouter
           model: nvidia/nemotron-3-ultra-550b-a55b:free
         - provider: openrouter
           model: openrouter/free
@@ -135,6 +143,8 @@ models:
         model: deepseek/deepseek-v4-flash-0731
     tier3:
       - provider: openrouter
+        model: deepseek/deepseek-v4-flash-0731
+      - provider: openrouter
         model: nvidia/nemotron-3-ultra-550b-a55b:free
       - provider: openrouter
         model: openrouter/free
@@ -146,9 +156,9 @@ models:
     analyst: tier2
     worker: tier2
     inspector: tier2
-    deployer: tier2
-    compliance: tier2
-    metrics: tier2
+    deployer: tier3
+    compliance: tier3
+    metrics: tier3
     storyteller: tier3       # wording only; tier 2 when no free model answers
   # Named calls whose profile differs from the role's default tier (loompa/config/schema.py:
   # ROLE_TASKS). Absent keys use the task's own default: tier 2 for all of them (wording on the
