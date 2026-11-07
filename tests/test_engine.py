@@ -304,7 +304,8 @@ async def test_a_repo_without_commits_gets_its_first_one_from_the_deployer(tmp_p
 
 async def test_escalation_ladder_tier2_to_tier1_and_constitution_lesson(factory: Factory):
     seen_models: list[str] = []
-    # whatever this factory ships with: only tier 1 writes a passing test
+    # this test specifically checks the Tier 2 to Tier 1 escalation ladder
+    factory.config.models.role_tasks["worker.simple"] = "tier2"
     tier1_model = factory.config.models.candidates_for("worker", "tier1")[0].model
 
     def worker(model: str, messages: list[Message]) -> Any:
