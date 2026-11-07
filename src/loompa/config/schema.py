@@ -457,6 +457,42 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         hint="compara as plataformas do catálogo com o produto e o orçamento; raro",
         default_tier="tier2",
     ),
+    RoleTask(
+        key="ux.questions",
+        role="ux",
+        label="Perguntas de interface do UX",
+        hint="perguntas essenciais de regra de negócio ao Founder; formulação clara no tier 2",
+        default_tier="tier2",
+    ),
+    RoleTask(
+        key="ux.draw",
+        role="ux",
+        label="Desenho do contrato visual (UI Manifest)",
+        hint="gera o manifesto declarativo de UI e tokens; tier 2 com escalada para tier 1 em histórias complexas",
+        default_tier="tier2",
+        step_on_complex=True,
+    ),
+    RoleTask(
+        key="ux.propose_base",
+        role="ux",
+        label="Proposta de identidade visual base",
+        hint="definição inicial fundamental de tokens e estilo da fábrica; exige visão e consistência estética",
+        default_tier="tier1",
+    ),
+    RoleTask(
+        key="designer.image_prompt",
+        role="designer",
+        label="Redação de prompt para modelos de imagem",
+        hint="descreve peças artísticas para difusão; vocabulário descritivo apurado no tier 2",
+        default_tier="tier2",
+    ),
+    RoleTask(
+        key="designer.brand_asset",
+        role="designer",
+        label="Criação de identidade e brand assets",
+        hint="peças de branding da fábrica",
+        default_tier="tier1",
+    ),
 )
 
 ROLE_TASKS_BY_KEY: dict[str, RoleTask] = {t.key: t for t in ROLE_TASKS}
@@ -495,6 +531,10 @@ class ModelsConfig(BaseModel):
     # screens it drew, and compares the built page with the approved one). Most text models refuse
     # an image, so these are tried first, in order, whatever the role; empty = the role's models.
     vision: list[ModelCandidate] = Field(default_factory=list)
+    # Fast vision models for routine screen checks, bounding-box ROI inspections and layout probes
+    vision_fast: list[ModelCandidate] = Field(default_factory=list)
+    # Deep vision models for founder aesthetic reviews and deep visual audits
+    vision_deep: list[ModelCandidate] = Field(default_factory=list)
     temperature: float = 0.2
     # Output room is a backstop, not an estimate (ADR-0016): a call pays only for what it writes,
     # and room that is too small cuts it and pays for the discarded attempt. `low` calls get the
@@ -674,6 +714,13 @@ class ModelsConfig(BaseModel):
         cluster = self.cluster_for_role(role)
         resolved_tier = tier or self.tier_for(role)
         return self.candidates_for_cluster_tier(cluster, resolved_tier)
+
+    def vision_models(self, deep: bool = False) -> list[ModelCandidate]:
+        """Candidates for vision calls: fast vision for routine checks and ROI probes; deep vision
+        for founder aesthetic reviews and deep audits. Falls back to `vision` if unconfigured."""
+        if deep:
+            return self.vision_deep or self.vision
+        return self.vision_fast or self.vision
 
 
 class PlanConfig(BaseModel):

@@ -344,7 +344,7 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     try:
         from loompa.run_contract import resolve
         contract = resolve(ctx.root, ctx.config.quality.smoke_command)
-        if contract is not None and not contract.opens:
+        if contract is not None and contract.source == "file" and not contract.opens:
             ctx.emit("design.skipped", story_id=state.story_id, reason=f"interface {contract.interface}")
             return goto(state, state.next_phase("design_review") or "plan")
     except Exception:

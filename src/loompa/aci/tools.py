@@ -362,6 +362,26 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "required": ["title"],
         },
     },
+    {
+        "name": "get_screen_spec",
+        "description": (
+            "Read the approved UI screen specification and semantic design contract for the story on demand. "
+            "Returns sections, archetypes, elements, design tokens and mock fixtures."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "screen_id": {
+                    "type": "string",
+                    "description": "Optional screen ID or story ID. If omitted, uses the story's approved screens.",
+                },
+                "section": {
+                    "type": "string",
+                    "description": "Optional section name (e.g. 'header', 'actions', 'main', 'form') to inspect only that part.",
+                },
+            },
+        },
+    },
 ]
 
 

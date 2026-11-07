@@ -49,9 +49,10 @@ KEEP_EXTERNAL_CHARS = 24_000
 READ_TOOLS = frozenset({"read_file", "list_dir", "search", "find_symbol"})
 # the Worker's only (ADR-0037 §7): the planning roles' tool lists stay as the bench measured them
 COVER_TOOL = "tests_covering"
+SCREEN_TOOL = "get_screen_spec"
 DIFF_TOOLS = frozenset({"branch_diff"})  # needs a story branch: the Worker's worktree only
 LOOKUP_TOOLS = (
-    READ_TOOLS | DIFF_TOOLS | {"search_memory", COVER_TOOL}
+    READ_TOOLS | DIFF_TOOLS | {"search_memory", COVER_TOOL, SCREEN_TOOL}
 )  # what the loop guard counts as exploring
 WRITE_TOOLS = frozenset(
     {"write_file", "edit_file", "apply_patch", "delete_file", "fix_lint", "restore_file"}
@@ -107,7 +108,7 @@ PROFILES: dict[str, ToolProfile] = {
         | WRITE_TOOLS
         | RUN_TOOLS
         | SIGNAL_TOOLS
-        | {MEMORY_TOOL, COVER_TOOL},
+        | {MEMORY_TOOL, COVER_TOOL, SCREEN_TOOL},
         None,
         memory_kinds=CODE_KINDS,
     ),
@@ -278,6 +279,8 @@ class Toolbox:
             )
         if name == MEMORY_TOOL:
             return self.search_memory(args)
+        if name == SCREEN_TOOL:
+            return self.get_screen_spec(args)
         if name == ASK_TOOL:
             return await self.ask_analyst(args)
         if name == "list_vault_documents":
@@ -328,6 +331,68 @@ class Toolbox:
             urls = [u for u in line.removeprefix("Sources: ").split("; ") if "://" in u]
             self.asked.append((urls, 'source="analyst/memory"' in res.output))
         return res
+
+    def get_screen_spec(self, args: dict[str, Any]) -> ToolResult:
+        """Read the approved UI screen specification and semantic design contract for the story."""
+        root = self.ctx.root if self.ctx is not None else self.aci.root
+        story_id = str(args.get("screen_id") or (self.story.story_id if self.story else "")).strip()
+        if not story_id:
+            m = re.search(r"SF-\d+", str(self.aci.root))
+            story_id = m.group(0) if m else "SF-001"
+        from loompa.design import approved_manifest, load_tokens, tokens_css
+
+        manifest = approved_manifest(root, story_id)
+        tokens = load_tokens(root)
+        section = str(args.get("section") or "").strip().lower()
+
+        out_lines = [f"## Screen Specification for story `{story_id}`\n"]
+        if tokens:
+            out_lines.append(f"### Design Tokens:\n```css\n{tokens_css(tokens)[:1200]}\n```\n")
+
+        if manifest and manifest.get("screens"):
+            screens = manifest["screens"]
+            matched = []
+            for s in screens:
+                title = s.get("title") or s.get("id") or "screen"
+                route = s.get("route") or "/"
+                archetype = s.get("archetype") or ""
+                sections = s.get("sections") or {}
+                if section:
+                    matching = {k: v for k, v in sections.items() if section in k.lower()}
+                    if matching:
+                        matched.append(
+                            f"### Screen «{title}» (route `{route}`, archetype `{archetype}`)\n"
+                            f"Section `{section}`:\n```json\n{json.dumps(matching, indent=2, ensure_ascii=False)}\n```"
+                        )
+                else:
+                    summary = {
+                        "id": s.get("id"),
+                        "title": title,
+                        "route": route,
+                        "archetype": archetype,
+                        "sections": list(sections.keys()) if isinstance(sections, dict) else [],
+                        "state": s.get("state") or "default",
+                        "setup": s.get("setup") or {},
+                    }
+                    matched.append(
+                        f"### Screen «{title}» (route `{route}`, archetype `{archetype}`)\n"
+                        f"```json\n{json.dumps(summary, indent=2, ensure_ascii=False)}\n```"
+                    )
+            if matched:
+                out_lines.extend(matched)
+                return ToolResult(True, "\n\n".join(out_lines))
+
+        # Fallback to approved_html
+        from loompa.design import approved_html
+        raw = approved_html(root, story_id, max_chars=8000)
+        if raw:
+            out_lines.append(raw)
+            return ToolResult(True, "\n\n".join(out_lines))
+
+        return ToolResult(
+            False,
+            f"No approved screens or UI specifications on file for story `{story_id}`.",
+        )
 
     def search_memory(self, args: dict[str, Any]) -> ToolResult:
         """Organizational memory, only the kinds this role's profile reads (plan 13.4)."""
