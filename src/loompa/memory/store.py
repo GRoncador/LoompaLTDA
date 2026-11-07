@@ -111,6 +111,14 @@ _STOPWORDS = frozenset(
         "at",
         "or",
         "not",
+        # es
+        "el",
+        "del",
+        "al",
+        "pero",
+        "su",
+        "sus",
+        "donde",
     ]
 )
 

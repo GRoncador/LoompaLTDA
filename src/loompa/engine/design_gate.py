@@ -341,6 +341,14 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     from loompa.engine.graph import block
 
     ensure_gitignore(ctx.root)
+    try:
+        from loompa.run_contract import resolve
+        contract = resolve(ctx.root, ctx.config.quality.smoke_command)
+        if contract is not None and not contract.opens:
+            ctx.emit("design.skipped", story_id=state.story_id, reason=f"interface {contract.interface}")
+            return goto(state, state.next_phase("design_review") or "plan")
+    except Exception:
+        pass
     d = _progress(state)
     if d.get("approved") and approved_manifest(ctx.root, state.story_id):
         sprint, was = _sprint_id(ctx), d.get("approved_sprint")
@@ -425,7 +433,12 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     problems, shots = await _check_round(ctx, state, folder, result)
     problems += [f"piece {m['name']}: {pr}" for m in made for pr in m.get("problems") or []]
     seen = await ux.look(state, shots, list(d.get("adjustments") or [])) if shots else None
-    problems += [f"{i.get('screen')} ({i.get('state')}): {i.get('problem')}" for i in (seen or [])]
+    baseline_file = folder.parent / CURRENT_DIR / "baseline_problems.json"
+    known_base = set(read_json(baseline_file) or []) if baseline_file.is_file() else set()
+    for i in (seen or []):
+        prob = str(i.get("problem") or "")
+        if prob and not any(prob.lower() in k.lower() or k.lower() in prob.lower() for k in known_base):
+            problems.append(f"{i.get('screen')} ({i.get('state')}): {prob}")
     tries = int(d.get("tries") or 0) + 1
     d["tries"] = tries
     ctx.emit(
@@ -518,7 +531,7 @@ async def _current_pictures(
                 return []
             if not have:  # pictures taken before the markup was kept are taken again (SP-031)
                 looks = await look_at(
-                    [(app.base, folder / "home")], accessibility=False, markup=True
+                    [(app.base, folder / "home")], accessibility=True, markup=True
                 )
                 if looks and looks[0].html and all(p.is_file() for p in shots):
                     # the markup beside the pictures: the UX starts from it instead of redrawing
@@ -526,6 +539,8 @@ async def _current_pictures(
                     (folder / CURRENT_MARKUP).write_text(
                         strip_scripts(looks[0].html), encoding="utf-8"
                     )
+                if looks and looks[0].problems:
+                    write_json(folder / "baseline_problems.json", looks[0].problems)
             if find_setup is not None and not asked and all(p.is_file() for p in shots):
                 await _returning_pictures(app.base, folder, shots, back, find_setup)
     except Exception:  # noqa: BLE001 - a picture for the UX, never a reason to stop drawing
@@ -636,8 +651,15 @@ async def _check_round(
     looks = await look_at([(file_url(f["html"]), f["html"].with_suffix("")) for f in files])
     shots: list[tuple[str, Path]] = []
     fonts = _token_fonts(load_tokens(ctx.root))
+    baseline_file = folder.parent / CURRENT_DIR / "baseline_problems.json"
+    known_base = set(read_json(baseline_file) or []) if baseline_file.is_file() else set()
     for f, look in zip(files, looks or [], strict=False):
-        problems += [f"{f['screen']} ({f['state']}): {p}" for p in look.problems]
+        # U2: discount problems that were already present in the baseline page
+        new_probs = [
+            p for p in look.problems
+            if p not in known_base and not any(k in p or p in k for k in known_base)
+        ]
+        problems += [f"{f['screen']} ({f['state']}): {p}" for p in new_probs]
         stray = {
             el: family
             for el, family in (look.fonts or {}).items()

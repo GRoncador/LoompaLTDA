@@ -310,3 +310,29 @@ async def test_the_factorys_browser_answers_native_dialogs_itself(tmp_path):
         await page.call("Page.navigate", url=page_file.as_uri())
         await page.settle(0.3)
         assert await page.evaluate("document.title") == "yes"
+
+
+async def test_smoke_api_and_cli(tmp_path: Path):
+    from loompa.smoke import smoke_api, smoke_cli
+
+    cli_ok = await smoke_cli(tmp_path, [sys.executable, "-c", "import sys; sys.exit(0)"])
+    assert cli_ok.ok
+    assert any("exited 0" in n for n in cli_ok.notes)
+
+    cli_fail = await smoke_cli(tmp_path, [sys.executable, "-c", "import sys; sys.exit(2)"])
+    assert not cli_fail.ok
+    assert any("exited with 2" in p for p in cli_fail.problems)
+
+    server_py = (
+        "import http.server, sys\n"
+        "class H(http.server.BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        "        self.send_response(200)\n"
+        "        self.end_headers()\n"
+        "        self.wfile.write(b'OK')\n"
+        "http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()\n"
+    )
+    (tmp_path / "server.py").write_text(server_py)
+    api_ok = await smoke_api(tmp_path, [sys.executable, "server.py", "{port}"], ready="/")
+    assert api_ok.ok
+    assert any("api answered 200" in n for n in api_ok.notes)

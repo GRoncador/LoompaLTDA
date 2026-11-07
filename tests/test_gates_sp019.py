@@ -287,3 +287,42 @@ def test_a_task_that_needs_a_file_a_later_task_creates_is_told_to_swap(tmp_path:
     tasks = ["Ajustar src/festa.js para a nova janela", "Criar src/festa.js com decidirFesta"]
     (problem,) = edits_of_missing_files(tmp_path, tasks)
     assert "task 2 creates later" in problem and "put task 2 first" in problem
+
+
+def test_summarize_go_and_cargo_tests():
+    from loompa.aci.filters import summarize_lint, summarize_tests
+
+    # Go test
+    go_out = (
+        "=== RUN   TestPass\n"
+        "--- PASS: TestPass (0.01s)\n"
+        "=== RUN   TestFail\n"
+        "--- FAIL: TestFail (0.02s)\n"
+        "    foo_test.go:12: expected 4, got 2\n"
+        "FAIL\n"
+        "FAIL\tmypkg\t0.035s\n"
+    )
+    s_go = summarize_tests(go_out, 1)
+    assert s_go.tool == "go:test" and not s_go.ok
+    assert s_go.passed == 1 and s_go.failed == 1
+    assert any("TestFail" in f.name for f in s_go.failures)
+
+    # Cargo test
+    cargo_out = (
+        "running 3 tests\n"
+        "test tests::test_add ... ok\n"
+        "test tests::test_bad ... FAILED\n"
+        "test tests::test_skip ... ignored\n"
+        "\n"
+        "test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.05s\n"
+    )
+    s_cargo = summarize_tests(cargo_out, 1)
+    assert s_cargo.tool == "cargo:test" and not s_cargo.ok
+    assert s_cargo.passed == 1 and s_cargo.failed == 1 and s_cargo.skipped == 1
+
+    # Unix compiler / linter diagnostics
+    lint_out = "main.go:14:2: undefined: foo\nsrc/lib.rs:22:5: error: cannot find value `x`"
+    s_lint = summarize_lint(lint_out, 1)
+    assert len(s_lint.issues) == 2
+    assert "main.go:14 undefined: foo" in s_lint.issues[0]
+    assert "src/lib.rs:22 cannot find value `x`" in s_lint.issues[1]

@@ -148,6 +148,20 @@ def test_a_planned_name_with_a_cyrillic_look_alike_matches_the_test_in_latin(tmp
     assert untraced(plan, "Criar tests/festa.test.js", tmp_path) == []
 
 
+def test_multilingual_traceability_in_plan(tmp_path: Path):
+    (tmp_path / "tests").mkdir(parents=True, exist_ok=True)
+    # English
+    en_plan = "## Traceability\n- Criterion 1 -> tests/party.test.js 'party on birthday'\n"
+    party_test = tmp_path / "tests" / "party.test.js"
+    party_test.write_text("it('party on birthday')\n")
+    assert untraced(en_plan, "Write tests/party.test.js — verification: pytest", tmp_path) == []
+
+    # Spanish
+    es_plan = "## Trazabilidad\n- Criterio 2: tests/party.test.js 'fiesta de cumpleanos'\n"
+    party_test.write_text("it('party on birthday')\nit('fiesta de cumpleanos')\n")
+    assert untraced(es_plan, "Crear tests/party.test.js — verificación: pytest", tmp_path) == []
+
+
 # ------------------------------------------------------------ 6. failures a later task owns
 
 

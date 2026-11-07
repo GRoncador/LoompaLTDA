@@ -309,14 +309,37 @@ _BROKEN_TEST = ("ImportError", "ModuleNotFoundError", "SyntaxError", "NameError"
 _TEST_PATH = re.compile(r"[\w./-]+\.\w{1,5}")
 
 
-_TRACE_LINE = re.compile(r"^\W*Crit[ée]rio (\d+) → (.+)$", re.M)
+_TRACE_LINE = re.compile(
+    r"^\s*[-*]?\s*(?:Crit[ée]rio|Criterion|Criterio)\s+(\d+)\s*(?:→|->|:)\s*(.+)$",
+    re.M | re.I,
+)
 _CODE_LIKE = re.compile(r"[()\[\]{}=;]|^\s*assert")  # a quoted piece of code, not a test name
 _QUOTED_NAME = re.compile(r"[`'\"“]([^`'\"”\n]{4,160})[`'\"”]")
 # a plan written before the model's answers were made Latin (`latin_words`) may still name a test
 # with a Cyrillic look-alike: compared in Latin letters on both sides
 # What a task runs to check itself is not what it writes: "— verificação: node --test x.test.js"
 # names a test file the task only runs (the Architect writes the clause, architect._task_lines).
-_VERIFY_CLAUSE = " — verificação:"
+_VERIFY_CLAUSES = (
+    " — verificação:",
+    " — verification:",
+    " — verificación:",
+    " - verificação:",
+    " - verification:",
+    " - verificación:",
+    "— verificação:",
+    "— verification:",
+    "— verificación:",
+    "- verificação:",
+    "- verification:",
+    "- verificación:",
+)
+
+
+def _strip_verify_clause(text: str) -> str:
+    for clause in _VERIFY_CLAUSES:
+        if clause in text:
+            return text.split(clause, 1)[0]
+    return text
 
 
 def _plain(text: str) -> str:
@@ -346,7 +369,7 @@ def untraced(
 
     added = added_lines(story_diff)
 
-    writes = task_text.split(_VERIFY_CLAUSE, 1)[0]
+    writes = _strip_verify_clause(task_text)
     named = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(writes)} - set(deferred)
     missing: list[str] = []
     for m in _TRACE_LINE.finditer(plan):
@@ -383,7 +406,7 @@ def later_tests(tasks_md: str, number: int) -> dict[str, int]:
     from loompa.hygiene import is_test_path
 
     tasks = tasks_from_markdown(tasks_md)
-    mine = next((t.text for t in tasks if t.number == number), "").split(_VERIFY_CLAUSE, 1)[0]
+    mine = _strip_verify_clause(next((t.text for t in tasks if t.number == number), ""))
     own = {p.strip("`'\".,;:()") for p in _TEST_PATH.findall(mine)}
     owners: dict[str, int] = {}
     for t in tasks:
@@ -402,7 +425,14 @@ def _test_task(text: str) -> bool:
     return test_task(text)
 
 
-_TEST_FILE = re.compile(r"(?:^|[\s'\"(/])((?:tests?|spec|__tests__)/[\w./-]+\.(?:test|spec)\.[jt]sx?|tests?/[\w./-]*test_[\w-]+\.py)")
+_TEST_FILE = re.compile(
+    r"(?:^|[\s'\"(/])("
+    r"(?:tests?|spec|__tests__)/[\w./-]+\.(?:test|spec)\.[jt]sx?"
+    r"|tests?/[\w./-]*test_[\w-]+\.py"
+    r"|tests?/[\w./-]*[\w-]+_test\.(?:py|go)"
+    r"|tests?/[\w./-]*[\w-]+\.rs"
+    r")"
+)
 
 
 def unplanned_failures(output: str, tasks_md: str) -> list[str]:

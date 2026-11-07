@@ -111,8 +111,8 @@ cannot tell.
      shares the name.
    - ARCH medium: a setting the diff adds to a configuration file that no code, tool or service
      of the product reads: it looks like a protection and does nothing. Name what would have to
-     read it. Why: "excluir_da_publicacao" was added to a publication file nothing reads, while
-     the real protection was elsewhere (tamagotchi SF-016).
+     read it. Why: a setting was added to a publication file nothing reads, while
+     the real protection was elsewhere.
    - medium: a real defect risk to fix soon: an error path of a criterion left unhandled, a stated
      edge case untested, logic duplicated from an existing function. The automated checks list
      the copied blocks and the helpers defined again: a listed copy the diff keeps is a medium
@@ -471,6 +471,38 @@ class InspectorAgent(LoompaAgent):
                 wt.path, smoke_cmd, shots_dir=shots, layout_baseline=known, ready=run.ready
             )
             state.extra[SHOTS_KEY] = sm.shots
+            parts.append(sm.report())
+            ok = ok and sm.ok
+            others_ok = others_ok and sm.ok
+            self.ctx.emit(
+                "inspector.smoke",
+                story_id=state.story_id,
+                agent=self.name,
+                ok=sm.ok,
+                problems=sm.problems[:5],
+                notes=sm.notes[:3],
+            )
+        elif isinstance(run, RunContract) and run.is_api:
+            from loompa.smoke import smoke_api
+
+            self.set_state("TESTING", state, detail="verificando resposta da API")
+            sm = await smoke_api(wt.path, run.start, ready=run.ready)
+            parts.append(sm.report())
+            ok = ok and sm.ok
+            others_ok = others_ok and sm.ok
+            self.ctx.emit(
+                "inspector.smoke",
+                story_id=state.story_id,
+                agent=self.name,
+                ok=sm.ok,
+                problems=sm.problems[:5],
+                notes=sm.notes[:3],
+            )
+        elif isinstance(run, RunContract) and run.is_cli and run.start:
+            from loompa.smoke import smoke_cli
+
+            self.set_state("TESTING", state, detail="executando comando da CLI")
+            sm = await smoke_cli(wt.path, run.start)
             parts.append(sm.report())
             ok = ok and sm.ok
             others_ok = others_ok and sm.ok

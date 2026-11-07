@@ -579,6 +579,50 @@ async def smoke(
         return out
 
 
+async def smoke_api(
+    root: Path,
+    command: str | list[str],
+    *,
+    ready: str = "/",
+    timeout: float = 20.0,
+) -> SmokeResult:
+    """Start `command` in `root` and verify that the API answers 200 on `ready` without launching a browser."""
+    out = SmokeResult(ran=True)
+    async with served(root, command, ready) as app:
+        if not app.base:
+            out.problems.append(app.problem)
+            return out
+        out.notes.append(f"api answered 200 on {ready}")
+        return out
+
+
+async def smoke_cli(
+    root: Path,
+    command: str | list[str],
+    *,
+    timeout: float = 15.0,
+) -> SmokeResult:
+    """Run `command` in `root` and verify it exits with returncode 0."""
+    out = SmokeResult(ran=True)
+    argv = shlex.split(command) if isinstance(command, str) else list(command)
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=root,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        if proc.returncode != 0:
+            err = (stderr or stdout).decode("utf-8", "replace")[-400:].strip()
+            out.problems.append(f"CLI command exited with {proc.returncode}" + (f": {err}" if err else ""))
+        else:
+            out.notes.append("CLI command exited 0")
+    except Exception as exc:
+        out.problems.append(f"CLI command failed to execute: {exc}")
+    return out
+
+
 async def smoke_url(
     url: str,
     *,

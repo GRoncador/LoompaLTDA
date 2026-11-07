@@ -22,11 +22,11 @@ REGRESSION_RULE = (
     "reaches the builder as a default, and the founder loses what they approved without being asked.\n"
     "- What stays is written as \"this story does not change X\", never with X's current value "
     "(a version name, a list, a count). Why: another story in the same sprint may change that "
-    "value first, and the criterion then fails a story that did nothing wrong (tamagotchi SB-003: "
-    "\"the cache stays 'tama-retro-v2'\" failed three times after SB-002 moved it to v3).\n"
+    "value first, and the criterion then fails a story that did nothing wrong (example: "
+    "\"the cache stays 'v2'\" fails if another story moved it to v3).\n"
     "- A criterion never asks for a file under `.loompa/` nor cites a decision record by number: "
     "the factory writes and numbers its own records, which the builder cannot touch. State the "
-    "decision's content instead. Why: tamagotchi SF-016 asked for \"ADR 0008\"; the factory "
+    "decision's content instead. Why: a story asked for \"ADR 0008\"; the factory "
     "wrote 0009 and the story failed for a number."
 )
 SIZE_RULE = (
@@ -37,9 +37,9 @@ SIZE_RULE = (
 OBSERVABLE_RULE = (
     "- Observable criteria: each criterion is something the product does or shows, or a value a "
     "test can read from running code. Never a criterion about code comments, commit messages, "
-    "test titles or how a test file is written. Why: tamagotchi SB-006 had criteria on a CSS "
-    "comment and on the titles of its own tests; the plan had to add a test that reads source "
-    "text, and the Inspector failed that test twice (SP-021)."
+    "test titles or how a test file is written. Why: a story had criteria on code comments or "
+    "test titles; the plan had to add a test that inspects raw source text, which breaks on "
+    "normal refactorings."
 )
 NFR_RULE = (
     "- Non-functional requirements: when the story handles user input, money, personal data or "
@@ -52,8 +52,8 @@ FACT_RULE = (
     "- Technical facts: a sentence the product will show about how the platform works (who can "
     "read data kept in the browser, what leaves the device, what a browser isolates) states how "
     "it really works, as the code and the platform's documentation say; when unsure, say less. "
-    "Why: a privacy page said other browser profiles could read the game's data, a criterion "
-    "required it, and the founder had to correct it three rounds in a row (tamagotchi SF-014)."
+    "Why: a privacy text stated that other browser profiles could read local storage data, a "
+    "criterion required it, and it had to be corrected repeatedly."
 )
 
 PREREQUISITE_RULE = (
@@ -114,17 +114,41 @@ def _cited_names(text: str) -> list[str]:
         if re.search(r"[@/\-.\d_]", name) or name[:1].isupper():
             out.append(name.lower())
     return list(dict.fromkeys(out))
-_MANIFESTS = ("pyproject.toml", "package.json", "requirements.txt", "requirements-dev.txt")
+_MANIFESTS = (
+    "pyproject.toml",
+    "package.json",
+    "requirements.txt",
+    "requirements-dev.txt",
+    "go.mod",
+    "Cargo.toml",
+    "Gemfile",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "composer.json",
+)
 # An ellipsis cuts a sentence only at its end ("…então o sistema mostra…"); inside it is text the
-# product shows ("retorno 'Alimentando…' registrado", tamagotchi SF-003, 14/10). "[...]" always is.
+# product shows ("retorno 'Alimentando…' registrado"). "[...]" always is.
 _CUT = re.compile(r"(?:\[\.\.\.\]|\[…\]|(?:…|\.\.\.)\s*$)")
 # a sentence that stops on one of these was cut in the middle: "…então o saldo é de"
 _CONNECTORS = {
+    # pt
     "de", "da", "do", "das", "dos", "e", "o", "a", "os", "as", "um", "uma", "que", "com", "para",
-    "em", "no", "na", "por", "se", "quando", "então", "não", "the", "an", "and", "of", "to",
-    "with", "or", "when", "then", "is", "if",
+    "em", "no", "na", "por", "se", "quando", "então", "não",
+    # en
+    "the", "an", "and", "of", "to", "with", "or", "when", "then", "is", "if", "for", "in", "by",
+    "from", "at", "not",
+    # es
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "y", "del", "con", "si", "entonces",
 }  # fmt: skip
-_STOP = {"para", "quando", "dado", "então", "dada", "com", "uma", "que", "não", "the", "and"}
+_STOP = {
+    # pt
+    "para", "quando", "dado", "então", "dada", "com", "uma", "que", "não",
+    # en
+    "the", "and", "when", "then", "given", "with", "that", "not",
+    # es
+    "cuando", "entonces", "con",
+}
 
 
 def _cut_mid_sentence(item: str) -> bool:
@@ -155,6 +179,32 @@ def _sections(text: str) -> dict[str, list[str]]:
 
 def _find(sections: dict[str, list[str]], prefix: str) -> list[str]:
     return next((items for head, items in sections.items() if head.startswith(prefix)), [])
+
+
+CRITERIA_HEADINGS = (
+    "critérios de aceitação",
+    "criterios de aceitacao",
+    "acceptance criteria",
+    "criterios de aceptación",
+    "criterios de aceptacion",
+    "criteria",
+)
+
+EDGE_HEADINGS = (
+    "casos de borda",
+    "edge cases",
+    "casos límite",
+    "casos limite",
+    "casos de borde",
+)
+
+
+def _find_any(sections: dict[str, list[str]], prefixes: tuple[str, ...]) -> list[str]:
+    for p in prefixes:
+        res = _find(sections, p)
+        if res:
+            return res
+    return []
 
 
 def _stems(text: str) -> set[str]:
@@ -217,12 +267,19 @@ def _call_values(item: str) -> set[str]:
 
 
 # The platform's own objects: a spec that calls `navigator.clipboard.writeText` cites the browser,
-# not a name the product must already have (tamagotchi SF-011, SP-021, ADR-0063 §9).
+# not a name the product must already have (ADR-0063 §9).
 _PLATFORM = re.compile(
     r"^(?:navigator|window|document|globalThis|self|localStorage|sessionStorage|indexedDB|caches|"
     r"performance|crypto|location|history|console|Intl|Math|JSON|Promise|Object|Array|Number|"
     r"String|Date|URL|Notification|AudioContext|Element|HTMLElement|Event|process|require|"
-    r"module|import\.meta|fetch|structuredClone)\."
+    r"module|import\.meta|fetch|structuredClone|"
+    # Python stdlib
+    r"sys|os|re|pathlib|json|time|datetime|math|collections|typing|itertools|functools|"
+    r"subprocess|unittest|logging|urllib|io|tempfile|shutil|"
+    # Go stdlib
+    r"fmt|http|io|time|strings|sync|context|errors|os|bytes|bufio|"
+    # Rust stdlib
+    r"std|core|alloc)\."
 )
 
 
@@ -298,10 +355,8 @@ def spec_problems(root: Path, text: str) -> list[str]:
     """What the spec gets wrong that code can see. Model-facing English: the problems go back to
     the spec writer as its hand-off."""
     sections = _sections(text)
-    criteria = _find(sections, "critérios de aceitação") or _find(
-        sections, "criterios de aceitacao"
-    )
-    edges = _find(sections, "casos de borda")
+    criteria = _find_any(sections, CRITERIA_HEADINGS)
+    edges = _find_any(sections, EDGE_HEADINGS)
     problems: list[str] = []
 
     for item in [*criteria, *edges]:

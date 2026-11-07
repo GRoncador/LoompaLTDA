@@ -24,6 +24,7 @@ from loompa.agents.base import EXPLORE_HINT, LoompaAgent
 from loompa.design import (
     STATES,
     DesignPaths,
+    apply_html_patch,
     current_markup,
     inline_product_styles,
     load_tokens,
@@ -105,8 +106,8 @@ Rules:
   what changes the whole screen and has no best answer. Why: twelve questions came before four
   screens in one sprint, and the founder took the recommended answer in every one.
 - Write each question and option in the founder's words, about what the user sees ("the orange
-  strip at the top", "the small grey text under the pet"), never with CSS variables, selectors,
-  element ids or file names. Why: a question naming `#resumo-volta` and `--color-accent` reached
+  strip at the top", "the small grey text in the header"), never with CSS variables, selectors,
+  element ids or file names. Why: questions naming internal element ids and CSS variables reached
   the founder, who does not read code.
 - When nothing is open, return no questions: the screens are then drawn at once. Everything you
   would otherwise have chosen silently goes to `assumptions`, which the founder sees on approval.
@@ -128,11 +129,12 @@ Steps:
    to `not_visible`. Every criterion is in exactly one of the two: it is checked in code.
 2. Read how the product is built today (tools): the stack, the existing pages, their structure and
    class names. A screen that follows the existing structure is one the developers can reuse.
-   What the story does not change is copied from the product as it is today: the same blocks,
-   texts, buttons and their order, the same look of a canvas or a drawing area (draw what it
-   shows, from the code that draws it). Why: an invented rest of the page becomes the contract,
-   and the built page is then compared with something nobody approved (a dark empty LCD, buttons
-   in another order, a privacy text written twice).
+   What the story does not change is preserved from the product as it is today: the same blocks,
+   texts, buttons and their order. When providing a patch on the current markup, specify
+   `"patch": {{"selector": "<css-selector>", "action": "replace"|"inner"|"append"|"prepend", "html": "<snippet>"}}`
+   or provide the complete page in `"html"`. Why: an invented rest of the page becomes the contract,
+   and the built page is then compared with something nobody approved (broken layouts, missing buttons
+   or duplicate sections).
 3. Draw each screen the story adds or changes ({mode}). Each state is one complete HTML page:
    example data that looks real, no scripts, no external files except system fonts and the
    product's own stylesheet, linked the way its pages link it (it is inlined), fits at 1280
@@ -168,10 +170,7 @@ Steps:
    <img src="pieces/<name>.png" alt="…"> at its size; `target` is where its file goes in the
    product (for example "public/images/<name>.png"). Leave `pieces` empty when the screens need
    no picture: text, colour and layout are yours, never a picture's. Never a piece for what the
-   product draws in code (pixel sprites drawn on a canvas, shapes made with CSS): draw it in the
-   HTML instead, pixel art as a grid of small blocks or an inline SVG of rectangles in the token
-   colours. Why: a generated picture of pixel art came back with a checkerboard for its
-   transparency, three rounds in a row, for sprites the game already draws.
+   product draws in code or SVG: draw it in the HTML/SVG instead using token colours.
 Rules:
 - Draw what the spec asks, nothing more: a new feature, section or button nobody asked for is
   invention. Every choice the spec, the founder's answers and the references did not settle goes
@@ -187,12 +186,13 @@ Respond with JSON only:
 {{"screens": [{{"id": str, "title": str, "route": str, "alt": str, "criteria": [int],
   "first_visit": bool, "setup": {{"storage": {{str: str}}, "clock": str, "at_ms": int,
     "user_agent": str, "session": bool, "actions": [{{"do": str, "selector": str, "value": str}}]}},
-  "states": [{{"state": "main"|"empty"|"error"|"loading", "html": str}}]}}],
+  "states": [{{"state": "main"|"empty"|"error"|"loading", "html": str,
+    "patch": {{"selector": str, "action": "replace"|"inner"|"append"|"prepend", "html": str}}}}]}}],
   "not_visible": [int], "assumptions": [str],
   "pieces": [{{"name": str, "purpose": str, "width": int, "height": int,
-    "background": "transparent"|"solid", "format": "png"|"jpg"|"webp", "pixel_art": bool,
-    "grid": int, "target": str}}]}}
-`grid` is the sprite's size in game pixels, for pixel art only. `alt` is "" unless two alternatives were asked for (then "A" and "B" on two versions of the same
+    "background": "transparent"|"solid", "format": "png"|"jpg"|"webp",
+    "target": str}}]}}
+`alt` is "" unless two alternatives were asked for (then "A" and "B" on two versions of the same
 screen id). Write `title` and `assumptions` in {language}; the screen texts are in {language} too.
 """
 
@@ -575,7 +575,17 @@ class UXAgent(LoompaAgent):
             used.add(d)
             states = []
             for st in s.get("states") or []:
-                if not isinstance(st, dict) or not str(st.get("html") or "").strip():
+                if not isinstance(st, dict):
+                    continue
+                html = str(st.get("html") or "").strip()
+                patch = st.get("patch")
+                if not html and isinstance(patch, dict):
+                    sel = str(patch.get("selector") or "")
+                    patch_content = str(patch.get("html") or "")
+                    action = str(patch.get("action") or "replace")
+                    base_html = markup or ""
+                    html = apply_html_patch(base_html, sel, patch_content, action=action)
+                if not html:
                     continue
                 name = safe_name(str(st.get("state") or "main"), "main")
                 name = name if name in STATES else "main"
@@ -583,7 +593,7 @@ class UXAgent(LoompaAgent):
                     continue
                 target = folder / d / f"{name}.html"
                 target.parent.mkdir(parents=True, exist_ok=True)
-                html = PIECE_SRC.sub(r"\1../../pieces/", str(st["html"]))
+                html = PIECE_SRC.sub(r"\1../../pieces/", html)
                 html = inline_product_styles(html, self.ctx.root)
                 target.write_text(with_tokens(html, css), encoding="utf-8")
                 states.append(name)

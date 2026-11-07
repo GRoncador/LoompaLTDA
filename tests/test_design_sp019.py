@@ -144,3 +144,45 @@ async def test_a_story_named_only_for_its_work_lends_no_screens(tmp_path: Path):
     assert _inherit_approved(ctx, chained) is None  # S-080's screens are S-079's
     direct = StoryState(story_id="SF-036", title="Construir a tela aprovada na S-079")
     assert _inherit_approved(ctx, direct) == "S-079"
+
+
+def test_asks_for_screens_multilingual_pt_en_es():
+    from loompa.design import asks_for_screens
+
+    # pt
+    assert asks_for_screens(["mostre as três cenas"])
+    assert asks_for_screens(["quero 2 telas novas"])
+    assert asks_for_screens(["adicione mais telas"])
+    assert not asks_for_screens(["ajuste a telinha do jogo"])
+    assert not asks_for_screens(["essa tela deve ter borda"])
+
+    # en
+    assert asks_for_screens(["show me the three scenes"])
+    assert asks_for_screens(["generate 2 screens"])
+    assert asks_for_screens(["more screens needed"])
+    assert not asks_for_screens(["this screen needs better contrast"])
+
+    # es
+    assert asks_for_screens(["muéstrame tres pantallas"])
+    assert asks_for_screens(["necesito dos pantallas"])
+    assert asks_for_screens(["más pantallas por favor"])
+    assert not asks_for_screens(["esta pantalla debe ser más clara"])
+
+    # structured dict
+    assert asks_for_screens([{"count": 3}])
+    assert asks_for_screens([{"more_screens": True}])
+    assert not asks_for_screens([{"count": 1}])
+
+
+def test_apply_html_patch_and_reduce_dom():
+    from loompa.design import apply_html_patch, reduce_dom_markup
+
+    base = "<html><body><main id='content'><h1>Antigo</h1></main></body></html>"
+    patched = apply_html_patch(base, "#content", "<h1>Novo</h1>", action="inner")
+    assert "<main id='content'><h1>Novo</h1></main>" in patched
+
+    long_page = "<html><body><template><p>ignore</p></template><dialog><p>closed</p></dialog><main>ok</main></body></html>"
+    reduced = reduce_dom_markup(long_page)
+    assert "<main>ok</main>" in reduced
+    assert "<template>" not in reduced
+    assert "<dialog>" not in reduced

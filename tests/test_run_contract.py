@@ -37,7 +37,7 @@ def test_a_web_contract_and_one_without_screens():
         ("interface: web\nstart: npm run dev\n", "list of arguments"),  # a shell line
         ("interface: web\nstart: [bash, -c, 'npm run dev']\n", "may not run"),
         ("interface: web\n", "needs `start`"),
-        ("interface: desktop\n", "`web` or `none`"),
+        ("interface: desktop\n", "must be one of"),
         ("interface: web\nstart: [x]\nready: health\n", "starting with /"),
         ("start: [x\n", "not valid YAML"),
         ("- web\n", "must be a mapping"),
@@ -93,6 +93,20 @@ async def test_the_inspector_refuses_a_product_that_does_not_say_how_it_runs(fac
     (wt.path / CONTRACT).write_text("interface: none\n")
     run = await InspectorAgent(ctx)._run_contract(wt, None, [])
     assert isinstance(run, RunContract) and not run.opens
+    assert run.is_headless
+
+    (wt.path / CONTRACT).write_text("interface: api\nstart: [python, server.py, '{port}']\nready: /health\n")
+    run_api = await InspectorAgent(ctx)._run_contract(wt, None, [])
+    assert isinstance(run_api, RunContract) and run_api.is_api and not run_api.is_web
+    assert run_api.ready == "/health"
+
+    (wt.path / CONTRACT).write_text("interface: cli\n")
+    run_cli = await InspectorAgent(ctx)._run_contract(wt, None, [])
+    assert isinstance(run_cli, RunContract) and run_cli.is_cli and run_cli.is_headless
+
+    (wt.path / CONTRACT).write_text("interface: library\n")
+    run_lib = await InspectorAgent(ctx)._run_contract(wt, None, [])
+    assert isinstance(run_lib, RunContract) and run_lib.is_library and run_lib.is_headless
     await ctx.aclose()
 
 

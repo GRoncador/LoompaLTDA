@@ -243,3 +243,27 @@ def test_a_criterion_that_fixes_a_colour_off_the_palette_is_a_spec_problem(tmp_p
     out = off_palette(tmp_path, criteria)
     assert len(out) == 1 and "criterion 1" in out[0] and "#d7ccb4" in out[0]
     assert off_palette(tmp_path / "nada", criteria) == []
+
+
+def test_multilingual_spec_problems(tmp_path: Path):
+    # English spec
+    en_spec = (
+        "# Spec\n\n## Acceptance criteria\n"
+        "- Given a balance of 10, when withdraw 5, then balance is 5.\n"
+        "- Given a balance of 0, when withdraw, then it rejects the\n"  # cut off
+        "\n## Edge cases\n"
+        "- Empty account.\n"
+    )
+    en_problems = spec_problems(tmp_path, en_spec)
+    assert any("sentence cut off" in p for p in en_problems)
+
+    # Spanish spec
+    es_spec = (
+        "# Spec\n\n## Criterios de aceptación\n"
+        "- Dado un saldo de 10, cuando retira 5, entonces el saldo es 5.\n"
+        "- Dado un saldo de 0, cuando retira, entonces el saldo es de\n"  # cut off
+        "\n## Casos límite\n"
+        "- Cuenta vacía.\n"
+    )
+    es_problems = spec_problems(tmp_path, es_spec)
+    assert any("sentence cut off" in p for p in es_problems)

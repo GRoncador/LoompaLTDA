@@ -31,6 +31,10 @@ _ESLINT_FILE = re.compile(r"^(/\S+|\S+\.(?:ts|tsx|js|jsx))$")
 _ESLINT_LINE = re.compile(r"^\s+(\d+):(\d+)\s+(error|warning)\s+(.*?)\s{2,}(\S+)$")
 _MYPY_LINE = re.compile(r"^(\S+?):(\d+):(?:\d+:)? (error|note): (.*)$")
 _TSC_LINE = re.compile(r"^(\S+?)\((\d+),(\d+)\): error (TS\d+): (.*)$")
+_UNIX_DIAGNOSTIC = re.compile(
+    r"^(\S+?\.\w{1,5}):(\d+)(?::(\d+))?:\s*(?:(error|warning|note|help)(?:\[\w+\])?:\s*)?(.*)$",
+    re.I,
+)
 
 
 @dataclass
@@ -114,12 +118,80 @@ def _timing(text: str, s: CommandSummary) -> CommandSummary:
     return s
 
 
+_GO_FAIL = re.compile(r"^--- FAIL:\s+(\S+)\s*\(([\d.]+)s\)")
+_GO_PASS = re.compile(r"^--- PASS:\s+(\S+)\s*\(([\d.]+)s\)")
+_CARGO_TEST_LINE = re.compile(r"^test\s+(\S+)\s+\.\.\.\s+(ok|FAILED|ignored)")
+_CARGO_RESULT = re.compile(
+    r"^test result:\s+(ok|FAILED)\.\s+(\d+)\s+passed;\s+(\d+)\s+failed;\s+(\d+)\s+ignored"
+)
+
+
+def _summarize_go(text: str, returncode: int) -> CommandSummary:
+    s = CommandSummary(tool="go:test", ok=returncode == 0)
+    current_fail: Failure | None = None
+    for line in text.splitlines():
+        if m := _GO_PASS.match(line.strip()):
+            s.passed += 1
+            current_fail = None
+            continue
+        if m := _GO_FAIL.match(line.strip()):
+            s.failed += 1
+            current_fail = Failure(name=m.group(1))
+            s.failures.append(current_fail)
+            continue
+        if current_fail is not None:
+            st = line.strip()
+            if st.startswith("=== ") or st.startswith("--- ") or st in ("FAIL", "PASS"):
+                current_fail = None
+            elif len(current_fail.message) < 400:
+                current_fail.message = (current_fail.message + " " + st).strip()
+    if returncode != 0 and not s.failures:
+        s.failures.append(
+            Failure(
+                name="(failure with no test identified)",
+                message="; ".join(line for line in text.splitlines()[-6:] if line.strip())[:600],
+            )
+        )
+    return s
+
+
+def _summarize_cargo(text: str, returncode: int) -> CommandSummary:
+    s = CommandSummary(tool="cargo:test", ok=returncode == 0)
+    for line in text.splitlines():
+        if m := _CARGO_TEST_LINE.match(line.strip()):
+            status = m.group(2)
+            name = m.group(1)
+            if status == "ok":
+                s.passed += 1
+            elif status == "FAILED":
+                s.failed += 1
+                s.failures.append(Failure(name=name))
+            elif status == "ignored":
+                s.skipped += 1
+        elif m := _CARGO_RESULT.match(line.strip()):
+            s.passed = int(m.group(2))
+            s.failed = int(m.group(3))
+            s.skipped = int(m.group(4))
+    if returncode != 0 and not s.failures:
+        s.failures.append(
+            Failure(
+                name="(failure with no test identified)",
+                message="; ".join(line for line in text.splitlines()[-6:] if line.strip())[:600],
+            )
+        )
+    return s
+
+
 def summarize_tests(output: str, returncode: int, *, cwd_prefix: str = "") -> CommandSummary:
     text = _strip_ansi(output)
     if "TAP version" in text or _TAP_COUNT.search(text):
         return _timing(text, _summarize_tap(text, returncode, cwd_prefix=cwd_prefix))
     if "Tests:" in text or "●" in text or "✕" in text or "Test Files" in text:
         return _timing(text, _summarize_js(text, returncode))
+    if "=== RUN" in text or "--- FAIL:" in text or "--- PASS:" in text:
+        return _timing(text, _summarize_go(text, returncode))
+    if "test result:" in text and ("passed;" in text or "failed;" in text):
+        return _timing(text, _summarize_cargo(text, returncode))
     if (
         "test session starts" in text
         or "ERROR collecting" in text
@@ -380,6 +452,11 @@ def summarize_lint(output: str, returncode: int) -> CommandSummary:
         e = _ESLINT_LINE.match(line)
         if e:
             s.issues.append(f"{current_file}:{e.group(1)} {e.group(5)} {e.group(4)}")
+    if not s.issues:
+        for line in text.splitlines():
+            m = _UNIX_DIAGNOSTIC.match(line.strip())
+            if m:
+                s.issues.append(f"{m.group(1)}:{m.group(2)} {m.group(5)}")
     if returncode != 0 and not s.issues:
         s.issues.append("; ".join(line for line in text.splitlines()[-6:] if line.strip())[:500])
     s.failed = len(s.issues)
@@ -399,6 +476,11 @@ def summarize_typecheck(output: str, returncode: int) -> CommandSummary:
         t = _TSC_LINE.match(line.strip())
         if t:
             s.issues.append(f"{t.group(1)}:{t.group(2)} {t.group(4)} {t.group(5)}")
+    if not s.issues:
+        for line in text.splitlines():
+            m = _UNIX_DIAGNOSTIC.match(line.strip())
+            if m and (not m.group(4) or "error" in (m.group(4) or "").lower()):
+                s.issues.append(f"{m.group(1)}:{m.group(2)} {m.group(5)}")
     if returncode != 0 and not s.issues:
         s.issues.append("; ".join(line for line in text.splitlines()[-6:] if line.strip())[:500])
     s.failed = len(s.issues)

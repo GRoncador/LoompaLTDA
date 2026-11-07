@@ -209,23 +209,57 @@ def drop_hidden(html: str) -> str:
     return "".join(parser.out)
 
 
-# the founder's words asking for more than one screen: "as três cenas", "mostre as telas"; not
-# "a telinha" (the product's small screen) nor "essa tela"
+# the founder's words asking for more than one screen in pt, en, es (U4):
+# "as três cenas", "show 3 screens", "todas las pantallas", "duas telas", "más pantallas"
 _MORE_SCREENS = re.compile(
-    r"\b(?:telas|cenas|estados|screens|scenes|states|páginas|pages)\b", re.I
+    r"\b(?:"
+    r"telas|cenas|estados|screens|scenes|states|páginas|pages|pantallas|vistas|views|"
+    r"(?:\d+|duas?|tr[êe]s|quatro|two|three|four|dos|tres|cuatro)\s+(?:telas|screens|scenes|cenas|pantallas|páginas|pages)|"
+    r"mais\s+de\s+uma\s+tela|more\s+than\s+one\s+screen|m[áa]s\s+de\s+una\s+pantalla"
+    r")\b",
+    re.I,
 )
 
 
-def asks_for_screens(adjustments: list[str]) -> bool:
-    """Whether the founder's adjustments ask to see more than one screen. SF-033 (SP-027) asked
-    for the three farewell scenes and got one; SF-060 (SP-040) asked to fix one screen and got
-    six, each a whole page, an answer cut at the output limit and ten problems."""
-    return any(_MORE_SCREENS.search(str(a)) for a in adjustments or [])
+def asks_for_screens(adjustments: list[Any]) -> bool:
+    """Whether the founder's adjustments ask to see more than one screen.
+    Recognizes requests in pt, en, es and structured adjustment objects (U4)."""
+    for a in adjustments or []:
+        if isinstance(a, dict):
+            if a.get("screens") or a.get("more_screens") or (isinstance(a.get("count"), int) and a["count"] > 1):
+                return True
+            a = str(a.get("text") or a.get("feedback") or "")
+        if _MORE_SCREENS.search(str(a)):
+            return True
+    return False
+
+
+_LONG_ATTR = re.compile(r"""\s+(?:data:image/[^"'\s>]+|data:[^"'\s>]{80,}|src=["']data:[^"']{80,}["'])""")
+_TEMPLATE = re.compile(r"<template\b.*?</template>", flags=re.S | re.I)
+_CLOSED_DIALOG = re.compile(r"<dialog(?![^>]*\bopen\b)[^>]*>.*?</dialog>", flags=re.S | re.I)
+
+
+def reduce_dom_markup(html: str, max_chars: int = 20_000) -> str:
+    """Intelligently reduce HTML DOM markup for model context (U3):
+    1. Strip scripts and comments
+    2. Drop <template> and closed <dialog>
+    3. Truncate long inline data URIs
+    4. Drop hidden elements
+    5. Cut past max_chars with an explicit note
+    """
+    html = strip_scripts(html)
+    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    html = _TEMPLATE.sub("<!-- template omitted -->", html)
+    html = _CLOSED_DIALOG.sub("<!-- closed dialog omitted -->", html)
+    html = _LONG_ATTR.sub(' src="data:...[truncated]"', html)
+    html = drop_hidden(html).strip()
+    if len(html) > max_chars:
+        html = html[:max_chars] + f"\n<!-- cut here: {len(html) - max_chars} more characters -->"
+    return html
 
 
 def current_markup(pictures: list[Path], max_chars: int = 20_000) -> str:
-    """The markup saved beside the home page's pictures (`CURRENT_MARKUP`), without scripts and
-    comments, cut with a note past `max_chars`. Empty when there is none."""
+    """The markup saved beside the product's pictures, reduced cleanly for model context (U3)."""
     if not pictures:
         return ""
     # the first picture's own markup: a returning user's page (`returning.html`) when the list
@@ -236,11 +270,64 @@ def current_markup(pictures: list[Path], max_chars: int = 20_000) -> str:
         path = first.parent / CURRENT_MARKUP
     if not path.is_file():
         return ""
-    html = strip_scripts(path.read_text("utf-8", errors="ignore"))
-    html = drop_hidden(re.sub(r"<!--.*?-->", "", html, flags=re.S)).strip()
-    if len(html) > max_chars:
-        html = html[:max_chars] + f"\n<!-- cut here: {len(html) - max_chars} more characters -->"
-    return html
+    raw = path.read_text("utf-8", errors="ignore")
+    return reduce_dom_markup(raw, max_chars=max_chars)
+
+
+def apply_html_patch(base_html: str, selector: str, patch_html: str, action: str = "replace") -> str:
+    """Apply an HTML patch (U1) to a base page without regenerating the entire page.
+    action:
+      - 'replace': replaces the matched element outer HTML
+      - 'inner': replaces the inner HTML of the matched element
+      - 'append': appends patch_html inside the matched element
+      - 'prepend': prepends patch_html inside the matched element
+    """
+    if not selector or not base_html:
+        return patch_html or base_html
+
+    # Fast path for id selectors: #foo
+    m_id = re.search(r"#([a-zA-Z0-9_\-]+)$", selector.strip())
+    if m_id:
+        target_id = m_id.group(1)
+        pattern = re.compile(
+            rf"""(<(?P<tag>[a-zA-Z0-9]+)\b[^>]*\bid=["']{re.escape(target_id)}["'][^>]*>)(?P<inner>.*?)(</(?P=tag)>)""",
+            flags=re.S | re.I,
+        )
+        m = pattern.search(base_html)
+        if m:
+            open_tag = m.group(1)
+            inner_content = m.group("inner")
+            close_tag = f"</{m.group('tag')}>"
+            if action == "inner":
+                replacement = f"{open_tag}{patch_html}{close_tag}"
+            elif action == "append":
+                replacement = f"{open_tag}{inner_content}{patch_html}{close_tag}"
+            elif action == "prepend":
+                replacement = f"{open_tag}{patch_html}{inner_content}{close_tag}"
+            else:
+                replacement = patch_html
+            return base_html[:m.start()] + replacement + base_html[m.end():]
+
+    # Tag selector fallback, e.g. main, body, article, section
+    tag = selector.strip().lower()
+    if tag in ("main", "body", "article", "section"):
+        pattern = re.compile(rf"""(<{tag}\b[^>]*>)(.*?)(</{tag}>)""", flags=re.S | re.I)
+        m = pattern.search(base_html)
+        if m:
+            open_tag = m.group(1)
+            inner_content = m.group(2)
+            close_tag = m.group(3)
+            if action == "inner":
+                replacement = f"{open_tag}{patch_html}{close_tag}"
+            elif action == "append":
+                replacement = f"{open_tag}{inner_content}{patch_html}{close_tag}"
+            elif action == "prepend":
+                replacement = f"{open_tag}{patch_html}{inner_content}{close_tag}"
+            else:
+                replacement = patch_html
+            return base_html[:m.start()] + replacement + base_html[m.end():]
+
+    return base_html
 
 
 def strip_scripts(html: str) -> str:

@@ -41,7 +41,7 @@ from pathlib import Path
 import yaml
 
 CONTRACT = "loompa.run.yaml"
-INTERFACES = ("web", "none")
+INTERFACES = ("web", "api", "cli", "library", "docs", "none")
 KEYS = ("interface", "install", "start", "ready", "login", "env")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 PORT = "{port}"
@@ -74,7 +74,7 @@ LOCKFILES = (
 INSTALL_TIMEOUT_S = 900
 EXAMPLE = (
     f"`{CONTRACT}` at the repository root, YAML:\n"
-    "interface: web          # or `none` when the product has no screens (CLI, library, API)\n"
+    "interface: web          # web, api, cli, library, docs, or none\n"
     "install: [<program>, <args>...]   # optional, installs the dependencies\n"
     'start: [<program>, <args>..., "{port}"]   # serves the app on {port}; $PORT is set too\n'
     "ready: /                # optional, the path that answers 200 once it is up\n"
@@ -112,6 +112,30 @@ class RunContract:
     @property
     def opens(self) -> bool:
         return self.interface == "web"
+
+    @property
+    def is_web(self) -> bool:
+        return self.interface == "web"
+
+    @property
+    def is_api(self) -> bool:
+        return self.interface == "api"
+
+    @property
+    def is_cli(self) -> bool:
+        return self.interface == "cli"
+
+    @property
+    def is_library(self) -> bool:
+        return self.interface == "library"
+
+    @property
+    def is_docs(self) -> bool:
+        return self.interface == "docs"
+
+    @property
+    def is_headless(self) -> bool:
+        return self.interface in ("api", "cli", "library", "docs", "none")
 
     def start_argv(self, port: int) -> list[str]:
         return [a.replace(PORT, str(port)) for a in self.start]
@@ -161,14 +185,14 @@ def parse(text: str) -> RunContract:
         )
     interface = str(data.get("interface") or "").strip().lower()
     if interface not in INTERFACES:
-        problems.append("`interface` must be `web` or `none`")
+        problems.append(f"`interface` must be one of: {', '.join(INTERFACES)}")
     start = _argv("start", data.get("start"), problems)
     install = _argv("install", data.get("install"), problems)
     ready = str(data.get("ready") or "/").strip()
     if not ready.startswith("/"):
         problems.append("`ready` is a path starting with /")
-    if interface == "web" and not start:
-        problems.append("`interface: web` needs `start`")
+    if interface in ("web", "api") and not start:
+        problems.append(f"`interface: {interface}` needs `start`")
     login: list[str] = []
     login_env: list[str] = []
     if (raw := data.get("login")) is not None:

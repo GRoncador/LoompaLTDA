@@ -661,6 +661,7 @@ def compose_research_message(
 # 25/10: "SF-031 pronta para revisão", not "Entrega pronta para revisão"); any other title stays,
 # and the inbox shows the id as a tag before it. Either way the id links to the story.
 _STORY_TITLES: list[tuple[re.Pattern[str], str]] = [
+    # pt-BR
     (re.compile(r"^Entrega pronta para revisão(?::.*)?$"), "{sid} pronta para revisão"),
     (re.compile(r"^Telas para aprovar$"), "Telas de {sid} para aprovar"),
     (re.compile(r"^Pesquisa pronta(?::.*)?$"), "Pesquisa de {sid} pronta"),
@@ -675,6 +676,26 @@ _STORY_TITLES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^Precisamos da sua orientação(?: em .*)?$"), "{sid} precisa da sua orientação"),
     (re.compile(r"^O mesmo problema voltou$"), "O mesmo problema voltou em {sid}"),
     (re.compile(r"^Uma base desta história saiu do sprint$"), "Uma base de {sid} saiu do sprint"),
+    # en
+    (re.compile(r"^Delivery ready for review(?::.*)?$", re.I), "{sid} ready for review"),
+    (re.compile(r"^Screens to approve$", re.I), "{sid} screens to approve"),
+    (re.compile(r"^Research ready(?::.*)?$", re.I), "Research on {sid} ready"),
+    (re.compile(r"^Part of request deferred$", re.I), "Part of {sid} deferred"),
+    (
+        re.compile(r"^Specification does not cover request$", re.I),
+        "Specification of {sid} does not cover request",
+    ),
+    (re.compile(r"^Need your guidance(?: in .*)?$", re.I), "{sid} needs your guidance"),
+    (re.compile(r"^Same issue returned$", re.I), "Same issue returned in {sid}"),
+    (re.compile(r"^Cost exceeded ceiling(.*)$", re.I), "Cost of {sid} exceeded ceiling\\1"),
+    # es
+    (re.compile(r"^Entrega lista para revisión(?::.*)?$", re.I), "{sid} lista para revisión"),
+    (re.compile(r"^Pantallas para aprobar$", re.I), "Pantallas de {sid} para aprobar"),
+    (re.compile(r"^Investigación lista(?::.*)?$", re.I), "Investigación de {sid} lista"),
+    (re.compile(r"^Parte del pedido quedó para después$", re.I), "Parte de {sid} quedó para después"),
+    (re.compile(r"^Necesitamos su orientación(?: en .*)?$", re.I), "{sid} necesita su orientación"),
+    (re.compile(r"^El mismo problema volvió$", re.I), "El mismo problema volvió en {sid}"),
+    (re.compile(r"^El costo superó el límite(.*)$", re.I), "El costo de {sid} superó el límite\\1"),
 ]
 
 

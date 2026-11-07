@@ -34,7 +34,10 @@ from loompa.reuse import reuse_problems
 from loompa.risk import RISKY_KINDS, kind_of
 from loompa.speckit import NO_TEST_MARK, REVIEW_MARK
 
-_TRACE_LINE = re.compile(r"^\s*[-*]\s*Crit[ée]rio\s+(\d+)\s*→\s*(.*)$", re.M)
+_TRACE_LINE = re.compile(
+    r"^\s*[-*]\s*(?:Crit[ée]rio|Criterion|Criterio)\s+(\d+)\s*(?:→|->|:)\s*(.*)$",
+    re.M | re.I,
+)
 
 # A plan bigger than the label it was given. The plan prompt allows 2-8 tasks, so only the top of
 # that range counts, and directories in the fence count as one path each.
@@ -82,17 +85,17 @@ _RECORD_CRITERION = re.compile(
 # added". Its proof is the diff, read in the review; held to a test, it became a permanent test
 # that ran `git status` on src/ and would fail every later story editing the code (tamagotchi
 # S-103, 13/10), in the sprint whose goal was cutting tests that pin text.
-_DIFF_WORDS = re.compile(r"\b(?:diff|reposit[óo]rio|repository|commit)\b", re.I)
+_DIFF_WORDS = re.compile(r"\b(?:diff|reposit[óo]rio|repository|repositorio|commit)\b", re.I)
 _STAYS = re.compile(
     r"\b(?:intact\w*|intocad\w*|inalterad\w*|unchanged|untouched|byte a byte|byte[- ]for[- ]byte"
     r"|como estava|as it was|n[ãa]o existe mais|deixa de existir|no longer exists|removid[oa]s?"
     r"|apagad[oa]s?|deleted|n[ãa]o (?:é|foi|são|foram) (?:alterad|modificad|tocad)\w*"
-    r"|nenhum\s+arquivo|no\s+file)\b",
+    r"|nenhum\s+arquivo|no\s+file|sin\s+cambios?|no\s+se\s+modifica\w*|borrad[oa]s?|eliminad[oa]s?)\b",
     re.I,
 )
 _NO_DEPENDENCY = re.compile(
     r"\b(?:nenhuma\s+depend[êe]ncia|depend[êe]ncia\s+alguma|sem\s+depend[êe]ncia"
-    r"|no\s+(?:new\s+)?dependenc\w*)",
+    r"|no\s+(?:new\s+)?dependenc\w*|sin\s+dependencias?|ninguna\s+dependencia)",
     re.I,
 )
 
@@ -100,8 +103,8 @@ _NO_DEPENDENCY = re.compile(
 # "npm test ends green and every criterion has a named test": the suite's own verdict, which the
 # Inspector runs on every delivery; a test for it is a test that runs the tests (SF-008, 14/10).
 _ABOUT_SUITE = re.compile(
-    r"\b(?:su[íi]te|suite|npm test|pytest|node --test|comando de teste|test command)\b"
-    r"[^.]{0,120}\b(?:verde|green|passa\w*|pass(?:es)?|termina sem falha|exit 0|c[óo]digo 0)\b",
+    r"\b(?:su[íi]te|suite|npm test|pytest|node --test|comando de teste|test command|cargo test|go test)\b"
+    r"[^.]{0,120}\b(?:verde|green|passa\w*|pass(?:es)?|termina sem falha|exit 0|c[óo]digo 0|pasa\w*)\b",
     re.I,
 )
 
@@ -196,17 +199,20 @@ def test_budget_problems(
     plan_md: str = "",
     *,
     test_budget: dict[str, int] | None = None,
+    ratio: int = TEST_TRIM_RATIO,
+    absolute: int = TEST_TRIM_ABSOLUTE,
+    min_lines: int = TEST_TRIM_MIN_LINES,
 ) -> list[str]:
     """ADR-0030 / C7: check the plan's test budget in code before DEV.
-    Enforces at most TEST_TRIM_RATIO (6x) lines of test per line of product (when over
-    TEST_TRIM_MIN_LINES: 300), and at most TEST_TRIM_ABSOLUTE (800) new lines of test in total."""
+    Enforces at most `ratio` lines of test per line of product (when over
+    `min_lines`), and at most `absolute` new lines of test in total."""
     budget = dict(test_budget or {})
     if not budget and plan_md:
         m_prod = re.search(
-            r"(?:produto|product)[^:\n]*:\s*~?\s*(\d+)\s*(?:linhas?|lines?)", plan_md, re.I
+            r"(?:produto|product|producto)[^:\n]*:\s*~?\s*(\d+)\s*(?:linhas?|lines?|l[íi]neas?)", plan_md, re.I
         )
         m_test = re.search(
-            r"(?:testes?|tests?)[^:\n]*:\s*~?\s*(\d+)\s*(?:linhas?|lines?)", plan_md, re.I
+            r"(?:testes?|tests?|pruebas?)[^:\n]*:\s*~?\s*(\d+)\s*(?:linhas?|lines?|l[íi]neas?)", plan_md, re.I
         )
         if m_test:
             budget["test_lines"] = int(m_test.group(1))
@@ -218,16 +224,16 @@ def test_budget_problems(
     t = budget.get("test_lines", 0)
     p = budget.get("product_lines", 0)
     out = []
-    if t > TEST_TRIM_ABSOLUTE:
+    if t > absolute:
         out.append(
             f"the plan's test budget ({t} lines of test) exceeds the absolute limit of "
-            f"{TEST_TRIM_ABSOLUTE} lines: cut the planned tests down to behaviour, limits and error paths"
+            f"{absolute} lines: cut the planned tests down to behaviour, limits and error paths"
         )
-    elif t >= TEST_TRIM_MIN_LINES and t > TEST_TRIM_RATIO * max(p, 1):
+    elif t >= min_lines and t > ratio * max(p, 1):
         out.append(
             f"the plan's test budget ({t} lines of test for {p} lines of product) exceeds the "
-            f"{TEST_TRIM_RATIO}x ratio: plan at most {TEST_TRIM_RATIO} lines of test per line of product "
-            f"(maximum {TEST_TRIM_RATIO * max(p, 1)} lines)"
+            f"{ratio}x ratio: plan at most {ratio} lines of test per line of product "
+            f"(maximum {ratio * max(p, 1)} lines)"
         )
     return out
 
@@ -828,12 +834,15 @@ def check_plan(
     reuse: list[dict[str, str]] | None = None,
     simple: bool = False,
     test_budget: dict[str, int] | None = None,
+    interface: str = "web",
 ) -> PlanReport:
+    ratio = 10 if interface == "library" else TEST_TRIM_RATIO
+    absolute = 1500 if interface == "library" else TEST_TRIM_ABSOLUTE
     return PlanReport(
         problems=[
             *criteria_without_test(plan_md, acceptance, files),
             *simple_test_ceiling(plan_md, tasks, simple=simple),
-            *test_budget_problems(plan_md, test_budget=test_budget),
+            *test_budget_problems(plan_md, test_budget=test_budget, ratio=ratio, absolute=absolute),
             *tasks_without_file(tasks),
             *edits_of_missing_files(root, tasks),
             *tests_appended_to_long_files(root, tasks),
