@@ -214,7 +214,10 @@ def test_a_test_task_marked_complex_runs_on_the_workers_default_tier():
     tests = TaskItem(number=3, text=SB011_TASKS[2].removeprefix("[COMPLEX] "), complexity="COMPLEX")
     code = TaskItem(number=4, text="Rewrite src/persistencia.js", complexity="COMPLEX")
     assert agent._task_tier(state, tests) == "tier2"
+    assert agent._task_tier(state, code) == "tier2"
+    state.extra["task_attempts"] = {"4": 2, "3": 2}
     assert agent._task_tier(state, code) == "tier1"
+    assert agent._task_tier(state, tests) == "tier2"
 
 
 def test_a_standard_bugfix_plans_tests_under_the_same_ceiling_as_a_simple_story():

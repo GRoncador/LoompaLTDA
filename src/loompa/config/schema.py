@@ -423,6 +423,20 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         default_tier="tier2",
     ),
     RoleTask(
+        key="worker.simple",
+        role="worker",
+        label="Tarefas simples de código (SIMPLE)",
+        hint="ajustes pontuais, css, fixtures e textos; começa no tier 3 e escala se falhar",
+        default_tier="tier3",
+    ),
+    RoleTask(
+        key="worker.complex",
+        role="worker",
+        label="Tarefas complexas de código (COMPLEX)",
+        hint="começa no tier 2 e escala ao tier 1 se falhar (ou fixada no tier 1)",
+        default_tier="tier2",
+    ),
+    RoleTask(
         key="deployer.summary",
         role="deployer",
         label="Resumo da entrega",

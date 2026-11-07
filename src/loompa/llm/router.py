@@ -200,6 +200,7 @@ def slot_effort(cand: ModelCandidate, asked: str | None) -> str:
 
 
 TIER_ABOVE = {"tier3": "tier2", "tier2": "tier1", "tier1": "tier1"}
+TIER_BELOW = {"tier1": "tier2", "tier2": "tier3", "tier3": "tier3"}
 # Rank where tier 1 is highest, tier 3 is lowest (ADR-0053 §1: SIMPLE never above configured default)
 TIER_RANK = {"tier1": 1, "tier2": 2, "tier3": 3}
 

@@ -651,12 +651,17 @@ def record_failed_try(
         structural.remove(str(number))
 
 
-def ladder_tier(base: str, attempt: int) -> str:
+def ladder_tier(base: str, attempt: int, *, fast_climb: bool = False) -> str:
     """A task's tier on its `attempt`-th try (ADR-0053 §5): its base twice, then one tier above,
-    then two."""
-    if attempt <= 2:
+    then two. With fast_climb (e.g. COMPLEX starting on tier 2), attempt 2 climbs to the tier above,
+    and attempt 3+ climbs to the ceiling (tier 1)."""
+    if base == "tier1" or attempt <= 1:
         return base
     above = TIER_ABOVE.get(base, base)
+    if fast_climb:
+        return above if attempt == 2 else TIER_ABOVE.get(above, above)
+    if attempt == 2:
+        return base
     return above if attempt == 3 else TIER_ABOVE.get(above, above)
 
 
@@ -671,14 +676,24 @@ class WorkerAgent(LoompaAgent):
     def _task_tier(self, state: StoryState, task: TaskItem) -> str:
         """Resolve tier for a task based on its complexity and attempt ladder (ADR-0053 §3, §5)."""
         worker_default = self.ctx.config.models.tier_for("worker")
+        fast_climb = False
         if self.tier_override:
             base = self.tier_override
+        elif task.complexity == "SIMPLE":
+            from loompa.llm.router import TIER_BELOW
+
+            configured = self.ctx.config.models.role_tasks.get("worker.simple")
+            base = configured or TIER_BELOW.get(worker_default, "tier3")
         elif task.complexity == "COMPLEX" and not _test_task(task.text):
             # a task that writes tests stays on the default: SB-011's browser tests ran an hour
             # on tier 1 for a 5-line fix (SP-023, finding 65)
-            # a task follows its own complexity, never the story's: a simple task of a complex
-            # story stays on the default (Gustavo, 18/10, ADR-0063 §1)
-            base = TIER_ABOVE.get(worker_default, worker_default)
+            # COMPLEX tasks: configured worker.complex (tier 1 starts on tier 1, tier 2 starts on tier 2 and climbs on retry)
+            configured = self.ctx.config.models.role_tasks.get("worker.complex")
+            if configured == "tier1":
+                base = "tier1"
+            else:
+                base = worker_default
+                fast_climb = True
         else:
             base = worker_default
 
@@ -687,7 +702,7 @@ class WorkerAgent(LoompaAgent):
         # ones too (tamagotchi SF-008, 14/10: 31 of 32 Worker calls on tier 1 for a colour). The
         # re-plan itself, and the pass that fixes what the Inspector failed, run on tier 1.
         task_attempts = state.extra.get("task_attempts") or {}
-        return ladder_tier(base, int(task_attempts.get(str(task.number), 1)))
+        return ladder_tier(base, int(task_attempts.get(str(task.number), 1)), fast_climb=fast_climb)
 
     def _fix_tier(self, state: StoryState) -> str:
         """Resolve tier for _fix_pass (task 0) based on attempt ladder (ADR-0053 §5)."""

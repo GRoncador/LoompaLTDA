@@ -168,7 +168,12 @@ def test_markdown_parsing_preserves_task_complexity():
 
 
 def test_worker_task_tier_escalation_ladder():
-    """ADR-0053 §3, §5: WorkerAgent resolves task tier based on complexity and attempt ladder."""
+    """ADR-0053 §3, §5 & 3-Tier Dynamic Escalation:
+    WorkerAgent resolves task tier based on complexity and attempt ladder:
+    - SIMPLE: starts on tier3, attempt 3 -> tier2, attempt 4 -> tier1
+    - STANDARD: starts on tier2, attempt 3 -> tier1
+    - COMPLEX: starts on tier2 (economical), attempt 2+ climbs to tier1 (fast climb)
+    """
     cfg = LoompaConfig()
     cfg.models.roles["worker"] = "tier2"
     ctx = SimpleNamespace(config=cfg, language="en")
@@ -181,28 +186,45 @@ def test_worker_task_tier_escalation_ladder():
     complex_task = TaskItem(number=3, text="Complex task", complexity="COMPLEX")
 
     # Attempt 1: task base tier
-    # SIMPLE -> worker default (tier2)
-    # STANDARD -> worker default (tier2)
-    # COMPLEX -> one step up (tier1)
-    assert agent._task_tier(state, simple_task) == "tier2"
+    # SIMPLE -> tier3
+    # STANDARD -> tier2
+    # COMPLEX -> starts on tier2 (fast climb)
+    assert agent._task_tier(state, simple_task) == "tier3"
     assert agent._task_tier(state, standard_task) == "tier2"
-    assert agent._task_tier(state, complex_task) == "tier1"
+    assert agent._task_tier(state, complex_task) == "tier2"
 
-    # Attempt 2: same tier
+    # Attempt 2:
+    # SIMPLE -> stays tier3
+    # STANDARD -> stays tier2
+    # COMPLEX -> fast climb to tier1 on first failure
     state.extra["task_attempts"] = {"1": 2, "2": 2, "3": 2}
-    assert agent._task_tier(state, simple_task) == "tier2"
+    assert agent._task_tier(state, simple_task) == "tier3"
     assert agent._task_tier(state, standard_task) == "tier2"
     assert agent._task_tier(state, complex_task) == "tier1"
 
     # Attempt 3: one step up
+    # SIMPLE -> tier2
+    # STANDARD -> tier1
+    # COMPLEX -> tier1
     state.extra["task_attempts"] = {"1": 3, "2": 3, "3": 3}
-    assert agent._task_tier(state, simple_task) == "tier1"
+    assert agent._task_tier(state, simple_task) == "tier2"
     assert agent._task_tier(state, standard_task) == "tier1"
     assert agent._task_tier(state, complex_task) == "tier1"
 
-    # Attempt 4: one step up (stays tier1)
+    # Attempt 4:
+    # SIMPLE -> tier1
     state.extra["task_attempts"] = {"1": 4, "2": 4, "3": 4}
     assert agent._task_tier(state, simple_task) == "tier1"
+
+    # Founder configuration override: worker.complex set directly to tier1 starts on tier1
+    cfg.models.role_tasks["worker.complex"] = "tier1"
+    state.extra["task_attempts"] = {"3": 1}
+    assert agent._task_tier(state, complex_task) == "tier1"
+
+    # Founder configuration override: worker.simple set to tier2 starts on tier2
+    cfg.models.role_tasks["worker.simple"] = "tier2"
+    state.extra["task_attempts"] = {"1": 1}
+    assert agent._task_tier(state, simple_task) == "tier2"
 
 
 def test_task_escalation_does_not_lift_siblings():
@@ -337,9 +359,12 @@ def test_escalated_story_does_not_lift_tasks_that_never_failed():
     agent = WorkerAgent(SimpleNamespace(config=cfg, language="en"))
     state = StoryState(story_id="S-001", title="Test", current_tier="tier1", attempts_tier1=1)
 
+    assert agent._task_tier(state, TaskItem(number=1, text="a", complexity="SIMPLE")) == "tier3"
+    assert agent._task_tier(state, TaskItem(number=2, text="b", complexity="COMPLEX")) == "tier2"
+    state.extra["task_attempts"] = {"1": 3, "2": 2}
     assert agent._task_tier(state, TaskItem(number=1, text="a", complexity="SIMPLE")) == "tier2"
     assert agent._task_tier(state, TaskItem(number=2, text="b", complexity="COMPLEX")) == "tier1"
-    state.extra["task_attempts"] = {"1": 3}
+    state.extra["task_attempts"] = {"1": 4}
     assert agent._task_tier(state, TaskItem(number=1, text="a", complexity="SIMPLE")) == "tier1"
     assert agent._fix_tier(state) == "tier1"
     assert agent._fix_tier(StoryState(story_id="S-002", title="t")) == "tier2"
@@ -384,9 +409,11 @@ def test_a_workers_task_follows_its_own_complexity_not_the_storys():
     simple = TaskItem(number=1, text="Simple task", complexity="SIMPLE")
     hard = TaskItem(number=2, text="Complex task", complexity="COMPLEX")
     assert agent._task_tier(state, simple) == "tier3"
-    assert agent._task_tier(state, hard) == "tier2"
-    state.extra["task_attempts"] = {"1": 3, "2": 4}
-    assert agent._task_tier(state, simple) == "tier2" and agent._task_tier(state, hard) == "tier1"
+    assert agent._task_tier(state, hard) == "tier3"
+    state.extra["task_attempts"] = {"1": 3, "2": 2}
+    assert agent._task_tier(state, simple) == "tier2" and agent._task_tier(state, hard) == "tier2"
+    state.extra["task_attempts"] = {"1": 4, "2": 3}
+    assert agent._task_tier(state, simple) == "tier1" and agent._task_tier(state, hard) == "tier1"
 
 
 def test_a_complex_story_does_not_lift_the_designer():

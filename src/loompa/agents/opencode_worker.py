@@ -136,12 +136,26 @@ class OpenCodeWorker(LoompaAgent):
 
     def _model_for(self, state: StoryState, task: TaskItem | None = None) -> str:
         worker_default = self.ctx.config.models.tier_for("worker")
+        fast_climb = False
         if self.tier_override:
             base = self.tier_override
-        elif task and task.complexity == "COMPLEX":
-            from loompa.llm.router import TIER_ABOVE
+        elif task and task.complexity == "SIMPLE":
+            from loompa.llm.router import TIER_BELOW
 
-            base = TIER_ABOVE.get(worker_default, worker_default)
+            configured = self.ctx.config.models.role_tasks.get("worker.simple")
+            base = configured or TIER_BELOW.get(worker_default, "tier3")
+        elif task and task.complexity == "COMPLEX":
+            from loompa.agents.worker import _test_task
+
+            if not _test_task(task.text):
+                configured = self.ctx.config.models.role_tasks.get("worker.complex")
+                if configured == "tier1":
+                    base = "tier1"
+                else:
+                    base = worker_default
+                    fast_climb = True
+            else:
+                base = worker_default
         else:
             base = worker_default
         if task:
@@ -149,7 +163,7 @@ class OpenCodeWorker(LoompaAgent):
 
             # only the task's own failures climb it, as in WorkerAgent._task_tier
             task_attempts = state.extra.get("task_attempts") or {}
-            base = ladder_tier(base, int(task_attempts.get(str(task.number), 1)))
+            base = ladder_tier(base, int(task_attempts.get(str(task.number), 1)), fast_climb=fast_climb)
         _, candidates = self.ctx.router.candidates(self.role, base, str(state.complexity))
         if not candidates:
             raise RuntimeError("nenhum modelo configurado para o Worker")
