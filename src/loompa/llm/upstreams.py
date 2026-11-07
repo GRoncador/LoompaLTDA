@@ -145,11 +145,11 @@ def price_outliers(payload: Any) -> dict[str, float]:
     return {} if len(out) >= len(prices) else out
 
 
-def wilson_low(errors: int, n: int, z: float = 1.645) -> float:
+def wilson_low(errors: int | float, n: int, z: float = 1.645) -> float:
     """The lower bound of a one-sided 95% interval of `errors / n` (Wilson)."""
     if n <= 0:
         return 0.0
-    p = errors / n
+    p = max(0.0, min(1.0, errors / n))
     centre = p + z * z / (2 * n)
     spread = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
     return max(0.0, (centre - spread) / (1 + z * z / n))
@@ -157,20 +157,34 @@ def wilson_low(errors: int, n: int, z: float = 1.645) -> float:
 
 @dataclass
 class _Record:
-    calls: collections.deque[tuple[bool, str]] = field(
+    calls: collections.deque[tuple[float, str]] = field(
         default_factory=lambda: collections.deque(maxlen=BOARD_SIZE)
     )
 
 
 class CacheBoard:
-    """The last valid calls of each (model, upstream): whether the upstream read back what it
-    should have, and on which loop. One per panel process, so every factory it runs adds to it."""
+    """The last valid calls of each (model, upstream): how much cache the upstream lost, and on
+    which loop. One per panel process, so every factory it runs adds to it."""
 
     def __init__(self) -> None:
         self._records: dict[tuple[str, str], _Record] = {}
 
-    def record(self, model: str, upstream: str, loop: str, *, missed: bool) -> None:
-        self._records.setdefault((model, upstream), _Record()).calls.append((missed, loop))
+    def record(
+        self,
+        model: str,
+        upstream: str,
+        loop: str,
+        *,
+        loss: float | None = None,
+        missed: bool | None = None,
+    ) -> None:
+        if loss is not None:
+            val = max(0.0, min(1.0, float(loss)))
+        elif missed is not None:
+            val = 1.0 if missed else 0.0
+        else:
+            val = 0.0
+        self._records.setdefault((model, upstream), _Record()).calls.append((val, loop))
 
     def reset(self, model: str, upstream: str) -> None:
         """Back from an exclusion: measured again from zero."""
@@ -179,19 +193,22 @@ class CacheBoard:
     def upstreams(self, model: str) -> set[str]:
         return {u for (m, u) in self._records if m == model}
 
-    def rate(self, model: str, upstream: str) -> tuple[int, int]:
+    def rate(self, model: str, upstream: str) -> tuple[int | float, int]:
         calls = self._records.get((model, upstream), _Record()).calls
-        return sum(1 for missed, _ in calls if missed), len(calls)
+        total_loss = sum(loss for loss, _ in calls)
+        loss_val = int(total_loss) if total_loss == int(total_loss) else round(total_loss, 2)
+        return loss_val, len(calls)
 
     def bad(self, model: str, upstream: str) -> bool:
-        """Enough valid calls, misses on several loops, and a miss rate surely above the bar."""
+        """Enough valid calls, loss across several loops, and an effective loss rate surely above the bar."""
         calls = self._records.get((model, upstream), _Record()).calls
-        missed = [loop for m, loop in calls if m]
-        return (
-            len(calls) >= MIN_CALLS
-            and len(set(missed)) >= MIN_LOOPS
-            and wilson_low(len(missed), len(calls)) > ERROR_BAR
-        )
+        if len(calls) < MIN_CALLS:
+            return False
+        loss_loops = {loop for loss, loop in calls if loss > 0.10}
+        if len(loss_loops) < MIN_LOOPS:
+            return False
+        total_loss = sum(loss for loss, _ in calls)
+        return wilson_low(total_loss, len(calls)) > ERROR_BAR
 
 
 def reusable_tokens(

@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from loompa.agents.architect import FILE_REF, LEAVE_ALONE, PATH_REF
-from loompa.hygiene import is_test_path
+from loompa.hygiene import TEST_TRIM_ABSOLUTE, TEST_TRIM_MIN_LINES, TEST_TRIM_RATIO, is_test_path
 from loompa.reuse import reuse_problems
 from loompa.risk import RISKY_KINDS, kind_of
 from loompa.speckit import NO_TEST_MARK, REVIEW_MARK
@@ -186,6 +186,49 @@ def simple_test_ceiling(plan_md: str, tasks: list[str], *, simple: bool) -> list
                 f"task {i} compares the whole page: a small story tests what its criteria "
                 f"change, not a copy of the page before and after ({t[:80]})"
             )
+    return out
+
+
+TEST_BUDGET_KEY = "test_budget"
+
+
+def test_budget_problems(
+    plan_md: str = "",
+    *,
+    test_budget: dict[str, int] | None = None,
+) -> list[str]:
+    """ADR-0030 / C7: check the plan's test budget in code before DEV.
+    Enforces at most TEST_TRIM_RATIO (6x) lines of test per line of product (when over
+    TEST_TRIM_MIN_LINES: 300), and at most TEST_TRIM_ABSOLUTE (800) new lines of test in total."""
+    budget = dict(test_budget or {})
+    if not budget and plan_md:
+        m_prod = re.search(
+            r"(?:produto|product)[^:\n]*:\s*~?\s*(\d+)\s*(?:linhas?|lines?)", plan_md, re.I
+        )
+        m_test = re.search(
+            r"(?:testes?|tests?)[^:\n]*:\s*~?\s*(\d+)\s*(?:linhas?|lines?)", plan_md, re.I
+        )
+        if m_test:
+            budget["test_lines"] = int(m_test.group(1))
+            budget["product_lines"] = int(m_prod.group(1)) if m_prod else 0
+
+    if not budget:
+        return []
+
+    t = budget.get("test_lines", 0)
+    p = budget.get("product_lines", 0)
+    out = []
+    if t > TEST_TRIM_ABSOLUTE:
+        out.append(
+            f"the plan's test budget ({t} lines of test) exceeds the absolute limit of "
+            f"{TEST_TRIM_ABSOLUTE} lines: cut the planned tests down to behaviour, limits and error paths"
+        )
+    elif t >= TEST_TRIM_MIN_LINES and t > TEST_TRIM_RATIO * max(p, 1):
+        out.append(
+            f"the plan's test budget ({t} lines of test for {p} lines of product) exceeds the "
+            f"{TEST_TRIM_RATIO}x ratio: plan at most {TEST_TRIM_RATIO} lines of test per line of product "
+            f"(maximum {TEST_TRIM_RATIO * max(p, 1)} lines)"
+        )
     return out
 
 
@@ -719,7 +762,9 @@ def closed_sets_left_out(
     def _read(rel: str) -> str:
         try:
             f = root / rel
-            return f.read_text(encoding="utf-8", errors="ignore") if f.stat().st_size < 400_000 else ""
+            return (
+                f.read_text(encoding="utf-8", errors="ignore") if f.stat().st_size < 400_000 else ""
+            )
         except OSError:
             return ""
 
@@ -782,11 +827,13 @@ def check_plan(
     plan_md: str,
     reuse: list[dict[str, str]] | None = None,
     simple: bool = False,
+    test_budget: dict[str, int] | None = None,
 ) -> PlanReport:
     return PlanReport(
         problems=[
             *criteria_without_test(plan_md, acceptance, files),
             *simple_test_ceiling(plan_md, tasks, simple=simple),
+            *test_budget_problems(plan_md, test_budget=test_budget),
             *tasks_without_file(tasks),
             *edits_of_missing_files(root, tasks),
             *tests_appended_to_long_files(root, tasks),

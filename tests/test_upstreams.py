@@ -58,8 +58,11 @@ def test_an_upstream_whose_cache_read_is_dear_is_dear_in_a_loop():
     assert dark and deep and dark > 2.5 * deep  # ~3x with the output a loop writes
     assert price_outliers(FLASH) == {"darkbloom": pytest.approx(dark / deep, rel=0.02)}
     # an upstream with no cache-read price is read as one without a cache
-    nocache = {"data": {"endpoints": [*FLASH["data"]["endpoints"][1:3],
-                                      _endpoint("Plain", "0.00000014", None)]}}
+    nocache = {
+        "data": {
+            "endpoints": [*FLASH["data"]["endpoints"][1:3], _endpoint("Plain", "0.00000014", None)]
+        }
+    }
     assert "plain" in price_outliers(nocache)
     # never every one of them
     alone = {"data": {"endpoints": [FLASH["data"]["endpoints"][0]]}}
@@ -103,7 +106,13 @@ class _Upstream(MockProvider):
     async def complete(self, model, messages, **kw):  # type: ignore[override]
         self.ignored.append(list(kw.get("ignore_upstreams") or []))
         return LLMResponse(
-            "ok", [], model, "openrouter", 20_000, 10, cached_tokens=self.cached,
+            "ok",
+            [],
+            model,
+            "openrouter",
+            20_000,
+            10,
+            cached_tokens=self.cached,
             served_by=self.upstream,
         )
 
@@ -112,7 +121,9 @@ def _router(prov: _Upstream, events: list | None = None) -> ModelRouter:
     cfg = default_config()
     tier = [ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-flash")]
     cfg.models.tiers = {"tier1": tier, "tier2": tier, "tier3": tier}
-    cfg.models.matrix = {c: {t: list(tier) for t in ("tier1", "tier2", "tier3")} for c in ALL_CLUSTERS}
+    cfg.models.matrix = {
+        c: {t: list(tier) for t in ("tier1", "tier2", "tier3")} for c in ALL_CLUSTERS
+    }
     return ModelRouter(
         cfg,
         providers={"openrouter": prov},
@@ -156,6 +167,28 @@ async def test_an_upstream_that_keeps_the_cache_is_never_left_out():
     assert prov.ignored[-1] == ["darkbloom"]  # only the one too dear in a loop
 
 
+async def test_an_upstream_with_chronic_partial_cache_loss_is_excluded():
+    """C1 partial loss: GMICloud on MiMo Pro returned ~65% of cache (over the 50% half-rule),
+    losing 35% of prompt cache on every call. Continuous loss measurement detects and excludes it."""
+    prov = _Upstream()
+    prov.upstream, prov.cached = (
+        "GMICloud",
+        5_000,
+    )  # out of ~8,000 reusable tokens (> 50%, but ~37% loss)
+    events: list[tuple[str, dict]] = []
+    router = _router(prov, events)
+    router.cache_board = CacheBoard()
+    history = [Message("system", "s" * 4000), Message("user", "u" * 4000)]
+    for n in range(MIN_CALLS * 2):
+        with llm_session(f"loop-{n // 8}"):
+            history.append(Message("assistant", f"step {n}"))
+            await router.complete("worker", list(history))
+        if any(t == "llm.upstream_avoided" for t, _ in events):
+            break
+    (avoided,) = [kw for t, kw in events if t == "llm.upstream_avoided"]
+    assert avoided["upstream"] == "gmicloud" and avoided["reason"] == "cache"
+
+
 async def test_one_session_over_many_loops_counts_its_loops_and_its_own_system_blocks():
     """C2 made the session one per story and agent: the Architect's plan, Pre-flight and diagnosis
     open their loops with their own system blocks in one session, and "misses on 3 loops" would
@@ -166,7 +199,10 @@ async def test_one_session_over_many_loops_counts_its_loops_and_its_own_system_b
     router.cache_board = CacheBoard()
     for n in range(MIN_CALLS * 2):
         if n % 8 == 0:
-            history = [Message("system", f"role {n // 8} " + "s" * 4000), Message("user", "u" * 4000)]
+            history = [
+                Message("system", f"role {n // 8} " + "s" * 4000),
+                Message("user", "u" * 4000),
+            ]
         with llm_session("SF-1:Architect Loompa", loop=f"loop-{n // 8}"):
             history.append(Message("assistant", f"step {n}"))
             await router.complete("worker", list(history))
@@ -188,8 +224,14 @@ def test_a_cache_exclusion_survives_a_restart_for_its_own_days_and_model():
             {
                 "type": "llm.upstream_avoided",
                 "created_at": (now - timedelta(days=1)).isoformat(),
-                "payload": {"provider": "openrouter", "upstream": "cohere", "reason": "cache",
-                            "for_model": "xiaomi/mimo-v2.6-flash", "rest_s": 3 * 86400, "falls": 1},
+                "payload": {
+                    "provider": "openrouter",
+                    "upstream": "cohere",
+                    "reason": "cache",
+                    "for_model": "xiaomi/mimo-v2.6-flash",
+                    "rest_s": 3 * 86400,
+                    "falls": 1,
+                },
             },
             {  # a storm: every model, six hours
                 "type": "llm.upstream_avoided",
@@ -208,14 +250,25 @@ def test_the_cost_report_measures_what_the_analysis_set_as_goals():
     from loompa.finance.cost_report import indicators
 
     def row(model: str, cost: float, ms: int = 1000, served: str = "Cohere") -> dict[str, Any]:
-        return {"role": "worker", "tier": "tier2", "model": model, "cost_usd": cost,
-                "duration_ms": ms, "input_tokens": 1000, "cached_tokens": 600, "served_by": served}
+        return {
+            "role": "worker",
+            "tier": "tier2",
+            "model": model,
+            "cost_usd": cost,
+            "duration_ms": ms,
+            "input_tokens": 1000,
+            "cached_tokens": 600,
+            "served_by": served,
+        }
 
     rows = [row("mimo", 0.01) for _ in range(9)] + [row("haiku", 0.10, ms=300_000, served="AWS")]
     events = [
         {"type": "story.stage", "story_id": "SF-1", "payload": {"stage": "DONE"}},
-        {"type": "worker.dod_incomplete", "story_id": "SF-1",
-         "payload": {"missing": ["Traceability: the plan proves criterion 1 …"]}},
+        {
+            "type": "worker.dod_incomplete",
+            "story_id": "SF-1",
+            "payload": {"missing": ["Traceability: the plan proves criterion 1 …"]},
+        },
         {"type": "gate.outcome", "story_id": "SF-1", "payload": {"rule": "closed_set"}},
         {"type": "story.blocked", "story_id": "SF-1", "payload": {"reason": "design"}},
     ]
@@ -286,8 +339,11 @@ def test_the_cost_report_tells_tries_first_pass_and_looking_rounds():
     from loompa.finance.cost_report import exploration, first_pass, task_tries
 
     def task(n: int, label: str, cost: float, ended: str = "done") -> dict[str, Any]:
-        return {"type": "worker.task", "story_id": "SF-1",
-                "payload": {"task": n, "label": label, "cost_usd": cost, "ended_by": ended}}
+        return {
+            "type": "worker.task",
+            "story_id": "SF-1",
+            "payload": {"task": n, "label": label, "cost_usd": cost, "ended_by": ended},
+        }
 
     events = [
         task(1, "main", 0.10),  # done on its first try
@@ -299,8 +355,18 @@ def test_the_cost_report_tells_tries_first_pass_and_looking_rounds():
     assert tries["runs"] == 3 and tries["retries"] == 0.3
     assert tries["first_try_done"] == pytest.approx(0.10)
     stages = [
-        {"type": "story.stage", "story_id": "SF-1", "created_at": "t1", "payload": {"node": "node_spec"}},
-        {"type": "story.stage", "story_id": "SF-1", "created_at": "t3", "payload": {"node": "node_spec"}},
+        {
+            "type": "story.stage",
+            "story_id": "SF-1",
+            "created_at": "t1",
+            "payload": {"node": "node_spec"},
+        },
+        {
+            "type": "story.stage",
+            "story_id": "SF-1",
+            "created_at": "t3",
+            "payload": {"node": "node_spec"},
+        },
     ]
     rows = [
         {"story_id": "SF-1", "agent": "Analyst Loompa", "created_at": "t2", "cost_usd": 0.2},
@@ -308,12 +374,30 @@ def test_the_cost_report_tells_tries_first_pass_and_looking_rounds():
     ]
     assert first_pass(rows, stages, tries["first_try_done"], spend=1.0) == pytest.approx(0.3)
     calls = [
-        {"type": "llm.call", "story_id": "SF-1", "agent": "Worker Loompa",
-         "payload": {"role": "worker", "cost_usd": 0.3}},
-        {"type": "tool.call", "story_id": "SF-1", "agent": "Worker Loompa", "payload": {"tool": "read_file"}},
-        {"type": "llm.call", "story_id": "SF-1", "agent": "Worker Loompa",
-         "payload": {"role": "worker", "cost_usd": 0.1}},
-        {"type": "tool.call", "story_id": "SF-1", "agent": "Worker Loompa", "payload": {"tool": "edit_file"}},
+        {
+            "type": "llm.call",
+            "story_id": "SF-1",
+            "agent": "Worker Loompa",
+            "payload": {"role": "worker", "cost_usd": 0.3},
+        },
+        {
+            "type": "tool.call",
+            "story_id": "SF-1",
+            "agent": "Worker Loompa",
+            "payload": {"tool": "read_file"},
+        },
+        {
+            "type": "llm.call",
+            "story_id": "SF-1",
+            "agent": "Worker Loompa",
+            "payload": {"role": "worker", "cost_usd": 0.1},
+        },
+        {
+            "type": "tool.call",
+            "story_id": "SF-1",
+            "agent": "Worker Loompa",
+            "payload": {"tool": "edit_file"},
+        },
     ]
     assert exploration(calls) == pytest.approx(0.75)
 
@@ -324,11 +408,16 @@ def test_an_answer_in_characters_the_talk_never_used_is_garbage():
     from loompa.llm.providers import garbled
 
     talk = [Message("system", "Respond with JSON only."), Message("user", "Desenhe a festa: ação")]
-    soup = "2:是是义不存在，指是一通常字不存在义然：（不代表：：不存在：：：到到::::: to! @:异\": 这是一个致 " * 3
+    soup = (
+        '2:是是义不存在，指是一通常字不存在义然：（不代表：：不存在：：：到到::::: to! @:异": 这是一个致 '
+        * 3
+    )
     assert garbled(soup, talk)
     assert not garbled('{"screens": [{"id": "festa", "title": "Festa de adoção"}]}' * 5, talk)
     # pixel art is dots and hashes, all in the talk's own characters
-    assert not garbled("Row 11: '........##############........' = 30 ✓\n" * 6, talk + [Message("user", "✓")])
+    assert not garbled(
+        "Row 11: '........##############........' = 30 ✓\n" * 6, talk + [Message("user", "✓")]
+    )
     # a talk in Chinese answers in Chinese
     zh = [Message("user", "请用中文回答，说明这个问题。")]
     assert not garbled("这是一个关于界面的说明，包含按钮和文字。" * 12, zh)
@@ -337,7 +426,9 @@ def test_an_answer_in_characters_the_talk_never_used_is_garbage():
 async def test_a_garbled_answer_is_asked_again_with_its_upstream_left_out():
     prov = _Upstream()
     prov.upstream = "DeepInfra"
-    answers = iter(["义不存在，指是一通常字不存在义然：（不代表：：不存在：：：到到" * 8, '{"ok": true}'])
+    answers = iter(
+        ["义不存在，指是一通常字不存在义然：（不代表：：不存在：：：到到" * 8, '{"ok": true}']
+    )
 
     async def complete(model, messages, **kw):  # type: ignore[no-untyped-def]
         prov.ignored.append(list(kw.get("ignore_upstreams") or []))
@@ -448,7 +539,9 @@ async def test_a_server_error_through_openrouter_is_tried_once_more_before_the_b
     main = ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-flash")
     backup = ModelCandidate(provider="openrouter", model="anthropic/claude-haiku-5.5")
     cfg.models.tiers = {t: [main, backup] for t in ("tier1", "tier2", "tier3")}
-    cfg.models.matrix = {c: {t: [main, backup] for t in ("tier1", "tier2", "tier3")} for c in ALL_CLUSTERS}
+    cfg.models.matrix = {
+        c: {t: [main, backup] for t in ("tier1", "tier2", "tier3")} for c in ALL_CLUSTERS
+    }
     router = ModelRouter(cfg, providers={"openrouter": prov})
     rc = await router.complete("worker", [Message("user", "x")])
     assert rc.candidate.model == "xiaomi/mimo-v2.6-flash"
@@ -476,9 +569,13 @@ async def test_in_the_middle_of_a_task_an_error_is_waited_out_on_the_same_model(
     main = ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-flash")
     backup = ModelCandidate(provider="openrouter", model="anthropic/claude-haiku-5.5")
     cfg.models.tiers = {t: [main, backup] for t in ("tier1", "tier2", "tier3")}
-    cfg.models.matrix = {c: {t: [main, backup] for t in ("tier1", "tier2", "tier3")} for c in ALL_CLUSTERS}
+    cfg.models.matrix = {
+        c: {t: [main, backup] for t in ("tier1", "tier2", "tier3")} for c in ALL_CLUSTERS
+    }
     events: list[tuple[str, dict]] = []
-    router = ModelRouter(cfg, providers={"openrouter": prov}, on_event=lambda t, **kw: events.append((t, kw)))
+    router = ModelRouter(
+        cfg, providers={"openrouter": prov}, on_event=lambda t, **kw: events.append((t, kw))
+    )
     down = lambda: LLMError("openrouter: 502 bad gateway", status=502, retryable=True)  # noqa: E731
     with llm_session("SF-1:Worker Loompa", loop="l1"):
         plan[:] = ["primeira"]
@@ -516,9 +613,10 @@ async def test_the_cache_board_comes_back_after_a_restart_from_the_usage_rows(tm
     assert sum('"board"' in (r["cache_loss"] or "") for r in rows) >= 6
     fresh = _router(_Upstream())
     fresh.cache_board = CacheBoard()
-    assert fresh.rebuild_cache_board(rows, []) == router.cache_board.rate(
-        "xiaomi/mimo-v2.6-flash", "cohere"
-    )[1]
+    assert (
+        fresh.rebuild_cache_board(rows, [])
+        == router.cache_board.rate("xiaomi/mimo-v2.6-flash", "cohere")[1]
+    )
     assert fresh.cache_board.rate("xiaomi/mimo-v2.6-flash", "cohere") == router.cache_board.rate(
         "xiaomi/mimo-v2.6-flash", "cohere"
     )

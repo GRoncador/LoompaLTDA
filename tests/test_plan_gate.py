@@ -550,7 +550,9 @@ def test_a_criterion_about_the_suite_itself_is_for_the_review():
         "Dado o comando de teste da fábrica, quando 'npm test' é executado, então a suíte termina "
         "verde e cada um dos critérios desta história (do 1 ao 19) tem um teste nomeado que o cobre."
     )
-    assert not about_the_diff("Dado o apelido 'Ana', quando a página abre, então mostra Bom dia, Ana")
+    assert not about_the_diff(
+        "Dado o apelido 'Ana', quando a página abre, então mostra Bom dia, Ana"
+    )
 
 
 def test_a_record_named_as_the_source_of_values_is_not_written():
@@ -564,3 +566,62 @@ def test_a_record_named_as_the_source_of_values_is_not_written():
     )
     assert factory_records_in_tasks([task]) == []
     assert factory_records_in_tasks(["Atualizar .loompa/design/tokens.json com a cor nova"])
+
+
+def test_plan_test_budget_exceeds_absolute_limit(tmp_path: Path):
+    """C7 / SF-060: planned 959 lines of test, exceeding the absolute ceiling of 800 lines."""
+    report = check_plan(
+        tmp_path,
+        acceptance=["critério 1"],
+        files=["src/app.py"],
+        tasks=["Atualizar src/app.py"],
+        plan_md="## Rastreabilidade\n- Critério 1 → tests/t.py::test_a\n",
+        test_budget={"product_lines": 467, "test_lines": 959},
+    )
+    assert not report.ok
+    assert any("exceeds the absolute limit of 800 lines" in p for p in report.problems)
+
+
+def test_plan_test_budget_exceeds_ratio_limit(tmp_path: Path):
+    """C7: planned 400 lines of test for 40 lines of product (10x ratio, > 300 lines)."""
+    report = check_plan(
+        tmp_path,
+        acceptance=["critério 1"],
+        files=["src/app.py"],
+        tasks=["Atualizar src/app.py"],
+        plan_md="## Rastreabilidade\n- Critério 1 → tests/t.py::test_a\n",
+        test_budget={"product_lines": 40, "test_lines": 400},
+    )
+    assert not report.ok
+    assert any("exceeds the 6x ratio" in p for p in report.problems)
+
+
+def test_plan_test_budget_within_limits_passes(tmp_path: Path):
+    """C7: planned 500 lines of test for 100 lines of product (5x <= 6x and < 800)."""
+    report = check_plan(
+        tmp_path,
+        acceptance=["critério 1"],
+        files=["src/app.py"],
+        tasks=["Atualizar src/app.py"],
+        plan_md="## Rastreabilidade\n- Critério 1 → tests/t.py::test_a\n",
+        test_budget={"product_lines": 100, "test_lines": 500},
+    )
+    assert not any("test budget" in p for p in report.problems)
+
+
+def test_plan_test_budget_parsed_from_markdown(tmp_path: Path):
+    """C7: test budget written in plan markdown is parsed and enforced when dict is omitted."""
+    plan_text = (
+        "## Abordagem técnica\nFaz algo.\n\n"
+        "## Orçamento de testes\n- Produto: ~40 linhas\n- Testes: ~500 linhas\n\n"
+        "## Rastreabilidade\n- Critério 1 → tests/t.py::test_a\n"
+    )
+    report = check_plan(
+        tmp_path,
+        acceptance=["critério 1"],
+        files=["src/app.py"],
+        tasks=["Atualizar src/app.py"],
+        plan_md=plan_text,
+    )
+    assert not report.ok
+    assert any("exceeds the 6x ratio" in p for p in report.problems)

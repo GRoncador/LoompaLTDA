@@ -439,23 +439,29 @@ class ModelRouter:
             # loop: the next loop of the same agent (same session, C2) may open with its own
             # system block, as the Architect's plan, Pre-flight and diagnosis do.
             self._event("llm.system_changed", story_id, who, model=cand.model, session=session)
-        if last is None or last[0] != cand.model or last[1] != upstream or now - last[3] > MAX_GAP_S:
+        if (
+            last is None
+            or last[0] != cand.model
+            or last[1] != upstream
+            or now - last[3] > MAX_GAP_S
+        ):
             return lost
         reusable = reusable_tokens(last[2], sent, resp.input_tokens)
         if reusable < MIN_REUSABLE:
             return lost
-        missed = resp.cached_tokens < reusable / 2
-        # misses counted by loop, not by session: one session holds every loop of an agent on a
-        # story, and "misses on 3 loops" would have needed 3 stories
-        self.cache_board.record(cand.model, upstream, loop, missed=missed)
+        loss_fraction = max(0.0, min(1.0, (reusable - resp.cached_tokens) / reusable))
+        # loss measured continuously per call and tracked by loop
+        self.cache_board.record(cand.model, upstream, loop, loss=loss_fraction)
         # kept with the usage row, so a restart rebuilds the board (`rebuild_cache_board`)
-        self._board_mark = {"board": [int(missed), loop[:40]]}
+        self._board_mark = {"board": [round(loss_fraction, 4), loop[:40]]}
         skip = set(self._skipped_upstreams(cand.provider, cand.model))
-        if not missed or upstream in skip or not self.cache_board.bad(cand.model, upstream):
-            return lost
-        if not any(
-            u != upstream and u not in skip for u in self._known_upstreams(cand.model)
+        if (
+            loss_fraction <= 0.05
+            or upstream in skip
+            or not self.cache_board.bad(cand.model, upstream)
         ):
+            return lost
+        if not any(u != upstream and u not in skip for u in self._known_upstreams(cand.model)):
             return lost  # never the last one: an upstream that keeps no cache still answers
         key = (cand.provider, f"{cand.model}@{upstream}")
         falls = self._cache_falls.get(key, 0) + 1
@@ -476,7 +482,9 @@ class ModelRouter:
             falls=falls,
             rest_s=days * 86400,
         )
-        log.warning("%s: %s loses the prompt cache; left out for %d days", cand.model, upstream, days)
+        log.warning(
+            "%s: %s loses the prompt cache; left out for %d days", cand.model, upstream, days
+        )
         return lost
 
     def _loss_usd(self, cand: ModelCandidate, served_by: str, lost: dict[str, int]) -> str:
@@ -509,13 +517,14 @@ class ModelRouter:
             if '"board"' not in raw:
                 continue
             try:
-                missed, loop = json.loads(raw)["board"]
+                raw_loss, loop = json.loads(raw)["board"]
+                loss_val = float(raw_loss)
             except (ValueError, KeyError, TypeError):
                 continue
             key = (str(r.get("model") or ""), upstream_slug(str(r.get("served_by") or "")))
             if not key[1] or str(r.get("created_at") or "") <= since.get(key, ""):
                 continue
-            self.cache_board.record(key[0], key[1], str(loop), missed=bool(missed))
+            self.cache_board.record(key[0], key[1], str(loop), loss=loss_val)
             n += 1
         return n
 
@@ -702,9 +711,7 @@ class ModelRouter:
         if now - getattr(self, "_trial_checked_at", 0.0) > self.BUDGET_RECHECK_S:
             self._trial_checked_at = now
             try:
-                self._trial_spent = self.tracker.store.model_cost_since(
-                    self.tracker.factory, m, s
-                )
+                self._trial_spent = self.tracker.store.model_cost_since(self.tracker.factory, m, s)
             except Exception:  # noqa: BLE001 - accounting must never break a call
                 pass
         return getattr(self, "_trial_spent", 0.0)
@@ -877,7 +884,9 @@ class ModelRouter:
             # past round's thinking, not only the live one (Founder, 27/10)
             thought = _reasoning(resp)
             kept = (
-                self.tracer.messages(span.story_id, [Message("reasoning", thought[:THOUGHT_KEEP_CHARS])])
+                self.tracer.messages(
+                    span.story_id, [Message("reasoning", thought[:THOUGHT_KEEP_CHARS])]
+                )
                 if thought
                 else []
             )
@@ -1316,16 +1325,19 @@ class ModelRouter:
                     if context_overflow(exc):
                         # the request does not fit: the next model gets the same one; the caller
                         # compacts its history and calls again
-                        self._event(
-                            "llm.context_overflow", story_id, who, model=key, role=role
-                        )
+                        self._event("llm.context_overflow", story_id, who, model=key, role=role)
                         raise ContextOverflow(str(exc), status=exc.status) from exc
                     if region_blocked(exc):
                         # the account allows no model hosted there: nothing changes until the
                         # founder does, so the model rests for hours and the call goes on
                         self._event(
-                            "llm.fallthrough", story_id, who, model=key, role=role,
-                            reason="region", status=exc.status,
+                            "llm.fallthrough",
+                            story_id,
+                            who,
+                            model=key,
+                            role=role,
+                            reason="region",
+                            status=exc.status,
                         )
                         self._cooldown[key] = loop.time() + REGION_REST_S
                         resp = None
@@ -1424,7 +1436,12 @@ class ModelRouter:
                     except Exception:  # noqa: BLE001 - a measure never costs the call its answer
                         log.exception("cache measure failed for %s", key)
                 cost = self._record(
-                    resp, cand, tier, role, agent, story_id,
+                    resp,
+                    cand,
+                    tier,
+                    role,
+                    agent,
+                    story_id,
                     cache_loss=self._loss_usd(cand, resp.served_by or "", lost),
                 )
                 calls.spent += cost

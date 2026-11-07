@@ -16,7 +16,13 @@ from loompa.comms.executive import clip
 from loompa.dependencies import delivered_brief
 from loompa.design import PLAN_SCREENS_ROOM, approved_html
 from loompa.engine.state import Complexity, Stage, StoryKind, StoryState
-from loompa.hygiene import TEST_DIRS, TEST_TRIM_ABSOLUTE, TEST_TRIM_RATIO, is_test_path
+from loompa.hygiene import (
+    TEST_DIRS,
+    TEST_TRIM_ABSOLUTE,
+    TEST_TRIM_MIN_LINES,
+    TEST_TRIM_RATIO,
+    is_test_path,
+)
 from loompa.prompt_ab import prompt_for
 from loompa.reuse import REUSE_KEY, reuse_bullets, reuse_entries
 from loompa.risk import assess, render_matrix
@@ -39,7 +45,8 @@ from loompa.speckit.artifacts import (
 )
 from loompa.stack_check import STACK_KEY, STACK_STATES
 
-SYSTEM = """<!-- role:architect -->
+SYSTEM = (
+    """<!-- role:architect -->
 You are the Architect Loompa of an autonomous software factory. From the story's spec, produce the
 technical plan and the atomic task checklist the Worker will execute, inside the existing
 architecture and the constitution.
@@ -90,7 +97,9 @@ Plan in this order:
    behaviour, by risk: each acceptance criterion,
    plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
    one past it, invalid input) — that is where bugs live (an external code read with the wrong
-   meaning, a number written in another locale's format). """ + USER_PATH_RULE + """
+   meaning, a number written in another locale's format). """
+    + USER_PATH_RULE
+    + """
    Leave out what costs and protects nothing: the same path repeated with other values, an
    implementation detail pinned (an exact pixel, the stylesheet's text) and a copy of the current
    code's data as the expected value. Such tests multiply the lines to maintain many times over the
@@ -101,9 +110,13 @@ Plan in this order:
    it needs, instead of many tests that parse the stylesheet. A change the program never runs (a
    comment, a document) gets no test that reads a source file as text: when the story edits only
    tests or documents, trace such a criterion to `review: <what the diff must show>`.
-   Budget the tests with the code: plan at most about """ + str(TEST_TRIM_RATIO) + """ lines of test for
+   Budget the tests with the code: plan at most about """
+    + str(TEST_TRIM_RATIO)
+    + """ lines of test for
    each line of product the tasks change, fewer for code with no branches, and never more than
-   about """ + str(TEST_TRIM_ABSOLUTE) + """ new lines of test in the whole story, whatever its size. Why: past
+   about """
+    + str(TEST_TRIM_ABSOLUTE)
+    + """ new lines of test in the whole story, whatever its size. Why: past
    either limit the factory makes the Worker cut them at the end of the story, a whole extra pass.
 4. Traceability. For EACH acceptance criterion, by its number in the spec, the test file and test
    that will prove it (or `review: …`, above). The test's name cites the criterion by its number
@@ -127,6 +140,14 @@ authorization, credentials, personal data, protection against injected code); []
 `reason` is one sentence naming what you saw. Why: the size was guessed before anyone read the
 code, and it sets how strong the models that review and test this story are; the factory checks
 your reading against the plan before it changes anything. When unsure, repeat the story's size.
+`test_budget` is your estimate of lines of code changed or added: {{"product_lines": int, "test_lines": int}}.
+The plan check enforces in code: `test_lines` at most """
+    + str(TEST_TRIM_RATIO)
+    + """ times `product_lines` (when over """
+    + str(TEST_TRIM_MIN_LINES)
+    + """ lines), and at most """
+    + str(TEST_TRIM_ABSOLUTE)
+    + """ lines total; a budget above these limits is automatically refused before DEV.
 `blocker` stays empty unless the spec cannot be built as one story as written (it needs a library
 the constitution does not allow, it bundles several deliverables, it contradicts the code, or it
 removes or changes behaviour that a story it builds on delivered and the founder approved); then it
@@ -150,11 +171,14 @@ Respond with JSON only:
 "reuse": [{{"symbol": str, "path": str, "use": str}}],
 "tasks": [{{"task": str, "verify": str, "complexity": str}}], "adr_proposal": str, "blocker": str,
 "prerequisite": null,
-"story_size": {{"complexity": str, "markers": [str], "reason": str}}}}
+"story_size": {{"complexity": str, "markers": [str], "reason": str}},
+"test_budget": {{"product_lines": int, "test_lines": int}}}}
 Write the text values in {language}; keep keys, paths, test names and code as they are.
 """
+)
 
-SIMPLE_SYSTEM = """<!-- role:architect -->
+SIMPLE_SYSTEM = (
+    """<!-- role:architect -->
 You are the Architect Loompa of an autonomous software factory. This story was classified as
 SIMPLE: one obvious change, in one or two files, with no design decision to make. Produce the short
 plan and the atomic task checklist the Worker will execute, inside the existing architecture and
@@ -183,7 +207,9 @@ Plan in this order:
    Worker re-reads a long file on every task. Test behaviour, by risk: each acceptance criterion,
    plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
    one past it, invalid input) — that is where bugs live (an external code read with the wrong
-   meaning, a number written in another locale's format). """ + USER_PATH_RULE + """
+   meaning, a number written in another locale's format). """
+    + USER_PATH_RULE
+    + """
    Leave out what costs and protects nothing: the same path repeated with other values, an
    implementation detail pinned (an exact pixel, the stylesheet's text) and a copy of the current
    code's data as the expected value. Such tests multiply the lines to maintain many times over the
@@ -197,9 +223,13 @@ Plan in this order:
    it needs, instead of many tests that parse the stylesheet. A change the program never runs (a
    comment, a document) gets no test that reads a source file as text: when the story edits only
    tests or documents, trace such a criterion to `review: <what the diff must show>`.
-   Budget the tests with the code: plan at most about """ + str(TEST_TRIM_RATIO) + """ lines of test for
+   Budget the tests with the code: plan at most about """
+    + str(TEST_TRIM_RATIO)
+    + """ lines of test for
    each line of product the tasks change, fewer for code with no branches, and never more than
-   about """ + str(TEST_TRIM_ABSOLUTE) + """ new lines of test in the whole story, whatever its size. Why: past
+   about """
+    + str(TEST_TRIM_ABSOLUTE)
+    + """ new lines of test in the whole story, whatever its size. Why: past
    either limit the factory makes the Worker cut them at the end of the story, a whole extra pass.
 4. Traceability. For EACH acceptance criterion, by its number in the spec, the test file and test
    that will prove it (or `review: …`, above). The test's name cites the criterion by its number
@@ -221,6 +251,14 @@ authorization, credentials, personal data, protection against injected code); []
 `reason` is one sentence naming what you saw. Why: the size was guessed before anyone read the
 code, and it sets how strong the models that review and test this story are; the factory checks
 your reading against the plan before it changes anything. When unsure, repeat the story's size.
+`test_budget` is your estimate of lines of code changed or added: {{"product_lines": int, "test_lines": int}}.
+The plan check enforces in code: `test_lines` at most """
+    + str(TEST_TRIM_RATIO)
+    + """ times `product_lines` (when over """
+    + str(TEST_TRIM_MIN_LINES)
+    + """ lines), and at most """
+    + str(TEST_TRIM_ABSOLUTE)
+    + """ lines total; a budget above these limits is automatically refused before DEV.
 `blocker` stays empty unless the spec cannot be built as one story as written (it bundles several
 deliverables, it contradicts the code, or it removes or changes behaviour that a story it builds on
 delivered and the founder approved); then it says what the spec must change, and the other fields
@@ -239,9 +277,11 @@ Respond with JSON only:
 "traceability": [{{"criterion": int, "test": str}}],
 "tasks": [{{"task": str, "verify": str, "complexity": str}}], "not_simple": bool, "blocker": str,
 "prerequisite": null,
-"story_size": {{"complexity": str, "markers": [str], "reason": str}}}}
+"story_size": {{"complexity": str, "markers": [str], "reason": str}},
+"test_budget": {{"product_lines": int, "test_lines": int}}}}
 Write the text values in {language}; keep keys, paths, test names and code as they are.
 """
+)
 
 # Who asked for a plan amendment: its heading in the prompt and the line the panel shows.
 AMEND_HEADING = {
@@ -517,7 +557,9 @@ WITHDRAWN_MARK = " — (retirada pelo ajuste do plano)"
 COMPLEXITY_TAG = re.compile(r"^\s*\[(SIMPLE|STANDARD|COMPLEX)\]\s*", re.I)
 
 
-PLAN_SIZE_KEY = "plan_size"  # state.extra: the Architect's reading of the story's size (ADR-0076 §3)
+PLAN_SIZE_KEY = (
+    "plan_size"  # state.extra: the Architect's reading of the story's size (ADR-0076 §3)
+)
 SIZE_MARKERS = ("schema", "security")  # the ones he may add; nothing he says removes one
 
 
@@ -534,6 +576,21 @@ def story_size(value: object) -> dict[str, object]:
         "markers": [m for m in (str(x).lower() for x in raw) if m in SIZE_MARKERS],
         "reason": str(value.get("reason") or "")[:300],
     }
+
+
+TEST_BUDGET_KEY = "test_budget"
+
+
+def parse_test_budget(value: object) -> dict[str, int]:
+    """The plan's `test_budget`: {"product_lines": int, "test_lines": int}."""
+    if not isinstance(value, dict):
+        return {}
+    try:
+        p = int(value.get("product_lines") or 0)
+        t = int(value.get("test_lines") or 0)
+        return {"product_lines": max(0, p), "test_lines": max(0, t)} if (p > 0 or t > 0) else {}
+    except (ValueError, TypeError):
+        return {}
 
 
 def task_line(task: TaskItem) -> str:
@@ -1088,6 +1145,13 @@ class ArchitectAgent(LoompaAgent):
             tasks, files = ensure_reproducer(tasks, files)
             state.extra[REPRO_KEY] = {"task": 1, "status": "pending"}
         state.extra[PLAN_SIZE_KEY] = story_size(data.get("story_size"))
+        tb = parse_test_budget(data.get("test_budget"))
+        state.extra[TEST_BUDGET_KEY] = tb
+        tb_str = (
+            f"- Produto: ~{tb['product_lines']} linhas\n- Testes: ~{tb['test_lines']} linhas"
+            if tb
+            else ""
+        )
         reuse = reuse_entries(data.get("reuse"))
         state.extra[REUSE_KEY] = reuse  # the plan gate checks each name in the repository
         precedent_titles = [
@@ -1115,6 +1179,7 @@ class ArchitectAgent(LoompaAgent):
                 rollback=_text(data.get("rollback")),
                 traceability=_traceability(data.get("traceability"), state.acceptance),
                 constitution_check=_constitution_check(data.get("constitution_check")),
+                test_budget=tb_str,
             ),
             encoding="utf-8",
         )
@@ -1515,7 +1580,8 @@ class ArchitectAgent(LoompaAgent):
             f"## allowed\n{', '.join(allowed)}\n\n"
             f"## The last failure\n{clip(failure, 4000)}\n\n"
             f"## Earlier attempts\n{tried or '- (none)'}\n\n"
-            "## Measured by the factory\n" + ("\n".join(f"- {f}" for f in facts) or "- (nothing)")
+            "## Measured by the factory\n"
+            + ("\n".join(f"- {f}" for f in facts) or "- (nothing)")
             + "\n\n## Acceptance criteria\n"
             + ("\n".join(f"- {c}" for c in state.acceptance) or "- (none)")
             + f"\n\n## Tasks\n{clip(tasks_md, 6000)}\n\n## Diff so far\n{diff or '(none)'}"
@@ -1543,9 +1609,7 @@ class ArchitectAgent(LoompaAgent):
             "next_steps": str(data.get("next_steps") or "").strip(),
         }
 
-    async def cost_opinion(
-        self, state: StoryState, facts: list[str]
-    ) -> dict[str, Any] | None:
+    async def cost_opinion(self, state: StoryState, facts: list[str]) -> dict[str, Any] | None:
         """Is the extra money well spent: the opinion the founder reads with a cost note
         (ADR-0074 §5). None when the judge is down: the note goes out with the facts alone."""
         wt = self.ctx.worktrees.get(state.story_id)
@@ -1554,7 +1618,8 @@ class ArchitectAgent(LoompaAgent):
         tried = "\n\n".join(f"- {clip(f, 1200)}" for f in state.failure_history[-3:])
         user = (
             f"## Story\n{state.story_id}: {state.title}\n\n"
-            "## Measured by the factory\n" + "\n".join(f"- {f}" for f in facts)
+            "## Measured by the factory\n"
+            + "\n".join(f"- {f}" for f in facts)
             + f"\n\n## Tasks\n{clip(tasks_md, 6000)}\n\n"
             f"## Last attempts\n{tried or '- (none)'}"
         )

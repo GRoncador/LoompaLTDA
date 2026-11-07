@@ -137,7 +137,13 @@ from loompa.finance.tracker import REVIEW_SOURCE, cost_source_scope
 from loompa.hygiene import is_test_path, unsaved_changes
 from loompa.llm import LLMError
 from loompa.llm.router import TIER_ABOVE
-from loompa.plan_check import PlanReport, check_plan, record_tasks, records_in_criteria
+from loompa.plan_check import (
+    TEST_BUDGET_KEY,
+    PlanReport,
+    check_plan,
+    record_tasks,
+    records_in_criteria,
+)
 from loompa.reuse import REUSE_KEY
 from loompa.risk import needs_preflight, touches_infra, touches_security
 from loompa.spec_rules import spec_problems
@@ -437,7 +443,9 @@ async def _wonka_reads(
     if note is None:
         try:
             note = live_note(
-                ctx, state.story_id, Live(reason=state.blocked_reason or "question", technical=technical, options=[])
+                ctx,
+                state.story_id,
+                Live(reason=state.blocked_reason or "question", technical=technical, options=[]),
             )
         except Exception:  # noqa: BLE001 - Wonka reads the records without layer 0's facts
             note = None
@@ -498,7 +506,10 @@ async def _wonka_reads(
     state.extra[WONKA_KEY] = reading
     if reading is not None:
         ctx.emit(
-            WONKA_FINISHED, story_id=sid, verdict=reading.get("verdict"), recommend=reading.get("recommend")
+            WONKA_FINISHED,
+            story_id=sid,
+            verdict=reading.get("verdict"),
+            recommend=reading.get("recommend"),
         )
     return reading
 
@@ -606,7 +617,9 @@ async def _reviewed(
     if verdict is None:
         return
     if verdict.route == TriageRoute.WONKA:
-        reading = await wonka_reads(ctx, state, why=verdict.why, technical=technical, note=verdict.note)
+        reading = await wonka_reads(
+            ctx, state, why=verdict.why, technical=technical, note=verdict.note
+        )
         if reading is None:
             msg.context = (
                 "Pedi uma revisão da própria fábrica antes de falar com você, mas ela não "
@@ -636,7 +649,7 @@ class ReviewRefused(ValueError):
 
 
 async def founder_review(ctx: EngineContext, message_id: str) -> dict[str, Any] | None:
-    """"Pedir revisão da fábrica" on a note (ADR-0074 §8): the founder suspects a loop or a
+    """ "Pedir revisão da fábrica" on a note (ADR-0074 §8): the founder suspects a loop or a
     problem of the factory. Wonka reads that story whatever the sprint's room (the founder
     asked), and the note, still open, comes back with the reading above it and its
     recommendation among the options. The line was paused by the caller and stays paused."""
@@ -1012,8 +1025,6 @@ async def _integrate_dependencies(
     )
 
 
-
-
 def _waiting_intake(ctx: EngineContext, story_ids: list[str], sprint_id: str) -> list[StoryState]:
     out = []
     for sid in story_ids:
@@ -1304,7 +1315,9 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
     # spec had two review rounds, then was sent back)
     if len(state.acceptance) > SLICE_AT and not state.extra.get(SLICE_KEY):
         state.extra[SLICE_KEY] = "asked"
-        state.hand_off(SLICE_ASK.format(n=len(state.acceptance), at=SLICE_TARGET), phase="spec_review")
+        state.hand_off(
+            SLICE_ASK.format(n=len(state.acceptance), at=SLICE_TARGET), phase="spec_review"
+        )
         ctx.emit("story.slicing", story_id=state.story_id, criteria=len(state.acceptance))
         return goto(state, "spec")
     accepted_gaps = state.extra.pop(SPEC_GAPS_KEY, None)
@@ -1321,7 +1334,12 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
     # held questions of sources, splits and wording, and stopped SF-033 and SF-030B for them
     # (SP-027, finding 116)
     missing = [str(m) for m in (review.data or {}).get("request_gaps") or [] if str(m).strip()]
-    if not review.ok and missing and accepted_gaps is None and not state.extra.get(GAPS_SETTLED_KEY):
+    if (
+        not review.ok
+        and missing
+        and accepted_gaps is None
+        and not state.extra.get(GAPS_SETTLED_KEY)
+    ):
         # the Product Owner settles the gaps before the founder is asked (Founder, 29/10): SF-045
         # asked "redo the spec?" about a domain the founder had already decided ("a free one")
         state.extra[GAPS_SETTLED_KEY] = True
@@ -1329,7 +1347,9 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
         if settled:
             ours = [g for g in settled if g["kind"] != "product"]
             theirs = [g for g in settled if g["kind"] == "product"]
-            state.extra[SETTLED_KEY] = [f"{g['gap'][:300]} -> {g['answer'][:400]} ({g['source'][:200]})" for g in ours]
+            state.extra[SETTLED_KEY] = [
+                f"{g['gap'][:300]} -> {g['answer'][:400]} ({g['source'][:200]})" for g in ours
+            ]
             ctx.emit(
                 "spec.gaps_settled",
                 story_id=state.story_id,
@@ -1339,13 +1359,16 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             )
             if not theirs:
                 state.spec_review_rounds = 1
-                state.hand_off(SETTLED_HANDOFF + "; ".join(state.extra.pop(SETTLED_KEY)), phase="spec_review")
+                state.hand_off(
+                    SETTLED_HANDOFF + "; ".join(state.extra.pop(SETTLED_KEY)), phase="spec_review"
+                )
                 return goto(state, "spec")
             return await block(
                 ctx,
                 state,
                 BlockedReason.SPEC_GAPS,
-                "spec gaps that are the founder's to decide: " + "; ".join(g["gap"] for g in theirs)[:800],
+                "spec gaps that are the founder's to decide: "
+                + "; ".join(g["gap"] for g in theirs)[:800],
                 resume="spec_review",
                 message=spec_questions_message(ctx, state, theirs, len(ours)),
             )
@@ -1470,7 +1493,12 @@ def _unfold_slices(ctx: EngineContext, state: StoryState, slices: list[dict]) ->
         made.append((sid, title))
         before = sid
     state.extra[SLICES_KEY] = [*state.extra.get(SLICES_KEY, []), *(m[0] for m in made + linked)]
-    ctx.emit("story.sliced", story_id=state.story_id, cards=[m[0] for m in made], linked=[m[0] for m in linked])
+    ctx.emit(
+        "story.sliced",
+        story_id=state.story_id,
+        cards=[m[0] for m in made],
+        linked=[m[0] for m in linked],
+    )
     where = (
         "entraram neste sprint, logo depois desta, uma depois da outra"
         if in_sprint
@@ -1721,6 +1749,7 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
         # a ceiling on its tests (ADR-0064 §8), and on a STANDARD bugfix's (SP-023, finding 65)
         simple=state.complexity == Complexity.SIMPLE
         or (state.kind == StoryKind.BUGFIX and state.complexity == Complexity.STANDARD),
+        test_budget=state.extra.get(TEST_BUDGET_KEY),
     )
     state.plan_review_rounds += 1
     before = state.extra.pop(PLAN_CHECK_KEY, None)
@@ -2049,7 +2078,9 @@ def _layer0_route(
 ) -> TriageRoute | None:
     """Where layer 0 would send this stop, without recording anything."""
     try:
-        note = live_note(ctx, state.story_id, Live(reason=reason.value, technical=technical, options=[]))
+        note = live_note(
+            ctx, state.story_id, Live(reason=reason.value, technical=technical, options=[])
+        )
         return triage_route(note, *wonka_ledger(ctx)).route
     except Exception:  # noqa: BLE001 - unknown: the Architect gives the opinion
         return None
@@ -2130,7 +2161,11 @@ def _cost_facts(
         )
         lines.append(
             f"• Desde a sua última resposta: {done} tarefa(s) concluída(s)"
-            + (f"; critérios reprovados {note.failed_before} → {note.failed_now}" if measured else "")
+            + (
+                f"; critérios reprovados {note.failed_before} → {note.failed_now}"
+                if measured
+                else ""
+            )
             + (f"; {note.loops} tarefa(s) paradas por andar em círculos" if note.loops else "")
         )
     if left and per_task:
@@ -2680,7 +2715,9 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
                 grant = [f for f in dict.fromkeys(named) if (wt.path / f).is_file()]
                 if grant:
                     state.allowed_paths = list(dict.fromkeys([*state.allowed_paths, *grant]))
-                    state.extra[TEAM_FILES_KEY] = sorted({*(state.extra.get(TEAM_FILES_KEY) or []), *grant})
+                    state.extra[TEAM_FILES_KEY] = sorted(
+                        {*(state.extra.get(TEAM_FILES_KEY) or []), *grant}
+                    )
                 state.failure_history.append(
                     "Your question was the team's, not the founder's; the Architect decided: "
                     + decision
@@ -2757,7 +2794,9 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
             state.extra[CONCERNS_FIX_KEY] = True
             state.failure_history.append(
                 "Inspector reservations to settle before delivery: "
-                + "; ".join(f"{f.get('id', 'QA')}: {str(f.get('text', ''))[:200]}" for f in to_fix[:4])
+                + "; ".join(
+                    f"{f.get('id', 'QA')}: {str(f.get('text', ''))[:200]}" for f in to_fix[:4]
+                )
             )
             ctx.emit("story.concerns_fix", story_id=state.story_id, findings=len(to_fix))
             return goto(state, "dev")
@@ -3090,7 +3129,9 @@ async def climb(
             else:
                 ctx.emit("story.retry", story_id=state.story_id, tier="tier2", attempt=tries)
             return goto(state, "dev")
-        return await failed(ctx, state, failure, executive=_honest(executive, state, task), task=task)
+        return await failed(
+            ctx, state, failure, executive=_honest(executive, state, task), task=task
+        )
     if task_level and any(
         int(att) > 4 for att in (state.extra.get("task_attempts") or {}).values()
     ):
@@ -3156,10 +3197,14 @@ BRAKE_KEY = "brake"  # why the next stop goes to Wonka: "diagnoses", "factory"
 DIAGNOSIS_KEY = "last_diagnosis"
 
 
-def _measured(ctx: EngineContext, state: StoryState, reason: BlockedReason, technical: str) -> list[str]:
+def _measured(
+    ctx: EngineContext, state: StoryState, reason: BlockedReason, technical: str
+) -> list[str]:
     """Layer 0's facts for the Architect: what the factory measured since the founder's answer."""
     try:
-        note = live_note(ctx, state.story_id, Live(reason=reason.value, technical=technical, options=[]))
+        note = live_note(
+            ctx, state.story_id, Live(reason=reason.value, technical=technical, options=[])
+        )
     except Exception:  # noqa: BLE001 - the judge reads the attempts without them
         return []
     return [s.fact for s in triage_signals(note)] + [
@@ -3259,9 +3304,8 @@ async def _founder_after_diagnosis(
 ) -> StoryState:
     """The Architect says the founder must decide: the note carries what was measured, his
     reasons and his recommendation, and "try again" is never the recommended one (ADR-0074 §3)."""
-    executive = (
-        f"{measured}\n\nO Arquiteto analisou as tentativas: {d['why']}"
-        + (f"\n• Como seguir: {d['next_steps']}" if d.get("next_steps") else "")
+    executive = f"{measured}\n\nO Arquiteto analisou as tentativas: {d['why']}" + (
+        f"\n• Como seguir: {d['next_steps']}" if d.get("next_steps") else ""
     )
     if d["options"]:  # a product choice: his options, the first one recommended
         return await block(
@@ -3275,7 +3319,11 @@ async def _founder_after_diagnosis(
         )
     recommend = d.get("recommend")
     choices = [
-        Option(key="skip", label="Deixar para depois (volta ao backlog)", recommended=recommend == "skip"),
+        Option(
+            key="skip",
+            label="Deixar para depois (volta ao backlog)",
+            recommended=recommend == "skip",
+        ),
         Option(key="drop", label="Cancelar esta entrega", recommended=recommend == "drop"),
         Option(key="retry", label="Tentar de novo mesmo assim"),
     ]
@@ -4387,9 +4435,7 @@ def deferred_message(
 ) -> FounderMessage:
     """The founder decides what a part of the request the spec left out becomes (finding 82);
     with more than one part, each gets its own decision (finding 141)."""
-    lines = "\n".join(
-        f"• {_readable(str(d.get('title') or ''))}" for d in parts
-    )
+    lines = "\n".join(f"• {_readable(str(d.get('title') or ''))}" for d in parts)
     body = (
         "Para caber em uma entrega, a especificação deixou de fora uma parte do que foi pedido:\n"
         f"{lines}\n\nSem um card, essa parte não seria feita."
@@ -4782,7 +4828,11 @@ def apply_founder_answer(
         state.hand_off(
             SETTLED_HANDOFF
             + "; ".join(settled + [f"{d} (the founder decided)" for d in decided])
-            + ("" if decided else " The founder chose to go on without the parts they were asked about."),
+            + (
+                ""
+                if decided
+                else " The founder chose to go on without the parts they were asked about."
+            ),
             phase="spec_review",
         )
         goto(state, "spec")
