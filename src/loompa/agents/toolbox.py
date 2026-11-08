@@ -581,6 +581,8 @@ def prune_tool_history(
     max_chars: int = 300,
     keep_files_chars: int = 0,
     budget_chars: int = 0,
+    floor_chars: int = 0,
+    start_at: int = 0,
 ) -> int:
     """Collapse old tool results into one-line stubs so long tasks stop re-paying for every file
     read. The model keeps a trace of what it did; only the last `keep_last` results stay verbatim.
@@ -603,11 +605,20 @@ def prune_tool_history(
     when the first cut is not enough. A cut that stopped just under the budget passed it again on
     the next round, and the result that left the window of the last ones was rewritten there: the
     history changed 7 messages back almost every round and the prompt cache was lost from there
-    (cost analysis of November, 2.6: 9% of the spend, a median of 13 rewrites per long loop)."""
+    (cost analysis of November, 2.6: 9% of the spend, a median of 13 rewrites per long loop).
+
+    The budget is what the loop may grow past `floor_chars`, its opening (system block, preload,
+    the task): that part is never pruned. Measured against the whole history, a 47k-token opening
+    under a 64k-token budget made the half-budget target unreachable, so the history stayed over
+    the budget and the result leaving the last two was rewritten nearly every round; MiMo through
+    OpenCode then read nothing back from the cache, not even the unchanged prefix (tamagotchi
+    SP-041/042, 08/11: 54% of the plan's allowance). `start_at` holds the next compaction off
+    until the history reaches it (the loop sets it past the last cut), so a cut that could not
+    reach its target is not repeated on every round."""
     total = sum(_size(m) for m in messages)
-    if budget_chars and total <= budget_chars:
+    if budget_chars and total <= max(floor_chars + budget_chars, start_at):
         return 0
-    target = int(budget_chars * COMPACT_TO)
+    target = floor_chars + int(budget_chars * COMPACT_TO) if budget_chars else 0
     pruned = _prune_once(messages, keep_last, max_chars, keep_files_chars)
     while target and sum(_size(m) for m in messages) > target and (
         keep_last > 2 or keep_files_chars > 0
@@ -618,6 +629,22 @@ def prune_tool_history(
 
 
 COMPACT_TO = 0.5  # a compaction leaves the history at this share of its budget
+
+
+def opening_size(messages: list[Message]) -> int:
+    """What a loop opens with, up to its first answer: the floor `prune_tool_history` keeps."""
+    size = 0
+    for m in messages:
+        if m.role in ("assistant", "tool"):
+            break
+        size += _size(m)
+    return size
+
+
+def next_compaction(messages: list[Message], budget_chars: int) -> int:
+    """After a cut, the size the history must reach before the next one: it grows by half the
+    budget on an unchanged prefix first, whatever the cut managed."""
+    return sum(_size(m) for m in messages) + int(budget_chars * COMPACT_TO)
 
 
 def _prune_once(

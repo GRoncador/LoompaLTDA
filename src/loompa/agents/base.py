@@ -24,6 +24,8 @@ from loompa.agents.toolbox import (
     add_progress_note,
     heaviest,
     history_size,
+    next_compaction,
+    opening_size,
     profile_for,
     prune_tool_history,
 )
@@ -517,6 +519,9 @@ class LoompaAgent:
         last_read: set[str] = set()
         chars_per_token = DEFAULT_CHARS_PER_TOKEN
         first_tokens, grew = 0, False  # the context at the loop's first call, and its alarm (21.1)
+        # the opening is the floor the compaction never cuts; after a cut, the next waits until
+        # the history grew again (P1, 08/11): the history only grows between cuts
+        floor_chars, compact_at = opening_size(messages), 0
         i = -1
         while (i := i + 1) < max_iterations + free:
             with tracer.span(
@@ -555,18 +560,23 @@ class LoompaAgent:
                 resp = routed.response
                 if (aci := getattr(toolbox, "aci", None)) is not None:
                     aci.work_ms += int(resp.duration_ms or 0)  # the task's own working time
-                # past three times the compaction budget the compaction is not holding (SF-036:
-                # 126k -> 640k tokens a call): cut hard now, whatever let it grow (Fase 21.1).
-                # The budget is the one the compaction applies, the smaller of its two: Wonka
-                # found the cap counted the tokens only (SP-037, 02/11)
-                cap = 3 * compaction_tokens(self.ctx.config.schedule, chars_per_token)
+                # past the opening plus twice the compaction budget the compaction is not holding
+                # (SF-036: 126k -> 640k tokens a call): cut hard now, whatever let it grow (Fase
+                # 21.1). The budget is the one the compaction applies, the smaller of its two:
+                # Wonka found the cap counted the tokens only (SP-037, 02/11). Past a long
+                # opening too, which no cut can shrink (P1, 08/11).
+                ct = compaction_tokens(self.ctx.config.schedule, chars_per_token)
+                cap = max(3 * ct, int(floor_chars / chars_per_token) + 2 * ct) if ct else 0
                 if cap and resp.input_tokens > cap:
                     pruned = prune_tool_history(
                         messages,
                         keep_last=2,
-                        keep_files_chars=int(cap * chars_per_token) // 8,
-                        budget_chars=int(cap * chars_per_token) // 3,
+                        keep_files_chars=int(ct * chars_per_token) // 4,
+                        budget_chars=int(ct * chars_per_token),
+                        floor_chars=floor_chars,
                     )
+                    if pruned:
+                        compact_at = next_compaction(messages, int(ct * chars_per_token))
                     top = heaviest(messages)  # before the cut, what made it grow
                     if pruned:
                         add_progress_note(messages, toolbox)
@@ -768,8 +778,11 @@ class LoompaAgent:
                     keep_last=keep_tool_results,
                     keep_files_chars=budget // 4,
                     budget_chars=budget,
+                    floor_chars=floor_chars,
+                    start_at=compact_at,
                 ):
                     add_progress_note(messages, toolbox)
+                    compact_at = next_compaction(messages, budget)
         if final_prompt:
             messages.append(Message("user", final_prompt))
             with tracer.span(

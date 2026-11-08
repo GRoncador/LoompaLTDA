@@ -226,6 +226,40 @@ def test_a_compaction_leaves_room_so_the_next_rounds_keep_the_cache():
     assert [m.content for m in msgs[: len(before)]] == before
 
 
+def test_a_big_opening_does_not_make_the_history_rewrite_every_round():
+    """Tamagotchi SP-041/042 (08/11): a 47k-token opening under a 64k-token budget left the
+    half-budget target out of reach, so the result leaving the last two was rewritten nearly
+    every round and the plan's cache read nothing back (54% of its allowance). The opening is
+    the floor, the budget is growth past it, and a cut holds the next one off until the history
+    grew by half the budget again."""
+    from loompa.agents.toolbox import next_compaction, opening_size
+
+    def read(n: int) -> list[Message]:
+        call = ToolCall(f"r{n}", "read_file", {"path": f"f{n}.js"})
+        return [
+            Message("assistant", "", tool_calls=[call]),
+            Message("tool", f"conteúdo {n} " + "y" * 4_000, tool_call_id=f"r{n}", name="read_file"),
+        ]
+
+    budget = 64_000
+    msgs = [Message("system", "s" * 47_000), Message("user", "task")]
+    floor, compact_at, rewrites = opening_size(msgs), 0, 0
+    assert floor == 47_004
+    for n in range(40):  # a long task: 40 rounds of reads
+        msgs += read(n)
+        before = [m.content for m in msgs]
+        if prune_tool_history(
+            msgs, keep_last=6, keep_files_chars=budget // 4, budget_chars=budget,
+            floor_chars=floor, start_at=compact_at,
+        ):
+            compact_at = next_compaction(msgs, budget)
+            rewrites += 1
+        else:
+            assert [m.content for m in msgs] == before
+    assert msgs[0].content == "s" * 47_000  # the opening is never cut
+    assert 1 <= rewrites <= 5  # was one per round once past the budget
+
+
 def test_size_signals_excludes_docs_assets_and_tests():
     """Ancillary files like docs, icons and tests should not inflate the fence count to promote stories to COMPLEX."""
     from loompa.plan_check import size_signals
