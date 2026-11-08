@@ -74,7 +74,7 @@ export default function Header(props: {
               onClick={props.onFinance}
             >
               <Icon name="wallet" className="h-3.5 w-3.5" /> ${fin.today_usd.toFixed(2)}
-              <BudgetRing used={fin.cap_usd > 0 ? fin.period_usd / fin.cap_usd : 0} warn={fin.warn} />
+              <BudgetRing used={fin.cap_usd > 0 ? fin.period_usd / fin.cap_usd : 0} />
             </button>
           )}
           {(fin?.plans?.length ?? 0) > 0 && <PlanLimits plans={fin!.plans!} />}
@@ -154,7 +154,7 @@ function PlanLimits({ plans }: { plans: PlanUsage[] }) {
       ) : <Icon name="calendar" className="h-3.5 w-3.5" />}
       {plan.windows.map((w) => {
         const pct = Math.round(Math.min(Math.max(w.fraction, 0), 1) * 100);
-        const color = pct >= 90 ? "#f87171" : pct >= 70 ? "#fcd34d" : "#34d399";
+        const color = ringColor(pct);
         const r = 6;
         const c = 2 * Math.PI * r;
         return (
@@ -172,11 +172,16 @@ function PlanLimits({ plans }: { plans: PlanUsage[] }) {
   );
 }
 
-function BudgetRing({ used, warn }: { used: number; warn: boolean }) {
+/** Every ring of the header: green up to 60%, amber from 60% to 90%, red from 90% (Gustavo, 08/11). */
+function ringColor(pct: number): string {
+  return pct >= 90 ? "#f87171" : pct >= 60 ? "#fcd34d" : "#34d399";
+}
+
+function BudgetRing({ used }: { used: number }) {
   const pct = Math.round(Math.min(Math.max(used, 0), 1) * 100);
   const r = 6;
   const c = 2 * Math.PI * r;
-  const color = warn || pct >= 80 ? "#fbbf24" : "#34d399";
+  const color = ringColor(pct);
   return (
     <span className="flex items-center gap-1 text-xs text-slate-400" aria-label={`${pct}% do orçamento usado`}>
       <svg viewBox="0 0 16 16" className="h-4 w-4 -rotate-90">
