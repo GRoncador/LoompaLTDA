@@ -408,10 +408,12 @@ def test_a_workers_task_follows_its_own_complexity_not_the_storys():
     state = StoryState(story_id="S-001", title="Test", complexity="COMPLEX")
     simple = TaskItem(number=1, text="Simple task", complexity="SIMPLE")
     hard = TaskItem(number=2, text="Complex task", complexity="COMPLEX")
+    # ADR-0083: the task's dynamic default comes from the models screen (worker.simple tier 3,
+    # worker.complex tier 2), not from the Worker's own tier
     assert agent._task_tier(state, simple) == "tier3"
-    assert agent._task_tier(state, hard) == "tier3"
+    assert agent._task_tier(state, hard) == "tier2"
     state.extra["task_attempts"] = {"1": 3, "2": 2}
-    assert agent._task_tier(state, simple) == "tier2" and agent._task_tier(state, hard) == "tier2"
+    assert agent._task_tier(state, simple) == "tier2" and agent._task_tier(state, hard) == "tier1"
     state.extra["task_attempts"] = {"1": 4, "2": 3}
     assert agent._task_tier(state, simple) == "tier1" and agent._task_tier(state, hard) == "tier1"
 
@@ -531,3 +533,21 @@ async def _nok():
     from loompa.agents.base import AgentResult
 
     return AgentResult(ok=False, summary="")
+
+
+def test_the_task_defaults_are_the_ones_the_models_screen_shows():
+    """ADR-0083: the screen's worker.simple / worker.complex are what runs. With the Worker on
+    tier 1, an unset COMPLEX task never starts below a STANDARD one; a value the founder set wins,
+    tier 3 included."""
+    cfg = LoompaConfig()
+    cfg.models.roles["worker"] = "tier1"
+    agent = WorkerAgent(SimpleNamespace(config=cfg, language="en"))
+    state = StoryState(story_id="S-001", title="Test")
+    simple = TaskItem(number=1, text="Simple task", complexity="SIMPLE")
+    hard = TaskItem(number=2, text="Complex task", complexity="COMPLEX")
+    assert agent._task_tier(state, simple) == "tier3"
+    assert agent._task_tier(state, hard) == "tier1"
+    cfg.models.role_tasks["worker.complex"] = "tier3"
+    assert agent._task_tier(state, hard) == "tier3"
+    state.extra["task_attempts"] = {"2": 2}
+    assert agent._task_tier(state, hard) == "tier2"  # the first failure climbs at once

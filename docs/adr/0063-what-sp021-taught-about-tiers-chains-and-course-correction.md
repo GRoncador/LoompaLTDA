@@ -4,6 +4,10 @@ Date: 2026-10-18 · Status: accepted, built on `dev` (3546cac..46e7458). Amends
 ADR-0053 (task tiers), ADR-0021/0027 (chains and the plan gate), ADR-0061 §6 (inherited screens),
 ADR-0062 §3 (prerequisites from the plan).
 
+> **§1 amended by ADR-0083 (07/11/2026):** what "the Worker's default" of a task is. A SIMPLE task
+> starts on `worker.simple` (tier 3), a COMPLEX one on `worker.complex` (tier 2) and climbs on its
+> first failure; the climb-one-from-the-default rule and the story-level lifts stay as below.
+
 ## Context
 
 SP-021 (tamagotchi, 16/10 20:05 → 17/10 23:53) was built to run every route at once: bugfix,

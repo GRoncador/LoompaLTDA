@@ -135,29 +135,12 @@ class OpenCodeWorker(LoompaAgent):
         return AgentResult(ok=True, summary=state.worker_summary)
 
     def _model_for(self, state: StoryState, task: TaskItem | None = None) -> str:
-        worker_default = self.ctx.config.models.tier_for("worker")
-        fast_climb = False
-        if self.tier_override:
-            base = self.tier_override
-        elif task and task.complexity == "SIMPLE":
-            from loompa.llm.router import TIER_BELOW
+        if task:
+            from loompa.agents.worker import task_base
 
-            configured = self.ctx.config.models.role_tasks.get("worker.simple")
-            base = configured or TIER_BELOW.get(worker_default, "tier3")
-        elif task and task.complexity == "COMPLEX":
-            from loompa.agents.worker import _test_task
-
-            if not _test_task(task.text):
-                configured = self.ctx.config.models.role_tasks.get("worker.complex")
-                if configured == "tier1":
-                    base = "tier1"
-                else:
-                    base = worker_default
-                    fast_climb = True
-            else:
-                base = worker_default
+            base, fast_climb = task_base(self.ctx.config, task, self.tier_override)
         else:
-            base = worker_default
+            base, fast_climb = self.tier_override or self.ctx.config.models.tier_for("worker"), False
         if task:
             from loompa.agents.worker import ladder_tier
 

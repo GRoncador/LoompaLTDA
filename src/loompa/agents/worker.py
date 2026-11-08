@@ -64,7 +64,7 @@ from loompa.hygiene import (
 )
 from loompa.llm import EnginePaused, Message
 from loompa.llm.providers import LOOK_ALIKES
-from loompa.llm.router import TIER_ABOVE
+from loompa.llm.router import TIER_ABOVE, TIER_RANK
 from loompa.prompt_ab import prompt_for
 from loompa.quality import CODE_QUALITY_PROMPT, VISUAL_RULE
 from loompa.run_contract import CONTRACT
@@ -681,6 +681,29 @@ def record_failed_try(
         structural.remove(str(number))
 
 
+def task_base(config: Any, task: TaskItem, override: str | None = None) -> tuple[str, bool]:
+    """A task's dynamic default and whether a failure climbs it at once (ADR-0083). The default
+    comes from the models screen through `tier_for_task`, so the screen and the run agree:
+    `worker.simple` (tier 3 unless set) for a SIMPLE task, `worker.complex` (tier 2 unless set)
+    for a COMPLEX one, the Worker's own tier for a STANDARD one. From that default each failure
+    climbs one tier (ADR-0063 §1); a COMPLEX task climbs on its first failure, and unset it never
+    starts below the Worker's own tier. A COMPLEX task
+    that writes tests is held to the STANDARD default and ladder (SP-023, finding 65)."""
+    models = config.models
+    if override:
+        return override, False
+    if task.complexity == "SIMPLE":
+        return models.tier_for_task("worker", "simple"), False
+    own = models.tier_for("worker")
+    if task.complexity == "COMPLEX" and not _test_task(task.text):
+        # the founder's value wins; unset, a complex task never starts below a STANDARD one
+        base = models.role_tasks.get("worker.complex") or min(
+            models.tier_for_task("worker", "complex"), own, key=lambda t: TIER_RANK.get(t, 2)
+        )
+        return base, base != "tier1"
+    return own, False
+
+
 def ladder_tier(base: str, attempt: int, *, fast_climb: bool = False) -> str:
     """A task's tier on its `attempt`-th try (ADR-0053 §5): its base twice, then one tier above,
     then two. With fast_climb (e.g. COMPLEX starting on tier 2), attempt 2 climbs to the tier above,
@@ -704,28 +727,9 @@ class WorkerAgent(LoompaAgent):
         self.tier_override = tier_override
 
     def _task_tier(self, state: StoryState, task: TaskItem) -> str:
-        """Resolve tier for a task based on its complexity and attempt ladder (ADR-0053 §3, §5)."""
-        worker_default = self.ctx.config.models.tier_for("worker")
-        fast_climb = False
-        if self.tier_override:
-            base = self.tier_override
-        elif task.complexity == "SIMPLE":
-            from loompa.llm.router import TIER_BELOW
-
-            configured = self.ctx.config.models.role_tasks.get("worker.simple")
-            base = configured or TIER_BELOW.get(worker_default, "tier3")
-        elif task.complexity == "COMPLEX" and not _test_task(task.text):
-            # a task that writes tests stays on the default: SB-011's browser tests ran an hour
-            # on tier 1 for a 5-line fix (SP-023, finding 65)
-            # COMPLEX tasks: configured worker.complex (tier 1 starts on tier 1, tier 2 starts on tier 2 and climbs on retry)
-            configured = self.ctx.config.models.role_tasks.get("worker.complex")
-            if configured == "tier1":
-                base = "tier1"
-            else:
-                base = worker_default
-                fast_climb = True
-        else:
-            base = worker_default
+        """Resolve tier for a task based on its complexity and attempt ladder (ADR-0053 §3, §5,
+        ADR-0083)."""
+        base, fast_climb = task_base(self.ctx.config, task, self.tier_override)
 
         # Only the task's own failures climb it. The story on tier 1 used to count as a third try
         # of every task, so after one FAIL a re-plan rebuilt all of them on tier 1, the simple

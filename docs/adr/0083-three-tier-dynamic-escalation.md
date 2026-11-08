@@ -1,6 +1,9 @@
 # ADR-0083 — Three-tier dynamic task escalation
 
-Date: 2026-11-07 · Status: accepted · Plan 25.7 (Step 1 / C11)
+Date: 2026-11-07 · Status: accepted, founder's decision (Gustavo, 07/11; wording settled 08/11) ·
+Plan 25.7 (Step 1 / C11). Amends ADR-0053 §3 and §5 and ADR-0063 §1 (what "the default" of a
+Worker task is); supersedes neither: their rule — climb one tier from the default, tier 1 stays —
+still holds.
 
 ## Context
 
@@ -51,3 +54,31 @@ COMPLEX             Tier 2       Tier 1       Tier 1       Tier 1
    - `worker.simple` (default: `tier3`)
    - `worker.complex` (default: `tier2`)
    Both appear in the Settings panel and can be customized per factory.
+
+## How this relates to ADR-0053 and ADR-0063 (08/11)
+
+The founder's rule of 18/10 (ADR-0063 §1, built on ADR-0053) stays: **the tier on the models
+screen is a default, never a fixed tier, and escalation climbs one tier from the default (or from
+the current tier once escalated); tier 1 stays tier 1.** This ADR changes only *what the default of
+a Worker task is*: it is dynamic, set by the task's own complexity, and each one is a row of the
+models screen.
+
+| Task complexity | Its default (models screen) | Climb on failure |
+|---|---|---|
+| SIMPLE | `worker.simple`, tier 3 unless set | twice at the default, then +1 per try (3 → 3 → 2 → 1) |
+| STANDARD | the Worker's own tier | twice at the default, then +1 per try (2 → 2 → 1) |
+| COMPLEX | `worker.complex`, tier 2 unless set; unset, never below the Worker's own tier | +1 on the first failure (2 → 1 → 1) |
+| COMPLEX that writes tests | the Worker's own tier, as STANDARD | as STANDARD (finding 65) |
+
+What it replaces in the older records, and nothing else:
+- ADR-0053 §3 / ADR-0063 §1 "a `[SIMPLE]` task stays on the Worker's default; a `[COMPLEX]` task
+  climbs one tier": the SIMPLE and COMPLEX tasks now start on their own defaults above.
+- ADR-0053 §5 ladder: unchanged for SIMPLE and STANDARD; COMPLEX climbs on its first failure.
+- The story-level lifts of ADR-0063 §1 (spec, plan, reviews, UX… one tier up on a COMPLEX story)
+  are untouched.
+
+Built: `worker.task_base` resolves the default through `ModelsConfig.tier_for_task`, the same
+lookup the settings screen shows, for both the Loompa Worker and the OpenCode Worker. The first
+version (12212d0) read `role_tasks` directly and fell back to one tier below the Worker's, so the
+screen showed tier 3 / tier 2 while the run used other tiers, and `worker.complex: tier3` was
+ignored; fixed on 08/11.

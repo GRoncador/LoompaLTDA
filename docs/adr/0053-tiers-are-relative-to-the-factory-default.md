@@ -2,6 +2,11 @@
 
 Date: 2026-10-12 · Status: accepted, to build (order in `docs/PLANO-2026-10.md`, "Decisões de 12/10")
 
+> **Amended by ADR-0083 (07/11/2026):** a Worker task's default is dynamic — `worker.simple`
+> (tier 3) for SIMPLE, `worker.complex` (tier 2) for COMPLEX, the Worker's tier for STANDARD — and
+> a COMPLEX task climbs on its first failure. The rule of this record (climb one tier from the
+> default, tier 1 stays) is unchanged.
+
 ## Context
 
 The founder sets the default tier of each role and, where he wants, of each declared task, in the
