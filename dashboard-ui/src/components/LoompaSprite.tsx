@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import LoompaFigure from "./LoompaFigure";
+import { lookOf } from "../office/choreo";
 
 // The office's own sprite of a Loompa, facing the viewer, cut from the atlas the office loads
 // (public/office/oompa.png): the Loompa on a card is the one you see in the office (Founder,
@@ -31,7 +32,9 @@ export default function LoompaSprite({ role, size = 32 }: { role: string; size?:
     loadAtlas().then((a) => alive && setData(a));
     return () => { alive = false; };
   }, []);
-  const f = data?.frames[`${role}/idle_S_0`];
+  // the agent's role is not always its desk's: the Analyst records itself as `product` and
+  // stood as the plain figure on its cards (Founder, 08/11); the office maps it the same way
+  const f = data?.frames[`${lookOf(role) ?? role}/idle_S_0`];
   if (!data || !f) return <LoompaFigure role={role} lg={size >= 24} />;
   const k = size / f.h;
   return (

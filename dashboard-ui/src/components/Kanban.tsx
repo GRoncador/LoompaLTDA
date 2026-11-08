@@ -580,17 +580,17 @@ function Avatar({ agent, tier, model, effort }: { agent: Agent; tier?: string; m
         </span>
         {short && <span className="break-all text-right text-slate-500">{short}{said ? ` · ${said}` : ""}</span>}
       </span>
-      <LoompaSprite role={agent.role} size={32} />
+      <LoompaSprite role={agent.role} size={48} />
     </span>
   );
 }
 
 // the tier tags of the models screen, the same words and colours (SettingsModal's TIERS_CONFIG)
 const TIER_BADGE: Record<string, { label: string; cls: string }> = {
-  // gold, silver and bronze: the model's strength, apart from the pipeline's colours
-  tier1: { label: "Tier 1", cls: "text-yellow-300 border-yellow-700/60 bg-yellow-950/40" },
-  tier2: { label: "Tier 2", cls: "text-slate-200 border-slate-500/60 bg-slate-800/60" },
-  tier3: { label: "Tier 3", cls: "text-orange-300 border-orange-800/60 bg-orange-950/40" },
+  // amber, blue and green, as on the models screen (Founder, 08/11: the tags keep their colours)
+  tier1: { label: "Tier 1", cls: "text-amber-300 border-amber-800/60 bg-amber-950/40" },
+  tier2: { label: "Tier 2", cls: "text-cyan-300 border-cyan-800/60 bg-cyan-950/40" },
+  tier3: { label: "Tier 3", cls: "text-emerald-300 border-emerald-800/60 bg-emerald-950/40" },
   vision: { label: "Leitura", cls: "text-slate-300 border-slate-600/60 bg-slate-900/60" },
 };
 const EFFORT_SHORT: Record<string, string> = { none: "sem raciocínio", minimal: "mínimo", low: "baixo", medium: "médio", high: "alto", xhigh: "muito alto", max: "máximo" };
