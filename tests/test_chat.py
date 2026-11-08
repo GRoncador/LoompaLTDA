@@ -48,6 +48,8 @@ def test_a_sprint_meeting_over_the_api(client: TestClient):
 
     r = client.post(f"{BASE}/conversations/{cid}/messages", json={"text": "SF-001 e SF-002"})
     assert len(r.json()["conversation"]["draft"]["items"]) == 2
+    # the cards the Product Owner put in are its proposal, made in that turn (C-122)
+    assert r.json()["conversation"]["draft"]["proposal"]["keys"] == ["SF-001", "SF-002"]
     ov = client.get(f"{BASE}/overview").json()  # the sprint lives in the session until saved
     assert ov["sprint"] is None and len(column(ov, "BACKLOG")) == 2
     assert [c["id"] for c in ov["conversations"]] == [cid] and ov["conversations"][0]["cards"] == 2
@@ -65,9 +67,7 @@ def test_a_sprint_meeting_over_the_api(client: TestClient):
     assert r.json()["report"]["changes"] and draft["goal"] == "Meta"
     assert [i["in_sprint"] for i in draft["items"]] == [True, False]
 
-    # the sprint starts only after the Product Owner's proposal
-    r = client.post(f"{BASE}/conversations/{cid}/commit", json={"start_sprint": True, "run": False})
-    assert r.status_code == 409 and "proposta do Product Owner" in r.json()["detail"]
+    # asking again still works: the proposal is made over
     r = client.post(f"{BASE}/conversations/{cid}/propose")
     assert r.status_code == 200
     assert r.json()["conversation"]["draft"]["proposal"]["keys"] == ["SF-001", "SF-002"]
@@ -194,15 +194,14 @@ def test_chat_meeting_starts_a_sprint_from_the_terminal(git_repo: Path, hub, mon
         app,
         ["chat", "meeting", "Cadastro de clientes; Relatório mensal", "--dry-run"],
         input="/pm\n/pm-mandar\nSF-001 e SF-002\n/tirar SF-002\n/meta Primeira entrega\n"
-        "/rascunho\n/sprint\n/proposta\n/sprint\n",
+        "/rascunho\n/proposta\n/sprint\n",
     )
     assert r.exit_code == 0, r.stdout
     assert "Product Owner Loompa" in r.stdout and "Cadastro de clientes" in r.stdout
     assert "Status do produto" in r.stdout and "No backlog: 0 cards" in r.stdout
     assert "Product Manager Loompa" in r.stdout and "SF-001 · Cadastro de clientes" in r.stdout
     assert "tirei “Relatório mensal” do rascunho (continua no backlog)" in r.stdout
-    # the sprint waits for the Product Owner's proposal (ADR-0017)
-    assert "peça a proposta do Product Owner" in r.stdout
+    # the Product Owner's turn that put the cards in was its proposal (C-122); asking again works
     assert "Product Owner Loompa" in r.stdout and "Simulação: mantive o rascunho" in r.stdout
     assert "S-001 iniciado" in r.stdout and "loompa run" in r.stdout
     r = runner.invoke(app, ["sprint", "status"])

@@ -199,8 +199,9 @@ async def test_a_meeting_plans_from_the_backlog_and_a_new_idea_goes_to_the_pm(fa
     assert not turn.failed and len(turn.changes) == 2
     conv = chats.board.require(conv.id)
     assert [(i.key, i.in_sprint) for i in conv.draft.items] == [("SF-001", True), ("SF-002", True)]
-    assert [t.who for t in conv.turns] == ["founder", "agent"]
-    assert conv.turns[1].name == "Product Owner Loompa"
+    assert conv.turns[1].who == "agent" and conv.turns[1].name == "Product Owner Loompa"
+    # the cards it put in are its proposal: the proposal step ran in the same turn (C-122)
+    assert conv.draft.proposal is not None and set(conv.draft.proposal.keys) == {"SF-001", "SF-002"}
     turn = await chats.say(conv.id, "Que tal um modo escuro?")
     conv = chats.board.require(conv.id)
     assert len(conv.draft.items) == 2 and conv.draft.pm_offer == "Que tal um modo escuro?"
@@ -263,9 +264,8 @@ async def test_the_draft_evolves_over_turns_and_committing_starts_the_sprint(fac
     assert "Founder: Quero login e CSV hoje" in second and "Montei dois cards." in second
     assert {s["stage"] for s in ctx.store.list_stories(factory.slug)} == {Stage.BACKLOG}
 
-    with pytest.raises(ConversationError, match="proposta do Product Owner"):
-        await chats.commit(conv.id, start_sprint=True)  # never the first act of a meeting
-    await chats.propose(conv.id)
+    # putting the cards in was the Product Owner's proposal (C-122): no second request
+    assert set(chats.board.require(conv.id).draft.proposal.keys) >= {"SF-001"}
     result = await chats.commit(conv.id, start_sprint=True)
     assert result.existing == ["SF-001"] and result.sprint_id == "S-001"
     story = ctx.store.get_story("SF-001")
@@ -563,7 +563,7 @@ async def test_a_chat_turn_records_what_it_refused(factory: Factory):
     conv = chats.open(ConversationKind.MEETING)
     turn = await chats.say(conv.id, "quero o login")
     assert len(turn.ignored) == 2
-    saved = chats.board.require(conv.id).turns[-1]
+    saved = next(t for t in chats.board.require(conv.id).turns if t.text.startswith("Anotei"))
     assert saved.ignored == turn.ignored and saved.changes == turn.changes
     assert events(ctx, "conversation.turn")[0]["payload"]["ignored"] == 2
     await ctx.aclose()
@@ -1245,3 +1245,40 @@ def test_the_brainstorm_focuses_the_epic_the_founder_names():
     assert mentioned_epic("atualmente, temos o epic 004 sobre publicacao", {"E-004"}) == "E-004"
     assert mentioned_epic("mude o E-4 e o E-005", {"E-004", "E-005"}) == ""  # two: no guess
     assert mentioned_epic("SE-004 não é épico", {"E-004"}) == ""
+
+
+async def test_a_meeting_never_starts_a_sprint_before_any_proposal(factory: Factory):
+    """The rule the implied proposal keeps (CLAUDE.md, ADR-0018): a sprint starts only after the
+    Product Owner's proposal, and a turn that puts no card in proposes nothing."""
+    script = turn_script({"reply": "Entendi.", "ops": [], "questions": []})
+    ctx = make_ctx(factory, script)
+    ProductOwnerAgent(ctx).add_item("Login")
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    await chats.say(conv.id, "como está o backlog?")
+    assert chats.board.require(conv.id).draft.proposal is None
+    with pytest.raises(ConversationError):
+        await chats.commit(conv.id, start_sprint=True)
+    await ctx.aclose()
+
+
+async def test_cards_the_product_owner_puts_in_are_its_proposal_without_the_flag(factory: Factory):
+    """tamagotchi C-122 (07/11): "Fechado o sprint" with three cards in the draft and
+    `propose: false`; the founder liked it, and the meeting still asked for the proposal."""
+    script = turn_script(
+        {
+            "reply": "Fechado o sprint com o login.",
+            "ops": [{"op": "update", "ref": "SF-001", "in_sprint": True}],
+            "propose": False,
+        }
+    )
+    ctx = make_ctx(factory, script)
+    ProductOwnerAgent(ctx).add_item("Login")
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    await chats.say(conv.id, "quero um sprint curto com o login")
+    assert chats.board.require(conv.id).draft.proposal is not None
+    assert events(ctx, "meeting.proposal_implied")[0]["payload"]["cards"] == ["SF-001"]
+    result = await chats.commit(conv.id, start_sprint=True)
+    assert result.sprint_id == "S-001"
+    await ctx.aclose()

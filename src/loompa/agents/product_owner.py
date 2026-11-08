@@ -1342,6 +1342,7 @@ class ProductOwnerAgent(LoompaAgent):
         if current:
             context = f"{render_running(self.ctx, conv.draft.sprint_id)}\n\n{context}"
         box = self.explore_tools()
+        before = {i.key for i in conv.draft.in_sprint()}
         self.set_state("WORKING", detail="reunião de sprint com o Founder")
         try:
             turn = await run_turn(
@@ -1385,6 +1386,16 @@ class ProductOwnerAgent(LoompaAgent):
         if isinstance(review, list) and not current:
             await self.review_cards(conv, [str(r) for r in review])
             board.save(conv)
+        # A turn that puts cards into the next sprint is the Product Owner's proposal whether or
+        # not it set `propose` (tamagotchi C-122, 07/11: "fechado o sprint" with three cards in,
+        # no flag, and the founder had to ask for the proposal he had just read). The proposal's
+        # own step still runs (the backlog review, the order and the checks), in this turn.
+        put_in = {i.key for i in conv.draft.in_sprint()} - before
+        if put_in and not current and turn.extra.get("propose") is not True:
+            turn.extra["propose"] = True
+            self.ctx.emit(
+                "meeting.proposal_implied", conversation_id=conv.id, cards=sorted(put_in)
+            )
         if turn.extra.get("propose") is True and not current:
             try:
                 if not conv.draft.groomed:

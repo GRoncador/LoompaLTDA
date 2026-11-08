@@ -31,7 +31,7 @@ export default function App() {
   const [slug, setSlug] = useState<string | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [events, setEvents] = useState<LoompaEvent[]>([]);
-  const [ready, setReady] = useState<{ id: string; kind?: ConversationKind; failed: boolean } | null>(null);
+  const [ready, setReady] = useState<{ id: string; kind?: ConversationKind; failed: boolean; proposal?: boolean } | null>(null);
   const [chat, setChat] = useState<{ kind: ConversationKind; resumeId?: string; text?: string; epicId?: string } | null>(null);
   const chatRef = useRef(chat);
   useEffect(() => { chatRef.current = chat; }, [chat]);
@@ -95,7 +95,7 @@ export default function App() {
       // already open in front of the founder: no bar over it
       const open = chatRef.current;
       if (!(open && (open.resumeId === id || (!open.resumeId && open.kind === kind)))) {
-        setReady({ id, kind, failed: !!e.payload.failed });
+        setReady({ id, kind, failed: !!e.payload.failed, proposal: e.payload.proposal !== false });
       }
     }
     if (["meeting.proposal_ready", "conversation.ready", "story.stage", "story.created", "inbox.new", "inbox.answered", "inbox.reviewed", "inbox.instruction", "inbox.instructed", "agent.state", "llm.call", "story.merged", "engine.started", "engine.stopped", "engine.pausing", "engine.paused", "engine.resumed", "story.paused", "scheduler.dispatch", "kaizen.learning", "story.promoted", "scheduler.paused", "settings.updated", "sprint.started", "sprint.done", "sprint.closing", "sprint.report", "finding.decided", "inbox.decided", "conversation.opened", "conversation.turn", "conversation.committed", "conversation.discarded", "backlog.status", "backlog.priority", "backlog.pinned", "backlog.reranked", "sprint.proposed", "sprint.planned", "sprint.adjusted", "sprint.cancelled", "meeting.mode", "story.withdrawn", "story.restarted", "story.stalled"].includes(e.type)) {
@@ -174,7 +174,7 @@ export default function App() {
           <span>
             {ready.kind === "brainstorm"
               ? (ready.failed ? "O Gerente de Produto não conseguiu concluir a reflexão do brainstorm." : "O brainstorm está pronto para conferir ideias e pareceres.")
-              : (ready.failed ? "O Product Owner não conseguiu montar a sugestão do próximo sprint." : "A sugestão do Product Owner para o próximo sprint está pronta.")}
+              : (ready.failed ? "O Product Owner não conseguiu montar a sugestão do próximo sprint." : ready.proposal === false ? "O Product Owner respondeu na reunião." : "A sugestão do Product Owner para o próximo sprint está pronta.")}
           </span>
           <button className="btn-primary px-2 py-0.5 text-xs" onClick={() => { resumeConversation(ready.id); setReady(null); }}>
             {ready.kind === "brainstorm" ? <><Icon name="lightbulb" /> Abrir o brainstorm</> : <><Icon name="calendar" /> Abrir a reunião</>}

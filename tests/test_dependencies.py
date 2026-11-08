@@ -163,7 +163,9 @@ async def test_the_proposal_brings_a_dependency_into_the_sprint_and_the_commit_s
     po.add_item("Orçamento por categoria")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "SF-001 e SF-002")
+    # the founder puts them in by hand: a Product Owner turn that does it is already its
+    # proposal (C-122), and these tests are about the proposal step itself
+    chats.edit(conv.id, [{"op": "update", "ref": r, "in_sprint": True} for r in ("SF-001", "SF-002")])
     chats.edit(conv.id, [{"op": "update", "ref": "SF-001", "in_sprint": False}])
     turn = await chats.propose(conv.id)
     conv = chats.board.require(conv.id)
@@ -200,7 +202,9 @@ async def test_a_proposal_that_closes_a_cycle_is_asked_again(factory: Factory):
     po.add_item("Orçamento")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "SF-001 e SF-002")
+    # the founder puts them in by hand: a Product Owner turn that does it is already its
+    # proposal (C-122), and these tests are about the proposal step itself
+    chats.edit(conv.id, [{"op": "update", "ref": r, "in_sprint": True} for r in ("SF-001", "SF-002")])
     await chats.propose(conv.id)
     conv = chats.board.require(conv.id)
     assert len(seen) == 2 and "Relations refused" in seen[1] and "Relations refused" not in seen[0]
@@ -710,7 +714,9 @@ async def test_a_proposal_that_leaves_the_sprint_empty_is_asked_again(factory: F
     po.add_item("Orçamento")
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.MEETING)
-    await chats.say(conv.id, "SF-001 e SF-002")
+    # the founder puts them in by hand: a Product Owner turn that does it is already its
+    # proposal (C-122), and these tests are about the proposal step itself
+    chats.edit(conv.id, [{"op": "update", "ref": r, "in_sprint": True} for r in ("SF-001", "SF-002")])
     chats.edit(
         conv.id,
         [

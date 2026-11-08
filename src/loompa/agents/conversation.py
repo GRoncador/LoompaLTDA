@@ -1278,6 +1278,9 @@ class Conversations:
                 "conversation.ready", conversation_id=conv.id, kind=conv.kind.value, failed=failed
             )
         else:
+            # "ready" only when there is a proposal to approve: a plain answer of the Product
+            # Owner was announced as one, and the meeting then asked for the proposal (C-122)
+            proposed = conv.draft.proposal is not None
             self.ctx.inbox(
                 FounderMessage(
                     factory=self.ctx.slug,
@@ -1285,16 +1288,25 @@ class Conversations:
                     sender="Product Owner Loompa",
                     title="A sugestão do Product Owner não saiu"
                     if failed
-                    else "A sugestão do Product Owner está pronta",
+                    else "A sugestão do Product Owner está pronta"
+                    if proposed
+                    else "O Product Owner respondeu na reunião",
                     context="" if failed else reply,
                     impact="Abra a reunião e peça de novo."
                     if failed
-                    else "Abra a reunião para revisar a sugestão e começar o sprint.",
+                    else "Abra a reunião para revisar a sugestão e começar o sprint."
+                    if proposed
+                    else "Abra a reunião para continuar a conversa.",
                     allow_free_text=False,
                     conversation_id=conv.id,
                 )
             )
-            self.ctx.emit("meeting.proposal_ready", conversation_id=conv.id, failed=failed)
+            self.ctx.emit(
+                "meeting.proposal_ready",
+                conversation_id=conv.id,
+                failed=failed,
+                proposal=proposed,
+            )
 
     # ------------------------------------------------- direction documents (ADR-0080)
     async def apply_doc_edit(self, conversation_id: str, edit_id: str) -> Conversation:

@@ -228,9 +228,8 @@ async def test_the_next_sprint_is_assembled_then_reviewed_and_started(factory: F
     await chats.say(conv.id, "SF-002 e SF-003")
     with pytest.raises(ConversationError, match="só um sprint roda por vez"):
         await chats.commit(conv.id, start_sprint=True)
-    with pytest.raises(ConversationError, match="proposta do Product Owner"):
-        await chats.commit(conv.id, plan_next=True)
-    await chats.propose(conv.id)
+    # the cards the Product Owner put in are its proposal, made in the same turn (C-122)
+    assert chats.board.require(conv.id).draft.proposal is not None
     result = await chats.commit(conv.id, plan_next=True, goal="Relatórios")
     board = SprintBoard(ctx.store, ctx.slug)
     planned = board.get(result.sprint_id)
