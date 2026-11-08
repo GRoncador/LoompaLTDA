@@ -17,7 +17,8 @@ import { BEAT, leave, round, visit } from "./wonka";
  * motion nobody strolls.
  */
 
-const POSTIT = [0x94a3b8, 0x60a5fa, 0xfbbf24, 0xa78bfa, 0x34d399]; // TODO, SPEC, DEV, AWAITING, DONE
+// the real Kanban's column colours: grey, blue, purple, amber, green (TODO, SPEC, DEV, AWAITING, DONE)
+const POSTIT = [0x94a3b8, 0x60a5fa, 0xa78bfa, 0xfbbf24, 0x34d399];
 const CONFETTI = [0xf2c14e, 0xe0454c, 0x4fd1e8, 0x5fb04a, 0xa78bfa, 0xfb7185];
 const BOX_STEP = 10; // a box on top of another (officeart/icons.py)
 const PILE_MAX = 5; // boxes shown in one pile on a desk

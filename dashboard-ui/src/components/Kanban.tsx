@@ -7,8 +7,11 @@ import { loompaName } from "../names";
 import { kindOfCard } from "../kinds";
 import { PASS_NAME, busyNow, currentRound, hm, loopsTip, nowState } from "../live";
 
+// One colour story for the whole panel (Founder, 08/11): blue plans, purple builds, amber asks the
+// founder, green is delivered; the creative work (design, UX, art, later marketing) is pink. The
+// office's post-its, the card's phase tags and its life bar follow the same families.
 const TONE_BAR: Record<string, string> = {
-  BACKLOG: "bg-slate-600", TODO: "bg-slate-400", SPEC: "bg-violet-500", DEV: "bg-emerald-500", TEST: "bg-sky-500", AWAITING_FOUNDER: "bg-amber-500", DONE: "bg-slate-500",
+  BACKLOG: "bg-slate-600", TODO: "bg-slate-400", SPEC: "bg-blue-500", DEV: "bg-violet-500", TEST: "bg-violet-500", AWAITING_FOUNDER: "bg-amber-500", DONE: "bg-emerald-500",
 };
 
 // a dependency releases the card for work once it is delivered, or once the Inspector passed its
@@ -326,9 +329,10 @@ const BLOCKED_LABEL: Record<string, string> = { delivery: "revisar", question: "
 
 // the size the Product Owner gave the card, always on the card: it says what to expect from it
 const COMPLEXITY: Record<string, { text: string; cls: string; title: string }> = {
-  SIMPLE: { text: "simples", cls: "bg-sky-900/50 text-sky-300", title: "História simples: caminho curto, sem muitas etapas" },
-  STANDARD: { text: "padrão", cls: "bg-slate-800 text-slate-300", title: "História padrão: o fluxo completo da fábrica" },
-  COMPLEX: { text: "complexa", cls: "bg-fuchsia-900/50 text-fuchsia-300", title: "História complexa: mais tarefas, mais revisão e mais custo" },
+  // a size, not a stage: shades of grey, so it never reads as a column's colour
+  SIMPLE: { text: "simples", cls: "bg-slate-800 text-slate-400", title: "História simples: caminho curto, sem muitas etapas" },
+  STANDARD: { text: "padrão", cls: "bg-slate-700 text-slate-200", title: "História padrão: o fluxo completo da fábrica" },
+  COMPLEX: { text: "complexa", cls: "bg-slate-200 text-slate-900", title: "História complexa: mais tarefas, mais revisão e mais custo" },
 };
 
 
@@ -575,10 +579,11 @@ function Avatar({ agent, tier, model, effort }: { agent: Agent; tier?: string; m
 
 // the tier tags of the models screen, the same words and colours (SettingsModal's TIERS_CONFIG)
 const TIER_BADGE: Record<string, { label: string; cls: string }> = {
-  tier1: { label: "Tier 1", cls: "text-amber-300 border-amber-800/60 bg-amber-950/40" },
-  tier2: { label: "Tier 2", cls: "text-cyan-300 border-cyan-800/60 bg-cyan-950/40" },
-  tier3: { label: "Tier 3", cls: "text-emerald-300 border-emerald-800/60 bg-emerald-950/40" },
-  vision: { label: "Leitura", cls: "text-emerald-300 border-emerald-800/60 bg-emerald-950/40" },
+  // gold, silver and bronze: the model's strength, apart from the pipeline's colours
+  tier1: { label: "Tier 1", cls: "text-yellow-300 border-yellow-700/60 bg-yellow-950/40" },
+  tier2: { label: "Tier 2", cls: "text-slate-200 border-slate-500/60 bg-slate-800/60" },
+  tier3: { label: "Tier 3", cls: "text-orange-300 border-orange-800/60 bg-orange-950/40" },
+  vision: { label: "Leitura", cls: "text-slate-300 border-slate-600/60 bg-slate-900/60" },
 };
 const EFFORT_SHORT: Record<string, string> = { none: "sem raciocínio", minimal: "mínimo", low: "baixo", medium: "médio", high: "alto", xhigh: "muito alto", max: "máximo" };
 const TIER_NAME: Record<string, string> = {
@@ -645,21 +650,21 @@ function latest(a?: StoryActivity | null, b?: StoryActivity): StoryActivity | nu
  * full name and description, and next to it how long the card has been in it. */
 const PHASE_TAG: Record<string, { text: string; cls: string; title: string }> = {
   intake: { text: "triagem", cls: "bg-slate-500/20 text-slate-300 ring-1 ring-slate-500/40", title: "Triagem: classificando e definindo a rota" },
-  spec: { text: "spec", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Especificação: levantando requisitos e critérios" },
-  spec_review: { text: "rev. req", cls: "bg-purple-500/20 text-purple-300 ring-1 ring-purple-500/40", title: "Revisão de Requisitos: validando critérios" },
+  spec: { text: "spec", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Especificação: levantando requisitos e critérios" },
+  spec_review: { text: "rev. req", cls: "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40", title: "Revisão de Requisitos: validando critérios" },
   design: { text: "design", cls: "bg-pink-500/20 text-pink-300 ring-1 ring-pink-500/40", title: "Design: desenhando telas e arte visual" },
   design_review: { text: "rev. des", cls: "bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40", title: "Revisão de Design: aprovação das telas" },
-  plan: { text: "plano", cls: "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40", title: "Planejamento: decompondo tarefas técnicas" },
-  plan_review: { text: "rev. plan", cls: "bg-blue-500/20 text-blue-300 ring-1 ring-blue-500/40", title: "Revisão do Plano: checando cobertura" },
-  preflight: { text: "pré-voo", cls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40", title: "Pré-voo: auditando riscos técnicos prévios" },
-  dev: { text: "dev", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Desenvolvimento: escrevendo código e testes" },
-  test: { text: "QA", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Testes QA: executando testes e rubricas do Inspector" },
-  review: { text: "revisão", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão Final: preparando merge e entrega" },
-  write: { text: "redação", cls: "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40", title: "Redação: escrevendo documento" },
-  docs_review: { text: "rev. doc", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Revisão de Documento: auditando texto" },
-  research: { text: "pesq.", cls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40", title: "Pesquisa: investigando fontes e código" },
-  report: { text: "relat.", cls: "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40", title: "Relatório: redação do relatório executivo" },
-  research_review: { text: "rev. pesq", cls: "bg-orange-500/20 text-orange-300 ring-1 ring-orange-500/40", title: "Revisão de Pesquisa: auditando fontes" },
+  plan: { text: "plano", cls: "bg-blue-500/20 text-blue-300 ring-1 ring-blue-500/40", title: "Planejamento: decompondo tarefas técnicas" },
+  plan_review: { text: "rev. plan", cls: "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40", title: "Revisão do Plano: checando cobertura" },
+  preflight: { text: "pré-voo", cls: "bg-indigo-700/30 text-indigo-200 ring-1 ring-indigo-600/50", title: "Pré-voo: auditando riscos técnicos prévios" },
+  dev: { text: "dev", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Desenvolvimento: escrevendo código e testes" },
+  test: { text: "QA", cls: "bg-purple-500/20 text-purple-300 ring-1 ring-purple-500/40", title: "Testes QA: executando testes e rubricas do Inspector" },
+  review: { text: "revisão", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Revisão Final: preparando merge e entrega" },
+  write: { text: "redação", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Redação: escrevendo documento" },
+  docs_review: { text: "rev. doc", cls: "bg-purple-500/20 text-purple-300 ring-1 ring-purple-500/40", title: "Revisão de Documento: auditando texto" },
+  research: { text: "pesq.", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Pesquisa: investigando fontes e código" },
+  report: { text: "relat.", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Relatório: redação do relatório executivo" },
+  research_review: { text: "rev. pesq", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Revisão de Pesquisa: auditando fontes" },
   resolve: { text: "resol.", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Resolução: fechando história já atendida" },
 };
 
@@ -765,12 +770,18 @@ export function lifeSteps(s: Pick<StoryCard, "route" | "phase" | "stage" | "task
 
 // each phase in the colour of its tag (PHASE_TAG): solid when delivered, lighter while being done
 const PHASE_BAR: Record<string, [string, string]> = {
-  intake: ["bg-slate-500", "bg-slate-300"], spec: ["bg-violet-500", "bg-violet-300"], spec_review: ["bg-purple-500", "bg-purple-300"],
-  compliance_review: ["bg-fuchsia-500", "bg-fuchsia-300"], design: ["bg-pink-500", "bg-pink-300"], design_review: ["bg-rose-500", "bg-rose-300"],
-  plan: ["bg-indigo-500", "bg-indigo-300"], plan_review: ["bg-blue-500", "bg-blue-300"], preflight: ["bg-amber-500", "bg-amber-300"],
-  dev: ["bg-emerald-500", "bg-emerald-300"], test: ["bg-sky-500", "bg-sky-300"], review: ["bg-teal-500", "bg-teal-300"],
-  write: ["bg-cyan-500", "bg-cyan-300"], docs_review: ["bg-teal-500", "bg-teal-300"], research: ["bg-amber-500", "bg-amber-300"],
-  report: ["bg-teal-500", "bg-teal-300"], research_review: ["bg-orange-500", "bg-orange-300"], resolve: ["bg-emerald-500", "bg-emerald-300"],
+  intake: ["bg-slate-500", "bg-slate-300"],
+  // planning: blue
+  spec: ["bg-sky-500", "bg-sky-300"], spec_review: ["bg-cyan-500", "bg-cyan-300"], research: ["bg-sky-500", "bg-sky-300"],
+  compliance_review: ["bg-blue-700", "bg-blue-400"], plan: ["bg-blue-500", "bg-blue-300"],
+  plan_review: ["bg-indigo-500", "bg-indigo-300"], preflight: ["bg-indigo-700", "bg-indigo-400"],
+  // creative: pink
+  design: ["bg-pink-500", "bg-pink-300"], design_review: ["bg-rose-500", "bg-rose-300"],
+  // building: purple
+  dev: ["bg-violet-500", "bg-violet-300"], test: ["bg-purple-500", "bg-purple-300"], write: ["bg-violet-500", "bg-violet-300"],
+  docs_review: ["bg-purple-500", "bg-purple-300"], report: ["bg-violet-500", "bg-violet-300"],
+  // the last step of every route: green, so only a story that got there ends its bar in green
+  review: ["bg-emerald-500", "bg-emerald-300"], research_review: ["bg-emerald-500", "bg-emerald-300"], resolve: ["bg-emerald-500", "bg-emerald-300"],
 };
 
 const UNCOUNTED_PHASES = new Set(["intake", "review"]);

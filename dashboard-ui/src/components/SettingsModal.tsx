@@ -1201,21 +1201,21 @@ const TIERS_CONFIG = [
     label: "Tier 1",
     sublabel: "Alta Cognição / Raciocínio",
     rankedBy: "maior nota do cluster (movida pelo que o modelo entregou aqui), com custo por tarefa abaixo do teto",
-    badgeColor: "text-amber-300 border-amber-800/60 bg-amber-950/40",
+    badgeColor: "text-yellow-300 border-yellow-700/60 bg-yellow-950/40",
   },
   {
     key: "tier2",
     label: "Tier 2",
     sublabel: "Custo-Benefício / Execução Ágil",
     rankedBy: "melhor custo-benefício (pontos de nota por US$ gasto por tarefa) entre os que atingem o piso de nota",
-    badgeColor: "text-cyan-300 border-cyan-800/60 bg-cyan-950/40",
+    badgeColor: "text-slate-200 border-slate-500/60 bg-slate-800/60",
   },
   {
     key: "tier3",
     label: "Tier 3",
     sublabel: "Rotina / Custo US$ 0+",
     rankedBy: "menor custo (a partir de US$ 0, incluindo gratuitos; desempate por nota do cluster)",
-    badgeColor: "text-emerald-300 border-emerald-800/60 bg-emerald-950/40",
+    badgeColor: "text-orange-300 border-orange-800/60 bg-orange-950/40",
   },
 ] as const;
 
