@@ -690,7 +690,7 @@ export interface ToolInfo { enabled: boolean; api_key_env: string; console_url: 
 
 /** Plan 25.8c: a flat plan's allowance windows (hub-wide) and its price spread over the calls. */
 export interface PlanWindow { key: string; hours: number; used_usd: number; limit_usd: number; fraction: number; model: string }
-export interface PlanUsage { provider: string; label: string; plan: string; price_usd: number; month_cost_usd: number; month_list_usd: number; calls: number; windows: PlanWindow[]; days_left?: number | null }
+export interface PlanUsage { provider: string; label: string; plan: string; price_usd: number; month_cost_usd: number; month_list_usd: number; calls: number; windows: PlanWindow[] }
 
 /** One provider that serves an AA pick: clicking it puts `model` on `provider` in the slot. */
 export interface AARoute { provider: string; model: string; label: string; keyed: boolean }

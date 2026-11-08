@@ -269,10 +269,6 @@ class ModelRouter:
         self.config = config
         self.tracker = tracker
         self.secrets = secrets
-        # the flat plans' windows over the hub (`finance.plans.hub_plan_usage`, read once a
-        # minute); tests set their own
-        self.plan_usage: Callable[[], list[dict[str, Any]]] | None = None
-        self._spared: set[tuple[str, str]] = set()  # (plan, model) moved off the plan, told once
         self.holding = False  # paused: no new call starts (the engine's pause)
         self.founder_calls = False  # ...except a call for no story, while the founder paused it
         self.on_call = on_call
@@ -670,13 +666,6 @@ class ModelRouter:
             effort = slot_effort(cand, reasoning_effort)
             for name, cfg, table in direct:
                 own = table.get(cand.model)
-                if (
-                    own
-                    and cfg.subscription
-                    and route != "direct"
-                    and not self._plan_spares(name, own)
-                ):
-                    continue  # the pool will not last: this model goes pay-per-call (P5)
                 takes = bool(own) and cfg.takes(effort) and self._card_takes(name, own, effort)
                 if own and (route == "direct" or takes):
                     plain = not takes
@@ -693,26 +682,6 @@ class ModelRouter:
             for c in out
             if (c.provider, c.model) not in seen and not seen.add((c.provider, c.model))
         ]
-
-    def _plan_spares(self, provider: str, model: str) -> bool:
-        """Whether `model` goes through `provider`'s flat plan now (`finance.plans.spares`): a
-        model that weighs more than its list price in the pool goes pay-per-call once the pool
-        will not last the month. Tamagotchi 06-08/11: MiMo Pro (4x) took 54% of the pool in 202
-        calls, Flash 46% in 1429, and the month was on course to end in 4 days."""
-        from loompa.finance.plans import hub_plan_usage, spares
-
-        try:
-            usage = self.plan_usage() if self.plan_usage else hub_plan_usage(self.config)
-        except Exception:  # noqa: BLE001 - an unreadable hub never stops a call
-            return True
-        ok = spares(self.config, provider, model, usage)
-        if not ok and (provider, model) not in self._spared:
-            self._spared.add((provider, model))
-            self._event("llm.plan_spared", None, "router", provider=provider, model=model)
-            log.info(
-                "%s: the %s pool will not last; %s goes pay-per-call", provider, provider, model
-            )
-        return ok
 
     # The roles that specify, plan and review a story: on a COMPLEX one, each climbs one tier from
     # its default (ADR-0063 §1). The Worker never climbs for the story: each task follows its own
@@ -1375,10 +1344,7 @@ class ModelRouter:
                         self._no_effort.add(key)
                         effort = ""
                         budget = min(
-                            max(
-                                self._room(effort, max_tokens, cand),
-                                self._fitted.get((key, role), 0),
-                            ),
+                            max(self._room(effort, max_tokens, cand), self._fitted.get((key, role), 0)),
                             self._ceiling(cand),
                         )
                         self._event(

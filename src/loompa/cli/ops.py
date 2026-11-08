@@ -793,11 +793,6 @@ def costs(
                 f"{u.label} (~US$ {u.price_usd * min(share, 1):.2f} do preço, fora do teto). "
                 f"Todas as fábricas: mês {100 * month.fraction:.0f}%"
                 + (f", semana {100 * week.fraction:.0f}%" if week else "")
-                + (
-                    f"; no ritmo dos últimos dias, o mês acaba em {u.days_left:.1f} dia(s)"
-                    if u.days_left is not None and u.days_left < 30
-                    else ""
-                )
                 + "."
             )
         console.print("\n".join(lines))

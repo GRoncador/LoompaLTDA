@@ -122,10 +122,8 @@ function PlanLimits({ plans }: { plans: PlanUsage[] }) {
     `Custo estimado do plano nos últimos 30 dias: US$ ${plan.month_cost_usd.toFixed(2)} (a parte de cada chamada no limite do plano, vezes o preço; fora do teto).`,
     `Pela tabela, essas ${plan.calls} chamadas custariam US$ ${plan.month_list_usd.toFixed(2)}.`,
     ...plan.windows.map((w) => `Janela ${WINDOW_LABEL[w.key] ?? w.key}: ${Math.round(w.fraction * 100)}% (US$ ${w.used_usd.toFixed(2)} de ${w.limit_usd.toFixed(2)}${w.model ? `; mais usado: ${w.model}` : ""})`),
-    ...(plan.days_left != null ? [`No ritmo dos últimos dias, o limite do mês acaba em ${plan.days_left.toFixed(1)} dia(s).`] : []),
     "Um limite só para todos os modelos: cada um conta pelo seu peso (o MiMo Pro conta 4 vezes o preço de tabela). Contado pelas chamadas desta máquina: uso fora do Loompa não entra.",
   ].join("\n");
-  const short = plan.days_left != null && plan.days_left < 30;
   return (
     <span className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-slate-300" title={tip}>
       {plans.length > 1 ? (
@@ -143,7 +141,6 @@ function PlanLimits({ plans }: { plans: PlanUsage[] }) {
           </span>
         );
       })}
-      {short ? <span className={`text-[10px] ${plan.days_left! < 7 ? "text-amber-300" : "text-slate-500"}`} aria-label="Dias até o limite do mês, no ritmo atual">~{Math.round(plan.days_left!)}d</span> : null}
     </span>
   );
 }
