@@ -112,6 +112,35 @@ def test_a_story_that_makes_the_suite_much_slower_gets_a_finding():
     assert slower_suite(StoryState(story_id="S-2", title="t"), 100, TAP) == ""  # no base known
 
 
+def _tap(times: dict[str, float]) -> str:
+    return "TAP version 13\n" + "".join(
+        f"ok {i} - {name}\n  ---\n  duration_ms: {s * 1000}\n  ...\n"
+        for i, (name, s) in enumerate(times.items(), 1)
+    )
+
+
+def test_a_suite_the_machine_slowed_as_a_whole_is_not_the_storys():
+    """SP-043 (SF-065): SF-064 ran on the same machine, the suite took 162 s against 94 s on
+    the base and the Worker spent an hour of its fix round on it; without the story's test
+    file it took 150 s."""
+    from loompa.agents.inspector import machine_factor, test_durations
+
+    base = {"faixa": 50.0, "casca": 30.0, "guia": 10.0, "rapido": 0.1}
+    state = StoryState(
+        story_id="S-1", title="t", extra={"baseline": {"seconds": 94, "durations": base}}
+    )
+    busy = {n: s * 1.7 for n, s in base.items()} | {"teclado": 3.0}  # the story's own test
+    assert round(machine_factor(base, test_durations(_tap(busy))), 2) == 1.7
+    assert slower_suite(state, 162, _tap(busy)) == ""
+    # the story slowed its own tests by much more than the machine slowed the rest
+    own = base | {"teclado": 70.0}
+    text = slower_suite(state, 164, _tap(own))
+    assert "164 s with this story against 94 s" in text and "teclado (70 s)" in text
+    # a base saved before the durations were kept is judged as before
+    state.extra["baseline"].pop("durations")
+    assert slower_suite(state, 162, _tap(busy))
+
+
 def test_the_self_check_never_sends_tests_back_to_a_second_file():
     """tamagotchi SF-008 (14/10): the tests went into the story's one file, as the plan review
     asked, and the self-check had the Worker recreate the second file the task named."""

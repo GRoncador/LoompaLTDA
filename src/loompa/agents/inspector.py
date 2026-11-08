@@ -280,11 +280,46 @@ SLOWER_BY_S = 10
 SLOWER_RATIO = 1.5
 
 
+# The tests the base's run times are kept with it, the slowest first, to tell the story's
+# slowdown from the machine's (`machine_factor`)
+BASE_DURATIONS = 400
+MACHINE_MIN_S = 1.0  # a test shorter than this on the base says nothing of the machine
+MACHINE_MIN_TESTS = 3
+
+
+def test_durations(output: str) -> dict[str, float]:
+    """Top-level test name -> seconds, the slowest `BASE_DURATIONS` of a run."""
+    return {name: round(s, 2) for name, s in slowest_tests(output, limit=BASE_DURATIONS)}
+
+
+def machine_factor(base: dict[str, float], now: dict[str, float]) -> float:
+    """How much slower the machine ran the base's own tests: the median of their ratios, 1.0
+    when too few are known. A story that slows one test does not move the median; a busy
+    machine slows all of them. SP-043 (SF-065): with SF-064 on the same machine the suite took
+    162 s against 94 s on the base, the Worker spent an hour on it and measured 150 s without
+    the story's test file and 146 s with it."""
+    ratios = sorted(
+        now[n] / t for n, t in base.items() if t >= MACHINE_MIN_S and now.get(n) is not None
+    )
+    if len(ratios) < MACHINE_MIN_TESTS:
+        return 1.0
+    mid = len(ratios) // 2
+    median = ratios[mid] if len(ratios) % 2 else (ratios[mid - 1] + ratios[mid]) / 2
+    return max(1.0, median)
+
+
 def slower_suite(state: StoryState, seconds: int, output: str) -> str:
     """A TEST finding when the story's run is clearly slower than the base's, naming the
-    slowest top-level tests a TAP run reports; "" otherwise."""
-    base = (state.extra.get("baseline") or {}).get("seconds")
-    if not isinstance(base, int) or seconds < base + SLOWER_BY_S or seconds < base * SLOWER_RATIO:
+    slowest top-level tests a TAP run reports; "" otherwise. The base's time is first scaled by
+    how much slower the machine ran the base's own tests (`machine_factor`)."""
+    baseline = state.extra.get("baseline") or {}
+    base = baseline.get("seconds")
+    if not isinstance(base, int):
+        return ""
+    known = baseline.get("durations")
+    factor = machine_factor(known, test_durations(output)) if isinstance(known, dict) else 1.0
+    expected = base * factor
+    if seconds < expected + SLOWER_BY_S or seconds < expected * SLOWER_RATIO:
         return ""
     slowest = slowest_tests(output)
     names = "; ".join(f"{name[:60]} ({s:.0f} s)" for name, s in slowest[:3])
@@ -362,6 +397,7 @@ class InspectorAgent(LoompaAgent):
             await install_deps_for(where)
             res, cause = await self.suite(tests, where)
             out["seconds"] = res.duration_ms // 1000
+            out["durations"] = test_durations(res.output)
             summary = summarize_tests(res.output, res.returncode)
             out["tests_ok"] = summary.ok and not res.timed_out
             out["failing"] = sorted({f.name for f in summary.failures})
