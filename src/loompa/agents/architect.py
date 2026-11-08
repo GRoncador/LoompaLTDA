@@ -302,8 +302,8 @@ BASE_RED_NOTE = (
     "They failed on a clean checkout of the main branch, after its dependencies were installed "
     "the way the run contract says. They may pass on this story's branch, where earlier work is "
     "already in place: diagnose from the main branch's output below, not from a run here, and "
-    "do not blame the environment unless that output shows it. Why: SB-013 diagnosed on its own "
-    "branch, saw everything pass and spent an hour on the wrong cause.\n"
+    "do not blame the environment unless that output shows it. Why: a diagnosis run on its own "
+    "branch saw everything pass and spent an hour on the wrong cause.\n"
     "{output}\n"
 )
 # The first task of a bugfix when the Architect did not plan one (tasks.md is the founder's

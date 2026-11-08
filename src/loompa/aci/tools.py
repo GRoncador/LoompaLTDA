@@ -98,7 +98,7 @@ LATER_TASK_NOTE = (
     "it. One your change broke by mistake (a rule duplicated, an element lost, a message now "
     "empty) is yours: fix it now, the later task will not. When the rest of your task is done "
     "and only those failures are left, call `done` and name them in the summary: never stop or "
-    "call `blocked` over them (SP-032: SF-038B stopped four times over such tests)."
+    "call `blocked` over them: a task that stopped over such tests stopped four times."
 )
 
 REGRESSION_NOTE = (

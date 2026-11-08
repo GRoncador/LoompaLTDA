@@ -153,7 +153,7 @@ Steps:
    `setup` says how to reach it: {{"storage": {{key: value as a string}}, "clock": an ISO date and
    time}}, with the keys and value shapes the product's code uses: every key the route reads to
    show this screen, not only the ones this story adds. When a first visit shows another screen
-   first (a welcome, a choice, an empty game), also seed the saved state that skips it; read the
+   first (a welcome, an onboarding step, an empty list), also seed the saved state that skips it; read the
    code that decides it, or the built page opens there and cannot be compared. A screen that is one moment
    of an animation gives `"at_ms"`: the milliseconds after the page loads when that moment shows
    (0 for the first frame), so the built page is photographed then. A state the founder reaches
@@ -169,7 +169,7 @@ Steps:
    `setup` out when the first visit shows the screen. `first_visit` says whether a first visit
    to `route`, with nothing saved, shows the screen as drawn; false needs a `setup`.
 6. `pieces`: the pictures the screens need that the repository does not have yet (an
-   illustration, an icon, a cover, a game sprite), at most {max_pieces}. The Designer makes them
+   illustration, an icon, a cover, a sprite), at most {max_pieces}. The Designer makes them
    and they go to the founder with the screens. Show each one in the HTML as
    <img src="pieces/<name>.png" alt="…"> at its size; `target` is where its file goes in the
    product (for example "public/images/<name>.png"). Leave `pieces` empty when the screens need
@@ -243,7 +243,7 @@ something the page reads when it loads.
 Steps:
 1. Read the product's code that decides what the route shows when it loads: every local storage
    key it reads, the value shape it expects, and which one makes it skip a first-visit screen (a
-   welcome, a choice, a saved game).
+   welcome, an onboarding step, a saved document).
 2. Keep every entry the setup already has and add the ones missing, with the exact keys and value
    shapes the code reads, so the page opens straight on the approved screen. Use example data
    that fits the screen's description.

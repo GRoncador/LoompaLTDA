@@ -55,7 +55,7 @@ Rules:
   every generation as references. Why: pieces made one by one drift apart unless each is anchored.
 - Say the background: "isolated on a transparent background" when it must be transparent, the
   exact colour when solid. No text in the picture unless the piece needs it; then the exact words.
-- Pixel art (a game sprite): ask for crisp pixel art with a limited palette and no anti-aliasing;
+- Pixel art (when the piece asks for it): ask for crisp pixel art with a limited palette and no anti-aliasing;
   code holds it to the grid and the palette afterwards.
 - No existing brand, character or copyrighted style.
 - Each prompt in English, one paragraph, concrete.

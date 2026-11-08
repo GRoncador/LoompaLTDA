@@ -643,8 +643,8 @@ def approved_html(
         "## Approved screens (the founder approved these; build to match them)\n"
         "The CSS variables they use are the design tokens: use the same variables, never new "
         "colours or sizes, and declare them in the product's stylesheet when it does not have "
-        "them yet (the screens carry their own copy, the product does not: tamagotchi SF-008's "
-        "field was invisible for that). The example data in them is illustrative. Saved data a "
+        "them yet (the screens carry their own copy, the product does not: a variable no "
+        "stylesheet declares leaves the element without its colour or border). The example data in them is illustrative. Saved data a "
         "screen is opened with shows the format the product reads: store and read exactly that "
         "key and those fields, or say in the plan's risks why the spec's format differs.\n"
         + (f"Design tokens:\n```css\n{tokens_css(tokens)[:2500]}```\n" if tokens else "")
