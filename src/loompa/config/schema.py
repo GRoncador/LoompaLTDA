@@ -199,7 +199,7 @@ class TrialSlot(BaseModel):
     model: str
     name: str = ""  # as the ranking shows it
     reasoning_effort: str = ""
-    every: int = Field(5, ge=2)
+    every: int = Field(10, ge=2)
     budget_usd: float = Field(1.0, gt=0)
     started_at: str = ""
 

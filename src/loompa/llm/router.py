@@ -209,6 +209,9 @@ def rejects_effort(exc: LLMError) -> bool:
     return exc.status == 400 and bool(_EFFORT_PARAM.search(str(exc)))
 
 
+# the share of stories each cluster's trial takes (`trial_for`): distinct while `every` >= 3
+TRIAL_LANE = {"engineering": 0, "general": 0, "strategy": 1, "routine": 2}
+
 TIER_ABOVE = {"tier3": "tier2", "tier2": "tier1", "tier1": "tier1"}
 # Rank where tier 1 is highest, tier 3 is lowest (ADR-0053 §1: SIMPLE never above configured default)
 TIER_RANK = {"tier1": 1, "tier2": 2, "tier3": 3}
@@ -287,7 +290,9 @@ class ModelRouter:
         self.tracer = tracer or Tracer()
         self.max_retries = max_retries
         self._budget_checked_at = 0.0
-        self._trial_checked_at, self._trial_spent = 0.0, 0.0
+        # (trial model, started_at) -> (loop time read, spend): one per running trial, since
+        # each cluster may run its own
+        self._trial_spend: dict[tuple[str, str], tuple[float, float]] = {}
         # (model key, role) -> output budget that last fitted after a cut. A reasoning model
         # that needed 3600 tokens for a self-check will need them next time too: starting
         # there saves a paid, discarded call (52 cuts in one hour of `contas`, 2026-09-30).
@@ -701,7 +706,10 @@ class ModelRouter:
             return None
         if str(complexity or "").upper() == "COMPLEX":
             return None
-        if zlib.crc32(story_id.encode()) % t.every:
+        # each cluster takes its own share of stories: with one shared draw, a story picked for
+        # a trial ran trial models in every cluster at once and a failure could not be told
+        # apart (08/11). Shares overlap only when `every` is below the number of clusters.
+        if zlib.crc32(story_id.encode()) % t.every != TRIAL_LANE.get(cluster, 0) % t.every:
             return None
         if self.trial_spent(t.model, t.started_at) >= t.budget_usd:
             return None
@@ -710,20 +718,25 @@ class ModelRouter:
         )
 
     def trial_spent(self, model: str | None = None, started_at: str | None = None) -> float:
-        """The trial's spend so far, re-read at most once a minute (0 without a store)."""
+        """A trial's spend so far, re-read at most once a minute per trial (0 without a store).
+        Kept per (model, start): one shared figure counted one cluster's spend for the others."""
         t = self.config.models.trial
         m = model or (t.model if t else None)
         s = started_at or (t.started_at if t else "")
-        if not m or not s or self.tracker is None:
-            return getattr(self, "_trial_spent", 0.0)
+        if not m or not s:
+            return 0.0
+        key = (m, s)
+        read_at, spent = self._trial_spend.get(key, (0.0, 0.0))
+        if self.tracker is None:
+            return spent
         now = time.monotonic()
-        if now - getattr(self, "_trial_checked_at", 0.0) > self.BUDGET_RECHECK_S:
-            self._trial_checked_at = now
+        if now - read_at > self.BUDGET_RECHECK_S:
             try:
-                self._trial_spent = self.tracker.store.model_cost_since(self.tracker.factory, m, s)
+                spent = self.tracker.store.model_cost_since(self.tracker.factory, m, s)
             except Exception:  # noqa: BLE001 - accounting must never break a call
                 pass
-        return getattr(self, "_trial_spent", 0.0)
+            self._trial_spend[key] = (now, spent)
+        return spent
 
     def budget_downgrade(self) -> bool:
         """True while the period's cap is spent and the founder chose free models over a pause.

@@ -373,12 +373,12 @@ function ImageClusterCard({ slug, slots, setSlots, ceiling, setCeiling, vision, 
  *  tier-2 calls of 1 story in 5, ahead of the slot's models, until its budget is spent. */
 function TrialCard({ slug, cluster, clusterLabel }: { slug: string; cluster?: string; clusterLabel?: string }) {
   const [t, setT] = useState<TrialStatus | null>(null);
-  const [every, setEvery] = useState(5);
+  const [every, setEvery] = useState(10);
   const [budget, setBudget] = useState(1);
   const [err, setErr] = useState<string | null>(null);
   const load = () => api.modelsTrial(slug, cluster).then((x) => {
     setT(x);
-    setEvery(x.every ?? 5);
+    setEvery(x.every ?? 10);
     setBudget(x.budget_usd ?? 1);
   }).catch(() => {});
   useEffect(() => { load(); }, [slug, cluster]);
@@ -387,7 +387,7 @@ function TrialCard({ slug, cluster, clusterLabel }: { slug: string; cluster?: st
     try {
       const x = await f();
       setT(x);
-      setEvery(x.every ?? 5);
+      setEvery(x.every ?? 10);
       setBudget(x.budget_usd ?? 1);
     } catch (e) { setErr(String(e)); }
   };
@@ -426,7 +426,7 @@ function TrialCard({ slug, cluster, clusterLabel }: { slug: string; cluster?: st
         <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
           <span>
             Nenhum teste em andamento. Candidato: <span className="font-mono text-cyan-300">{c.name}</span> no tier 2 de {c.cluster_label || clusterLabel} — nota {c.score.toFixed(0)},
-            custo estimado US$ {c.task_usd.toFixed(4)} por {c.unit} ({c.task_low.toFixed(4)}–{c.task_high.toFixed(4)}), 1 a cada {t.every ?? 5} histórias, até US$ {(t.budget_usd ?? 1).toFixed(2)}.
+            custo estimado US$ {c.task_usd.toFixed(4)} por {c.unit} ({c.task_low.toFixed(4)}–{c.task_high.toFixed(4)}), 1 a cada {t.every ?? 10} histórias, até US$ {(t.budget_usd ?? 1).toFixed(2)}.
           </span>
           <button className="btn-primary text-xs" onClick={() => act(() => api.setModelsTrial(slug, { cluster, start: true }))}>Testar</button>
         </div>

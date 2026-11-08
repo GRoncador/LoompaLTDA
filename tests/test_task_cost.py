@@ -187,8 +187,25 @@ def test_the_router_gives_the_trial_one_story_in_n_and_never_a_complex_one(facto
     assert router.trial_for("worker", "tier2", "COMPLEX", picked[0]) is None
     assert router.trial_for("worker", "tier1", "", picked[0]) is None
     assert router.trial_for("architect", "tier2", "", picked[0]) is None  # another cluster
-    router._trial_spent, router._trial_checked_at = 5.0, 10**12  # the budget is spent
+    router._trial_spend[("acme/new", "x")] = (10**12, 5.0)  # the budget is spent
     assert router.trial_for("worker", "tier2", "", picked[0]) is None
+
+
+def test_trials_of_two_clusters_take_different_stories_and_count_their_own_spend(factory):  # noqa: F811
+    """08/11: one shared draw gave every cluster's trial to the same stories, and one cached
+    spend figure stood for every trial."""
+    router = make_ctx(factory).router
+    router.config.models.trials = {
+        "engineering": TrialSlot(cluster="engineering", model="acme/a", every=4, started_at="x"),
+        "strategy": TrialSlot(cluster="strategy", model="acme/b", every=4, started_at="x"),
+    }
+    stories = [f"S-{i}" for i in range(80)]
+    eng = {s for s in stories if router.trial_for("worker", "tier2", "", s)}
+    strat = {s for s in stories if router.trial_for("architect", "tier2", "", s)}
+    assert eng and strat and not eng & strat
+    router._trial_spend[("acme/a", "x")] = (10**12, 5.0)  # a's budget spent, b's untouched
+    assert not any(router.trial_for("worker", "tier2", "", s) for s in eng)
+    assert all(router.trial_for("architect", "tier2", "", s) for s in strat)
 
 
 def test_the_founder_starts_tunes_and_ends_the_trial_from_the_screen(factory, monkeypatch):  # noqa: F811
@@ -199,7 +216,7 @@ def test_the_founder_starts_tunes_and_ends_the_trial_from_the_screen(factory, mo
         }} if c.config.models.trial is None else {"running": True}
     )
     trial.configure(ctx, start=True)
-    assert ctx.config.models.trial.model == "acme/new" and ctx.config.models.trial.every == 5
+    assert ctx.config.models.trial.model == "acme/new" and ctx.config.models.trial.every == trial.EVERY == 10
     trial.configure(ctx, every=4, budget_usd=2.5)
     assert ctx.config.models.trial.every == 4 and ctx.config.models.trial.budget_usd == 2.5
     import pytest
