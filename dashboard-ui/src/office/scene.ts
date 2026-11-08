@@ -3,7 +3,7 @@ import { Actor, PACE, PRIO, type Action, type Facing } from "./actor";
 import { alerts, diff, ROLES, toSnap, type OfficeEvent, type Snap, type SnapInput } from "./choreo";
 import { Lights } from "./lights";
 import { besideSeat, type AnimDef, type OfficeMap, type Tile } from "./map";
-import { leave, visit } from "./wonka";
+import { BEAT, leave, round, visit } from "./wonka";
 
 /**
  * The night office (docs/PLANO-ESCRITORIO.md): the art built by scripts/office_art.py into
@@ -52,7 +52,7 @@ export class OfficeScene extends Phaser.Scene {
   private animDefs!: Record<string, AnimDef>;
   private actors = new Map<string, Actor>();
   private wonka!: Actor;
-  private visiting: number | null = null;
+  private visiting = false; // the Wonka is in the office: he leaves only when no investigation runs
   private glow!: Lights;
   private props = new Map<string, Phaser.GameObjects.Sprite>();
   private board!: Phaser.GameObjects.Graphics;
@@ -283,23 +283,44 @@ export class OfficeScene extends Phaser.Scene {
       this.confetti();
       return;
     }
-    if (e.kind === "wonka_in" && this.visiting === null) {
-      this.visiting = e.id;
-      const working = Object.entries(this.snap?.tasks ?? {}).filter(([, ids]) => ids.length).map(([r]) => r);
-      this.wonka.enqueue([...visit(this.map, working, this.wonkaHooks()), { kind: "call", fn: () => (this.visiting = null) }], PRIO.wonka);
+    if (e.kind === "wonka_in" && !this.visiting) {
+      this.visiting = true;
+      this.wonka.enqueue([...visit(this.map, this.working(), this.wonkaHooks()), this.wonkaNext()], PRIO.wonka);
       return;
     }
-    if (e.kind === "wonka_out" && this.visiting === e.id && this.wonka.visible) {
+    // the report is out: he leaves only when no other investigation still runs (the snapshot is
+    // already the new one here)
+    if (e.kind === "wonka_out" && this.visiting && !(this.snap?.wonka.length)) {
       this.wonka.clear();
-      this.wonka.enqueue([...leave(this.map, this.wonkaHooks()), { kind: "call", fn: () => (this.visiting = null) }], PRIO.wonka);
+      this.wonka.enqueue([...leave(this.map, this.wonkaHooks()), { kind: "call", fn: () => (this.visiting = false) }], PRIO.wonka);
     }
+  }
+
+  private working(): string[] {
+    return Object.entries(this.snap?.tasks ?? {}).filter(([, ids]) => ids.length).map(([r]) => r);
+  }
+
+  /** At the end of a round: another one while an investigation runs, else the report and out
+   * (the report may have come while he walked, without its own event reaching him). */
+  private wonkaNext(): Action {
+    return {
+      kind: "call",
+      fn: () => {
+        if (!this.visiting) return;
+        if (this.snap?.wonka.length) {
+          this.wonka.enqueue([...round(this.map, this.working(), this.wonkaHooks()), this.wonkaNext()], PRIO.wonka);
+        } else {
+          this.wonka.enqueue([...leave(this.map, this.wonkaHooks()), { kind: "call", fn: () => (this.visiting = false) }], PRIO.wonka);
+        }
+      },
+    };
   }
 
   private wonkaHooks() {
     return {
       onDoor: (open: boolean) => this.wonkaDoor(open),
-      onTalkDiretor: () => this.actors.get("master")?.bubble("talk", 2500),
-      onStop: (role: string | null) => role && this.actors.get(role)?.bubble("talk", 2200),
+      onTalkDiretor: () => this.actors.get("master")?.bubble("talk", BEAT.talk),
+      onStop: (role: string | null) => role && this.actors.get(role)?.bubble("talk", BEAT.chat),
     };
   }
 

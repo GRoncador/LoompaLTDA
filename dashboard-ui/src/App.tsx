@@ -33,6 +33,8 @@ export default function App() {
   const [events, setEvents] = useState<LoompaEvent[]>([]);
   const [ready, setReady] = useState<{ id: string; kind?: ConversationKind; failed: boolean } | null>(null);
   const [chat, setChat] = useState<{ kind: ConversationKind; resumeId?: string; text?: string; epicId?: string } | null>(null);
+  const chatRef = useRef(chat);
+  useEffect(() => { chatRef.current = chat; }, [chat]);
   const [newFactoryOpen, setNewFactoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState<false | SettingsTab>(false);
   const [financeOpen, setFinanceOpen] = useState(false);
@@ -90,7 +92,11 @@ export default function App() {
     if ((e.type === "meeting.proposal_ready" || e.type === "conversation.ready") && e.payload?.conversation_id) {
       const id = String(e.payload.conversation_id);
       const kind = (e.payload.kind as ConversationKind) ?? "meeting";
-      setReady({ id, kind, failed: !!e.payload.failed });
+      // already open in front of the founder: no bar over it
+      const open = chatRef.current;
+      if (!(open && (open.resumeId === id || (!open.resumeId && open.kind === kind)))) {
+        setReady({ id, kind, failed: !!e.payload.failed });
+      }
     }
     if (["meeting.proposal_ready", "conversation.ready", "story.stage", "story.created", "inbox.new", "inbox.answered", "inbox.reviewed", "inbox.instruction", "inbox.instructed", "agent.state", "llm.call", "story.merged", "engine.started", "engine.stopped", "engine.pausing", "engine.paused", "engine.resumed", "story.paused", "scheduler.dispatch", "kaizen.learning", "story.promoted", "scheduler.paused", "settings.updated", "sprint.started", "sprint.done", "sprint.closing", "sprint.report", "finding.decided", "inbox.decided", "conversation.opened", "conversation.turn", "conversation.committed", "conversation.discarded", "backlog.status", "backlog.priority", "backlog.pinned", "backlog.reranked", "sprint.proposed", "sprint.planned", "sprint.adjusted", "sprint.cancelled", "meeting.mode", "story.withdrawn", "story.restarted", "story.stalled"].includes(e.type)) {
       refresh();
@@ -126,6 +132,20 @@ export default function App() {
       return r;
     } catch (e) { fail(e); return null; } finally { refresh(); }
   };
+
+  // A conversation opened by any way (the bar on top, the meeting icon, the note's button): the
+  // bar announcing it goes away, and its notes in the inbox are read (Founder, 08/11)
+  useEffect(() => {
+    if (!chat || !slug) return;
+    const open = (overview?.conversations ?? []).find((c) => c.kind === chat.kind && c.status === "open");
+    const id = chat.resumeId ?? open?.id ?? (ready && ready.kind === chat.kind ? ready.id : undefined);
+    if (ready && (ready.id === id || (!chat.resumeId && ready.kind === chat.kind))) setReady(null);
+    const ids = (overview?.inbox ?? [])
+      .filter((m) => m.conversation_id && (m.conversation_id === id || m.conversation_id === ready?.id) && !m.read_at)
+      .map((m) => m.id);
+    if (ids.length) api.markRead(slug, ids).then(refresh).catch(() => undefined);
+    // only when a conversation opens: the overview refreshing meanwhile does not count
+  }, [chat, slug]);
 
   const resumeConversation = useCallback((id: string) => {
     const found = overview?.conversations.find((c) => c.id === id);
