@@ -649,23 +649,6 @@ KzzzzzzzK
 """)
 
 
-def candy_table() -> Grid:
-    """A round side table with the bowl of sweets, 26 x 20."""
-    cv = Cv(26, 20)
-    cv.put(g("""
-.....KKKKKKK.....
-....KRDmVRmDK....
-...KRmDRmVDRmK...
-...KxxxxxxxxxK...
-"""), 4, 0)
-    cv.rect(1, 4, 24, 5, "e")
-    cv.hline(1, 4, 24, "r")
-    cv.hline(3, 9, 20, "j")
-    cv.rect(11, 10, 4, 7, "j")
-    cv.rect(7, 17, 12, 2, "j")
-    return cv.grid()
-
-
 # ---------------------------------------------------------------- lights (additive, 3-4 hard bands)
 
 LIGHTS = {"warm": "#ffcf6b", "cyan": "#4fd1e8", "moon": "#6f8fd8", "green": "#3ddc84", "door": "#ffcf6b"}
@@ -840,7 +823,6 @@ def layout() -> dict:
     prop("bin_pm", "props/trash_bin", _t(10.2), _t(15) - 8, h=8, block=[10, 14, 1, 1])
     prop("plant_hall", "props/plant", _t(18.2), _t(4) - 19, h=19, block=[18, 3, 1, 1])
     prop("plant_wonka", "props/plant", _t(32.2), _t(4) - 19, h=19, block=[32, 3, 1, 1])
-    prop("candy", "props/candy_table", _t(36) - 2, _t(9) - 20, h=20, block=[36, 8, 2, 1])
     prop("lamp_hall", "props/lamp_on", _t(38.2), _t(6) - 25, h=25, block=[38, 5, 1, 1], light="warm")
     # the lounge round its rug: the sofa on top in the middle, the armchair on the left, the chocolate
     # machine on the right, the coffee table in between, and room to walk round it all
@@ -867,7 +849,6 @@ def layout() -> dict:
         "queue": [6, 15],  # in front of the PM's desk, where the waiting cards are picked up
         "room_door": [DOOR_COL, 10],  # the doorway in the room's front wall
         "belt": [[co["x"] - 2, BELT_Y + 7], [SIDE + 4, BELT_Y + 7]],  # a box's bottom centre, in and out
-        "candy": [36, 9],
         "window": [21, 3],
         # where the idle ones spend their time, out of the way of those at work: the lounge, the right
         # and the bottom edges of the office ([x0, y0, x1, y1] in tiles, inclusive); its corners to stand
@@ -949,7 +930,6 @@ def prop_frames() -> list[Frame]:
         ("props/mailbox_up_0", mailbox(True)),
         ("props/mailbox_up_1", mailbox(True, lit=True)),
         ("props/trash_bin", trash_bin()),
-        ("props/candy_table", candy_table()),
         ("props/sofa", sofa()),
         ("props/coffee_table", coffee_table()),
         ("props/window_0", window(0)),
@@ -1079,9 +1059,9 @@ def background() -> Image.Image:
             w, h = sizes[fid]
             _shadow(im, p["x"] + w // 2, p["y"] + h, w // 2 + 2, 3)
         elif fid.startswith(("props/plant", "props/big_plant", "props/lamp", "props/machine", "props/mailbox",
-                             "props/armchair", "props/trash", "props/candy", "props/console")):
+                             "props/armchair", "props/trash", "props/console")):
             w = {"props/big_plant": 26, "props/machine_0": 24, "props/armchair": 28,
-                 "props/candy_table": 22, "props/console_0": 46}.get(fid, 12)
+                 "props/console_0": 46}.get(fid, 12)
             h = int(p["depth"] - p["y"])
             _shadow(im, p["x"] + w // 2 + 2, p["y"] + h, w // 2 + 1, 2)
     return im
