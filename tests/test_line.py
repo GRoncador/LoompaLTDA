@@ -346,3 +346,84 @@ async def test_the_bases_suite_runs_with_its_dependencies_installed(factory: Fac
         checks = await InspectorAgent(ctx).checks_at(path, lint=False)
     assert checks["tests_ok"], checks
     await ctx.aclose()
+
+
+_NO_BROWSER = (
+    "def test_screen():\n"
+    "    raise RuntimeError(\"browserType.launch: Executable doesn't exist at "
+    '/home/u/.cache/ms-playwright/chromium_headless_shell-1248/chrome-linux/headless_shell")\n'
+)
+
+
+def test_the_machines_causes_are_told_apart_from_the_products():
+    from loompa.env_repair import (
+        MISSING_PACKAGE,
+        MISSING_PROGRAM,
+        PLAYWRIGHT_BROWSER,
+        environment_cause,
+    )
+
+    assert environment_cause(_NO_BROWSER) is PLAYWRIGHT_BROWSER
+    assert environment_cause("Error: Cannot find module 'left-pad'") is MISSING_PACKAGE
+    assert environment_cause("ModuleNotFoundError: No module named 'httpx'") is MISSING_PACKAGE
+    assert environment_cause("Error: spawn ffmpeg ENOENT") is MISSING_PROGRAM
+    # the product's own file, or a plain assertion, is the product's
+    assert environment_cause("Error: Cannot find module './src/festa.js'") is None
+    assert environment_cause("AssertionError: expected 3, got 4") is None
+
+
+async def test_a_base_red_for_the_machine_files_no_card_and_tells_the_founder_once(
+    factory: Factory,  # noqa: F811
+):
+    """Tamagotchi SB-018 (06-07/11): the base went red because Playwright's browser was not
+    downloaded; the line filed a product fix card and the Worker spent 46% of the plan's
+    allowance of those days looking for a browser."""
+    ctx = make_ctx(factory)
+    watch = LineWatch(ctx)
+    ctx.emit("story.merged", story_id="S-070", sha="x")
+    _land(factory.root, "test_screen.py", _NO_BROWSER, "feat(s-070): tela")
+    state = await watch.check()
+    assert state["red"] and state["env"] == "playwright_browser" and not state.get("card")
+    assert line_card(ctx) is None
+    notes = [m for m in ctx.store.list_messages(ctx.slug, "pending") if "máquina" in m.title]
+    assert len(notes) == 1 and notes[0].executive_audit() == []
+    assert not any(
+        "Consertar a versão principal" in r["title"] for r in ctx.store.list_stories(ctx.slug)
+    )
+    _land(factory.root, "test_ok.py", "def test_ok():\n    assert True\n", "feat(s-071): x")
+    await watch.check()  # still red for the same cause: no second note
+    assert (
+        len([m for m in ctx.store.list_messages(ctx.slug, "pending") if "máquina" in m.title]) == 1
+    )
+    # a story's baseline sees it and files no tech-debt card either
+    st = StoryState(story_id="S-1", title="t")
+    wt = ctx.worktrees.create("S-1", title="t")
+    base = await InspectorAgent(ctx).baseline(st, wt)
+    assert base["env"] == "playwright_browser" and st.learnings == []
+    await ctx.aclose()
+
+
+async def test_a_known_repair_heals_the_suite_and_it_runs_again(factory: Factory, monkeypatch):  # noqa: F811
+    import sys
+
+    from loompa import env_repair
+
+    ctx = make_ctx(factory)
+    body = (
+        "from pathlib import Path\n\n"
+        "def test_screen():\n"
+        "    if not Path('browser.txt').is_file():\n"
+        + _NO_BROWSER.split("\n", 1)[1].replace("    raise", "        raise")
+    )
+    _land(factory.root, "test_screen.py", body, "feat(s-1): tela")
+    monkeypatch.setattr(
+        env_repair,
+        "repair_command",
+        lambda root, cause: [sys.executable, "-c", "open('browser.txt', 'w').write('x')"],
+    )
+    with ctx.worktrees.base_checkout(ctx.worktrees.default_branch()) as path:
+        checks = await InspectorAgent(ctx).checks_at(path, lint=False)
+    assert checks["tests_ok"] and "env" not in checks, checks
+    repairs = [e for e in ctx.store.events_since(0, limit=1000) if e["type"] == "env.repair"]
+    assert repairs and repairs[0]["payload"]["ok"] is True
+    await ctx.aclose()

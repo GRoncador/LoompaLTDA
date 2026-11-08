@@ -170,6 +170,7 @@ class LineWatch:
             checks = await InspectorAgent(self.ctx).checks_at(path, lint=False)
             red = not checks["tests_ok"]
             failing = list(checks["failing"])
+            env = str(checks.get("env") or "")
             holding = test_files_holding(path, failing) if red else {}
             holders = list(holding)
             records = [rel for rel, text in holding.items() if ".loompa" in text]
@@ -190,7 +191,13 @@ class LineWatch:
             "targets": targets if card and red else [],
             "since": before.get("since") if red and before.get("red") else now_iso(),
         }
-        if red and card is None:
+        if red and env:
+            # the machine's cause, not the product's: no card for a Worker to chase (tamagotchi
+            # SB-018: a browser Playwright had not downloaded, 46% of the plan's allowance)
+            now["env"] = env
+            if before.get("env") != env:
+                self._environment(env, str(checks.get("env_what") or ""), len(failing))
+        elif red and card is None:
             now["card"] = self._stop(before.get("sha") or "", sha, failing, records, holders)
             now["targets"] = failing[:40] if now["card"] else []
         elif not red and before.get("red"):
@@ -375,6 +382,30 @@ class LineWatch:
             )
         )
         return card
+
+    def _environment(self, env: str, what: str, n: int) -> None:
+        """One note: the base is red for a cause of this machine the factory could not repair."""
+        self.ctx.emit("line.environment", cause=env, failing=n)
+        self.ctx.inbox(
+            FounderMessage(
+                factory=self.ctx.slug,
+                kind=MessageKind.INFO,
+                sender=SENDER,
+                title="Os testes pararam por algo desta máquina",
+                context=(
+                    f"{n or 'Várias'} verificação(ões) automática(s) falharam na versão principal "
+                    f"porque {what or 'falta algo no ambiente desta máquina'}. O produto não "
+                    "mudou: a equipe tentou o ajuste conhecido e não conseguiu."
+                ),
+                impact=(
+                    "• Nenhum card de conserto foi aberto, para ninguém gastar procurando um "
+                    "defeito que não existe.\n"
+                    "• O comando de diagnóstico da fábrica mostra o que falta; depois do ajuste, "
+                    "a esteira volta a conferir sozinha."
+                ),
+                allow_free_text=False,
+            )
+        )
 
     def _green(self, before: dict[str, Any]) -> None:
         from loompa.agents.inspector import BASE_RED_TITLE

@@ -250,6 +250,13 @@ def resolve(root: Path, configured: str | None) -> RunContract | None:
 
 
 # ----------------------------------------------------------------- installing
+def forget_install(root: Path) -> None:
+    """The next `install` in `root` runs again: a suite said a dependency was missing although
+    the stamp said the install had run (P4, env_repair)."""
+    with contextlib.suppress(OSError):
+        _stamp_path(root).unlink()
+
+
 def _stamp_path(root: Path) -> Path:
     from loompa.config.secrets import hub_home
 

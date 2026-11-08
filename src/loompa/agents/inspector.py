@@ -30,6 +30,7 @@ from loompa.design import approved_manifest, load_tokens
 from loompa.design.check import DesignCheck, check_design
 from loompa.duplication import duplication_issues
 from loompa.engine.state import StoryState
+from loompa.env_repair import EnvCause, environment_cause, repair
 from loompa.hygiene import (
     PAGE_TEXT_EVENT,
     SOURCE_CHECKS_BLOCK,
@@ -307,7 +308,7 @@ class InspectorAgent(LoompaAgent):
         base = await self.checks_at(at or wt.path)
         if not base["tests_ok"] or not base["lint_ok"]:
             card = line_card(self.ctx)
-            if card is None:
+            if card is None and not base.get("env"):  # the machine's cause is no product debt
                 # while the card that fixes the base is open, each story filing its own copy
                 # only made duplicates (tamagotchi SP-013: 12 of them, ADR-0036 §4)
                 state.learnings.append(
@@ -328,6 +329,27 @@ class InspectorAgent(LoompaAgent):
             )
         return base
 
+    async def suite(
+        self, tests: str, where: Path, *, story_id: str | None = None
+    ) -> tuple[Any, EnvCause | None]:
+        """Run the suite; red for a cause of the machine's (`env_repair`), repair it once and
+        run again. Returns the run and the cause still standing (None: the product's or green).
+        Tamagotchi SB-018: a browser Playwright had not downloaded became a product fix card."""
+        res = await run_command(tests, where, timeout=900)
+        if res.returncode == 0 and not res.timed_out:
+            return res, None
+        cause = environment_cause(res.output)
+        if cause is None:
+            return res, None
+        healed = await repair(where, cause)
+        self.ctx.emit("env.repair", story_id=story_id, agent=self.name, cause=cause.key, ok=healed)
+        if not healed:
+            return res, cause
+        res = await run_command(tests, where, timeout=900)
+        if res.returncode == 0 and not res.timed_out:
+            return res, None
+        return res, environment_cause(res.output)
+
     async def checks_at(self, where: Path, *, lint: bool = True) -> dict:
         """The Tier 3 checks at a checkout: `tests_ok`, the `failing` test names, `lint_ok`."""
         q = self.ctx.config.quality
@@ -338,13 +360,15 @@ class InspectorAgent(LoompaAgent):
             # and two tests importing Playwright broke main, though they pass on the story's
             # branch (tamagotchi SB-013, SP-028, finding 142)
             await install_deps_for(where)
-            res = await run_command(tests, where, timeout=900)
+            res, cause = await self.suite(tests, where)
             out["seconds"] = res.duration_ms // 1000
             summary = summarize_tests(res.output, res.returncode)
             out["tests_ok"] = summary.ok and not res.timed_out
             out["failing"] = sorted({f.name for f in summary.failures})
             if not out["tests_ok"]:
                 out["output"] = res.output[-3000:]
+                if cause is not None:  # the machine's, not the product's (P4)
+                    out["env"], out["env_what"] = cause.key, cause.what
         if lint and q.lint_command:
             res = await run_command(q.lint_command, where, timeout=300)
             out["lint_ok"] = summarize_lint(res.output, res.returncode).ok
@@ -374,7 +398,7 @@ class InspectorAgent(LoompaAgent):
         elif tests:
             await install_deps_for(wt.path)
             before = new_files(wt.path)
-            res = await run_command(tests, wt.path, timeout=900)
+            res, _ = await self.suite(tests, wt.path, story_id=state.story_id)
             residue = run_residue(before, new_files(wt.path))
             summary = summarize_tests(res.output, res.returncode)
             if summary.ok and not res.timed_out and not residue:
