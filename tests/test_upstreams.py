@@ -321,6 +321,18 @@ def test_each_full_price_prompt_token_has_one_cause():
     assert cache_loss(last, ("flash", "cohere", 42_000, 101.0, "loop-1"), 25_000, 25_000) == {
         "rewritten": 15_000
     }
+    # rewritten 38k in and nothing read back (OpenCode's MiMo, 08/11): all of it is ours
+    assert cache_loss(last, ("flash", "cohere", 42_000, 101.0, "loop-1"), 38_000, 0) == {
+        "rewritten": 40_000
+    }
+    # three short results rewritten near the end (2k tokens, under the rounding share), nothing
+    # read back: the messages say it was a rewrite, so the whole loss is ours
+    assert cache_loss(
+        last, ("flash", "cohere", 42_000, 101.0, "loop-1"), 39_500, 0, extended=False
+    ) == {"rewritten": 39_500}
+    assert cache_loss(
+        last, ("flash", "cohere", 42_000, 101.0, "loop-1"), 40_000, 10_000, extended=True
+    ) == {"upstream": 30_000}
 
 
 async def test_each_call_records_what_it_paid_for_lost_cache_at_its_upstreams_price(tmp_path):
@@ -349,6 +361,51 @@ async def test_each_call_records_what_it_paid_for_lost_cache_at_its_upstreams_pr
     got = cache_losses([first, second], spend=1.0)
     assert got["upstream"] == pytest.approx(lost["upstream"], abs=1e-4)
     assert got["first_call_cache"] == 0.0 and got["measured_calls"] == 2
+
+
+async def test_a_plan_that_serves_the_model_itself_has_its_lost_cache_measured(tmp_path):
+    """Tamagotchi SP-041/042 (08/11): the cache was measured on OpenRouter's calls only, so
+    `loompa costs` showed 2% lost to rewrites while OpenCode Go's plan lost 54% of its allowance
+    there. A provider with no upstreams gets the loss measured, never the upstream board."""
+    from loompa.finance.tracker import CostTracker
+    from loompa.store import Store
+
+    store = Store(tmp_path / "state.db")
+    prov = _Upstream()
+    prov.routes_upstreams = False  # type: ignore[misc]
+    prov.upstream = ""
+    router = _router(prov)
+    router.tracker = CostTracker(store, router.config, "f")
+    router.cache_board = CacheBoard()
+    history = [Message("system", "s" * 4000), Message("user", "u" * 4000)]
+    with llm_session("SF-1:Worker Loompa", loop="loop-1"):
+        history += [Message("assistant", "step"), Message("tool", "x" * 2000)]
+        await router.complete("worker", list(history))
+        history[-1] = Message("tool", "[pruned] earlier result")  # the compaction rewrote it
+        history.append(Message("assistant", "next"))
+        await router.complete("worker", list(history))
+    first, second = store.usage_window("f", "2000-01-01", "2100-01-01")
+    assert json.loads(first["cache_loss"]) == {"first": 0.0}
+    lost = json.loads(second["cache_loss"])
+    assert set(lost) == {"rewritten"} and lost["rewritten"] > 0  # ours, and no board mark
+    assert not router.cache_board._records
+
+
+def test_a_plans_calls_count_at_list_price_in_the_indicators():
+    from loompa.finance.cost_report import indicators
+
+    rows = [
+        {"model": "mimo-v2.6-flash", "provider": "opencode_go", "served_by": "", "role": "worker",
+         "tier": "tier2", "cost_usd": 0.0, "list_cost_usd": 1.0, "cost_source": "subscription",
+         "input_tokens": 100_000, "cached_tokens": 0, "duration_ms": 1000,
+         "cache_loss": json.dumps({"rewritten": 0.5})},
+        {"model": "xiaomi/mimo-v2.6-flash", "provider": "openrouter", "served_by": "DeepInfra",
+         "role": "worker", "tier": "tier2", "cost_usd": 1.0, "cost_source": "provider",
+         "input_tokens": 100_000, "cached_tokens": 90_000, "duration_ms": 1000, "cache_loss": ""},
+    ]  # fmt: skip
+    got = indicators(rows, [])
+    assert got["cache_lost"]["rewritten"] == 0.25  # half of the plan's US$ 1 of a US$ 2 window
+    assert {c["upstream"] for c in got["cache_by_upstream"]} == {"opencode_go", "DeepInfra"}
 
 
 def test_the_cost_report_tells_tries_first_pass_and_looking_rounds():

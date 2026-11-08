@@ -896,7 +896,8 @@ def costs(
         return "sem medida" if v is None else f"{100 * v:.0f}%"
 
     console.print(
-        f"Cache perdido, em % do gasto ({lost['measured_calls']} chamadas medidas): pelo "
+        f"Cache perdido, em % do gasto ({lost['measured_calls']} chamadas medidas; as do plano "
+        f"pelo preço de tabela): pelo "
         f"fornecedor {pct(lost['upstream'])} · histórico reescrito pela fábrica "
         f"{pct(lost['rewritten'])} · expirado (mais de 5 min) {pct(lost['expired'])} · troca de "
         f"modelo ou fornecedor {pct(lost['switched'])} · lido do cache na 1ª chamada do laço "

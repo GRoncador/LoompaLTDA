@@ -420,15 +420,24 @@ class ModelRouter:
             self._event("llm.upstreams_priced", None, "router", model=model, dear=found)
 
     def _measure_cache(
-        self, cand: ModelCandidate, messages: list[Any], resp: Any, story_id: str | None, who: str
+        self,
+        cand: ModelCandidate,
+        messages: list[Any],
+        resp: Any,
+        story_id: str | None,
+        who: str,
+        board: bool = True,
     ) -> dict[str, int]:
         """Whether the upstream read back from its cache what the loop's previous call already
         sent (`upstreams.reusable_tokens`), on the board; an upstream the board finds bad is left
         out of this model's calls, from the next one, for PROBATION_DAYS (C1, layer 2). Returns
-        the prompt tokens paid at full price, by cause (`upstreams.cache_loss`)."""
+        the prompt tokens paid at full price, by cause (`upstreams.cache_loss`). With `board`
+        off (a provider that serves the model itself, as OpenCode Go) only the loss is measured:
+        its calls were missing from `loompa costs`, which showed 2% lost to rewrites while the
+        plan lost 54% of its allowance there (tamagotchi, 08/11)."""
         self._board_mark = {}
         session = current_session()
-        upstream = upstream_slug(resp.served_by or "")
+        upstream = upstream_slug(resp.served_by or "") or ("" if board else cand.provider)
         if not session or not upstream:
             return {}
         now = time.monotonic()
@@ -442,6 +451,7 @@ class ModelRouter:
             (cand.model, upstream, resp.input_tokens, now, loop),
             reusable_tokens(last[2], sent, resp.input_tokens) if last is not None else 0,
             resp.cached_tokens,
+            extended=None if last is None or not last[2] else sent[: len(last[2])] == last[2],
         )
         if len(self._last_call) > 500:  # loops that ended: keep the newest
             for old in list(self._last_call)[:100]:
@@ -454,7 +464,8 @@ class ModelRouter:
             # system block, as the Architect's plan, Pre-flight and diagnosis do.
             self._event("llm.system_changed", story_id, who, model=cand.model, session=session)
         if (
-            last is None
+            not board
+            or last is None
             or last[0] != cand.model
             or last[1] != upstream
             or now - last[3] > MAX_GAP_S
@@ -1454,11 +1465,17 @@ class ModelRouter:
                     if self.calling[role] <= 0:
                         del self.calling[role]
                 lost: dict[str, int] = {}
-                if getattr(prov, "routes_upstreams", False):
-                    try:
-                        lost = self._measure_cache(cand, messages, resp, story_id, who)
-                    except Exception:  # noqa: BLE001 - a measure never costs the call its answer
-                        log.exception("cache measure failed for %s", key)
+                try:  # every provider's loss; the upstream board only where upstreams are routed
+                    lost = self._measure_cache(
+                        cand,
+                        messages,
+                        resp,
+                        story_id,
+                        who,
+                        board=bool(getattr(prov, "routes_upstreams", False)),
+                    )
+                except Exception:  # noqa: BLE001 - a measure never costs the call its answer
+                    log.exception("cache measure failed for %s", key)
                 cost = self._record(
                     resp,
                     cand,

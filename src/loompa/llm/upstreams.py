@@ -105,18 +105,24 @@ def cache_loss(
     now: tuple[str, str, int, float, str],
     reusable: int,
     cached: int,
+    extended: bool | None = None,
 ) -> dict[str, int]:
     """Why a call paid full price for prompt tokens the cache should have served, in tokens by
     cause (cost analysis of November, 2.6 and C0). `last` and `now` are (model, upstream, input
     tokens, time, loop) of the session's previous call and of this one; `reusable` is the prompt
-    this call shares with the previous one, message for message (`reusable_tokens`).
+    this call shares with the previous one, message for message (`reusable_tokens`);
+    `extended` says, from the messages themselves, whether this prompt starts with every message
+    the previous one sent (None: judged from the tokens alone).
 
     - `first`: the first call of a tool loop (marked, 0 tokens): its cache share is the measure.
     - `switched`: another model or upstream served it: it had none of the loop's cache.
     - `expired`: more than `MAX_GAP_S` since the previous call: the cache may simply be gone.
     - `upstream`: the upstream read back less than the identical prefix: its loss.
     - `rewritten`: the prompt the previous call sent that this one sent changed (the factory's
-      compaction rewrote the history): ours.
+      compaction rewrote the history): ours. On such a call what the upstream did not read back
+      of the unchanged prefix counts here too: MiMo through OpenCode reads back nothing, not even
+      that prefix, once the prompt no longer extends the previous one (tamagotchi SP-041/042,
+      08/11), so without the rewrite there was no loss to blame on the upstream.
     """
     if last is None or last[4] != now[4]:
         return {"first": 0}
@@ -128,7 +134,11 @@ def cache_loss(
     rewritten = max(0, min(last[2], now[2]) - max(reusable, cached))
     if rewritten < REWRITE_NOISE * now[2]:
         rewritten = 0  # the reusable part is a share of characters turned into tokens: rounding
-    out = {"upstream": shared, "rewritten": rewritten}
+    if extended is True:
+        rewritten = 0
+    if rewritten or extended is False:  # a few short messages rewritten near the end count too
+        return {"rewritten": rewritten + shared} if rewritten + shared else {}
+    out = {"upstream": shared}
     return {k: v for k, v in out.items() if v}
 
 

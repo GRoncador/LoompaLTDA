@@ -378,17 +378,31 @@ def exploration(events: list[dict[str, Any]]) -> float | None:
 RESERVE_PRICE = 2.0  # a model this many times dearer per call than its slot's usual one
 
 
+def worth(row: dict[str, Any]) -> float:
+    """What a call is worth in the indicators: what it paid, or a flat plan's call at the list
+    price (it pays nothing per call). Counted by what they paid alone, the plan's calls were left
+    out of every share: tamagotchi SP-041/042 showed 2% lost to rewrites while the plan lost 54%
+    of its allowance there (08/11)."""
+    if row.get("cost_source") == "subscription":
+        return float(row.get("list_cost_usd") or 0)
+    return float(row.get("cost_usd") or 0)
+
+
 def indicators(rows: list[dict[str, Any]], events: list[dict[str, Any]]) -> dict[str, Any]:
     """The measures of the cost analysis of November (section 6), from the calls and events of
     the window, so each sprint shows whether the fixes moved them. Generic: shares and counts per
-    delivery, no threshold calibrated on one factory."""
-    spend = sum(float(r["cost_usd"] or 0) for r in rows) or 1.0
-    # the cache each upstream read back, per model (C1)
+    delivery, no threshold calibrated on one factory. A flat plan's calls count at list price
+    (`worth`)."""
+    spend = sum(worth(r) for r in rows) or 1.0
+    # the cache each upstream read back, per model (C1); a plan's calls under the plan's name
     cache = []
     by_upstream: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
-        if r.get("served_by"):
-            by_upstream[(r["model"], r["served_by"])].append(r)
+        where = r.get("served_by") or (
+            r.get("provider") if r.get("cost_source") == "subscription" else ""
+        )
+        if where:
+            by_upstream[(r["model"], where)].append(r)
     for (model, upstream), items in by_upstream.items():
         sent = sum(int(i["input_tokens"] or 0) for i in items)
         cache.append(
@@ -399,11 +413,11 @@ def indicators(rows: list[dict[str, Any]], events: list[dict[str, Any]]) -> dict
                 "cache_hit": round(sum(int(i["cached_tokens"] or 0) for i in items) / sent, 4)
                 if sent
                 else 0.0,
-                "cost_usd": round(sum(float(i["cost_usd"] or 0) for i in items), 6),
+                "cost_usd": round(sum(worth(i) for i in items), 6),
                 # what this upstream itself lost, as a share of what was spent on it
                 "lost": round(
                     sum(float(_loss(i).get("upstream") or 0) for i in items)
-                    / (sum(float(i["cost_usd"] or 0) for i in items) or 1.0),
+                    / (sum(worth(i) for i in items) or 1.0),
                     4,
                 ),
             }
@@ -413,7 +427,7 @@ def indicators(rows: list[dict[str, Any]], events: list[dict[str, Any]]) -> dict
     # the reserve (C12; SP-039: Claude Haiku took 12% of the spend as the tier 2 reserve)
     slots: dict[tuple[str, str], dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     for r in rows:
-        slots[(r["role"], r["tier"])][r["model"]].append(float(r["cost_usd"] or 0))
+        slots[(r["role"], r["tier"])][r["model"]].append(worth(r))
     reserve = 0.0
     for models in slots.values():
         usual = max(models, key=lambda m: len(models[m]))
