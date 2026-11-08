@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import LoompaFigure from "./LoompaFigure";
+import LoompaSprite from "./LoompaSprite";
 import type { Agent, Column, ConversationKind, ConversationSummary, QuickStoryResult, ReadinessItem, SprintSummary, StoryActivity, StoryCard } from "../types";
 import { Icon, type IconName } from "./Icon";
 import { MarkerBadge } from "./MarkerBadge";
@@ -580,7 +580,7 @@ function Avatar({ agent, tier, model, effort }: { agent: Agent; tier?: string; m
         </span>
         {short && <span className="break-all text-right text-slate-500">{short}{said ? ` · ${said}` : ""}</span>}
       </span>
-      <LoompaFigure role={agent.role} lg={!!short} />
+      <LoompaSprite role={agent.role} size={32} />
     </span>
   );
 }
