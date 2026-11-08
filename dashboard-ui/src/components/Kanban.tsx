@@ -460,8 +460,8 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
       )}
     </>
   ) : null;
-  // a card of a closed sprint: which sprint delivered it and its epic go up to the top-right
-  // corner, and what it cost and took go down above its stage tag (Founder, 08/11)
+  // every card: its epic (and, once its sprint closed, the sprint that delivered it) in the
+  // top-right corner, what it cost and took above its stage tag (Founder, 08/11)
   const archived = !!s.archived;
   const sprintTags = (epicTag || (archived && s.sprint_id)) ? (
     <span className="flex items-center gap-1">
@@ -476,7 +476,8 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
   return (
     <div className={`group relative rounded-md border p-2 text-xs transition-transform duration-200 ease-out hover:scale-[1.03] ${pointed ? "scale-[1.03]" : ""} ${running ? "border-brand bg-brand/[0.07] ring-1 ring-brand running-glow" : "border-transparent bg-raised hover:border-slate-500 hover:bg-raised-hover"}`}>
       {/* the header in three columns: type, id and markers on the left, the complexity centred,
-          the cost and the time it ran on the right (Founder, 29/10) */}
+          the epic (and a closed sprint's id) on the right; cost and time sit above the stage tag
+          (Founder, 29/10 and 08/11) */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1 text-[10px] text-slate-500">
         <div className="flex min-w-0 items-center gap-1">
           <span className={`inline-flex items-center justify-center ${kind.color}`} title={kind.label}><Icon name={kind.icon} className="h-3.5 w-3.5" /></span>
@@ -490,7 +491,7 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
           {pinned && onUnpin && (
             <button className="text-[11px] opacity-80 hover:opacity-100" title="Posição fixada por você: o Product Owner não move este card. Clique para devolver a ordem a ele." onClick={() => onUnpin(s.id)}><Icon name="pin" className="h-3 w-3" /></button>
           )}
-          {archived ? sprintTags : costTime}
+          {sprintTags}
         </div>
       </div>
       <button className="w-full text-left" onClick={() => onOpen(s.id)}>
@@ -539,12 +540,10 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
           );
         })()}
         {/* the stage/phase tag in the bottom-left corner, the Loompa in the bottom-right one */}
-        {((archived ? costTime : sprintTags) || footer) && (
+        {(costTime || footer) && (
           <div className="mt-1.5 flex items-end gap-1 text-[10px]">
             <div className="flex min-w-0 flex-col items-start gap-1">
-              {/* an archived card says which sprint delivered it, up in its corner; there its cost
-                  and time take this place. This sprint's cards keep the epic here */}
-              {archived ? costTime && <span className="flex items-center gap-1">{costTime}</span> : sprintTags}
+              {costTime && <span className="flex items-center gap-1">{costTime}</span>}
               {footer && s.stage === "CANCELLED" && <EndTag s={s} onHl={onHl} />}
               {footer && <Stage stage={s.stage} phase={s.phase} parked={parked} ready={!!s.waiting?.ready} wonka={wonka} />}
             </div>
