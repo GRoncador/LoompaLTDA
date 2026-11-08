@@ -38,7 +38,11 @@ MAX_GAP_S = 300.0  # past this, the cache may simply have expired: the call does
 BOARD_SIZE = 200  # the last valid calls per model and upstream
 MIN_CALLS = 20
 MIN_LOOPS = 3  # errors spread over this many loops: one bad loop does not condemn an upstream
-ERROR_BAR = 0.10  # the lower bound of the error rate past which an upstream is left out
+ERROR_BAR = 0.10  # the lower bound of the mean cache loss past which an upstream is left out
+# C1 measures the share lost on every call, not a miss: a loss every upstream of the model shows
+# is the model's or the prompt's, and leaving one out moves the call to another that loses as much.
+# Only a loss this much above the best measured peer's mean condemns an upstream.
+PEER_MARGIN = 0.10
 PROBATION_DAYS = (3, 6, 12, 24)  # how long each exclusion lasts, longer each time it falls again
 
 
@@ -208,7 +212,18 @@ class CacheBoard:
         if len(loss_loops) < MIN_LOOPS:
             return False
         total_loss = sum(loss for loss, _ in calls)
-        return wilson_low(total_loss, len(calls)) > ERROR_BAR
+        if wilson_low(total_loss, len(calls)) <= ERROR_BAR:
+            return False
+        peers = [
+            self._mean(model, u)
+            for u in self.upstreams(model)
+            if u != upstream and len(self._records[(model, u)].calls) >= MIN_CALLS
+        ]
+        return not peers or total_loss / len(calls) - min(peers) >= PEER_MARGIN
+
+    def _mean(self, model: str, upstream: str) -> float:
+        calls = self._records[(model, upstream)].calls
+        return sum(loss for loss, _ in calls) / len(calls) if calls else 0.0
 
 
 def reusable_tokens(

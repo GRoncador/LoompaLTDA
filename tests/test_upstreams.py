@@ -83,6 +83,24 @@ def test_the_board_condemns_an_upstream_only_on_many_calls_and_several_loops():
     assert wilson_low(0, 10) == 0.0 and 0.0 < wilson_low(7, 20) < 0.35
 
 
+def test_a_loss_every_upstream_shows_condemns_none_of_them():
+    """C1 calibration (08/11): with the share lost measured on every call, a loss the model shows
+    on every upstream is not one upstream's fault; an upstream is left out only when it loses
+    clearly more than its best measured peer, or when it has no measured peer."""
+    board = CacheBoard()
+    for i in range(MIN_CALLS * 2):
+        board.record("m", "gmicloud", f"loop-{i % 4}", loss=0.37)
+        board.record("m", "novita", f"loop-{i % 4}", loss=0.33)
+    assert not board.bad("m", "gmicloud") and not board.bad("m", "novita")
+    for i in range(MIN_CALLS * 2):
+        board.record("m", "novita", f"loop-{i % 4}", loss=0.02)  # novita now keeps its cache
+    assert board.bad("m", "gmicloud") and not board.bad("m", "novita")
+    alone = CacheBoard()
+    for i in range(MIN_CALLS):
+        alone.record("m", "gmicloud", f"loop-{i % 4}", loss=0.37)
+    assert alone.bad("m", "gmicloud")  # no peer measured: the absolute bar decides
+
+
 def test_what_the_previous_call_already_sent_is_the_reusable_part():
     before = [(1, 100), (2, 300)]
     assert reusable_tokens(before, [(1, 100), (2, 300), (3, 600)], 10_000) == 4_000
