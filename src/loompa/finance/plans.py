@@ -63,6 +63,11 @@ class Window:
     used_usd: float  # the allowance spent in the window, every model
     limit_usd: float  # the pool's share for the window
     model: str  # the model that took most of it ("" with no calls)
+    # The windows roll: a call leaves `hours` after it was made. ISO times, "" with no calls:
+    # when the oldest call in the window leaves (it starts to free) and the newest (it is back at
+    # zero, if nothing else runs)
+    frees_at: str = ""
+    clears_at: str = ""
 
     @property
     def fraction(self) -> float:
@@ -97,6 +102,8 @@ class PlanUsage:
                     "limit_usd": round(w.limit_usd, 4),
                     "fraction": w.fraction,
                     "model": w.model,
+                    "frees_at": w.frees_at,
+                    "clears_at": w.clears_at,
                 }
                 for w in self.windows
             ],
@@ -192,7 +199,18 @@ def plan_usage(
                         r.get("allowance_usd") or 0
                     )
             top = max(spent, key=lambda m: spent[m]) if spent else ""
-            usage.windows.append(Window(key, hours, sum(spent.values()), pool * share, top))
+            inside = [_at(r) for r in rows if _at(r) >= start]
+            usage.windows.append(
+                Window(
+                    key,
+                    hours,
+                    sum(spent.values()),
+                    pool * share,
+                    top,
+                    (min(inside) + timedelta(hours=hours)).isoformat() if inside else "",
+                    (max(inside) + timedelta(hours=hours)).isoformat() if inside else "",
+                )
+            )
         out.append(usage)
     return out
 

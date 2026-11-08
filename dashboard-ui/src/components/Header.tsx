@@ -110,6 +110,19 @@ const NEW = "__new__";
  *  the exact amounts are in the tooltip and in the costs panel. */
 const WINDOW_LABEL: Record<string, string> = { "5h": "5h", "1w": "7d", "1m": "30d" };
 const PLAN_KEY = "loompa.header.plan";
+const WINDOW_NAME: Record<string, string> = { "5h": "Janela de 5 horas", "1w": "Janela de 7 dias", "1m": "Janela de 30 dias" };
+
+/** "hoje às 14:05", "amanhã às 09:30" or "12/11 às 18:00", in the browser's time zone. */
+function when(iso: string | undefined): string {
+  const d = new Date(iso ?? "");
+  if (Number.isNaN(d.getTime())) return "";
+  const hm = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(new Date())) / 86_400_000);
+  if (diff === 0) return `hoje às ${hm}`;
+  if (diff === 1) return `amanhã às ${hm}`;
+  return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${hm}`;
+}
 
 /** Plan 25.8c: the allowance windows of one flat plan, beside the pay-per-call wallet. With more
  *  than one plan, a menu picks which one shows (kept in this browser). */
@@ -121,7 +134,15 @@ function PlanLimits({ plans }: { plans: PlanUsage[] }) {
     `Plano ${plan.label} (${plan.plan.replace("_", " ")}), US$ ${plan.price_usd.toFixed(2)}/mês, somando todas as fábricas.`,
     `Custo estimado do plano nos últimos 30 dias: US$ ${plan.month_cost_usd.toFixed(2)} (a parte de cada chamada no limite do plano, vezes o preço; fora do teto).`,
     `Pela tabela, essas ${plan.calls} chamadas custariam US$ ${plan.month_list_usd.toFixed(2)}.`,
-    ...plan.windows.map((w) => `Janela ${WINDOW_LABEL[w.key] ?? w.key}: ${Math.round(w.fraction * 100)}% (US$ ${w.used_usd.toFixed(2)} de ${w.limit_usd.toFixed(2)}${w.model ? `; mais usado: ${w.model}` : ""})`),
+    "",
+    ...plan.windows.flatMap((w) => [
+      `• ${WINDOW_NAME[w.key] ?? w.key}: ${Math.round(w.fraction * 100)}% — US$ ${w.used_usd.toFixed(2)} de ${w.limit_usd.toFixed(2)}${w.model ? ` (mais usado: ${w.model})` : ""}`,
+      w.clears_at
+        ? `   começa a liberar ${when(w.frees_at)} · zera ${when(w.clears_at)}, se nada mais rodar`
+        : "   vazia",
+    ]),
+    "",
+    "As janelas andam com o tempo: cada chamada sai da conta 5 horas, 7 dias ou 30 dias depois de feita, e as barras são recalculadas sozinhas a cada minuto.",
     "Um limite só para todos os modelos: cada um conta pelo seu peso (o MiMo Pro conta 4 vezes o preço de tabela). Contado pelas chamadas desta máquina: uso fora do Loompa não entra.",
   ].join("\n");
   return (
@@ -132,12 +153,18 @@ function PlanLimits({ plans }: { plans: PlanUsage[] }) {
         </select>
       ) : <Icon name="calendar" className="h-3.5 w-3.5" />}
       {plan.windows.map((w) => {
-        const pct = Math.round(Math.min(w.fraction, 1) * 100);
-        const color = pct >= 90 ? "bg-red-400" : pct >= 70 ? "bg-amber-300" : "bg-emerald-400";
+        const pct = Math.round(Math.min(Math.max(w.fraction, 0), 1) * 100);
+        const color = pct >= 90 ? "#f87171" : pct >= 70 ? "#fcd34d" : "#34d399";
+        const r = 6;
+        const c = 2 * Math.PI * r;
         return (
-          <span key={w.key} className="flex items-center gap-0.5" aria-label={`${WINDOW_LABEL[w.key] ?? w.key}: ${pct}%`}>
+          <span key={w.key} className="flex items-center gap-0.5" aria-label={`${WINDOW_NAME[w.key] ?? w.key}: ${pct}%`}>
             <span className="text-[10px] text-slate-500">{WINDOW_LABEL[w.key] ?? w.key}</span>
-            <span className="h-1.5 w-6 overflow-hidden rounded bg-slate-700"><span className={`block h-full ${color}`} style={{ width: `${pct}%` }} /></span>
+            <svg viewBox="0 0 16 16" className="h-4 w-4 -rotate-90" aria-hidden>
+              <circle cx="8" cy="8" r={r} fill="none" stroke="#334155" strokeWidth="2.5" />
+              <circle cx="8" cy="8" r={r} fill="none" stroke={color} strokeWidth="2.5" strokeDasharray={`${(c * pct) / 100} ${c}`} strokeLinecap="round" />
+            </svg>
+            <span className="tabular-nums text-slate-400">{pct}%</span>
           </span>
         );
       })}

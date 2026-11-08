@@ -228,6 +228,9 @@ def test_the_windows_add_every_model_in_one_pool():
     assert (w["5h"].used_usd, w["5h"].limit_usd, w["5h"].model) == (6.0, 12.0, "mimo-v2.6-pro")
     assert (w["1w"].used_usd, w["1w"].limit_usd) == (20.0, 30.0)
     assert w["1m"].fraction == round(20 / 60, 4)
+    # rolling windows: the 5h one starts to free when its oldest call leaves, empties with the newest
+    assert w["5h"].frees_at == (now + timedelta(hours=3)).isoformat()
+    assert w["5h"].clears_at == (now + timedelta(hours=4)).isoformat()
     assert go.month_cost_usd == round(10 * 20 / 60, 4)
     # a plan with no pool set reads it from the calls that reported their own allowance
     plan = cfg.providers["opencode_go"].plans["go"].model_copy(update={"allowance_usd": 0.0})
