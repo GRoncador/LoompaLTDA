@@ -521,7 +521,13 @@ class InspectorAgent(LoompaAgent):
             + self.ctx.worktrees.diff_working(wt, max_chars=200_000)
         )
         # the design (ADR-0039): colours outside the tokens, the built page against the approved
-        design = await self._design_check(state, wt, full_diff, smoke_cmd if ok else "")
+        design = await self._design_check(
+            state,
+            wt,
+            full_diff,
+            smoke_cmd if ok else "",
+            web=isinstance(run, RunContract) and run.opens,
+        )
         if text := design.report():
             parts.append(text)
         if design.problems:
@@ -685,7 +691,7 @@ class InspectorAgent(LoompaAgent):
         return weak
 
     async def _design_check(
-        self, state: StoryState, wt: Worktree, diff: str, smoke_cmd: str
+        self, state: StoryState, wt: Worktree, diff: str, smoke_cmd: str, *, web: bool = True
     ) -> DesignCheck:
         if not (load_tokens(self.ctx.root) or approved_manifest(self.ctx.root, state.story_id)):
             return DesignCheck()
@@ -723,6 +729,7 @@ class InspectorAgent(LoompaAgent):
             blocks=self.ctx.config.design.vision_blocks,
             secrets=getattr(self.ctx, "secrets", None),
             fix_setup=lambda screen: UXAgent(self.ctx).complete_setup(state, screen, wt.path),
+            web=web,
         )
         # screens behind the sign-in the product cannot open yet: the delivery note asks
         if result.behind_login:

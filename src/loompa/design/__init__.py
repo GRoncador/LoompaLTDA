@@ -504,11 +504,14 @@ def approve_round(factory_root: Path, story_id: str, n: int, *, alternative: str
 
 
 SETUP_ACTIONS = ("click", "fill", "select")
+SETUP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
 
 def screen_setup(raw: Any) -> dict[str, Any]:
     """A screen's `setup`, kept to what the page loader understands: string storage entries, an
-    ISO clock, an animation's moment, a device's user agent and up to 8 actions (click, fill or select an element). Anything else is dropped (the manifest is the model's output)."""
+    ISO clock, an animation's moment, a device's user agent, up to 8 actions (click, fill or
+    select an element) and up to 8 requests to the product's own API. Anything else is dropped
+    (the manifest is the model's output)."""
     if not isinstance(raw, dict):
         return {}
     out: dict[str, Any] = {}
@@ -551,6 +554,23 @@ def screen_setup(raw: Any) -> dict[str, Any]:
     # product's own login command writes (run contract `login`), never with a password here
     if raw.get("session") is True:
         out["session"] = True
+    # the data a backend serves the screen (ADR-0084 §6): calls to the product's own API, made
+    # from its page (same origin, the session's cookies) before the route opens
+    requests = []
+    for r in raw.get("requests") or []:
+        if not isinstance(r, dict):
+            continue
+        method = str(r.get("method") or "GET").upper()
+        path = str(r.get("path") or "").strip()[:300]
+        if method not in SETUP_METHODS or not path.startswith("/") or path.startswith("//"):
+            continue
+        entry: dict[str, Any] = {"method": method, "path": path}
+        if (body := r.get("body")) is not None:
+            text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+            entry["body"] = text[:4000]
+        requests.append(entry)
+    if requests:
+        out["requests"] = requests[:8]
     return out
 
 
@@ -644,7 +664,10 @@ def approved_html(
         "The CSS variables they use are the design tokens: use the same variables, never new "
         "colours or sizes, and declare them in the product's stylesheet when it does not have "
         "them yet (the screens carry their own copy, the product does not: a variable no "
-        "stylesheet declares leaves the element without its colour or border). The example data in them is illustrative. Saved data a "
+        "stylesheet declares leaves the element without its colour or border). On Tailwind or a "
+        "component kit, put the tokens in its theme pointing at those variables and use the "
+        "theme's names; where the screens use a kit's or the product's own component, build "
+        "with that component, not a copy of its markup. The example data in them is illustrative. Saved data a "
         "screen is opened with shows the format the product reads: store and read exactly that "
         "key and those fields, or say in the plan's risks why the spec's format differs.\n"
         + (f"Design tokens:\n```css\n{tokens_css(tokens)[:2500]}```\n" if tokens else "")
@@ -731,20 +754,28 @@ def contrast(a: str, b: str) -> float | None:
 
 CONTRAST_PAIRS = (("text", "bg"), ("text", "surface"), ("on-primary", "primary"))
 MIN_CONTRAST = 4.5
+# the focus ring against the page: WCAG 2.2 non-text contrast (1.4.11) asks 3:1
+NON_TEXT_PAIRS = (("focus", "bg"), ("focus", "surface"))
+MIN_NON_TEXT = 3.0
+DARK_GROUP = "color-dark"  # optional: the same colour names for the product's dark theme
 
 
 def contrast_problems(tokens: dict[str, Any]) -> list[str]:
-    """The pairs the base promises to keep readable, measured (WCAG AA for body text)."""
-    colours = tokens.get("color") if isinstance(tokens.get("color"), dict) else {}
+    """The pairs the base promises to keep readable, measured: WCAG AA for text, 3:1 for the
+    focus ring, in the light colours and, when the base has them, in the dark ones."""
     out = []
-    for fg, bg in CONTRAST_PAIRS:
-        if fg in colours and bg in colours:
-            ratio = contrast(str(colours[fg]), str(colours[bg]))
-            if ratio is not None and ratio < MIN_CONTRAST:
-                out.append(
-                    f"colour `{fg}` on `{bg}` has a contrast of {ratio:.1f}:1, below "
-                    f"{MIN_CONTRAST}:1"
-                )
+    for group in ("color", DARK_GROUP):
+        colours = tokens.get(group) if isinstance(tokens.get(group), dict) else {}
+        where = " in the dark theme" if group == DARK_GROUP else ""
+        for pairs, least in ((CONTRAST_PAIRS, MIN_CONTRAST), (NON_TEXT_PAIRS, MIN_NON_TEXT)):
+            for fg, bg in pairs:
+                if fg in colours and bg in colours:
+                    ratio = contrast(str(colours[fg]), str(colours[bg]))
+                    if ratio is not None and ratio < least:
+                        out.append(
+                            f"colour `{fg}` on `{bg}`{where} has a contrast of {ratio:.1f}:1, "
+                            f"below {least:g}:1"
+                        )
     return out
 
 
@@ -759,6 +790,12 @@ FRONTEND_RULES = (
     "new round of screens, never an adjustment hidden in the code.",
     "- Never move, resize or hide layout, nor shape data, only to pass a check (a test, a "
     "screenshot, a size limit): fix what the check found, or say it cannot be done.",
+    "- A product on Tailwind or a component kit holds the tokens in that theme (Tailwind's "
+    "`theme.extend` or `@theme`, the kit's theme object) pointing at the same CSS variables, and "
+    "the code uses the theme's names (`bg-primary`, not `bg-blue-500` nor `bg-[#2563eb]`).",
+    "- Every interactive element shows a visible focus (`--color-focus`), and a dark theme, when "
+    "the base has one (`--color-dark-*`), switches the same names under `prefers-color-scheme` "
+    "or the product's own dark switch.",
 )
 
 

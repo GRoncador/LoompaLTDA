@@ -544,6 +544,9 @@ async def _current_pictures(
         async with served(ctx.root, run.start, ready=run.ready) as app:
             if not app.base:
                 return []
+            from loompa.design.check import seed_served
+
+            await seed_served(ctx.root, run, app.base)  # the product's data in its pictures
             if not have:  # pictures taken before the markup was kept are taken again (SP-031)
                 looks = await look_at(
                     [(app.base, folder / "home")], accessibility=True, markup=True

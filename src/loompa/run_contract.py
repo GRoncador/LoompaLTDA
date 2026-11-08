@@ -43,7 +43,7 @@ import yaml
 CONTRACT = "loompa.run.yaml"
 INTERFACES = ("web", "api", "cli", "library", "docs", "none")
 HEADLESS = ("api", "cli", "library", "docs")
-KEYS = ("interface", "install", "start", "ready", "login", "env")
+KEYS = ("interface", "install", "start", "ready", "login", "env", "seed")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 PORT = "{port}"
 # programs a contract may never run: they delete, escalate, download, open a shell or reach git
@@ -78,6 +78,7 @@ EXAMPLE = (
     "interface: web          # web, api, cli, library, docs, or none\n"
     "install: [<program>, <args>...]   # optional, installs the dependencies\n"
     'start: [<program>, <args>..., "{port}"]   # serves the app on {port}; $PORT is set too\n'
+    "seed: [<program>, <args>...]      # optional, fills the data the screens show, once it is up\n"
     "ready: /                # optional, the path that answers 200 once it is up\n"
     "login:                  # optional, for screens behind a sign-in\n"
     "  command: [<program>, <args>...]   # signs in at $LOOMPA_BASE_URL with a test account "
@@ -109,6 +110,9 @@ class RunContract:
     login: list[str] = field(default_factory=list)  # signs in and writes the session file
     login_env: list[str] = field(default_factory=list)  # the secrets it reads, by name
     env: list[str] = field(default_factory=list)  # the product's own variables, by name
+    # fills the product's data for its screens once it is up (ADR-0084 §6): a backend's
+    # fixtures (`npm run db:seed`), run after `start` answers, with {port} and $PORT as there
+    seed: list[str] = field(default_factory=list)
 
     @property
     def opens(self) -> bool:
@@ -179,6 +183,7 @@ def parse(text: str) -> RunContract:
         problems.append(f"`interface` must be one of: {', '.join(INTERFACES)}")
     start = _argv("start", data.get("start"), problems)
     install = _argv("install", data.get("install"), problems)
+    seed = _argv("seed", data.get("seed"), problems)
     ready = str(data.get("ready") or "/").strip()
     if not ready.startswith("/"):
         problems.append("`ready` is a path starting with /")
@@ -218,6 +223,7 @@ def parse(text: str) -> RunContract:
         login=login,
         login_env=login_env,
         env=env,
+        seed=seed,
     )
 
 
@@ -335,7 +341,27 @@ async def _run_install(root: Path, contract: RunContract, stamp: Path, mark: str
     return ""
 
 
-async def _run_install_part(root: Path, argv: list[str], penv: dict[str, str], redact) -> str:  # noqa: ANN001
+SEED_TIMEOUT_S = 180
+
+
+async def seed(root: Path, contract: RunContract, port: int) -> str:
+    """Run the contract's `seed` against the product started on `port`: "" when it ran (or
+    there is none), else what failed, for the Inspector's note."""
+    from loompa.product_env import product_env, redact
+
+    if not contract.seed:
+        return ""
+    penv = {**product_env(root).values, "PORT": str(port)}
+    for part in _parts([a.replace(PORT, str(port)) for a in contract.seed]):
+        why = await _run_install_part(root, part, penv, redact, timeout=SEED_TIMEOUT_S)
+        if why:
+            return why
+    return ""
+
+
+async def _run_install_part(  # noqa: ANN001
+    root: Path, argv: list[str], penv: dict[str, str], redact, timeout: float = INSTALL_TIMEOUT_S
+) -> str:
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -348,11 +374,11 @@ async def _run_install_part(root: Path, argv: list[str], penv: dict[str, str], r
     except OSError as exc:
         return f"`{' '.join(argv)}` could not start: {exc}"
     try:
-        out, _ = await asyncio.wait_for(proc.communicate(), INSTALL_TIMEOUT_S)
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
-        return f"`{' '.join(argv)}` took longer than {INSTALL_TIMEOUT_S}s"
+        return f"`{' '.join(argv)}` took longer than {timeout:.0f}s"
     if proc.returncode != 0:
         tail = redact(out.decode("utf-8", "replace"), penv).strip()[-600:]
         return f"`{' '.join(argv)}` exited {proc.returncode}: {tail}"

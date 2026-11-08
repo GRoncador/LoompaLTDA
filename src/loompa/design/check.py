@@ -53,6 +53,13 @@ COMPARE_PREFIX = "compare-"
 SAME_PAGE = 0.002  # share of moved pixels under which two pictures show the same page
 
 
+NOT_COMPARABLE = (
+    "the approved screens were not compared with the built app: the product does not open in a "
+    "browser (a native app, or no `interface: web` in loompa.run.yaml). Check them by hand on a "
+    "device, or give the app a web target the factory can start (Expo web, Flutter web)."
+)
+
+
 @dataclass
 class DesignCheck:
     problems: list[str] = field(default_factory=list)  # blocking: back to the Worker
@@ -166,6 +173,10 @@ def token_literals(diff: str, worktree: Path) -> list[tuple[str, str, list[str]]
 
 
 def _product_style_files(worktree: Path) -> list[Path]:
+    return _tracked(worktree, STYLE_SUFFIXES)
+
+
+def _tracked(worktree: Path, suffixes: tuple[str, ...]) -> list[Path]:
     import subprocess
 
     try:
@@ -181,10 +192,77 @@ def _product_style_files(worktree: Path) -> list[Path]:
     return [
         worktree / p
         for p in out.splitlines()
-        if p.lower().endswith(STYLE_SUFFIXES)
+        if p.lower().endswith(suffixes)
         and not p.startswith((".loompa/", "node_modules/"))
         and (worktree / p).is_file()
     ]
+
+
+# Tailwind colour utilities (ADR-0084 §3): the market's default way to colour a component, in
+# files the CSS check never read (.tsx, .jsx, …). A palette class (`bg-blue-500`) or an arbitrary
+# value (`bg-[#2563eb]`) bypasses the tokens exactly as a literal colour in a stylesheet does.
+COMPONENT_SUFFIXES = (".jsx", ".tsx", ".vue", ".svelte", ".astro", ".html", ".htm")
+_TW_PREFIX = (
+    r"(?:bg|text|border(?:-[trblxy])?|ring(?:-offset)?|fill|stroke|from|via|to|outline|"
+    r"decoration|divide|placeholder|accent|caret|shadow)"
+)
+_TW_PALETTE = re.compile(
+    rf"(?<![\w-])(?:[\w-]+:)*{_TW_PREFIX}-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|"
+    r"lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-"
+    r"(?:50|[1-9]00|950)(?:/\d{1,3})?(?![\w-])"
+)
+_TW_ARBITRARY = re.compile(rf"(?<![\w-])(?:[\w-]+:)*{_TW_PREFIX}-\[([^\]\s]+)\]")
+
+
+def _component_files(diff: str) -> list:
+    return [
+        f
+        for f in _files(diff)
+        if not f.deleted
+        and f.path.lower().endswith(COMPONENT_SUFFIXES)
+        and not is_test_path(f.path)
+        and not f.path.startswith(".loompa/")
+    ]
+
+
+def _product_text(worktree: Path, suffixes: tuple[str, ...]) -> str:
+    out = []
+    for path in _tracked(worktree, suffixes)[:600]:
+        try:
+            out.append(path.read_text(encoding="utf-8", errors="ignore")[:200_000])
+        except OSError:
+            continue
+    return "\n".join(out)
+
+
+def stray_utility_classes(diff: str, tokens: dict, worktree: Path) -> list[tuple[str, str]]:
+    """Tailwind colour classes the diff adds that are not the tokens: a palette class the
+    product did not use before, or an arbitrary colour that is no token. A class the product
+    already used (counted in its files beyond what the diff adds, or in the lines the diff
+    removes) is its current look, as with `stray_colours`."""
+    files = _component_files(diff)
+    if not files:
+        return []
+    allowed = token_colours(tokens) | ALWAYS_ALLOWED
+    added = [(f.path, line) for f in files for line in f.added or []]
+    removed = " ".join(line for f in files for line in f.removed or [])
+    product = _product_text(worktree, COMPONENT_SUFFIXES)
+    new_uses: dict[str, int] = {}
+    for _, line in added:
+        for m in _TW_PALETTE.finditer(line):
+            new_uses[m.group(0)] = new_uses.get(m.group(0), 0) + 1
+    out: list[tuple[str, str]] = []
+    for path, line in added:
+        for m in _TW_PALETTE.finditer(line):
+            cls = m.group(0)
+            if cls in removed or product.count(cls) > new_uses[cls]:
+                continue
+            out.append((path, cls))
+        for m in _TW_ARBITRARY.finditer(line):
+            colours = colours_in(m.group(1).replace("_", " "))
+            if colours and not colours <= allowed and m.group(0) not in removed:
+                out.append((path, m.group(0)))
+    return list(dict.fromkeys(out))
 
 
 def token_names(tokens: dict) -> str:
@@ -232,7 +310,10 @@ async def check_design(
     blocks: bool = True,
     secrets: Mapping[str, str] | None = None,
     fix_setup: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None,
+    web: bool = True,
 ) -> DesignCheck:
+    """`web`: the product opens in a browser (run contract `interface: web`). Without it the
+    approved screens are said not compared, never skipped in silence (ADR-0084 §5)."""
     out = DesignCheck()
     tokens = load_tokens(root)
     if tokens:
@@ -242,6 +323,12 @@ async def check_design(
             out.problems.append(
                 f"{path} brings in the colour {colour}, which is not one of the design tokens "
                 f"and the product did not use before: use the token's CSS variable ({names})"
+            )
+        for path, cls in stray_utility_classes(diff, tokens, worktree)[:8]:
+            out.problems.append(
+                f"{path} colours an element with `{cls}`, which is not one of the design tokens "
+                "and the product did not use before: expose the token in the Tailwind theme "
+                f"(`theme.extend.colors` or `@theme`) and use its name, as `bg-primary` ({names})"
             )
         for path, name in undefined_variables(diff, worktree)[:8]:
             out.problems.append(
@@ -257,6 +344,16 @@ async def check_design(
             )
     _approved_look(root, worktree, state, diff, out)
     data = approved_manifest(root, state.story_id)
+    if data and not web and any(s.get("route") for s in data.get("screens") or []):
+        out.findings.append(
+            {
+                "severity": "medium",
+                "prefix": "UX",
+                "text": NOT_COMPARABLE,
+            }
+        )
+        out.notes.append("not compared: the product does not open in a browser")
+        return out
     if not data or not smoke_cmd:
         return out
     paths = DesignPaths.of(root)
@@ -294,6 +391,11 @@ async def check_design(
         if not app.base:
             out.notes.append("the product did not start: the screens were not compared")
             return out
+        if why := await seed_served(worktree, contract, app.base):
+            out.findings.append(
+                {"severity": "medium", "prefix": "UX", "text": "the product's `seed` failed, the "
+                 f"screens were compared without its data: {why}"}
+            )
         targets = [
             (
                 app.base.rstrip("/") + "/" + f["route"].lstrip("/"),
@@ -340,9 +442,9 @@ async def check_design(
         out.screens += [p.name for p in look.shots.values()]
         if missed := getattr(look, "setup_missed", None):  # another state: say why it differs
             out.notes.append(
-                f"“{f['title']}”: the setup's actions found no element for "
+                f"“{f['title']}”: the setup did not reach the approved state ("
                 + ", ".join(missed)
-                + ", so the built page was photographed without reaching the approved state"
+                + "), so the built page was photographed without it"
             )
         for v in ("desktop", "mobile"):
             built, approved = look.shots.get(v), f[v]
@@ -476,6 +578,18 @@ def _keep_setup(root: Path, story_id: str, screen: str, setup: dict[str, Any]) -
             s["setup"] = setup
     if data:
         write_json(path, data)
+
+
+async def seed_served(root: Path, contract: RunContract | None, base: str) -> str:
+    """Fill the started product's data with the contract's `seed` (ADR-0084 §6); "" when it ran
+    or there is none."""
+    from urllib.parse import urlparse
+
+    from loompa.run_contract import seed
+
+    if contract is None or not contract.seed:
+        return ""
+    return await seed(root, contract, urlparse(base).port or 80)
 
 
 def _contract(worktree: Path) -> RunContract | None:

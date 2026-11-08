@@ -108,6 +108,7 @@ async def look_at(
                 script_id = str(added.get("identifier") or "")
             at_ms = (setup or {}).get("at_ms")
             actions = (setup or {}).get("actions") or []
+            failed = await _request(page, url, (setup or {}).get("requests") or [])
             await page.call("Page.navigate", url=url)
             await page.settle(
                 at_ms / 1000 if at_ms is not None else PAGE_SETTLE_S if settle_s is None else settle_s
@@ -146,7 +147,7 @@ async def look_at(
                 look.html = await page.evaluate("document.documentElement.outerHTML") or ""
             look.errors = list(page.errors)
             # a state the setup does not reach is said, not photographed as if it were reached
-            look.setup_missed = sorted(missed)
+            look.setup_missed = sorted(missed) + failed
             if signed:
                 await page.call("Network.clearBrowserCookies")  # the next page starts signed out
             if script_id:
@@ -198,6 +199,34 @@ ACT_SCRIPT = """((a) => { const el = document.querySelector(a.selector); if (!el
   el.focus(); el.value = a.value;
   el.dispatchEvent(new Event('input', {bubbles: true}));
   el.dispatchEvent(new Event('change', {bubbles: true})); return ''; })"""
+
+
+REQUEST_SCRIPT = """(async (rs) => { const out = [];
+  for (const r of rs) {
+    try {
+      const res = await fetch(r.path, {method: r.method, credentials: 'include',
+        headers: r.body === undefined ? {} : {'Content-Type': 'application/json'}, body: r.body});
+      if (!res.ok) out.push(`request ${r.method} ${r.path} answered ${res.status}`);
+    } catch (e) { out.push(`request ${r.method} ${r.path} failed: ${e}`); }
+  }
+  return JSON.stringify(out); })"""
+
+
+async def _request(page: Any, url: str, requests: list[dict[str, Any]]) -> list[str]:
+    """The screen's calls to the product's own API, made from its origin before the route opens
+    (ADR-0084 §6); what failed. A drawn screen (a file) has no backend: nothing is sent."""
+    from urllib.parse import urlparse
+
+    parts = urlparse(url)
+    if not requests or parts.scheme not in ("http", "https"):
+        return []
+    await page.call("Page.navigate", url=f"{parts.scheme}://{parts.netloc}/")
+    await page.settle(smoke.LAYOUT_SETTLE_S)
+    raw = await page.evaluate(f"{REQUEST_SCRIPT}({json.dumps(requests)})", await_promise=True)
+    try:
+        return [str(x) for x in json.loads(raw or "[]")]
+    except ValueError:
+        return []
 
 
 async def _act(page: Any, actions: list[dict[str, Any]]) -> set[str]:
