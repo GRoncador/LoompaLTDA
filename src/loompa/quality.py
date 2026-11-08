@@ -53,8 +53,7 @@ VISUAL_RULE = (
     "- When the page differs from its approved screen, change the code until it matches. Never move, "
     "resize, hide or cut a layout element, nor change the data a screen shows, only to pass a check "
     "(a size test, a browser look, a layout check): fix the cause, or say it cannot be done. Why: a "
-    "screen moved to pass the look is the approved one only on paper. "
-    "Use the `get_screen_spec` tool to inspect on-demand sections, archetypes, tokens and fixtures.\n"
+    "screen moved to pass the look is the approved one only on paper.\n"
 )
 
 # Matches the section from its heading to the next level-two heading (or the end of the file).

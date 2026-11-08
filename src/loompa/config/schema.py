@@ -457,42 +457,6 @@ ROLE_TASKS: tuple[RoleTask, ...] = (
         hint="compara as plataformas do catálogo com o produto e o orçamento; raro",
         default_tier="tier2",
     ),
-    RoleTask(
-        key="ux.questions",
-        role="ux",
-        label="Perguntas de interface do UX",
-        hint="perguntas essenciais de regra de negócio ao Founder; formulação clara no tier 2",
-        default_tier="tier2",
-    ),
-    RoleTask(
-        key="ux.draw",
-        role="ux",
-        label="Desenho do contrato visual (UI Manifest)",
-        hint="gera o manifesto declarativo de UI e tokens; tier 2 com escalada para tier 1 em histórias complexas",
-        default_tier="tier2",
-        step_on_complex=True,
-    ),
-    RoleTask(
-        key="ux.propose_base",
-        role="ux",
-        label="Proposta de identidade visual base",
-        hint="definição inicial fundamental de tokens e estilo da fábrica; exige visão e consistência estética",
-        default_tier="tier1",
-    ),
-    RoleTask(
-        key="designer.image_prompt",
-        role="designer",
-        label="Redação de prompt para modelos de imagem",
-        hint="descreve peças artísticas para difusão; vocabulário descritivo apurado no tier 2",
-        default_tier="tier2",
-    ),
-    RoleTask(
-        key="designer.brand_asset",
-        role="designer",
-        label="Criação de identidade e brand assets",
-        hint="peças de branding da fábrica",
-        default_tier="tier1",
-    ),
 )
 
 ROLE_TASKS_BY_KEY: dict[str, RoleTask] = {t.key: t for t in ROLE_TASKS}

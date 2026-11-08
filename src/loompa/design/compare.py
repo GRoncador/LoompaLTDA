@@ -125,44 +125,6 @@ def roi_bounding_box(
     return (max(0, min_x), max(0, min_y), min(full_w, max_x + step), min(full_h, max_y + step))
 
 
-def side_by_side_roi(
-    approved: Path,
-    built: Path,
-    out: Path,
-    roi: tuple[int, int, int, int] | None = None,
-    padding: int = 40,
-    gap: int = 16,
-) -> Path:
-    """Cropped side-by-side comparison focused on the Region of Interest (ROI),
-    reducing vision API payload by over 90% while isolating layout divergence."""
-    from PIL import Image
-
-    a, b = Image.open(approved).convert("RGB"), Image.open(built).convert("RGB")
-    if roi is None:
-        roi = roi_bounding_box(approved, built)
-
-    if roi is not None:
-        min_x, min_y, max_x, max_y = roi
-        w = max(a.width, b.width)
-        h = max(a.height, b.height)
-        crop_box = (
-            max(0, min_x - padding),
-            max(0, min_y - padding),
-            min(w, max_x + padding),
-            min(h, max_y + padding),
-        )
-        if crop_box[2] - crop_box[0] >= 64 and crop_box[3] - crop_box[1] >= 64:
-            a = a.crop(crop_box)
-            b = b.crop(crop_box)
-
-    canvas = Image.new("RGB", (a.width + b.width + gap, max(a.height, b.height)), (255, 255, 255))
-    canvas.paste(a, (0, 0))
-    canvas.paste(b, (a.width + gap, 0))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    canvas.save(out)
-    return out
-
-
 STRUCTURE_WIDTH = 320
 EDGE_LEVEL = 40  # grey levels an edge must jump to count
 
