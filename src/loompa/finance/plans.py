@@ -81,6 +81,10 @@ class PlanUsage:
     windows: list[Window] = field(default_factory=list)
     # at the pace of the last days, when the month's pool runs out (None: no pace yet)
     days_left: float | None = None
+    # the pool will not last: the pace of the last days spends more than a month's share a
+    # day, or a window is nearly used up. Models that weigh more than their list price in the
+    # pool then go pay-per-call (`spares`)
+    short: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -92,6 +96,7 @@ class PlanUsage:
             "month_list_usd": self.month_list_usd,
             "calls": self.calls,
             "days_left": self.days_left,
+            "short": self.short,
             "windows": [
                 {
                     "key": w.key,
@@ -197,6 +202,9 @@ def plan_usage(
             top = max(spent, key=lambda m: spent[m]) if spent else ""
             usage.windows.append(Window(key, hours, sum(spent.values()), pool * share, top))
         usage.days_left = _days_left(month, pool, now)
+        usage.short = (
+            usage.days_left is not None and usage.days_left < MONTH_DAYS - _age(month, now)
+        ) or any(w.fraction >= WINDOW_FULL for w in usage.windows)
         out.append(usage)
     return out
 
@@ -221,3 +229,34 @@ def _days_left(month: list[dict[str, Any]], pool: float, now: datetime) -> float
         return None
     used = sum(float(r.get("allowance_usd") or 0) for r in month)
     return round(max(0.0, pool - used) / (recent / days), 1)
+
+
+MONTH_DAYS = 30.0
+WINDOW_FULL = 0.8  # a window this used counts as running out: the next hours may close it
+
+
+def _age(month: list[dict[str, Any]], now: datetime) -> float:
+    """Days since the window's first call (the pool's month started then, at the latest)."""
+    if not month:
+        return 0.0
+    return min(MONTH_DAYS, (now - min(_at(r) for r in month)).total_seconds() / 86400)
+
+
+def weight(plan: PlanConfig, model: str, rows: list[dict[str, Any]] | None = None) -> float:
+    """How many dollars of the pool a dollar of `model` at list price takes: MiMo Pro 4 on Go,
+    MiMo Flash 1, DeepSeek V4.1 Flash 0.6. 1.0 for a model the plan does not list."""
+    limit = plan.limits_usd.get(model)
+    pool = pool_of(plan, rows)
+    return round(pool / limit, 4) if limit and pool else 1.0
+
+
+def spares(config: LoompaConfig, provider: str, model: str, usage: list[dict[str, Any]]) -> bool:
+    """Whether a call of `model` should go through the plan. Yes, unless the pool will not last
+    (`short`) and the model weighs more than its list price in it: then every dollar it takes is
+    later bought back at list price for the models that weigh 1 (on Go, a MiMo Pro dollar on the
+    plan is US$ 3.92 of Flash at list price later, against US$ 1 paid for Pro on OpenRouter now)."""
+    plan = plan_of(config.providers.get(provider))
+    if plan is None:
+        return True
+    mine = next((u for u in usage if u.get("provider") == provider), None)
+    return not (mine and mine.get("short") and weight(plan, model) > 1.0)

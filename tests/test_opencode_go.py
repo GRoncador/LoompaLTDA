@@ -236,6 +236,41 @@ def test_the_windows_add_every_model_in_one_pool_and_tell_when_the_month_runs_ou
     assert pool_of(plan, []) == 60.0  # most models' limit
 
 
+def test_a_model_that_weighs_more_in_the_pool_goes_pay_per_call_when_the_pool_will_not_last():
+    """P5, tamagotchi 06-08/11: MiMo Pro weighs 4x its list price in Go's pool and took 54% of
+    it in 202 calls; at that pace the month was gone in 4 days. Once the pool will not last, a
+    Pro dollar on the plan is US$ 3.92 of Flash bought later at list price: Pro goes through
+    OpenRouter, Flash (1x) stays on the plan."""
+    from datetime import UTC, datetime, timedelta
+
+    from loompa.finance.plans import plan_usage
+
+    cfg = default_config()
+    keys = {"OPENCODE_GO_API_KEY": "sk-go"}
+    pro = [ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-pro")]
+    flash = [ModelCandidate(provider="openrouter", model="xiaomi/mimo-v2.6-flash")]
+    now = datetime.now(UTC)
+    burst = [
+        {"provider": "opencode_go", "model": "mimo-v2.6-pro", "cost_source": "subscription",
+         "created_at": (now - timedelta(hours=h)).isoformat(), "allowance_usd": 4.0,
+         "list_cost_usd": 1.0}
+        for h in (2, 20, 40)
+    ]  # fmt: skip
+    usage = [u.as_dict() for u in plan_usage(cfg, rows_of=lambda *_: burst)]
+    assert usage[0]["short"]  # 12 of 60 in under two days: gone in ~8
+    router = ModelRouter(cfg, providers={}, secrets=keys)
+    router.plan_usage = lambda: usage
+    assert [c.provider for c in router.direct_first(pro)] == ["openrouter"]
+    assert [c.provider for c in router.direct_first(flash)] == ["opencode_go", "openrouter"]
+    quiet = [
+        {**burst[0], "created_at": (now - timedelta(days=20)).isoformat(), "allowance_usd": 1.0}
+    ]
+    calm = [u.as_dict() for u in plan_usage(cfg, rows_of=lambda *_: quiet)]
+    assert not calm[0]["short"]
+    router.plan_usage = lambda: calm
+    assert [c.provider for c in router.direct_first(pro)] == ["opencode_go", "openrouter"]
+
+
 def test_without_a_plan_nothing_shows():
     from loompa.finance.plans import plan_usage
 

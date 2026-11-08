@@ -737,7 +737,15 @@ class WorkerAgent(LoompaAgent):
         # ones too (tamagotchi SF-008, 14/10: 31 of 32 Worker calls on tier 1 for a colour). The
         # re-plan itself, and the pass that fixes what the Inspector failed, run on tier 1.
         task_attempts = state.extra.get("task_attempts") or {}
-        return ladder_tier(base, int(task_attempts.get(str(task.number), 1)), fast_climb=fast_climb)
+        attempt = int(task_attempts.get(str(task.number), 1))
+        if attempt < CLIMB_ATTEMPT and str(task.number) in (
+            state.extra.get(STRUCTURAL_TASKS_KEY) or []
+        ):
+            # stopped by something in its way, which the Architect changed: the next try stays on
+            # its tier (C9), a COMPLEX one too: the fast climb (ADR-0083) put that second try
+            # on tier 1 regardless, where MiMo Pro weighs 4x in OpenCode's pool (P5, 08/11)
+            fast_climb = False
+        return ladder_tier(base, attempt, fast_climb=fast_climb)
 
     def _fix_tier(self, state: StoryState) -> str:
         """Resolve tier for _fix_pass (task 0) based on attempt ladder (ADR-0053 §5)."""

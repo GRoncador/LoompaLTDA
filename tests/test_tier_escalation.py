@@ -202,6 +202,11 @@ def test_worker_task_tier_escalation_ladder():
     assert agent._task_tier(state, standard_task) == "tier2"
     assert agent._task_tier(state, complex_task) == "tier1"
 
+    # ... unless something was in its way (C9): the Architect changed it, the try stays put
+    state.extra["structural_failures"] = ["3"]
+    assert agent._task_tier(state, complex_task) == "tier2"
+    state.extra["structural_failures"] = []
+
     # Attempt 3: one step up
     # SIMPLE -> tier2
     # STANDARD -> tier1
