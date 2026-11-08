@@ -661,7 +661,7 @@ const PHASE_TAG: Record<string, { text: string; cls: string; title: string }> = 
   test: { text: "QA", cls: "bg-purple-500/20 text-purple-300 ring-1 ring-purple-500/40", title: "Testes QA: executando testes e rubricas do Inspector" },
   review: { text: "revisão", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Revisão Final: preparando merge e entrega" },
   write: { text: "redação", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Redação: escrevendo documento" },
-  docs_review: { text: "rev. doc", cls: "bg-purple-500/20 text-purple-300 ring-1 ring-purple-500/40", title: "Revisão de Documento: auditando texto" },
+  docs_review: { text: "rev. doc", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Revisão de Documento: auditando texto" },
   research: { text: "pesq.", cls: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40", title: "Pesquisa: investigando fontes e código" },
   report: { text: "relat.", cls: "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40", title: "Relatório: redação do relatório executivo" },
   research_review: { text: "rev. pesq", cls: "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40", title: "Revisão de Pesquisa: auditando fontes" },
@@ -779,9 +779,10 @@ const PHASE_BAR: Record<string, [string, string]> = {
   design: ["bg-pink-500", "bg-pink-300"], design_review: ["bg-rose-500", "bg-rose-300"],
   // building: purple
   dev: ["bg-violet-500", "bg-violet-300"], test: ["bg-purple-500", "bg-purple-300"], write: ["bg-violet-500", "bg-violet-300"],
-  docs_review: ["bg-purple-500", "bg-purple-300"], report: ["bg-violet-500", "bg-violet-300"],
-  // the last step of every route: green, so only a story that got there ends its bar in green
-  review: ["bg-emerald-500", "bg-emerald-300"], research_review: ["bg-emerald-500", "bg-emerald-300"], resolve: ["bg-emerald-500", "bg-emerald-300"],
+  report: ["bg-violet-500", "bg-violet-300"],
+  // the last step of every route: green, so only a story that got there ends its bar in green;
+  // a document's review is its approval too (Founder, 08/11)
+  docs_review: ["bg-emerald-500", "bg-emerald-300"], review: ["bg-emerald-500", "bg-emerald-300"], research_review: ["bg-emerald-500", "bg-emerald-300"], resolve: ["bg-emerald-500", "bg-emerald-300"],
 };
 
 const UNCOUNTED_PHASES = new Set(["intake", "review"]);
