@@ -108,9 +108,21 @@ def roi_bounding_box(
                 if y > max_y:
                     max_y = y
 
+    # what one picture has beyond the other's edge differs too: a page that grew or shrank must
+    # not have its new or lost part cropped out of the evidence
+    full_w, full_h = max(a.width, b.width), max(a.height, b.height)
+    extra = []
+    if full_h > h:
+        extra.append((0, h, full_w, full_h))  # the rows only the taller one has
+    if full_w > w:
+        extra.append((w, 0, full_w, full_h))  # the columns only the wider one has
+    for x0, y0, x1, y1 in extra:
+        found = True
+        min_x, min_y = min(min_x, x0), min(min_y, y0)
+        max_x, max_y = max(max_x, x1), max(max_y, y1)
     if not found:
         return None
-    return (max(0, min_x), max(0, min_y), min(w, max_x + step), min(h, max_y + step))
+    return (max(0, min_x), max(0, min_y), min(full_w, max_x + step), min(full_h, max_y + step))
 
 
 def side_by_side_roi(

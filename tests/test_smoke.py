@@ -336,3 +336,20 @@ async def test_smoke_api_and_cli(tmp_path: Path):
     api_ok = await smoke_api(tmp_path, [sys.executable, "server.py", "{port}"], ready="/")
     assert api_ok.ok
     assert any("api answered 200" in n for n in api_ok.notes)
+
+
+async def test_a_cli_command_that_never_ends_is_killed_and_reported(tmp_path):
+    """28.3: the first version caught the timeout and left the process running."""
+    import sys
+
+    from loompa.smoke import smoke_cli
+
+    marker = tmp_path / "alive"
+    script = f"import time, pathlib\nwhile True:\n    pathlib.Path({str(marker)!r}).touch(); time.sleep(0.05)\n"
+    out = await smoke_cli(tmp_path, [sys.executable, "-c", script], timeout=1.0)
+    assert not out.ok and any("did not finish" in p for p in out.problems)
+    marker.unlink(missing_ok=True)
+    import asyncio
+
+    await asyncio.sleep(0.3)
+    assert not marker.exists()  # nothing touches it any more

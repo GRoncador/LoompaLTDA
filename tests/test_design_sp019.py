@@ -233,3 +233,28 @@ def test_a_patch_counts_nested_elements_and_refuses_what_it_cannot_apply():
     assert apply_html_patch(base, "#card", "x", "explode") is None
     # an element whose children close themselves still ends at its own end tag
     assert apply_html_patch("<ul id=l><li>a<li>b</ul><p>z</p>", "#l", "<ol></ol>") == "<ol></ol><p>z</p>"
+
+
+def test_only_a_problem_the_product_page_already_has_word_for_word_is_discounted(tmp_path: Path):
+    """U2: the first version matched substrings either way, so a short baseline line hid every
+    new problem containing it (and an empty one hid them all)."""
+    from loompa.engine.design_gate import BASELINE_PROBLEMS, baseline_problems
+
+    (tmp_path / BASELINE_PROBLEMS).write_text(json.dumps(["low contrast", "", 3, "text overflows at 390 px"]))
+    known = baseline_problems(tmp_path)
+    assert known == {"low contrast", "text overflows at 390 px"}
+    assert "low contrast on the new Save button" not in known
+    assert baseline_problems(tmp_path / "missing") == set()
+
+
+def test_the_region_of_interest_keeps_what_only_the_taller_page_has(tmp_path: Path):
+    """Ponto 1: the box looked only at the shared area, so a page that grew had its new part
+    cropped out of the evidence."""
+    from PIL import Image
+
+    from loompa.design.compare import roi_bounding_box
+
+    Image.new("RGB", (400, 600), "white").save(tmp_path / "a.png")
+    Image.new("RGB", (400, 900), "white").save(tmp_path / "b.png")
+    assert roi_bounding_box(tmp_path / "a.png", tmp_path / "b.png") == (0, 600, 400, 900)
+    assert roi_bounding_box(tmp_path / "a.png", tmp_path / "a.png") is None

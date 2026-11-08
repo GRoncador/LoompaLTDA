@@ -24,6 +24,7 @@ Every wait is the story's own (`block`): the rest of the line keeps moving.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from collections.abc import Awaitable, Callable
@@ -337,6 +338,21 @@ def _inherit_approved(ctx: EngineContext, state: StoryState) -> str | None:
     return None
 
 
+BASELINE_PROBLEMS = "baseline_problems.json"  # the product page's own check problems (U2)
+
+
+def baseline_problems(current: Path) -> set[str]:
+    """The checks' problems on the product's page as it is, kept beside its pictures: a drawn
+    screen is not failed for them (plan 28.1, U2). Only exact problems count: the first version
+    matched any substring either way, so a short line hid every problem that contained it, and
+    read the list with `read_json`, which keeps only objects, so nothing was ever discounted."""
+    try:
+        found = json.loads((current / BASELINE_PROBLEMS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {p for p in found if isinstance(p, str) and p.strip()} if isinstance(found, list) else set()
+
+
 async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     from loompa.engine.graph import block
 
@@ -436,12 +452,8 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     problems, shots = await _check_round(ctx, state, folder, result)
     problems += [f"piece {m['name']}: {pr}" for m in made for pr in m.get("problems") or []]
     seen = await ux.look(state, shots, list(d.get("adjustments") or [])) if shots else None
-    baseline_file = folder.parent / CURRENT_DIR / "baseline_problems.json"
-    known_base = set(read_json(baseline_file) or []) if baseline_file.is_file() else set()
-    for i in (seen or []):
-        prob = str(i.get("problem") or "")
-        if prob and not any(prob.lower() in k.lower() or k.lower() in prob.lower() for k in known_base):
-            problems.append(f"{i.get('screen')} ({i.get('state')}): {prob}")
+    # what the vision model says is free text: nothing to match against the page's own checks
+    problems += [f"{i.get('screen')} ({i.get('state')}): {i.get('problem')}" for i in (seen or [])]
     tries = int(d.get("tries") or 0) + 1
     d["tries"] = tries
     ctx.emit(
@@ -543,7 +555,7 @@ async def _current_pictures(
                         strip_scripts(looks[0].html), encoding="utf-8"
                     )
                 if looks and looks[0].problems:
-                    write_json(folder / "baseline_problems.json", looks[0].problems)
+                    write_json(folder / BASELINE_PROBLEMS, looks[0].problems)
             if find_setup is not None and not asked and all(p.is_file() for p in shots):
                 await _returning_pictures(app.base, folder, shots, back, find_setup)
     except Exception:  # noqa: BLE001 - a picture for the UX, never a reason to stop drawing
@@ -654,15 +666,10 @@ async def _check_round(
     looks = await look_at([(file_url(f["html"]), f["html"].with_suffix("")) for f in files])
     shots: list[tuple[str, Path]] = []
     fonts = _token_fonts(load_tokens(ctx.root))
-    baseline_file = folder.parent / CURRENT_DIR / "baseline_problems.json"
-    known_base = set(read_json(baseline_file) or []) if baseline_file.is_file() else set()
+    known_base = baseline_problems(folder.parent / CURRENT_DIR)
     for f, look in zip(files, looks or [], strict=False):
-        # U2: discount problems that were already present in the baseline page
-        new_probs = [
-            p for p in look.problems
-            if p not in known_base and not any(k in p or p in k for k in known_base)
-        ]
-        problems += [f"{f['screen']} ({f['state']}): {p}" for p in new_probs]
+        # U2: a problem the product's page already has, word for word, is not the drawing's
+        problems += [f"{f['screen']} ({f['state']}): {p}" for p in look.problems if p not in known_base]
         stray = {
             el: family
             for el, family in (look.fonts or {}).items()

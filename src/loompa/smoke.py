@@ -612,7 +612,14 @@ async def smoke_cli(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except TimeoutError:
+            # a command that never ends is a problem of its own, and must not outlive the check
+            proc.kill()
+            await proc.wait()
+            out.problems.append(f"CLI command did not finish in {timeout:.0f}s")
+            return out
         if proc.returncode != 0:
             err = (stderr or stdout).decode("utf-8", "replace")[-400:].strip()
             out.problems.append(f"CLI command exited with {proc.returncode}" + (f": {err}" if err else ""))
