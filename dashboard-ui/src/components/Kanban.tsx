@@ -787,6 +787,15 @@ const PHASE_BAR: Record<string, [string, string]> = {
 
 const UNCOUNTED_PHASES = new Set(["intake", "review"]);
 
+/** A step's colour in the life bar. The last step is the story's last check before delivery (QA,
+ *  a document's or a design's review, a research's review: the final review is not a step), and
+ *  it is always the green of success, so only a story that got there ends its bar in green
+ *  (Founder, 08/11). Every other step keeps its phase's colour, to show the path it took. */
+function stepColour(phase: string, i: number, total: number): string {
+  if (i === total - 1) return PHASE_BAR.review[0];
+  return (PHASE_BAR[phase] ?? PHASE_BAR.intake)[0];
+}
+
 const STAGE_PHASE: Record<string, string> = { SPEC: "spec", PLAN: "plan", DEV: "dev", TEST: "test", REVIEW: "review" };
 
 function stepName(x: { phase: string; task?: number }, total: number): string {
@@ -817,7 +826,7 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
           <div className="flex overflow-hidden rounded-full" style={{ width: `${(100 * done) / total}%` }}>
             {steps.slice(0, done).map((x, i) => (
               <div key={`${x.phase}-${x.task ?? 0}`} title={`Passo ${i + 1} de ${total}: ${stepName(x, s.tasks_total)} · ${state(i)}`}
-                className={`h-full flex-1 ${(PHASE_BAR[x.phase] ?? PHASE_BAR.intake)[0]}`} />
+                className={`h-full flex-1 ${stepColour(x.phase, i, total)}`} />
             ))}
           </div>
         )}
@@ -827,7 +836,7 @@ function LifeBar({ s, running }: { s: StoryCard; running: boolean }) {
           return (
             <div key={`${x.phase}-${x.task ?? 0}`} title={`Passo ${i + 1} de ${total}: ${stepName(x, s.tasks_total)} · ${state(i)}`}
               style={{ width: `${100 / total}%` }}
-              className={live ? `rounded-full ${(PHASE_BAR[x.phase] ?? PHASE_BAR.intake)[0]} life-live` : ""} />
+              className={live ? `rounded-full ${stepColour(x.phase, i, total)} life-live` : ""} />
           );
         })}
       </div>
