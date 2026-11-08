@@ -203,3 +203,36 @@ def test_wonka_reads_what_the_self_check_sent_the_worker_back_for(factory):  # n
     text = evidence(ctx, StoryState(story_id=sid, title="Festa"), None, "parado", "laço")
     assert "worker.task_started" in text
     assert "self-check sent the Worker back for" in text and "festa no dia" in text
+
+
+async def test_an_answer_given_while_wonka_reads_is_not_undone_by_the_reading(factory, monkeypatch):  # noqa: F811
+    """SB-018 (tamagotchi, 07/11): the founder asked for a factory review, then approved the
+    delivery while Wonka read; the story merged and went DONE, and the review, finishing 15
+    minutes later, saved the copy it had loaded before reading: back to AWAITING_FOUNDER."""
+    from loompa.engine import graph
+    from loompa.engine.scheduler import save_state
+    from loompa.engine.state import Stage
+
+    ctx = make_ctx(factory, _wonka(READING))
+    sid = seed_story(ctx, "Sprites")
+    state = await block(
+        ctx, load_state(ctx, sid), BlockedReason.QUESTION, "which file?", options=["A"]
+    )
+    mid = state.blocked_message_id
+
+    async def slow_reading(ctx, state, **kw):  # noqa: ANN001
+        # meanwhile the founder answers and the engine finishes the story
+        msg = ctx.store.get_message(mid)
+        msg.answer = FounderAnswer(option_key="A")
+        ctx.store.put_message(msg)
+        done = load_state(ctx, sid)
+        done.stage, done.blocked_message_id = Stage.DONE, None
+        save_state(ctx, done, "founder_answer")
+        return {**READING, "recommend": "change", "change": "x"}
+
+    monkeypatch.setattr(graph, "wonka_reads", slow_reading)
+    await graph.founder_review(ctx, mid)
+    after = load_state(ctx, sid)
+    assert after.stage == Stage.DONE and after.blocked_message_id is None
+    assert after.extra[graph.WONKA_KEY]["recommend"] == "change"  # the reading is kept on it
+    await ctx.aclose()

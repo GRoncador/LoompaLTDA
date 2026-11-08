@@ -672,9 +672,16 @@ async def founder_review(ctx: EngineContext, message_id: str) -> dict[str, Any] 
     except Exception:  # noqa: BLE001 - the note says it did not run; wonka.failed is on the record
         log.exception("the founder's factory review of %s failed", state.story_id)
         reading = None
+    # The reading took minutes and the founder may have answered the note meanwhile: the story
+    # then moved on (SB-018, 07/11: approved, merged and DONE while Wonka read, then saved back
+    # to AWAITING_FOUNDER from the copy loaded before the reading). Only what the reading adds
+    # is written, onto the story as it is now; the copy loaded above is never saved.
+    now = load_state(ctx, msg.story_id)
+    if reading is not None:
+        now.extra[WONKA_KEY] = reading
     msg = ctx.store.get_message(message_id) or msg
-    if msg.answer is not None:  # answered meanwhile: the reading stays on the story only
-        save_state(ctx, state, "founder_review")
+    if msg.answer is not None:
+        save_state(ctx, now, "founder_review")  # answered meanwhile: the reading stays on it
         return reading
     if reading is None:
         msg.context = (
@@ -683,9 +690,9 @@ async def founder_review(ctx: EngineContext, message_id: str) -> dict[str, Any] 
         )
     else:
         msg.context = f"{reading_text(reading)}\n\n{msg.context}"
-        recommend_option(msg, state, reading)
+        recommend_option(msg, now, reading)
     ctx.store.put_message(msg)
-    save_state(ctx, state, "founder_review")
+    save_state(ctx, now, "founder_review")
     ctx.emit(
         "inbox.reviewed",
         story_id=state.story_id,
