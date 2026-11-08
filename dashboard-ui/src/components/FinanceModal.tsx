@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
+import { ROLE_COLOR } from "./LoompaFigure";
 import { loompaName, ROLE_NAME } from "../names";
 import type { DaySlice, DayUsage, HostingCosts, OriginRow } from "../types";
 
@@ -28,26 +29,21 @@ const ORIGIN_COLORS: Record<string, string> = {
 };
 
 const TIER_COLORS: Record<string, string> = {
-  tier1: "#ef4444",         // red
-  tier2: "#f59e0b",         // amber
-  tier3: "#10b981",         // emerald
+  tier1: "#facc15",         // gold
+  tier2: "#cbd5e1",         // silver
+  tier3: "#fb923c",         // bronze
   hosting: "#06b6d4",       // cyan
   tool: "#3b82f6",          // blue
 };
 
+// a role's slice in the charts is its Loompa's colour (the office's overall); the panel's own
+// helpers that are no Loompa keep a colour of their own
 const ROLE_COLORS: Record<string, string> = {
-  worker: "#3b82f6",
-  inspector: "#10b981",
-  architect: "#8b5cf6",
-  product_owner: "#f59e0b",
-  product: "#14b8a6",
-  analyst: "#06b6d4",
-  master: "#ec4899",
-  designer: "#f97316",
-  ux: "#6366f1",
-  ops: "#a855f7",
+  ...ROLE_COLOR,
+  ops: "#64748b",
   finance: "#84cc16",
   kaizen: "#eab308",
+  wonka: "#7c3aed",
 };
 
 const PALETTE = [
