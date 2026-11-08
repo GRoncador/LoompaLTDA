@@ -846,16 +846,10 @@ class ModelRouter:
         tier, cands = self.candidates(role, tier_override, complexity, task, lift)
         if (trial := self.trial_for(role, tier, complexity, story_id)) is not None:
             cands = [trial, *(c for c in cands if c.model != trial.model)]
-        if has_images(messages):
-            is_deep = bool(task and any(k in str(task).lower() for k in ("audit", "review", "aesthetic", "propose_base")))
-            vision_list = (
-                self.config.models.vision_models(deep=is_deep)
-                if hasattr(self.config.models, "vision_models")
-                else self.config.models.vision
-            )
-            if vision_list:
-                tier = "vision"
-                cands = [*vision_list, *cands]
+        if has_images(messages) and self.config.models.vision:
+            # a picture goes to a model that sees; the role's own come after, as a reserve
+            tier = "vision"
+            cands = [*self.config.models.vision, *cands]
         cands = self.direct_first(cands, reasoning_effort)
         with self.tracer.span(
             "llm",

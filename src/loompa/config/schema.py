@@ -495,10 +495,6 @@ class ModelsConfig(BaseModel):
     # screens it drew, and compares the built page with the approved one). Most text models refuse
     # an image, so these are tried first, in order, whatever the role; empty = the role's models.
     vision: list[ModelCandidate] = Field(default_factory=list)
-    # Fast vision models for routine screen checks, bounding-box ROI inspections and layout probes
-    vision_fast: list[ModelCandidate] = Field(default_factory=list)
-    # Deep vision models for founder aesthetic reviews and deep visual audits
-    vision_deep: list[ModelCandidate] = Field(default_factory=list)
     temperature: float = 0.2
     # Output room is a backstop, not an estimate (ADR-0016): a call pays only for what it writes,
     # and room that is too small cuts it and pays for the discarded attempt. `low` calls get the
@@ -684,14 +680,6 @@ class ModelsConfig(BaseModel):
         cluster = self.cluster_for_role(role)
         resolved_tier = tier or self.tier_for(role)
         return self.candidates_for_cluster_tier(cluster, resolved_tier)
-
-    def vision_models(self, deep: bool = False) -> list[ModelCandidate]:
-        """Candidates for vision calls: fast vision for routine checks and ROI probes; deep vision
-        for founder aesthetic reviews and deep audits. Falls back to `vision` if unconfigured."""
-        if deep:
-            return self.vision_deep or self.vision
-        return self.vision_fast or self.vision
-
 
 class PlanConfig(BaseModel):
     """A flat monthly plan's price and the allowance of each model (plan 25.8c). OpenCode Go
