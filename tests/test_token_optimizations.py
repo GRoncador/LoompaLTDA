@@ -275,6 +275,23 @@ async def test_router_reasoning_effort_unsupported_fallback():
     assert len(calls_seen) == 2
     assert calls_seen[0] == "low"
     assert calls_seen[1] == ""
+    # remembered by the router, not written into the shared candidate (08/11)
+    assert not any(c.plain_effort for cs in cfg.models.tiers.values() for c in cs)
+    await router.complete("worker", [Message("user", "hi")], reasoning_effort="low")
+    assert calls_seen[2] == ""  # the next call goes without it at once
+    router.reset_providers()  # a new key or settings: worth trying the parameter again
+    await router.complete("worker", [Message("user", "hi")], reasoning_effort="low")
+    assert calls_seen[3] == "low"
+
+
+def test_only_a_400_naming_the_effort_parameter_drops_it():
+    from loompa.llm import LLMError
+    from loompa.llm.router import rejects_effort
+
+    assert rejects_effort(LLMError("unsupported parameter: 'reasoning_effort'", status=400))
+    assert rejects_effort(LLMError("reasoning.effort is not supported for this model", status=400))
+    assert not rejects_effort(LLMError("reasoning_effort: upstream overloaded", status=503))
+    assert not rejects_effort(LLMError("the effort to parse your JSON failed", status=400))
 
 
 async def test_worker_stable_prompt_invariants_first(tmp_path, monkeypatch):

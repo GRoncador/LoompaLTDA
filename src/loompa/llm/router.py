@@ -10,6 +10,7 @@ import asyncio
 import collections
 import json
 import logging
+import re
 import time
 import zlib
 from collections.abc import Callable, Mapping
@@ -197,6 +198,15 @@ def slot_effort(cand: ModelCandidate, asked: str | None) -> str:
     if cand.effort_mode == "fixed":
         return cand.reasoning_effort
     return asked if asked is not None else cand.reasoning_effort
+
+
+_EFFORT_PARAM = re.compile(r"reasoning[_. ]?effort|\breasoning\b.*\beffort\b", re.I | re.S)
+
+
+def rejects_effort(exc: LLMError) -> bool:
+    """A 400 that names the reasoning-effort parameter. Not any message with "effort" in it, and
+    not another status: a 500 or a 429 that mentions it is an outage, not a refusal."""
+    return exc.status == 400 and bool(_EFFORT_PARAM.search(str(exc)))
 
 
 TIER_ABOVE = {"tier3": "tier2", "tier2": "tier1", "tier1": "tier1"}
@@ -1309,14 +1319,16 @@ class ModelRouter:
                         error=str(exc)[:300],
                         ms=int((loop.time() - started) * 1000),
                     )
-                    # If the provider/model rejected reasoning_effort (HTTP 400), retry without the tag
-                    if effort and (
-                        "reasoning_effort" in str(exc).lower()
-                        or ("effort" in str(exc).lower() and exc.status == 400)
-                    ):
+                    # The model refused the effort parameter itself: retried here without it, and
+                    # sent without it until the next reset (`_no_effort`). The candidate is config
+                    # shared by every call and the panel, so it is not changed.
+                    if effort and rejects_effort(exc):
                         self._no_effort.add(key)
-                        cand.plain_effort = True
                         effort = ""
+                        budget = min(
+                            max(self._room(effort, max_tokens, cand), self._fitted.get((key, role), 0)),
+                            self._ceiling(cand),
+                        )
                         self._event(
                             "llm.retry",
                             story_id,
