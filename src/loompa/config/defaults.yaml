@@ -329,10 +329,15 @@ providers:
     models_dev_id: opencode-go
     refuse_ids: ["*-free"]
     # Each model's monthly allowance in US$ at list price (opencode.ai/docs/go, 2026-11-06);
-    # the 5-hour window holds 20% of it and the week 50%.
+    # the 5-hour window holds 20% of it and the week 50%. The answers count every model in one
+    # pool (`allowance_usd`), so the windows are the pool's, not one model's.
     plans:
       go:
         price_usd: 10
+        # one pool for every model: a call's `opencode.allowance` is its list price x 60 / the
+        # model's limit (MiMo Pro 3.924x, DeepSeek V4.1 Flash 0.6x; tamagotchi 06-08/11, whose
+        # sum matched the Console). Go Plus's pool is read from its calls until measured.
+        allowance_usd: 60
         limits_usd:
           glm-5.3-flash: 60
           glm-5.3: 15

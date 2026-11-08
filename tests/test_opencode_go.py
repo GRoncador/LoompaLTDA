@@ -165,7 +165,7 @@ def test_a_plan_call_keeps_its_allowance_and_its_share_of_the_plan_price():
     nested = {**OK, "opencode": {"allowance": {"used": 0.2}}}
     assert _parse_openai_response(nested, "m", "opencode_go", 1).allowance_usd == 0.2
 
-    cfg = default_config()  # Go: US$ 10, MiMo Pro's allowance US$ 15 a month
+    cfg = default_config()  # Go: US$ 10 for a US$ 60 pool every model's allowance counts in
     store = Store(":memory:")
     t = CostTracker(store, cfg, "f")
     rec = UsageRecord(
@@ -180,7 +180,7 @@ def test_a_plan_call_keeps_its_allowance_and_its_share_of_the_plan_price():
         allowance_usd=1.5,
     )
     assert t.record(rec) == 0.0
-    assert rec.plan_cost_usd == 1.0  # 10% of the allowance = 10% of US$ 10
+    assert rec.plan_cost_usd == 0.25  # 2.5% of the pool = 2.5% of US$ 10
     unreported = UsageRecord(
         agent="w",
         role="worker",
@@ -196,38 +196,44 @@ def test_a_plan_call_keeps_its_allowance_and_its_share_of_the_plan_price():
     assert unreported.allowance_usd == 0.3
 
 
-def test_the_windows_show_the_model_nearest_its_limit_and_the_month_is_capped_at_the_price():
+def test_the_windows_add_every_model_in_one_pool_and_tell_when_the_month_runs_out():
+    """Tamagotchi 06-08/11: the answers' allowance is list price x 60 / the model's limit, one
+    pool for every model (their sum, 34% of US$ 60, matched the Console's 31%). Divided by MiMo
+    Pro's own US$ 15 limit, the panel showed 73% of the month for 19%."""
     from datetime import UTC, datetime, timedelta
 
-    from loompa.finance.plans import plan_usage
+    from loompa.finance.plans import plan_usage, pool_of
 
-    now = datetime(2026, 11, 6, 12, tzinfo=UTC)
+    now = datetime(2026, 11, 8, 12, tzinfo=UTC)
 
-    def row(hours_ago: float, model: str, allowance: float, plan_cost: float) -> dict:
+    def row(hours_ago: float, model: str, allowance: float, listed: float) -> dict:
         return {
             "provider": "opencode_go",
             "model": model,
             "cost_source": "subscription",
             "created_at": (now - timedelta(hours=hours_ago)).isoformat(),
             "allowance_usd": allowance,
-            "plan_cost_usd": plan_cost,
-            "list_cost_usd": allowance,
+            "list_cost_usd": listed,
         }
 
     rows = [
-        row(1, "mimo-v2.6-pro", 1.5, 1.0),  # 1.5 of a 3.00 5h window (20% of 15)
-        row(1, "deepseek-v4.1-flash", 4.0, 0.4),  # 4 of 20: 20%
-        row(48, "mimo-v2.6-pro", 6.0, 4.0),
-        row(400, "mimo-v2.6-pro", 7.5, 5.0),
+        row(1, "mimo-v2.6-pro", 4.0, 1.0),  # Pro counts 4x its list price
+        row(2, "mimo-v2.6-flash", 2.0, 2.0),
+        row(30, "mimo-v2.6-flash", 6.0, 6.0),
+        row(60, "mimo-v2.6-pro", 8.0, 2.0),
     ]
     cfg = default_config()
     (go,) = plan_usage(cfg, rows_of=lambda *_: rows, now=now)
     w = {x.key: x for x in go.windows}
-    assert (w["5h"].model, w["5h"].fraction) == ("mimo-v2.6-pro", 0.5)
-    assert (w["1w"].used_usd, w["1w"].limit_usd) == (7.5, 7.5)
-    assert w["1m"].used_usd == 15.0 and w["1m"].fraction == 1.0
-    assert go.month_cost_usd == 10.0  # 10.4 spread, capped at the plan's price
-    assert go.calls == 4
+    assert (w["5h"].used_usd, w["5h"].limit_usd, w["5h"].model) == (6.0, 12.0, "mimo-v2.6-pro")
+    assert (w["1w"].used_usd, w["1w"].limit_usd) == (20.0, 30.0)
+    assert w["1m"].fraction == round(20 / 60, 4)
+    assert go.month_cost_usd == round(10 * 20 / 60, 4)
+    assert go.days_left == 5.0  # 40 left, 20 used in the 2.5 days since the first call: 5 more
+    # a plan with no pool set reads it from the calls that reported their own allowance
+    plan = cfg.providers["opencode_go"].plans["go"].model_copy(update={"allowance_usd": 0.0})
+    assert pool_of(plan, rows) == 60.0
+    assert pool_of(plan, []) == 60.0  # most models' limit
 
 
 def test_without_a_plan_nothing_shows():

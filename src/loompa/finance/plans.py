@@ -2,12 +2,17 @@
 price spread over the calls. A plan belongs to the account, not to one factory: the windows add
 up the calls of every factory of the hub that set the same provider and plan.
 
-The cost of a plan call is an estimate. The plan is paid by the month; a call that took 10% of a
-model's monthly allowance is shown as 10% of the plan's price. Each model has its own allowance,
-so several models used to the full add up past the price: the month's figure is capped there."""
+OpenCode Go reports each call's `opencode.allowance` in one pool for every model: the list price
+times the pool over the model's monthly limit (tamagotchi 06-08/11: MiMo Flash 1.0x, MiMo Pro
+3.924x = 60/15, DeepSeek V4.1 Flash 0.6x = 60/100; their sum, 34% of US$ 60, matched the 31% the
+Console showed). So the windows are one pool, US$ 60 a month on Go (5h = 20%, week = 50%), and a
+call's share of the price is its allowance over the pool. Dividing the allowance by the model's
+own limit counted MiMo Pro four times (73% of the month shown for 19%). The cost of a plan call is
+an estimate: the plan is paid by the month."""
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,22 +27,42 @@ def plan_of(cfg: ProviderConfig | None) -> PlanConfig | None:
     return cfg.plans.get(cfg.subscription)
 
 
+def pool_of(plan: PlanConfig, rows: list[dict[str, Any]] | None = None) -> float:
+    """The plan's monthly pool, in the unit `opencode.allowance` counts: the configured one, else
+    read from the calls (allowance x the model's limit / list price, the median), else the limit
+    most models share."""
+    if plan.allowance_usd:
+        return plan.allowance_usd
+    seen = sorted(
+        float(r["allowance_usd"]) * plan.limits_usd[r["model"]] / float(r["list_cost_usd"])
+        for r in rows or []
+        if float(r.get("list_cost_usd") or 0) > 1e-4
+        and float(r.get("allowance_usd") or 0) > 0
+        and plan.limits_usd.get(r.get("model", ""))
+        and abs(float(r["allowance_usd"]) - float(r["list_cost_usd"])) > 1e-9  # one it reported
+    )
+    if seen:
+        return round(seen[len(seen) // 2], 2)
+    counts = Counter(plan.limits_usd.values())
+    return max(counts, key=lambda v: (counts[v], v)) if counts else 0.0
+
+
 def plan_share(cfg: ProviderConfig, model: str, allowance_usd: float | None) -> float:
-    """The call's share of the plan's price: its allowance over the model's monthly limit."""
+    """The call's share of the plan's price: its allowance over the plan's monthly pool."""
     plan = plan_of(cfg)
-    limit = plan.limits_usd.get(model) if plan else None
-    if not plan or not limit or not allowance_usd:
+    pool = pool_of(plan) if plan else 0.0
+    if not plan or not pool or not allowance_usd:
         return 0.0
-    return round(plan.price_usd * allowance_usd / limit, 6)
+    return round(plan.price_usd * allowance_usd / pool, 6)
 
 
 @dataclass
 class Window:
     key: str  # 5h | 1w | 1m
     hours: float
-    used_usd: float  # the most used model's allowance spent in the window
-    limit_usd: float  # that model's allowance for the window
-    model: str  # the model nearest its limit ("" with no calls)
+    used_usd: float  # the allowance spent in the window, every model
+    limit_usd: float  # the pool's share for the window
+    model: str  # the model that took most of it ("" with no calls)
 
     @property
     def fraction(self) -> float:
@@ -54,6 +79,8 @@ class PlanUsage:
     month_list_usd: float  # those calls at list price
     calls: int
     windows: list[Window] = field(default_factory=list)
+    # at the pace of the last days, when the month's pool runs out (None: no pace yet)
+    days_left: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -64,6 +91,7 @@ class PlanUsage:
             "month_cost_usd": self.month_cost_usd,
             "month_list_usd": self.month_list_usd,
             "calls": self.calls,
+            "days_left": self.days_left,
             "windows": [
                 {
                     "key": w.key,
@@ -140,13 +168,20 @@ def plan_usage(
         longest = max((h for h, _ in plan.windows.values()), default=720.0)
         rows = rows_of(name, (now - timedelta(hours=longest)).isoformat(), now.isoformat())
         month = [r for r in rows if _at(r) >= now - timedelta(hours=720)]
+        pool = pool_of(plan, month)
         usage = PlanUsage(
             provider=name,
             label=cfg.label or name,
             plan=cfg.subscription,
             price_usd=plan.price_usd,
             month_cost_usd=round(
-                min(plan.price_usd, sum(float(r.get("plan_cost_usd") or 0) for r in month)), 4
+                min(
+                    plan.price_usd,
+                    plan.price_usd * sum(float(r.get("allowance_usd") or 0) for r in month) / pool
+                    if pool
+                    else 0.0,
+                ),
+                4,
             ),
             month_list_usd=round(sum(float(r.get("list_cost_usd") or 0) for r in month), 4),
             calls=len(month),
@@ -159,20 +194,30 @@ def plan_usage(
                     spent[r["model"]] = spent.get(r["model"], 0.0) + float(
                         r.get("allowance_usd") or 0
                     )
-            best = Window(key, hours, 0.0, 0.0, "")
-            for model, used in spent.items():
-                limit = plan.limits_usd.get(model, 0.0) * share
-                w = Window(key, hours, used, limit, model)
-                if limit and (not best.limit_usd or w.fraction > best.fraction):
-                    best = w
-            if not best.model and plan.limits_usd:
-                # nothing called yet: the window of the plan's smallest allowance, at zero
-                model, limit = min(plan.limits_usd.items(), key=lambda kv: kv[1])
-                best = Window(key, hours, 0.0, limit * share, "")
-            usage.windows.append(best)
+            top = max(spent, key=lambda m: spent[m]) if spent else ""
+            usage.windows.append(Window(key, hours, sum(spent.values()), pool * share, top))
+        usage.days_left = _days_left(month, pool, now)
         out.append(usage)
     return out
 
 
 def _at(row: dict[str, Any]) -> datetime:
     return datetime.fromisoformat(str(row["created_at"]).replace("Z", "+00:00"))
+
+
+PACE_DAYS = 3.0  # the pace is the allowance of the last days, so a quiet week does not hide a burst
+
+
+def _days_left(month: list[dict[str, Any]], pool: float, now: datetime) -> float | None:
+    """Days until the month's pool runs out at the pace of the last `PACE_DAYS` (or since the
+    first call, when younger): what the Founder needs to see before a 31% in two days."""
+    if not month or not pool:
+        return None
+    first = min(_at(r) for r in month)
+    days = max(min(PACE_DAYS, (now - first).total_seconds() / 86400), 1 / 24)
+    since = now - timedelta(days=days)
+    recent = sum(float(r.get("allowance_usd") or 0) for r in month if _at(r) >= since)
+    if recent <= 0:
+        return None
+    used = sum(float(r.get("allowance_usd") or 0) for r in month)
+    return round(max(0.0, pool - used) / (recent / days), 1)

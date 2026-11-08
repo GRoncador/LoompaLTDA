@@ -688,6 +688,10 @@ class PlanConfig(BaseModel):
 
     price_usd: float = 0.0
     limits_usd: dict[str, float] = Field(default_factory=dict)  # own model id -> US$ per month
+    # The monthly pool `opencode.allowance` counts in, shared by every model: each call reports
+    # its list price times pool / the model's limit (US$ 60 on Go, measured 08/11). 0 = read it
+    # from the calls (`finance.plans.pool_of`).
+    allowance_usd: float = 0.0
     # window -> (hours, share of the monthly allowance)
     windows: dict[str, tuple[float, float]] = Field(
         default_factory=lambda: {"5h": (5.0, 0.2), "1w": (168.0, 0.5), "1m": (720.0, 1.0)}

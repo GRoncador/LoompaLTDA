@@ -776,11 +776,31 @@ def costs(
 
     plan = r["subscription"]
     if plan["calls"]:
-        console.print(
+        from loompa.finance.plans import plan_usage
+
+        lines = [
             f"Assinatura: {plan['calls']} chamadas pelo plano mensal, que custariam "
-            f"US$ {plan['list_cost_usd']:.2f} pela tabela; pela parte do limite que usaram, "
-            f"~US$ {plan['plan_cost_usd']:.2f} do preço do plano (fora do teto)."
-        )
+            f"US$ {plan['list_cost_usd']:.2f} pela tabela."
+        ]
+        for u in plan_usage(f.config):  # the account's plan over every factory of the hub
+            month = next((w for w in u.windows if w.key == "1m"), None)
+            week = next((w for w in u.windows if w.key == "1w"), None)
+            if month is None or not month.limit_usd:
+                continue
+            share = plan["allowance_usd"] / month.limit_usd
+            lines.append(
+                f"Esta fábrica, nos {days} dias: {100 * share:.0f}% do limite do mês de "
+                f"{u.label} (~US$ {u.price_usd * min(share, 1):.2f} do preço, fora do teto). "
+                f"Todas as fábricas: mês {100 * month.fraction:.0f}%"
+                + (f", semana {100 * week.fraction:.0f}%" if week else "")
+                + (
+                    f"; no ritmo dos últimos dias, o mês acaba em {u.days_left:.1f} dia(s)"
+                    if u.days_left is not None and u.days_left < 30
+                    else ""
+                )
+                + "."
+            )
+        console.print("\n".join(lines))
     groups("Por origem", r["by_origin"], "origem")
     groups("Por papel", r["by_role"], "papel")
     groups("Por papel e tier", r["by_role_tier"], "papel · tier")
