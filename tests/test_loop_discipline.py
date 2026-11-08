@@ -90,6 +90,22 @@ def test_a_streak_of_reads_gets_told_to_stop_exploring():
     assert guard.reads_in_a_row == 0
 
 
+def test_a_stopped_task_is_told_the_cause_that_stopped_it():
+    """Tamagotchi SF-060B (08/11): T8 and T9 were stopped for exploring, and the next try and
+    the Architect read "it repeated lookups 0 times with nothing changed in between"."""
+    guard = LoopGuard(None, explore_nudge=2)
+    for i in range(6):
+        guard.after("search", {"pattern": str(i)}, ToolResult(True, "x"), None)
+    assert guard.stuck and guard.exploring
+    assert guard.stop_reason().startswith("it made 6 lookups in a row without writing")
+    stalled = LoopGuard(None)
+    stalled.unchanged = 30
+    assert stalled.stop_reason() == "it made 30 calls in a row without changing a file"
+    looping = LoopGuard(None, repeat_limit=2)
+    looping.streak = 2
+    assert "repeated lookups 2 times" in looping.stop_reason()
+
+
 def test_a_write_tool_that_keeps_failing_gets_another_way_suggested():
     guard = LoopGuard(None)
     fail = ToolResult(False, "erro: hunk não casa")

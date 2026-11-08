@@ -1853,7 +1853,7 @@ class WorkerAgent(LoompaAgent):
         why = (
             f"it made all {loop.tool_calls} tool calls a task may make"
             if loop.ended_by == "limit"
-            else f"it repeated lookups {guard.streak} times with nothing changed in between"
+            else guard.stop_reason()
         )
         repeated = guard.summary()
         diagnosis = (

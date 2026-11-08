@@ -368,6 +368,22 @@ class LoopGuard:
             self.explore_nudge
         )
 
+    def stop_reason(self) -> str:
+        """Why `stuck` stopped the task, in English for the next attempt and the Architect. It
+        always said "it repeated lookups N times", with N = 0 when exploring or a stall stopped it
+        (tamagotchi SF-060B's T8 and T9, 08/11): the next try and the diagnosis read a cause that
+        was not the one."""
+        if self.repeat_limit and self.streak >= self.repeat_limit:
+            return f"it repeated lookups {self.streak} times with nothing changed in between"
+        if self.exploring:
+            return (
+                f"it made {self.reads_in_a_row} lookups in a row without writing anything, "
+                "past the nudges to write"
+            )
+        if self.stalled:
+            return f"it made {self.unchanged} calls in a row without changing a file"
+        return "it went in circles"
+
     def summary(self, limit: int = 4) -> str:
         """The calls repeated most, for the diagnosis the next attempt reads."""
         # a call made once is not a repetition (SP-025, finding 87: "read_file … (x1)")
