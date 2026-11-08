@@ -453,3 +453,23 @@ def test_the_plan_prompts_budget_tests_by_both_limits_the_worker_is_cut_by():
         budget = prompt[prompt.index("Budget the tests") :][:500]
         assert f"{TEST_TRIM_RATIO} lines of test" in budget
         assert f"{TEST_TRIM_ABSOLUTE} new lines of test in the whole story" in budget
+
+
+def test_a_library_trims_its_tests_later(tmp_path):
+    """Plan 28.4, moved from the plan gate to the measured diff on 08/11: a library declared in
+    loompa.run.yaml may carry up to 10x and 1,500 lines of tests before the story trims."""
+    from loompa.hygiene import tests_to_trim, trim_limits
+
+    def diff(path: str, n: int) -> str:
+        body = "".join(f"+line {i}\n" for i in range(n))
+        return f"diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{n} @@\n{body}"
+
+    story = diff("src/lib.py", 100) + diff("tests/test_lib.py", 900)
+    assert trim_limits(tmp_path) == (6, 800)
+    assert tests_to_trim(story, ratio=6, absolute=800)  # over 800 lines
+    (tmp_path / "loompa.run.yaml").write_text("interface: library\n")
+    ratio, absolute = trim_limits(tmp_path)
+    assert (ratio, absolute) == (10, 1500)
+    assert tests_to_trim(story, ratio=ratio, absolute=absolute) == ""
+    (tmp_path / "loompa.run.yaml").write_text("interface: [broken\n")
+    assert trim_limits(tmp_path) == (6, 800)

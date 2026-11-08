@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from loompa.agents.architect import FILE_REF, LEAVE_ALONE, PATH_REF
-from loompa.hygiene import TEST_TRIM_ABSOLUTE, TEST_TRIM_MIN_LINES, TEST_TRIM_RATIO, is_test_path
+from loompa.hygiene import is_test_path
 from loompa.reuse import reuse_problems
 from loompa.risk import RISKY_KINDS, kind_of
 from loompa.speckit import NO_TEST_MARK, REVIEW_MARK
@@ -189,52 +189,6 @@ def simple_test_ceiling(plan_md: str, tasks: list[str], *, simple: bool) -> list
                 f"task {i} compares the whole page: a small story tests what its criteria "
                 f"change, not a copy of the page before and after ({t[:80]})"
             )
-    return out
-
-
-TEST_BUDGET_KEY = "test_budget"
-
-
-def test_budget_problems(
-    plan_md: str = "",
-    *,
-    test_budget: dict[str, int] | None = None,
-    ratio: int = TEST_TRIM_RATIO,
-    absolute: int = TEST_TRIM_ABSOLUTE,
-    min_lines: int = TEST_TRIM_MIN_LINES,
-) -> list[str]:
-    """ADR-0030 / C7: check the plan's test budget in code before DEV.
-    Enforces at most `ratio` lines of test per line of product (when over
-    `min_lines`), and at most `absolute` new lines of test in total."""
-    budget = dict(test_budget or {})
-    if not budget and plan_md:
-        m_prod = re.search(
-            r"(?:produto|product|producto)[^:\n]*:\s*~?\s*(\d+)\s*(?:linhas?|lines?|l[íi]neas?)", plan_md, re.I
-        )
-        m_test = re.search(
-            r"(?:testes?|tests?|pruebas?)[^:\n]*:\s*~?\s*(\d+)\s*(?:linhas?|lines?|l[íi]neas?)", plan_md, re.I
-        )
-        if m_test:
-            budget["test_lines"] = int(m_test.group(1))
-            budget["product_lines"] = int(m_prod.group(1)) if m_prod else 0
-
-    if not budget:
-        return []
-
-    t = budget.get("test_lines", 0)
-    p = budget.get("product_lines", 0)
-    out = []
-    if t > absolute:
-        out.append(
-            f"the plan's test budget ({t} lines of test) exceeds the absolute limit of "
-            f"{absolute} lines: cut the planned tests down to behaviour, limits and error paths"
-        )
-    elif t >= min_lines and t > ratio * max(p, 1):
-        out.append(
-            f"the plan's test budget ({t} lines of test for {p} lines of product) exceeds the "
-            f"{ratio}x ratio: plan at most {ratio} lines of test per line of product "
-            f"(maximum {ratio * max(p, 1)} lines)"
-        )
     return out
 
 
@@ -824,21 +778,6 @@ def closed_sets_left_out(
     return list(dict.fromkeys(out))[:4]
 
 
-LIBRARY_TEST_RATIO = 10
-LIBRARY_TEST_ABSOLUTE = 1500
-
-
-def _interface(root: Path) -> str:
-    """The interface the product declares, "" when it declares none or the file is broken."""
-    from loompa.run_contract import ContractError, load
-
-    try:
-        found = load(root)
-    except (ContractError, OSError):
-        return ""
-    return found.interface if found is not None else ""
-
-
 def check_plan(
     root: Path,
     *,
@@ -848,19 +787,11 @@ def check_plan(
     plan_md: str,
     reuse: list[dict[str, str]] | None = None,
     simple: bool = False,
-    test_budget: dict[str, int] | None = None,
-    interface: str | None = None,
 ) -> PlanReport:
-    # a library is all contract: its tests may run longer (plan 28.4). Read from the product's
-    # own `loompa.run.yaml` in the tree being planned unless the caller says
-    library = (interface if interface is not None else _interface(root)) == "library"
-    ratio = LIBRARY_TEST_RATIO if library else TEST_TRIM_RATIO
-    absolute = LIBRARY_TEST_ABSOLUTE if library else TEST_TRIM_ABSOLUTE
     return PlanReport(
         problems=[
             *criteria_without_test(plan_md, acceptance, files),
             *simple_test_ceiling(plan_md, tasks, simple=simple),
-            *test_budget_problems(plan_md, test_budget=test_budget, ratio=ratio, absolute=absolute),
             *tasks_without_file(tasks),
             *edits_of_missing_files(root, tasks),
             *tests_appended_to_long_files(root, tasks),

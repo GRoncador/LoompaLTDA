@@ -59,6 +59,7 @@ from loompa.hygiene import (
     scan_diff,
     test_lines,
     tests_to_trim,
+    trim_limits,
     weak_tests,
     weakened_tests,
 )
@@ -1079,9 +1080,10 @@ class WorkerAgent(LoompaAgent):
             for p in residue[:3]
         ]
         story_diff = self._story_diff(wt) if trim_due(tasks_md, number, state.extra) else ""
+        ratio, absolute = trim_limits(wt.path)
         if (
             story_diff
-            and (trim := tests_to_trim(story_diff))
+            and (trim := tests_to_trim(story_diff, ratio=ratio, absolute=absolute))
             and trim_due(tasks_md, number, state.extra, lines := test_lines(story_diff))
         ):
             state.extra[TRIMMED_KEY] = [*trim_sizes(state.extra), lines]

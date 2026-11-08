@@ -607,6 +607,24 @@ TEST_TRIM_MIN_LINES = 300
 # Past this many new test lines a story trims whatever its product size: tamagotchi SF-008
 # (14/10) added ~1,300 test lines for a nickname field, 3x its product, under every ratio.
 TEST_TRIM_ABSOLUTE = 800
+# A library is all contract, so its tests may run longer before a trim (plan 28.4).
+LIBRARY_TRIM_RATIO = 10
+LIBRARY_TRIM_ABSOLUTE = 1500
+
+
+def trim_limits(root: Path) -> tuple[int, int]:
+    """(ratio, absolute) past which the story trims its tests: a library's when the product's
+    `loompa.run.yaml` declares `interface: library`, the general ones otherwise or when the
+    file is missing or broken."""
+    from loompa.run_contract import ContractError, load
+
+    try:
+        found = load(root)
+    except (ContractError, OSError):
+        found = None
+    if found is not None and found.interface == "library":
+        return LIBRARY_TRIM_RATIO, LIBRARY_TRIM_ABSOLUTE
+    return TEST_TRIM_RATIO, TEST_TRIM_ABSOLUTE
 
 
 def _sizes(files: list[_FileDiff]) -> tuple[int, int]:
@@ -690,19 +708,20 @@ def closed_list_tests(root: Path, diff: str) -> list[HygieneIssue]:
     return found
 
 
-def tests_to_trim(diff: str) -> str:
+def tests_to_trim(
+    diff: str, *, ratio: int = TEST_TRIM_RATIO, absolute: int = TEST_TRIM_ABSOLUTE
+) -> str:
     """What the Worker hears when the story's tests are several times its product change: the
     whole story so far (committed tasks and this one), so a task that only writes the tests of
-    an earlier task's code is measured fairly. "" when the tests are in proportion."""
+    an earlier task's code is measured fairly. "" when the tests are in proportion. `ratio` and
+    `absolute` come from `trim_limits` (a library's are larger)."""
     files = [f for f in _files(diff) if not f.deleted]
     tests, product = _sizes(files)
-    if tests < TEST_TRIM_ABSOLUTE and (
-        tests < TEST_TRIM_MIN_LINES or tests <= TEST_TRIM_RATIO * max(product, 1)
-    ):
+    if tests < absolute and (tests < TEST_TRIM_MIN_LINES or tests <= ratio * max(product, 1)):
         return ""
     return (
         f"Test size: this story adds {tests} lines of tests for {product} lines of product "
-        f"(over {TEST_TRIM_RATIO}x, or over {TEST_TRIM_ABSOLUTE} lines). Cut the tests this story added down to the behaviour, its "
+        f"(over {ratio}x, or over {absolute} lines). Cut the tests this story added down to the behaviour, its "
         "limits and its error paths: merge tests that walk the same path with other values, and "
         "drop the ones that pin implementation details (exact pixels, counts of drawn points, "
         "the text of a stylesheet or of a comment). Keep every acceptance criterion covered."

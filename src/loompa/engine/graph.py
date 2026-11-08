@@ -137,13 +137,7 @@ from loompa.finance.tracker import REVIEW_SOURCE, cost_source_scope
 from loompa.hygiene import is_test_path, unsaved_changes
 from loompa.llm import LLMError
 from loompa.llm.router import TIER_ABOVE
-from loompa.plan_check import (
-    TEST_BUDGET_KEY,
-    PlanReport,
-    check_plan,
-    record_tasks,
-    records_in_criteria,
-)
+from loompa.plan_check import PlanReport, check_plan, record_tasks, records_in_criteria
 from loompa.reuse import REUSE_KEY
 from loompa.risk import needs_preflight, touches_infra, touches_security
 from loompa.spec_rules import spec_problems
@@ -1749,7 +1743,6 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
         # a ceiling on its tests (ADR-0064 §8), and on a STANDARD bugfix's (SP-023, finding 65)
         simple=state.complexity == Complexity.SIMPLE
         or (state.kind == StoryKind.BUGFIX and state.complexity == Complexity.STANDARD),
-        test_budget=state.extra.get(TEST_BUDGET_KEY),
     )
     state.plan_review_rounds += 1
     before = state.extra.pop(PLAN_CHECK_KEY, None)

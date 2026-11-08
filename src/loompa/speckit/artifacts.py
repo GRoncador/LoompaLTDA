@@ -216,14 +216,12 @@ def render_plan(
     rollback: str = "",
     traceability: list[str] | None = None,
     constitution_check: list[str] | None = None,
-    test_budget: str = "_(não declarado)_",
 ) -> str:
     return _template("plan.md").format(
         story_id=story_id,
         title=title,
         date=date.today().isoformat(),
         approach=approach.strip(),
-        test_budget=test_budget.strip() or "_(não declarado)_",
         alternatives=_bullets(alternatives or []),
         constitution_check=_bullets(constitution_check or []),
         files=_bullets(files),

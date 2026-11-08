@@ -16,13 +16,7 @@ from loompa.comms.executive import clip
 from loompa.dependencies import delivered_brief
 from loompa.design import PLAN_SCREENS_ROOM, approved_html
 from loompa.engine.state import Complexity, Stage, StoryKind, StoryState
-from loompa.hygiene import (
-    TEST_DIRS,
-    TEST_TRIM_ABSOLUTE,
-    TEST_TRIM_MIN_LINES,
-    TEST_TRIM_RATIO,
-    is_test_path,
-)
+from loompa.hygiene import TEST_DIRS, TEST_TRIM_ABSOLUTE, TEST_TRIM_RATIO, is_test_path
 from loompa.prompt_ab import prompt_for
 from loompa.reuse import REUSE_KEY, reuse_bullets, reuse_entries
 from loompa.risk import assess, render_matrix
@@ -140,14 +134,6 @@ authorization, credentials, personal data, protection against injected code); []
 `reason` is one sentence naming what you saw. Why: the size was guessed before anyone read the
 code, and it sets how strong the models that review and test this story are; the factory checks
 your reading against the plan before it changes anything. When unsure, repeat the story's size.
-`test_budget` is your estimate of lines of code changed or added: {{"product_lines": int, "test_lines": int}}.
-The plan check enforces in code: `test_lines` at most """
-    + str(TEST_TRIM_RATIO)
-    + """ times `product_lines` (when over """
-    + str(TEST_TRIM_MIN_LINES)
-    + """ lines), and at most """
-    + str(TEST_TRIM_ABSOLUTE)
-    + """ lines total; a budget above these limits is automatically refused before DEV.
 `blocker` stays empty unless the spec cannot be built as one story as written (it needs a library
 the constitution does not allow, it bundles several deliverables, it contradicts the code, or it
 removes or changes behaviour that a story it builds on delivered and the founder approved); then it
@@ -171,8 +157,7 @@ Respond with JSON only:
 "reuse": [{{"symbol": str, "path": str, "use": str}}],
 "tasks": [{{"task": str, "verify": str, "complexity": str}}], "adr_proposal": str, "blocker": str,
 "prerequisite": null,
-"story_size": {{"complexity": str, "markers": [str], "reason": str}},
-"test_budget": {{"product_lines": int, "test_lines": int}}}}
+"story_size": {{"complexity": str, "markers": [str], "reason": str}}}}
 Write the text values in {language}; keep keys, paths, test names and code as they are.
 """
 )
@@ -251,14 +236,6 @@ authorization, credentials, personal data, protection against injected code); []
 `reason` is one sentence naming what you saw. Why: the size was guessed before anyone read the
 code, and it sets how strong the models that review and test this story are; the factory checks
 your reading against the plan before it changes anything. When unsure, repeat the story's size.
-`test_budget` is your estimate of lines of code changed or added: {{"product_lines": int, "test_lines": int}}.
-The plan check enforces in code: `test_lines` at most """
-    + str(TEST_TRIM_RATIO)
-    + """ times `product_lines` (when over """
-    + str(TEST_TRIM_MIN_LINES)
-    + """ lines), and at most """
-    + str(TEST_TRIM_ABSOLUTE)
-    + """ lines total; a budget above these limits is automatically refused before DEV.
 `blocker` stays empty unless the spec cannot be built as one story as written (it bundles several
 deliverables, it contradicts the code, or it removes or changes behaviour that a story it builds on
 delivered and the founder approved); then it says what the spec must change, and the other fields
@@ -277,8 +254,7 @@ Respond with JSON only:
 "traceability": [{{"criterion": int, "test": str}}],
 "tasks": [{{"task": str, "verify": str, "complexity": str}}], "not_simple": bool, "blocker": str,
 "prerequisite": null,
-"story_size": {{"complexity": str, "markers": [str], "reason": str}},
-"test_budget": {{"product_lines": int, "test_lines": int}}}}
+"story_size": {{"complexity": str, "markers": [str], "reason": str}}}}
 Write the text values in {language}; keep keys, paths, test names and code as they are.
 """
 )
@@ -576,21 +552,6 @@ def story_size(value: object) -> dict[str, object]:
         "markers": [m for m in (str(x).lower() for x in raw) if m in SIZE_MARKERS],
         "reason": str(value.get("reason") or "")[:300],
     }
-
-
-TEST_BUDGET_KEY = "test_budget"
-
-
-def parse_test_budget(value: object) -> dict[str, int]:
-    """The plan's `test_budget`: {"product_lines": int, "test_lines": int}."""
-    if not isinstance(value, dict):
-        return {}
-    try:
-        p = int(value.get("product_lines") or 0)
-        t = int(value.get("test_lines") or 0)
-        return {"product_lines": max(0, p), "test_lines": max(0, t)} if (p > 0 or t > 0) else {}
-    except (ValueError, TypeError):
-        return {}
 
 
 def task_line(task: TaskItem) -> str:
@@ -1145,13 +1106,6 @@ class ArchitectAgent(LoompaAgent):
             tasks, files = ensure_reproducer(tasks, files)
             state.extra[REPRO_KEY] = {"task": 1, "status": "pending"}
         state.extra[PLAN_SIZE_KEY] = story_size(data.get("story_size"))
-        tb = parse_test_budget(data.get("test_budget"))
-        state.extra[TEST_BUDGET_KEY] = tb
-        tb_str = (
-            f"- Produto: ~{tb['product_lines']} linhas\n- Testes: ~{tb['test_lines']} linhas"
-            if tb
-            else ""
-        )
         reuse = reuse_entries(data.get("reuse"))
         state.extra[REUSE_KEY] = reuse  # the plan gate checks each name in the repository
         precedent_titles = [
@@ -1179,7 +1133,6 @@ class ArchitectAgent(LoompaAgent):
                 rollback=_text(data.get("rollback")),
                 traceability=_traceability(data.get("traceability"), state.acceptance),
                 constitution_check=_constitution_check(data.get("constitution_check")),
-                test_budget=tb_str,
             ),
             encoding="utf-8",
         )

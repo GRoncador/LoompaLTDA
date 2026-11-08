@@ -5,9 +5,6 @@
 ## Abordagem técnica
 {approach}
 
-## Orçamento de testes
-{test_budget}
-
 ## Alternativas consideradas
 {alternatives}
 
