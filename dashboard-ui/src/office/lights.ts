@@ -6,15 +6,21 @@ import type { Light } from "./map";
 
 const DIM_ALPHA = 0.5;
 
+export interface Wall { x: number; top: number; width: number; depth: number }
+
 export class Lights {
   private pools: { light: Light; img: Phaser.GameObjects.Image }[] = [];
   private dim: Phaser.GameObjects.Rectangle;
   on = true;
 
-  constructor(private scene: Phaser.Scene, lights: Light[], width: number, height: number) {
+  /** `walls`: the front walls of rooms (x, top, width, depth). A light inside a room, above its
+   * front wall, is drawn just beneath that wall, so the wall hides its pool past it: a lamp's glow
+   * over the Diretor's wall broke the depth (Founder, 08/11). Every other light goes over all. */
+  constructor(private scene: Phaser.Scene, lights: Light[], width: number, height: number, walls: Wall[] = []) {
     for (const light of lights) {
+      const wall = walls.find((w) => light.x >= w.x && light.x <= w.x + w.width && light.y < w.top);
       const img = scene.add.image(light.x, light.y, "office", `light/${light.kind}_${light.r}`)
-        .setBlendMode(Phaser.BlendModes.ADD).setAlpha(light.a).setDepth(9500);
+        .setBlendMode(Phaser.BlendModes.ADD).setAlpha(light.a).setDepth(wall ? wall.depth - 0.5 : 9500);
       this.pools.push({ light, img });
     }
     this.dim = scene.add.rectangle(0, 0, width, height, 0x05030a, 0).setOrigin(0, 0).setDepth(9400);

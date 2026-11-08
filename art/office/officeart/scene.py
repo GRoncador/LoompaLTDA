@@ -845,7 +845,8 @@ def layout() -> dict:
     # the lounge round its rug: the sofa on top in the middle, the armchair on the left, the chocolate
     # machine on the right, the coffee table in between, and room to walk round it all
     sofa_x = LOUNGE_CX - SOFA_W // 2
-    prop("sofa", "props/sofa", sofa_x, _t(18) + 4 - 30, h=30, block=[sofa_x // TILE, 16, SOFA_W // TILE, 2])
+    # the strip behind its back is blocked too: nobody walks behind the sofa (Founder, 08/11)
+    prop("sofa", "props/sofa", sofa_x, _t(18) + 4 - 30, h=30, block=[sofa_x // TILE, 15, SOFA_W // TILE, 3])
     prop("coffee_table", "props/coffee_table", LOUNGE_CX - 22, _t(19) + 2, h=18, block=[29, 19, 2, 1])
     prop("armchair_lounge", "props/armchair", _t(22.4), _t(21) - 26, h=26, block=[22, 19, 2, 2])
     prop("machine", "props/machine_0", _t(35.4), _t(21) - 35, h=35, anim="props.machine", block=[35, 19, 2, 2])

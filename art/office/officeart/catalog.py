@@ -63,7 +63,7 @@ def gear_set() -> tuple[list[Frame], list[Anim]]:
 def prop_set() -> tuple[list[Frame], list[Anim]]:
     frames = scene.prop_frames()
     frames += [Frame(k, [], {}, "light", raw=im) for k, im in scene.light_images().items()]
-    once = {"props.dock_open", "props.wonka_door"}  # played forwards to open, backwards to close
+    once = {"props.gate_open", "props.wonka_door"}  # played forwards to open, backwards to close
     anims = [Anim(k, ids, fps, 0 if k in once else -1) for k, (ids, fps) in scene.PROP_ANIMS.items()]
     return frames, anims
 

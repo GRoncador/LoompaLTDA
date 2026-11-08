@@ -107,7 +107,10 @@ export class OfficeScene extends Phaser.Scene {
     }
     this.board = this.add.graphics().setDepth(this.map.board.depth);
     this.clock = this.add.graphics().setDepth(1);
-    this.glow = new Lights(this, this.map.lights, this.map.width, this.map.height);
+    const walls = this.map.props.filter((p) => p.id === "room_wall").map((p) => ({
+      x: p.x, top: p.y, width: this.textures.getFrame("office", p.frame)?.width ?? 0, depth: p.depth,
+    }));
+    this.glow = new Lights(this, this.map.lights, this.map.width, this.map.height, walls);
     for (const role of ROLES) {
       const a = new Actor(this, role, "oompa", this.animDefs, this.map.walk, this.map.seats[role] ?? null, this.reduced);
       a.sprite.setInteractive({ hitArea: new Phaser.Geom.Rectangle(6, 2, 20, 30), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
@@ -365,6 +368,13 @@ export class OfficeScene extends Phaser.Scene {
     return [{ kind: "walk", to: a.seat.stand, pace }, { kind: "face", dir: a.seat.face }, { kind: "sit" }];
   }
 
+  /** To a sofa place always from the front: first the tile before it, then into the seat. The
+   * seat's own tile is under the sofa, and a path ending there came from behind (Founder, 08/11). */
+  private toSofa(i: number, pace?: number): Action[] {
+    const front = this.map.pois.sofa[i];
+    return [...(front ? [{ kind: "walk", to: front, pace } as Action] : []), { kind: "walkPx", to: this.map.pois.sofa_seats[i], pace }];
+  }
+
   /** Whoever gets up from the sofa or the armchair frees the place. */
   private leaveSeat(role: string) {
     this.sofa = this.sofa.map((k) => (k === role ? null : k));
@@ -465,12 +475,13 @@ export class OfficeScene extends Phaser.Scene {
     const [[x0, y], [x1]] = this.map.pois.belt;
     b.img.setPosition(x0, y).setDepth(y + 6).setVisible(true);
     const gate = this.props.get("gate");
-    this.time.delayedCall(2600, () => gate?.play("props.gate_open"));
+    // once each way: a looping shutter opened and closed without end after every delivery
+    this.time.delayedCall(2600, () => gate?.play({ key: "props.gate_open", repeat: 0 }));
     this.tweens.add({
       targets: b.img, x: x1 + 4, duration: 3600, ease: "Linear",
       onComplete: () => {
         this.tweens.add({ targets: b.img, alpha: 0, duration: 250, onComplete: () => b.img.destroy() });
-        this.time.delayedCall(900, () => gate?.playReverse("props.gate_open"));
+        this.time.delayedCall(900, () => gate?.playReverse({ key: "props.gate_open", repeat: 0 }));
       },
     });
   }
@@ -549,7 +560,7 @@ export class OfficeScene extends Phaser.Scene {
         const nap: Action = { kind: "call", fn: () => (a.napping = true) };
         if (a.key !== "master" && i >= 0 && !this.reduced) {
           this.sofa[i] = a.key;
-          a.enqueue([{ kind: "walkPx", to: this.map.pois.sofa_seats[i] }, { kind: "face", dir: "S" }, nap, { kind: "pose", anim: "sofa_S" }], PRIO.blocked);
+          a.enqueue([...this.toSofa(i), { kind: "face", dir: "S" }, nap, { kind: "pose", anim: "sofa_S" }], PRIO.blocked);
         } else if (a.seated || this.reduced) {
           if (this.reduced) a.placeSeated();
           a.napping = true;
@@ -697,7 +708,8 @@ export class OfficeScene extends Phaser.Scene {
     const long = desk ? 60_000 : 300_000;
     const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
     const ret = desk ? this.back(a) : [];
-    const sit = (to: [number, number], release: () => void): Action[] => [
+    const sit = (to: [number, number], release: () => void, front?: Tile): Action[] => [
+      ...(front ? [{ kind: "walk", to: front, pace } as Action] : []),
       { kind: "walkPx", to, pace }, { kind: "face", dir: "S" },
       { kind: "play", anim: "sit_S", ms: rand(20_000, long) }, { kind: "call", fn: release }, ...ret,
     ];
@@ -706,7 +718,7 @@ export class OfficeScene extends Phaser.Scene {
       const i = this.sofa.indexOf(null);
       if (i >= 0) {
         this.sofa[i] = a.key;
-        return sit(p.sofa_seats[i], () => this.leaveSeat(a.key));
+        return sit(p.sofa_seats[i], () => this.leaveSeat(a.key), p.sofa[i]);
       }
     } else if (pick < 0.35) {
       if (this.armchair === null) {
