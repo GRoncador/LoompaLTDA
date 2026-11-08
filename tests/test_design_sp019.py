@@ -211,3 +211,25 @@ def test_a_product_with_no_screens_yet_is_not_headless():
 
     assert not parse("interface: none\n").headless
     assert parse("interface: library\n").headless
+
+
+def test_a_patch_counts_nested_elements_and_refuses_what_it_cannot_apply():
+    """U1: the first version matched the first closing tag of the same name, so an element with a
+    nested one of its kind came out broken, and a selector that matched nothing returned the page
+    unchanged as if it were the new screen."""
+    from loompa.design import apply_html_patch
+
+    base = '<main><div id="card"><div class="a">x</div><p>old</p></div><footer>f</footer></main>'
+    out = apply_html_patch(base, "#card", '<div id="card">new</div>')
+    assert out == '<main><div id="card">new</div><footer>f</footer></main>'
+    assert apply_html_patch(base, "#card", "<i>in</i>", "inner") == (
+        '<main><div id="card"><i>in</i></div><footer>f</footer></main>'
+    )
+    assert "x!</div><p>old</p>" in (apply_html_patch(base, "div.a", "!", "append") or "")
+    assert apply_html_patch(base, "main", "<h1>t</h1>", "prepend").startswith("<main><h1>t</h1>")
+    for selector in ("#missing", "", "div > p"):
+        assert apply_html_patch(base, selector, "x") is None
+    assert apply_html_patch("", "#card", "x") is None
+    assert apply_html_patch(base, "#card", "x", "explode") is None
+    # an element whose children close themselves still ends at its own end tag
+    assert apply_html_patch("<ul id=l><li>a<li>b</ul><p>z</p>", "#l", "<ol></ol>") == "<ol></ol><p>z</p>"

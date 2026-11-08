@@ -589,8 +589,17 @@ class UXAgent(LoompaAgent):
                     sel = str(patch.get("selector") or "")
                     patch_content = str(patch.get("html") or "")
                     action = str(patch.get("action") or "replace")
-                    base_html = markup or ""
-                    html = apply_html_patch(base_html, sel, patch_content, action=action)
+                    html = apply_html_patch(markup or "", sel, patch_content, action=action) or ""
+                    if not html:
+                        # the page unchanged is not the new screen: the state is left out, and a
+                        # screen with no state left is not drawn (the gate asks for it again)
+                        self.ctx.emit(
+                            "ux.patch_unapplied",
+                            story_id=state.story_id,
+                            screen=sid,
+                            selector=sel[:80],
+                            action=action[:20],
+                        )
                 if not html:
                     continue
                 name = safe_name(str(st.get("state") or "main"), "main")

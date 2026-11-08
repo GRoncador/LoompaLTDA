@@ -274,60 +274,100 @@ def current_markup(pictures: list[Path], max_chars: int = 20_000) -> str:
     return reduce_dom_markup(raw, max_chars=max_chars)
 
 
-def apply_html_patch(base_html: str, selector: str, patch_html: str, action: str = "replace") -> str:
-    """Apply an HTML patch (U1) to a base page without regenerating the entire page.
-    action:
-      - 'replace': replaces the matched element outer HTML
-      - 'inner': replaces the inner HTML of the matched element
-      - 'append': appends patch_html inside the matched element
-      - 'prepend': prepends patch_html inside the matched element
-    """
-    if not selector or not base_html:
-        return patch_html or base_html
+_SELECTOR = re.compile(r"^([a-zA-Z][a-zA-Z0-9-]*)?(?:#([\w-]+)|\.([\w-]+))?$")
+PATCH_ACTIONS = ("replace", "inner", "append", "prepend")
 
-    # Fast path for id selectors: #foo
-    m_id = re.search(r"#([a-zA-Z0-9_\-]+)$", selector.strip())
-    if m_id:
-        target_id = m_id.group(1)
-        pattern = re.compile(
-            rf"""(<(?P<tag>[a-zA-Z0-9]+)\b[^>]*\bid=["']{re.escape(target_id)}["'][^>]*>)(?P<inner>.*?)(</(?P=tag)>)""",
-            flags=re.S | re.I,
+
+class _ElementFinder(HTMLParser):
+    """The span of the first element matching a simple selector, its nesting counted: offsets of
+    its start tag's end, of its end tag's start, and past its end tag."""
+
+    VOID = _HiddenDropper.VOID
+
+    def __init__(self, source: str, tag: str, ident: str, cls: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self.source = source
+        self.want = (tag.lower(), ident, cls)
+        self.lines = [0]
+        for line in source.splitlines(keepends=True):
+            self.lines.append(self.lines[-1] + len(line))
+        self.stack: list[str] = []
+        self.depth: int | None = None  # stack length at the match's start tag
+        self.start = self.open_end = self.close_start = self.end = -1
+
+    def _offset(self) -> int:
+        line, col = self.getpos()
+        return self.lines[line - 1] + col
+
+    def _matches(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
+        want_tag, ident, cls = self.want
+        values = {k: v or "" for k, v in attrs}
+        return (
+            (not want_tag or tag == want_tag)
+            and (not ident or values.get("id") == ident)
+            and (not cls or cls in values.get("class", "").split())
         )
-        m = pattern.search(base_html)
-        if m:
-            open_tag = m.group(1)
-            inner_content = m.group("inner")
-            close_tag = f"</{m.group('tag')}>"
-            if action == "inner":
-                replacement = f"{open_tag}{patch_html}{close_tag}"
-            elif action == "append":
-                replacement = f"{open_tag}{inner_content}{patch_html}{close_tag}"
-            elif action == "prepend":
-                replacement = f"{open_tag}{patch_html}{inner_content}{close_tag}"
-            else:
-                replacement = patch_html
-            return base_html[:m.start()] + replacement + base_html[m.end():]
 
-    # Tag selector fallback, e.g. main, body, article, section
-    tag = selector.strip().lower()
-    if tag in ("main", "body", "article", "section"):
-        pattern = re.compile(rf"""(<{tag}\b[^>]*>)(.*?)(</{tag}>)""", flags=re.S | re.I)
-        m = pattern.search(base_html)
-        if m:
-            open_tag = m.group(1)
-            inner_content = m.group(2)
-            close_tag = m.group(3)
-            if action == "inner":
-                replacement = f"{open_tag}{patch_html}{close_tag}"
-            elif action == "append":
-                replacement = f"{open_tag}{inner_content}{patch_html}{close_tag}"
-            elif action == "prepend":
-                replacement = f"{open_tag}{patch_html}{inner_content}{close_tag}"
-            else:
-                replacement = patch_html
-            return base_html[:m.start()] + replacement + base_html[m.end():]
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        here = self._offset()
+        text = self.get_starttag_text() or ""
+        if self.depth is None and self.start < 0 and self._matches(tag, attrs):
+            self.start, self.open_end = here, here + len(text)
+            if tag in self.VOID:  # nothing inside: inner/append/prepend have nowhere to go
+                self.close_start = self.end = self.open_end
+                return
+            self.depth = len(self.stack)
+        if tag not in self.VOID:
+            self.stack.append(tag)
 
-    return base_html
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        here = self._offset()
+        if self.depth is None and self.start < 0 and self._matches(tag, attrs):
+            self.start = here
+            self.open_end = self.close_start = self.end = here + len(self.get_starttag_text() or "")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in self.stack:
+            return  # a stray end tag closes nothing
+        here = self._offset()
+        while self.stack:  # an end tag also closes what was left open inside it
+            if self.depth is not None and len(self.stack) == self.depth + 1:
+                closed_here = self.stack[-1] == tag
+                self.close_start = here
+                self.end = self.source.index(">", here) + 1 if closed_here else here
+                self.depth = None
+            if self.stack.pop() == tag:
+                break
+
+
+def apply_html_patch(
+    base_html: str, selector: str, patch_html: str, action: str = "replace"
+) -> str | None:
+    """Apply an HTML patch (plan 28.1, U1) to a base page instead of redrawing it. `selector` is
+    `tag`, `#id`, `.class`, `tag#id` or `tag.class`; the first match is patched, its nested
+    elements counted. `action`: replace (the element), inner (its content), append, prepend.
+    None when the patch cannot apply (no base, unknown selector or action, nothing matches): the
+    caller must not take the page unchanged for the new screen."""
+    m = _SELECTOR.match((selector or "").strip())
+    if not base_html or not m or not any(m.groups()) or action not in PATCH_ACTIONS:
+        return None
+    finder = _ElementFinder(base_html, m.group(1) or "", m.group(2) or "", m.group(3) or "")
+    finder.feed(base_html)
+    finder.close()
+    if finder.start < 0:
+        return None
+    if finder.end < 0:  # never closed: it runs to the end of the page
+        finder.close_start = finder.end = len(base_html)
+    start, open_end, close_start, end = finder.start, finder.open_end, finder.close_start, finder.end
+    if action == "replace":
+        return base_html[:start] + patch_html + base_html[end:]
+    if open_end == end:
+        return None  # a void element has no content to change
+    if action == "inner":
+        return base_html[:open_end] + patch_html + base_html[close_start:]
+    if action == "append":
+        return base_html[:close_start] + patch_html + base_html[close_start:]
+    return base_html[:open_end] + patch_html + base_html[open_end:]
 
 
 def strip_scripts(html: str) -> str:
