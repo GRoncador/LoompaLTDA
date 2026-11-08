@@ -50,6 +50,8 @@ from loompa.engine.state import Autonomy, StoryKind, StoryState
 from loompa.finance.story_cap import over_cap, story_spent
 from loompa.hygiene import (
     SOURCE_CHECKS_BLOCK,
+    TEST_TRIM_ABSOLUTE,
+    TEST_TRIM_RATIO,
     cited_criteria,
     closed_list_tests,
     covered,
@@ -111,7 +113,13 @@ How to work:
    symptom.
    Test behaviour, by risk, in the test file the task names (a new one when it says so): what the
    task's criteria ask, plus the limits and error paths of the code you changed (empty, zero, the
-   maximum and one past it, invalid input). """
+   maximum and one past it, invalid input). Keep the whole story's tests within about """
+    + str(TEST_TRIM_RATIO)
+    + """ lines
+   of test for each line of product it changes and """
+    + str(TEST_TRIM_ABSOLUTE)
+    + """ new lines in all, whatever its size:
+   past either the factory has you cut them at the end of the story, a whole extra pass. """
     + USER_PATH_RULE
     + """
    Test through the interface the user or the calling code uses, mocking only what the
