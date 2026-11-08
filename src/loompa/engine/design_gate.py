@@ -341,14 +341,17 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     from loompa.engine.graph import block
 
     ensure_gitignore(ctx.root)
+    # A product whose `loompa.run.yaml` declares it never has screens (api, cli, library, docs)
+    # has nothing to draw (plan 28.3). Only the file counts, and `none` does not: a greenfield
+    # product is `none` until its first screen story, which needs the gate. A broken file is the
+    # Inspector's to report.
     try:
-        from loompa.run_contract import resolve
-        contract = resolve(ctx.root, ctx.config.quality.smoke_command)
-        if contract is not None and contract.source == "file" and not contract.opens:
-            ctx.emit("design.skipped", story_id=state.story_id, reason=f"interface {contract.interface}")
-            return goto(state, state.next_phase("design_review") or "plan")
-    except Exception:
-        pass
+        declared = resolve(ctx.root, None)
+    except ContractError:
+        declared = None
+    if declared is not None and declared.headless:
+        ctx.emit("design.skipped", story_id=state.story_id, reason=f"interface {declared.interface}")
+        return goto(state, state.next_phase("design_review") or "plan")
     d = _progress(state)
     if d.get("approved") and approved_manifest(ctx.root, state.story_id):
         sprint, was = _sprint_id(ctx), d.get("approved_sprint")

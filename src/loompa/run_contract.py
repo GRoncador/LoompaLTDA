@@ -42,6 +42,7 @@ import yaml
 
 CONTRACT = "loompa.run.yaml"
 INTERFACES = ("web", "api", "cli", "library", "docs", "none")
+HEADLESS = ("api", "cli", "library", "docs")
 KEYS = ("interface", "install", "start", "ready", "login", "env")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 PORT = "{port}"
@@ -114,10 +115,6 @@ class RunContract:
         return self.interface == "web"
 
     @property
-    def is_web(self) -> bool:
-        return self.interface == "web"
-
-    @property
     def is_api(self) -> bool:
         return self.interface == "api"
 
@@ -126,16 +123,10 @@ class RunContract:
         return self.interface == "cli"
 
     @property
-    def is_library(self) -> bool:
-        return self.interface == "library"
-
-    @property
-    def is_docs(self) -> bool:
-        return self.interface == "docs"
-
-    @property
-    def is_headless(self) -> bool:
-        return self.interface in ("api", "cli", "library", "docs", "none")
+    def headless(self) -> bool:
+        """Declared as a product that never has screens. `none` is not: it is also a product with
+        no screens *yet*, whose first screen story still needs the design gate."""
+        return self.interface in HEADLESS
 
     def start_argv(self, port: int) -> list[str]:
         return [a.replace(PORT, str(port)) for a in self.start]

@@ -93,20 +93,20 @@ async def test_the_inspector_refuses_a_product_that_does_not_say_how_it_runs(fac
     (wt.path / CONTRACT).write_text("interface: none\n")
     run = await InspectorAgent(ctx)._run_contract(wt, None, [])
     assert isinstance(run, RunContract) and not run.opens
-    assert run.is_headless
+    assert not run.headless  # none is also "no screens yet"
 
     (wt.path / CONTRACT).write_text("interface: api\nstart: [python, server.py, '{port}']\nready: /health\n")
     run_api = await InspectorAgent(ctx)._run_contract(wt, None, [])
-    assert isinstance(run_api, RunContract) and run_api.is_api and not run_api.is_web
+    assert isinstance(run_api, RunContract) and run_api.is_api and not run_api.opens
     assert run_api.ready == "/health"
 
     (wt.path / CONTRACT).write_text("interface: cli\n")
     run_cli = await InspectorAgent(ctx)._run_contract(wt, None, [])
-    assert isinstance(run_cli, RunContract) and run_cli.is_cli and run_cli.is_headless
+    assert isinstance(run_cli, RunContract) and run_cli.is_cli and run_cli.headless
 
     (wt.path / CONTRACT).write_text("interface: library\n")
     run_lib = await InspectorAgent(ctx)._run_contract(wt, None, [])
-    assert isinstance(run_lib, RunContract) and run_lib.is_library and run_lib.is_headless
+    assert isinstance(run_lib, RunContract) and run_lib.interface == "library" and run_lib.headless
     await ctx.aclose()
 
 

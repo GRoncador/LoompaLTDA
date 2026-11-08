@@ -186,3 +186,28 @@ def test_apply_html_patch_and_reduce_dom():
     assert "<main>ok</main>" in reduced
     assert "<template>" not in reduced
     assert "<dialog>" not in reduced
+
+
+async def test_a_product_declared_without_screens_skips_the_design_gate(tmp_path: Path):
+    """Plan 28.3: `interface: cli` in loompa.run.yaml goes straight to the plan; without the
+    file the gate runs as before (the first version compared the source with "file" and never
+    skipped)."""
+    (tmp_path / "loompa.run.yaml").write_text("interface: cli\nstart: [python, -m, app]\n")
+    seen: list[str] = []
+    ctx = SimpleNamespace(root=tmp_path, emit=lambda t, **k: seen.append(t))
+    state = StoryState(
+        story_id="SF-020",
+        title="Novo comando de exportação",
+        route=["spec", "design", "design_review", "plan", "dev"],
+        extra={DESIGN_KEY: {}},
+    )
+    out = await node_design(ctx, state)
+    assert out.phase == "plan" and seen == ["design.skipped"]
+
+
+def test_a_product_with_no_screens_yet_is_not_headless():
+    """`interface: none` is also a greenfield product before its first screen: the gate stays."""
+    from loompa.run_contract import parse
+
+    assert not parse("interface: none\n").headless
+    assert parse("interface: library\n").headless

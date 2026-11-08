@@ -824,6 +824,21 @@ def closed_sets_left_out(
     return list(dict.fromkeys(out))[:4]
 
 
+LIBRARY_TEST_RATIO = 10
+LIBRARY_TEST_ABSOLUTE = 1500
+
+
+def _interface(root: Path) -> str:
+    """The interface the product declares, "" when it declares none or the file is broken."""
+    from loompa.run_contract import ContractError, load
+
+    try:
+        found = load(root)
+    except (ContractError, OSError):
+        return ""
+    return found.interface if found is not None else ""
+
+
 def check_plan(
     root: Path,
     *,
@@ -834,10 +849,13 @@ def check_plan(
     reuse: list[dict[str, str]] | None = None,
     simple: bool = False,
     test_budget: dict[str, int] | None = None,
-    interface: str = "web",
+    interface: str | None = None,
 ) -> PlanReport:
-    ratio = 10 if interface == "library" else TEST_TRIM_RATIO
-    absolute = 1500 if interface == "library" else TEST_TRIM_ABSOLUTE
+    # a library is all contract: its tests may run longer (plan 28.4). Read from the product's
+    # own `loompa.run.yaml` in the tree being planned unless the caller says
+    library = (interface if interface is not None else _interface(root)) == "library"
+    ratio = LIBRARY_TEST_RATIO if library else TEST_TRIM_RATIO
+    absolute = LIBRARY_TEST_ABSOLUTE if library else TEST_TRIM_ABSOLUTE
     return PlanReport(
         problems=[
             *criteria_without_test(plan_md, acceptance, files),

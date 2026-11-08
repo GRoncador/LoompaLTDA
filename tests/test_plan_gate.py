@@ -625,3 +625,24 @@ def test_plan_test_budget_parsed_from_markdown(tmp_path: Path):
     )
     assert not report.ok
     assert any("exceeds the 6x ratio" in p for p in report.problems)
+
+
+def test_a_library_declared_in_the_tree_gets_the_larger_test_budget(tmp_path):
+    """Plan 28.4: check_plan reads the product's loompa.run.yaml itself (the first version took an
+    `interface` no caller passed, so the library limits never applied)."""
+    from loompa.plan_check import check_plan
+
+    def problems() -> list[str]:
+        report = check_plan(
+            tmp_path,
+            acceptance=[],
+            files=["src/lib.py"],
+            tasks=["Edit `src/lib.py`"],
+            plan_md="",
+            test_budget={"product_lines": 120, "test_lines": 1000},
+        )
+        return [p for p in report.problems if "test budget" in p]
+
+    assert problems()  # a web product (or none declared): over the 800-line ceiling
+    (tmp_path / "loompa.run.yaml").write_text("interface: library\n")
+    assert problems() == []
