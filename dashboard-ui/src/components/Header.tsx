@@ -69,7 +69,7 @@ export default function Header(props: {
           <button className="flex items-center rounded-md px-1.5 py-0.5 text-sm text-slate-300 hover:bg-line" aria-label="Rastros" title="Rastros no Phoenix: cada etapa, consulta ao modelo e ferramenta de cada história, num visor nesta máquina" onClick={props.onPhoenix}><Icon name="radio" className="h-4 w-4" /></button>
           {fin && (
             <button
-              className={`flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-sm hover:bg-line ${fin.warn ? "text-amber-300" : "text-slate-300"}`}
+              className={`flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-sm hover:bg-line ${ringText(fin.cap_usd > 0 ? Math.round(Math.min(Math.max(fin.period_usd / fin.cap_usd, 0), 1) * 100) : 0)}`}
               title={`Pago por chamada (APIs pré-pagas), hoje: US$ ${fin.today_usd.toFixed(2)}\n${fin.period === "weekly" ? "Na semana" : "No mês"}: US$ ${fin.period_usd.toFixed(2)} de US$ ${fin.cap_usd.toFixed(2)}${(fin.plans ?? []).map((p) => `\nPlano ${p.label} (à parte): ~US$ ${p.month_cost_usd.toFixed(2)} de US$ ${p.price_usd.toFixed(2)} nos últimos 30 dias`).join("")}\nClique para ver custos por dia, papel e modelo`}
               onClick={props.onFinance}
             >
@@ -175,6 +175,11 @@ function PlanLimits({ plans }: { plans: PlanUsage[] }) {
 /** Every ring of the header: green up to 60%, amber from 60% to 90%, red from 90% (Gustavo, 08/11). */
 function ringColor(pct: number): string {
   return pct >= 90 ? "#f87171" : pct >= 60 ? "#fcd34d" : "#34d399";
+}
+
+/** The same bands for text beside a ring (the wallet's amount). */
+function ringText(pct: number): string {
+  return pct >= 90 ? "text-red-400" : pct >= 60 ? "text-amber-300" : "text-emerald-400";
 }
 
 function BudgetRing({ used }: { used: number }) {
