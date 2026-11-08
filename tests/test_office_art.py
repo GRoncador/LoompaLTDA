@@ -23,7 +23,8 @@ from officeart import gears, hair, kit, looks, oompa, scene, wonka  # noqa: E402
 # the frames approved by the founder in the pilot (03/11): idle and walk of the nine roles, the
 # Wonka's idle and walk, the gears. A change to any of them must be a decision, not an accident.
 APPROVED = {
-    "oompa": "3eb4d0921771cf31c8bde6b802bec2bc35c6a5c811b78a885cde4218a6f98788",
+    # overalls recoloured to the panel's colour story at the founder's request (08/11)
+    "oompa": "bd06e1ca4b82e82fcd691b7a2124065c9c003bf30c76eeecfe9d043f773698bd",
     "wonka": "e689e3747db1ba07504c5a71764dd7a372614403c87eafe50248358b5a6e13b7",
     "gears": "769b85b230ace3bbbe8b2f603d33b9c1414a8613764d59c5dd70d16d1cfbf103",  # halved by the founder, 03/11
 }
