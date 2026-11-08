@@ -384,11 +384,7 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
                     return [c.model_copy() for c in cands]
             return []
 
-        from loompa.config.schema import ModelsConfig, _SyncedDict
-
-        super(ModelsConfig, config.models).__setattr__(
-            "tiers", _SyncedDict(config.models, {t: _first(t) for t in TIERS})
-        )
+        config.models.set_fallback_tiers({t: _first(t) for t in TIERS})
         notes.append("matriz de modelos atualizada")
     if patch.tiers is not None:
         unknown = {c.provider for cs in patch.tiers.values() for c in cs} - set(config.providers)

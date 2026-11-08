@@ -598,6 +598,12 @@ class ModelsConfig(BaseModel):
         }
         super().__setattr__("tiers", _SyncedDict(self, synced))
 
+    def set_fallback_tiers(self, tiers: dict[str, list[ModelCandidate]]) -> None:
+        """Replace the flat fallback tiers *from* the matrix, without the usual tiers -> matrix
+        sync: assigning `tiers` copies one list into every cluster, which wiped the clusters'
+        differences when the settings saved a matrix (8fd1ec8)."""
+        super().__setattr__("tiers", _SyncedDict(self, tiers))
+
     def __setattr__(self, name: str, value: Any) -> None:
         if name == "tiers" and isinstance(value, dict) and not isinstance(value, _SyncedDict):
             synced = _SyncedDict(self, value)
