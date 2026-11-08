@@ -446,6 +446,29 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
   ) : epicsOn && (s.epic_fit === "outside" || !!s.sprint_id) ? (
     <span className="cursor-default rounded bg-fuchsia-950/70 px-1 text-fuchsia-300/90" title="Fora de épico">avulso</span>
   ) : null;
+  const costTime = (s.cost_usd > 0 || busyTime > 0) ? (
+    <>
+      {s.cost_usd > 0 && (
+        <span className={`tabular-nums ${costTone(s, overCap)}`} title={costTip(s, overCap, limit)}>
+          ${s.cost_usd.toFixed(2)}
+        </span>
+      )}
+      {busyTime > 0 && (
+        <span className={`tabular-nums ${timeTone(busyTime, s, running)}`} title={timeTip(busyTime, s, running)}>
+          {hm(busyTime)}
+        </span>
+      )}
+    </>
+  ) : null;
+  // a card of a closed sprint: which sprint delivered it and its epic go up to the top-right
+  // corner, and what it cost and took go down above its stage tag (Founder, 08/11)
+  const archived = !!s.archived;
+  const sprintTags = (epicTag || (archived && s.sprint_id)) ? (
+    <span className="flex items-center gap-1">
+      {archived && s.sprint_id && <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-300/90" title={`Entregue no ${s.sprint_id}`}>{s.sprint_id}</span>}
+      {epicTag}
+    </span>
+  ) : null;
   const footer = AT_WORK.has(s.stage) || !!agent || stalled || ((s.busy_ms ?? 0) > 0 && (s.stage === "DONE" || s.stage === "AWAITING_FOUNDER")) || s.stage === "CANCELLED" || s.stage === "DONE";
   // the pointer answers by lifting the card a little, never by changing a title's weight: this
   // card under the mouse, or a story someone's sprint tag / blocker chip is pointing at
@@ -467,17 +490,7 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
           {pinned && onUnpin && (
             <button className="text-[11px] opacity-80 hover:opacity-100" title="Posição fixada por você: o Product Owner não move este card. Clique para devolver a ordem a ele." onClick={() => onUnpin(s.id)}><Icon name="pin" className="h-3 w-3" /></button>
           )}
-          {s.cost_usd > 0 && (
-            <span className={`tabular-nums ${costTone(s, overCap)}`}
-              title={costTip(s, overCap, limit)}>
-              ${s.cost_usd.toFixed(2)}
-            </span>
-          )}
-          {busyTime > 0 && (
-            <span className={`tabular-nums ${timeTone(busyTime, s, running)}`} title={timeTip(busyTime, s, running)}>
-              {hm(busyTime)}
-            </span>
-          )}
+          {archived ? sprintTags : costTime}
         </div>
       </div>
       <button className="w-full text-left" onClick={() => onOpen(s.id)}>
@@ -526,16 +539,12 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
           );
         })()}
         {/* the stage/phase tag in the bottom-left corner, the Loompa in the bottom-right one */}
-        {(epicTag || footer || (s.archived && s.sprint_id)) && (
+        {((archived ? costTime : sprintTags) || footer) && (
           <div className="mt-1.5 flex items-end gap-1 text-[10px]">
             <div className="flex min-w-0 flex-col items-start gap-1">
-              {(epicTag || (s.archived && s.sprint_id)) && (
-                <span className="flex items-center gap-1">
-                  {/* an archived card says which sprint delivered it; this sprint's cards need not */}
-                  {s.archived && s.sprint_id && <span className="cursor-default rounded bg-sky-950/70 px-1 text-sky-300/90" title={`Entregue no ${s.sprint_id}`}>{s.sprint_id}</span>}
-                  {epicTag}
-                </span>
-              )}
+              {/* an archived card says which sprint delivered it, up in its corner; there its cost
+                  and time take this place. This sprint's cards keep the epic here */}
+              {archived ? costTime && <span className="flex items-center gap-1">{costTime}</span> : sprintTags}
               {footer && s.stage === "CANCELLED" && <EndTag s={s} onHl={onHl} />}
               {footer && <Stage stage={s.stage} phase={s.phase} parked={parked} ready={!!s.waiting?.ready} wonka={wonka} />}
             </div>
