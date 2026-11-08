@@ -367,15 +367,49 @@ async def test_a_call_past_three_times_the_compaction_budget_cuts_the_history_ha
     script, seen = scripted_loop([big, "pronto"])
     ctx = make_ctx(factory, script)
     agent = Prober(ctx)
-    messages = [Message("system", "s"), Message("user", "u")]
+    # the history past the opening is what grew: 1.5M characters of a file read, 500k tokens
+    read = ToolCall("r0", "read_file", {"path": "app/big.js"})
+    messages = [Message("system", "s"), Message("user", "u"),
+                Message("assistant", "", tool_calls=[read]),
+                Message("tool", "x" * 1_500_000, tool_call_id="r0", name="read_file"),
+                *(m for i in (1, 2) for m in (
+                    Message("assistant", "", tool_calls=[ToolCall(f"l{i}", "list_dir", {"path": "app"})]),
+                    Message("tool", "big.js", tool_call_id=f"l{i}", name="list_dir")))]
     await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
     capped = [e for e in ctx.store.events_since(0, limit=1000) if e["type"] == "llm.context_capped"]
-    assert capped and capped[0]["payload"]["tokens"] == 500_000
-    assert capped[0]["payload"]["heaviest"] == []  # nothing in the history yet
+    assert capped and capped[0]["payload"]["tokens"] == 500_000 and capped[0]["payload"]["pruned"]
+    assert capped[0]["payload"]["heaviest"][0]["path"] == "app/big.js"
+    assert sum(len(m.content) for m in messages) < 100_000  # the read was cut
     # the founder hears it once a story, in plain words
-    await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
     (note,) = [m for m in ctx.store.list_messages(ctx.slug) if m.story_id == "S-1"]
     assert "500 mil tokens" in note.context and not note.executive_audit()
+    await ctx.aclose()
+
+
+async def test_a_hidden_context_billed_by_the_upstream_neither_shrinks_the_budget_nor_caps(
+    factory: Factory,
+):
+    """SP-043 (SF-065, MiMo Flash through OpenCode): the upstream kept the model's thinking
+    between turns and billed it as input, 3.1 characters a token at the first call and 0.4 later
+    for the same history. The loop took the ratio call by call, cut a history that fit its budget
+    and the hard cap fired on tokens no cut can remove, losing the prompt cache each time."""
+    from loompa.llm import LLMResponse
+
+    def turn(i: int, tokens: int) -> LLMResponse:
+        return LLMResponse(content="", tool_calls=[ToolCall(f"c{i}", "list_dir", {"path": "app"})],
+                           model="m", provider="mock", input_tokens=tokens, output_tokens=10)
+
+    # 9k characters sent: 3k tokens on the first call, then the upstream's own context grows
+    script, _ = scripted_loop([turn(1, 3_000), turn(2, 40_000), turn(3, 90_000), "pronto"])
+    ctx = make_ctx(factory, script)
+    ctx.config.schedule.context_compact_chars = 0
+    ctx.config.schedule.context_compact_tokens = 4_000
+    agent = Prober(ctx)
+    messages = [Message("system", "s" * 8_000), Message("user", "u" * 1_000)]
+    await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
+    kinds = {e["type"] for e in ctx.store.events_since(0, limit=1000)}
+    assert "llm.context_capped" not in kinds and "llm.history_compacted" not in kinds
+    assert not ctx.store.list_messages(ctx.slug)  # nothing for the founder either
     await ctx.aclose()
 
 

@@ -517,7 +517,7 @@ class LoompaAgent:
         # (SP-025, finding 87) spent its rounds paging one file in 120-line windows.
         free = 0
         last_read: set[str] = set()
-        chars_per_token = DEFAULT_CHARS_PER_TOKEN
+        chars_per_token, best_ratio = DEFAULT_CHARS_PER_TOKEN, 0.0
         first_tokens, grew = 0, False  # the context at the loop's first call, and its alarm (21.1)
         # the opening is the floor the compaction never cuts; after a cut, the next waits until
         # the history grew again (P1, 08/11): the history only grows between cuts
@@ -565,9 +565,19 @@ class LoompaAgent:
                 # 21.1). The budget is the one the compaction applies, the smaller of its two:
                 # Wonka found the cap counted the tokens only (SP-037, 02/11). Past a long
                 # opening too, which no cut can shrink (P1, 08/11).
+                # Measured model by model, the best ratio of the loop: a reasoning model's
+                # upstream keeps its own thinking between turns and bills it as input (SP-043,
+                # SF-065 on MiMo Flash through OpenCode: 3.1 characters a token at the first call,
+                # 0.4 at the 80th for the same ~110k characters sent). Taken call by call, the
+                # ratio shrank the budget six times and the cap counted what no cut can remove:
+                # each cut lost the prompt cache and left the call at 216k of its 233k tokens.
+                if resp.input_tokens > 1000 and sent:
+                    chars_per_token = max(best_ratio, sent / resp.input_tokens)
+                    best_ratio = chars_per_token
                 ct = compaction_tokens(self.ctx.config.schedule, chars_per_token)
                 cap = max(3 * ct, int(floor_chars / chars_per_token) + 2 * ct) if ct else 0
-                if cap and resp.input_tokens > cap:
+                held = int(sent / chars_per_token)  # the tokens of what this loop sends
+                if cap and held > cap:
                     pruned = prune_tool_history(
                         messages,
                         keep_last=2,
@@ -585,12 +595,13 @@ class LoompaAgent:
                         story_id=story_id,
                         agent=self.name,
                         tokens=resp.input_tokens,
+                        held=held,
                         cap=cap,
                         pruned=pruned,
                         first=first_tokens,
                         heaviest=top,
                     )
-                    self._context_alarm(story_id, resp.input_tokens, first_tokens)
+                    self._context_alarm(story_id, held, first_tokens)
                 # growing past three times where the loop began is the early sign, long before
                 # the cap or the story's cost cap (Fase 21.1): the trace says what grew, once
                 first_tokens = first_tokens or resp.input_tokens
@@ -609,8 +620,6 @@ class LoompaAgent:
                         first=first_tokens,
                         heaviest=heaviest(messages),
                     )
-                if resp.input_tokens > 1000 and sent:
-                    chars_per_token = sent / resp.input_tokens  # measured, model by model
                 last_text = resp.text or last_text
                 # A call with no tool name (seen from mimo-v2.6-flash) is refused by every
                 # provider once it is part of the history ("tool_calls[1] is missing a function
