@@ -174,7 +174,10 @@ Steps:
    <img src="pieces/<name>.png" alt="…"> at its size; `target` is where its file goes in the
    product (for example "public/images/<name>.png"). Leave `pieces` empty when the screens need
    no picture: text, colour and layout are yours, never a picture's. Never a piece for what the
-   product draws in code or SVG: draw it in the HTML/SVG instead using token colours.
+   product draws in code (pixel sprites drawn on a canvas, shapes made with CSS): draw it in the
+   HTML instead, pixel art as a grid of small blocks or an inline SVG of rectangles in the token
+   colours. Why: a generated picture of pixel art came back with a checkerboard for its
+   transparency, three rounds in a row, for sprites the product already drew in code.
 Rules:
 - Draw what the spec asks, nothing more: a new feature, section or button nobody asked for is
   invention. Every choice the spec, the founder's answers and the references did not settle goes
@@ -194,9 +197,9 @@ Respond with JSON only:
     "patch": {{"selector": str, "action": "replace"|"inner"|"append"|"prepend", "html": str}}}}]}}],
   "not_visible": [int], "assumptions": [str],
   "pieces": [{{"name": str, "purpose": str, "width": int, "height": int,
-    "background": "transparent"|"solid", "format": "png"|"jpg"|"webp",
-    "target": str}}]}}
-`alt` is "" unless two alternatives were asked for (then "A" and "B" on two versions of the same
+    "background": "transparent"|"solid", "format": "png"|"jpg"|"webp", "pixel_art": bool,
+    "grid": int, "target": str}}]}}
+`grid` is the sprite's size in art pixels, for pixel art only. `alt` is "" unless two alternatives were asked for (then "A" and "B" on two versions of the same
 screen id). Write `title` and `assumptions` in {language}; the screen texts are in {language} too.
 """
 
