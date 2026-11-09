@@ -422,8 +422,8 @@ async def test_a_read_returns_whole_lines_within_its_size_and_says_where_to_go_o
     """SP-043: the loop cut 59 of 295 reads at 12k characters, mid-line, under a header that
     promised the whole window, with the "use start=" note cut off; the Worker paged the same
     files again in overlapping windows."""
-    from loompa.agents.base import result_limit
     from loompa.aci.tools import READ_LINE_CHARS, READ_MAX_CHARS
+    from loompa.agents.base import result_limit
 
     wide = "\n".join(f"linha_{i} = '{'x' * 90}'" for i in range(600))  # ~63k characters
     (tmp_path / "wide.js").write_text(wide)
