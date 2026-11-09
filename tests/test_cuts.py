@@ -219,3 +219,34 @@ def test_a_diff_file_cut_is_read_from_where_it_stopped():
     doc, start, end = _call(mark)
     shown = before[before.index("diff --git a/longo.test.js"):]
     assert shown + _read_all(doc, start, end) == file("longo.test.js", 3000)
+
+
+def test_no_hand_made_cut_mark_outside_the_cuts_module():
+    """SP-044: a screen cut by `text[:room]` with its own mark ("stop with `blocked`") escaped the
+    first audit, which looked for numeric slices; the Architect stopped and SF-064B went back to
+    its spec. A cut's mark is written by `loompa.cuts` only: these are the places that may name a
+    cut in their own words (a regex reading old traces, a constant, a comment, a data blob)."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "src" / "loompa"
+    allowed = {
+        "cuts.py",  # the marks themselves
+        "triage.py",  # reads the marks of traces written before ADR-0086
+        "bench/compare.py",  # the prompt bench, not the factory's agents
+        "design/approved.py",  # names the file holding the whole screen, readable with tools
+        "smoke.py",  # a screenshot's height, in a comment
+    }
+    mark = re.compile(r"cut here|more characters|\(truncated|diff truncated|\[truncated\]\"")
+    found = []
+    for path in root.rglob("*.py"):
+        rel = str(path.relative_to(root))
+        if rel in allowed or rel.startswith("dashboard/static"):
+            continue
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("#", 1)[0]
+            if mark.search(code) and '"' in code or mark.search(code) and "'" in code:
+                if "CUT_MARK =" in code or "data:...[truncated]" in code:
+                    continue  # the screen mark's name (its text comes from cuts); an image blob
+                found.append(f"{rel}:{n}: {line.strip()[:100]}")
+    assert not found, "hand-made cut marks: " + "; ".join(found)

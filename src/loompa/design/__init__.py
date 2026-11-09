@@ -255,8 +255,8 @@ def reduce_dom_markup(html: str, max_chars: int = 20_000) -> str:
     html = _CLOSED_DIALOG.sub("<!-- closed dialog omitted -->", html)
     html = _LONG_ATTR.sub(' src="data:...[truncated]"', html)
     html = drop_hidden(html).strip()
-    if len(html) > max_chars:
-        html = html[:max_chars] + f"\n<!-- cut here: {len(html) - max_chars} more characters -->"
+    if len(html) > max_chars:  # marked, the rest readable (ADR-0086)
+        html = cuts.cut(html, max_chars, what="this page")
     return html
 
 
@@ -606,6 +606,33 @@ PLAN_SCREENS_ROOM = 30_000  # the Architect's room for the approved screens, in 
 WORKER_SCREENS_ROOM = 40_000  # the Worker's, who builds from them
 
 
+_STYLE_FROM = re.compile(r'<style data-from="([^"]+)">(.*?)</style>', re.S)
+
+
+def _product_styles(html: str, factory_root: Path) -> str:
+    """A screen carries the product's stylesheets inline, for its screenshot; one that is the
+    repository's file as it is goes as a pointer to it (SP-044, SF-064B: a 31 836-character copy
+    of `estilo.css` was 61% of the screen and cut the rest out of the Architect's room). A copy
+    that differs from the file is the design's change and stays whole."""
+
+    def swap(m: re.Match[str]) -> str:
+        src = m.group(1)
+        try:
+            same = (factory_root / src.removeprefix("./")).read_text("utf-8").strip() == (
+                m.group(2).strip()
+            )
+        except OSError:
+            same = False
+        if not same:
+            return m.group(0)
+        return (
+            f'<style data-from="{src}">/* the product\'s {src}, exactly as it is in the '
+            "repository (inlined only for the screenshot): read it there */</style>"
+        )
+
+    return _STYLE_FROM.sub(swap, html)
+
+
 def approved_html(
     factory_root: Path, story_id: str, max_chars: int = WORKER_SCREENS_ROOM
 ) -> str:
@@ -631,6 +658,7 @@ def approved_html(
         body = re.sub(
             rf"<style {TOKENS_MARK}>.*?</style>\s*", "", f["html"].read_text("utf-8"), flags=re.S
         )
+        body = _product_styles(body, factory_root)
         title = f"{f['title'] or f['screen']} · {f['state']}"
         text = _as_differences(body, whole)
         if text is None:
@@ -644,13 +672,10 @@ def approved_html(
         screens, fair_shares([len(s[2]) for s in screens], max_chars), strict=True
     ):
         if len(text) > room:
-            text = text[:room] + (
-                f"\n<!-- {CUT_MARK}: {len(text) - room} more characters of "
-                "this screen exist and are not shown, and the product's checkout does not hold the "
-                "file (it is the factory's). Do not guess what they hold, and do not ask the "
-                "founder for them: stop with `blocked`, naming this screen as cut; the Architect "
-                "reads it whole and answers -->"
-            )
+            # no silent cut (ADR-0086): marked, with the call that reads exactly the rest. The old
+            # mark told the reader to stop with `blocked`; SP-044's Architect did, and SF-064B
+            # went back to its spec, which had nothing wrong
+            text = f"<!-- {CUT_MARK} -->\n" + cuts.cut(text, room, what="this screen")
         route = f" (route `{f['route']}`)" if f["route"] else ""
         setup = ""
         if f["setup"]:

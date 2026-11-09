@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from loompa import cuts
 from loompa.aci.filters import summarize_lint, summarize_tests, summarize_typecheck
 from loompa.aci.runner import run_command
 from loompa.hygiene import RESIDUE_NOTE, covered, is_test_path, new_files, run_residue
@@ -715,7 +716,7 @@ class ACI:
             if not text:
                 return f"no changes to {rel} against the main branch"
             return (
-                text if len(text) <= 20_000 else text[:20_000] + "\n… (diff truncated; narrow it)"
+                cuts.cut(text, 12_000, what="the diff (pass a path to narrow it)")
             )
         stat = await run_command(shlex.join(["git", "diff", "--stat", ref]), self.root, timeout=60)
         new = await run_command("git ls-files --others --exclude-standard", self.root, timeout=60)

@@ -290,7 +290,36 @@ def test_an_approved_screen_with_a_long_drawing_reaches_the_worker_whole_or_says
     whole = approved_html(root, "SF-036")
     assert pet in whole and "5 dias" in whole and "cut here" not in whole
     short = approved_html(root, "SF-036", 2_000)
-    assert "5 dias" not in short and "more characters of this screen exist and are not shown" in short
+    # no silent cut (ADR-0086): marked, and the rest readable from where it stops
+    from loompa import cuts
+
+    assert "5 dias" not in short and "of this screen cut here" in short and cuts.cited(short)
+    assert "`blocked`" not in short  # SP-044: the old mark sent the Architect back to the spec
+
+
+def test_a_screen_inlining_the_products_stylesheet_points_to_the_file_instead(git_repo: Path, hub):
+    """SP-044, SF-064B: the approved screen carried a 31 836-character copy of `estilo.css` for
+    its screenshot, 61% of it; the Architect's room cut the rest, it stopped as told and the story
+    went back to its spec. A copy equal to the repository's file goes as a pointer; one that
+    differs is the design's change and stays whole."""
+    from loompa.design import DesignPaths, approved_html
+
+    root = bootstrap_factory(git_repo, name="Shop", store=hub).factory.root
+    css = ".botao { color: #123; }\n" * 2000
+    (root / "estilo.css").write_text(css)
+    folder = DesignPaths.of(root).approved("SF-064")
+    for name, inline in (("igual", css), ("mudado", css + ".foco { color: red; }\n")):
+        (folder / name).mkdir(parents=True)
+        (folder / name / "main.html").write_text(
+            f'<style data-from="./estilo.css">{inline}</style><p id="foco">O que você mais '
+            f"esquece: Brincar</p><p>{name}</p>"
+        )
+    manifest = {"screens": [{"id": n, "dir": n, "states": ["main"]} for n in ("igual", "mudado")]}
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    text = approved_html(root, "SF-064", 200_000)
+    same, changed = text.split("### ")[1], text.split("### ")[2]
+    assert "exactly as it is in the repository" in same and css not in same
+    assert ".foco { color: red; }" in changed  # the design's own change, whole
 
 
 def _lcd_screens(root: Path, story_id: str, pets: dict[str, str]) -> None:
@@ -347,7 +376,8 @@ def test_a_screen_still_too_long_says_it_was_cut_by_the_factory(git_repo: Path, 
     }
     _lcd_screens(root, "SF-050", pets)
     text = approved_html(root, "SF-050", 30_000)
-    assert text.count(CUT_MARK) == 2 and "Tela b" in text and "do not ask the founder" in text
+    # each cut screen is marked and its rest readable (ADR-0086), never a stop
+    assert text.count(CUT_MARK) == 2 and "Tela b" in text and text.count('read_document("cut-') == 2
     assert "cut by the factory's room" in approved_on_file(root, "SF-050")
 
 
@@ -1004,4 +1034,6 @@ def test_a_cut_screen_says_how_to_get_it_whole(git_repo: Path, hub):
     pets = {n: "\n".join(f'<rect x="{k}{j}" y="{j}" width="{k + 1}" height="1"/>' for j in range(120)) for k, n in enumerate(("a", "b", "c"))}
     _lcd_screens(root, "SF-036B", pets)
     short = approved_html(root, "SF-036B", 2_000)
-    assert "stop with `blocked`" in short and "the team sends it" not in short
+    # read it whole with `read_document`; no stop, and nothing asked of the founder or the team
+    assert 'read_document("cut-' in short and "`blocked`" not in short
+    assert "the team sends it" not in short

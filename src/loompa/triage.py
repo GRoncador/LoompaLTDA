@@ -50,7 +50,9 @@ class Route(StrEnum):
 MODEL_KEY = re.compile(r"^(opt|respec|resolved|redesign)\d*$")
 RETRY_KEYS = ("retry", "continue")
 
-# the factory's own marks for material it cut and gives no way to read (design and spec rooms);
+# the factory's own marks for material it cut and gave no way to read (design and spec rooms),
+# kept for the traces written before ADR-0086 (09/11): every cut since is readable with
+# `read_document`, so a mark of `loompa.cuts` is not one of these;
 # "[cut here; the whole screen is in …]" names the file, so it is not one of them
 # an approved screen cut by the room: the text since 1a7b37b (27/10) and since 05ed022 (28/10);
 # the product's current markup ("cut here: N more characters -->") is not an approved screen
