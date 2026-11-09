@@ -312,6 +312,7 @@ def _print_ab(r: dict) -> None:
         ("bloqueios", lambda a: a["blocks"]),
         ("tarefas que não terminaram", lambda a: a["unfinished_tasks"]),
         ("tarefas por história", lambda a: a["tasks"]),
+        ("leituras de arquivo por história", lambda a: a.get("reads", 0)),
         ("US$ por história", lambda a: a["cost_usd"]),
     ]
     for label, get in rows:
@@ -345,7 +346,7 @@ def _print_ab(r: dict) -> None:
 
 @ab_app.command("on")
 def ab_on(
-    prompt: str = typer.Argument(..., help="worker.SYSTEM ou architect.SYSTEM"),
+    prompt: str = typer.Argument(..., help="worker.SYSTEM, architect.SYSTEM ou worker.context"),
     variant: str = typer.Argument(..., help="O nome da variante (veja `loompa prompts ab`)."),
     share: float = typer.Option(0.5, min=0.0, max=1.0, help="Parte das histórias na variante."),
     factory_slug: str | None = typer.Option(None, "--factory", help="A fábrica (padrão: a ativa)."),
@@ -360,7 +361,8 @@ def ab_on(
         console.print(f"[red]Variante desconhecida:[/red] {prompt} {variant}")
         raise typer.Exit(code=2)
     try:
-        prompt_ab.variant_text(registry.get(prompt).template, prompt, variant)
+        if not prompt_ab.VARIANTS[(prompt, variant)].behaviour:  # a behaviour has no text
+            prompt_ab.variant_text(registry.get(prompt).template, prompt, variant)
     except ValueError as exc:
         console.print(f"[red]A variante não cabe mais no prompt do código:[/red] {exc}")
         raise typer.Exit(code=1) from exc
@@ -377,7 +379,7 @@ def ab_on(
 
 @ab_app.command("off")
 def ab_off(
-    prompt: str = typer.Argument(..., help="worker.SYSTEM ou architect.SYSTEM"),
+    prompt: str = typer.Argument(..., help="worker.SYSTEM, architect.SYSTEM ou worker.context"),
     factory_slug: str | None = typer.Option(None, "--factory", help="A fábrica (padrão: a ativa)."),
 ) -> None:
     """Desliga o experimento de um prompt; o resultado continua em `loompa prompts ab`."""

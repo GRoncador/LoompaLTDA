@@ -24,6 +24,9 @@ MARKERS = ("Classify the story", "Sprint Meeting", "Pre-flight", "guardian of th
 
 def test_every_variant_fits_the_code_s_prompt_and_keeps_its_contract():
     for (key, name), variant in prompt_ab.VARIANTS.items():
+        if variant.behaviour:  # a variant of what the code does: no text to check
+            assert not variant.edits and variant.watch and variant.title
+            continue
         prompt = registry.get(key)
         text = prompt_ab.variant_text(prompt.template, key, name)
         assert text != prompt.template, name

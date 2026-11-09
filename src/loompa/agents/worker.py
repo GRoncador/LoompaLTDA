@@ -27,9 +27,11 @@ from loompa.agents.architect import (
     writable_tests,
 )
 from loompa.agents.base import (
+    DEFAULT_CHARS_PER_TOKEN,
     AgentResult,
     LoompaAgent,
     LoopResult,
+    compaction_chars,
     founder_guidance,
     founder_notes_block,
     lifted,
@@ -37,10 +39,12 @@ from loompa.agents.base import (
     routing_complexity,
 )
 from loompa.agents.loopguard import LoopGuard
-from loompa.agents.preload import task_files
+from loompa.agents.preload import story_files, task_files
 from loompa.agents.toolbox import (  # noqa: F401 (re-exported)
     PROFILES,
     Toolbox,
+    history_size,
+    opening_size,
     progress_lines,
     prune_tool_history,
 )
@@ -68,7 +72,7 @@ from loompa.hygiene import (
 from loompa.llm import EnginePaused, Message
 from loompa.llm.providers import LOOK_ALIKES
 from loompa.llm.router import TIER_ABOVE, TIER_RANK
-from loompa.prompt_ab import prompt_for
+from loompa.prompt_ab import CONTEXT_KEY, behaviour_arm, prompt_for
 from loompa.quality import CODE_QUALITY_PROMPT, VISUAL_RULE
 from loompa.run_contract import CONTRACT
 from loompa.spec_rules import USER_PATH_RULE
@@ -286,6 +290,18 @@ in this same conversation. Finish the task: write what is left, run its tests, a
 (or `blocked` if only a person can decide). Do not read again what is above unless you need one
 exact line."""
 PAUSED_KEY = "paused-T{number}"
+# ADR-0085, `chain`: the conversation the story's next task goes on from, per attempt (a retry
+# on another tier starts over: it should not carry the approach that failed)
+CHAIN_KEY = "chain-{attempt}"
+# the carried history may fill at most this share of the compaction budget, so the next task
+# has room before a cut, which would lose the prompt cache the chain is for
+CHAIN_ROOM = 0.75
+CHAIN_LABELS = ("main", "self_check", "consolidate")
+CHAIN_NEXT = """## Next task of this story (the same conversation)
+The task above is finished and committed. What you read and changed is above: a file you read
+there that has not changed since does not need to be read again. {changed}
+
+{note}"""
 PAUSE_RESUME = revision_mod.PAUSE_RESUME
 FIX_AGAIN = """## Your fix did not clear it
 After your change above, the checks report this (filtered):
@@ -1650,6 +1666,7 @@ class WorkerAgent(LoompaAgent):
         # Only the task-specific part changes per call.
         # a live prompt experiment (ADR-0035) gives a share of the stories a variant of the rules
         system, prompt_arm = prompt_for(self.ctx, state, "worker.SYSTEM", SYSTEM)
+        context_arm = behaviour_arm(self.ctx, state, CONTEXT_KEY)  # ADR-0085
         screens = approved_html(self.ctx.root, state.story_id)
         # Factory-wide invariants first (rules, constitution, repo outline), then story-wide
         # artifacts (spec, plan, screens), so prompt cache hits across stories on the same node.
@@ -1703,8 +1720,11 @@ class WorkerAgent(LoompaAgent):
         )
         # the files the task names, whole when they fit: the reads every task opened with
         named = task_files(text, guard, aci.max_read_lines)
-        user = f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{done_before}{leftover}{earlier}{base_red}{named}\n## Checklist\n{tasks_md[:2000]}\n"
+        # ADR-0085 `handoff`: a new conversation that already holds what the story changed
+        handed = story_files(changed, guard, skip=named) if context_arm == "handoff" else ""
+        user = f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{done_before}{leftover}{earlier}{base_red}{named}{handed}\n## Checklist\n{tasks_md[:2000]}\n"
         messages = [Message("system", stable, cache=True), Message("user", user)]
+        chain_key = CHAIN_KEY.format(attempt=f"{state.attempts_tier2}-{state.attempts_tier1}")
         saved = (
             revision_mod.resumable(
                 self.ctx.root, state.story_id, FIX_ROUND, system.format(language=self.language)
@@ -1744,6 +1764,23 @@ class WorkerAgent(LoompaAgent):
                 step=FIX_ROUND,
                 round=int(saved.get("rounds") or 0) + 1,
             )
+        chained = 0
+        if context_arm == "chain" and paused is None and saved is None and label in CHAIN_LABELS:
+            chained = self._chain(state, chain_key, stable, guard, messages, number, label,
+                                  f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{leftover}"
+                                  f"{base_red}\n## Checklist\n{tasks_md[:2000]}\n")
+        if context_arm:
+            self.ctx.emit(
+                "worker.context",
+                story_id=state.story_id,
+                agent=self.name,
+                task=number,
+                label=label,
+                arm=context_arm,
+                chained=bool(chained),
+                handed=handed.count("\n### "),
+            )
+        opened = len(messages)  # this pass's own calls start here (the reads it made)
         # a fix (the Inspector's findings, a bug) starts from a diagnosis, stated with the edit
         toolbox = Toolbox(
             aci, PROFILES["worker"], diagnosis=diagnosis or state.kind == StoryKind.BUGFIX
@@ -1801,6 +1838,18 @@ class WorkerAgent(LoompaAgent):
             )
             raise
         revision_mod.forget(self.ctx.root, state.story_id, paused_key)
+        if context_arm == "chain":
+            if loop.ended_by == "done" and label in CHAIN_LABELS:
+                revision_mod.save(
+                    self.ctx.root,
+                    state.story_id,
+                    chain_key,
+                    revision_mod.close_calls(messages),
+                    rounds=0,
+                    files_root=aci.root,
+                )
+            else:  # a pass that did not finish, or a fix, is not a conversation to go on from
+                revision_mod.forget(self.ctx.root, state.story_id, chain_key)
         if label == "fix":
             revision_mod.save(
                 self.ctx.root,
@@ -1835,6 +1884,11 @@ class WorkerAgent(LoompaAgent):
                 )
             ),
             prompt_ab=prompt_arm or None,  # the prompt experiment's arm (ADR-0035)
+            context_ab=context_arm or None,  # ADR-0085
+            chained=bool(chained) or None,
+            reads=sum(
+                1 for m in messages[opened:] for c in m.tool_calls if c.name == "read_file"
+            ),
             complexity=task_complexity,  # what the call budget of the next such task reads
             cost_usd=round(story_spent(self.ctx, state.story_id) - spent_before, 6),
             raised=loop.raised or None,
@@ -1884,6 +1938,41 @@ class WorkerAgent(LoompaAgent):
             summary=diagnosis,
             data={"unfinished": number, "ended_by": loop.ended_by, "writes": guard.writes},
         )
+
+    def _chain(
+        self,
+        state: StoryState,
+        key: str,
+        stable: str,
+        guard: LoopGuard,
+        messages: list[Message],
+        number: int,
+        label: str,
+        note: str,
+    ) -> int:
+        """ADR-0085 `chain`: go on from the conversation of the story's last finished pass, in
+        place of `messages`, when the system block is the same (a plan amended since starts
+        over) and the carried history leaves room before the compaction. Returns how many reads
+        it carried (0: a new conversation, `messages` untouched)."""
+        prev = revision_mod.resumable(self.ctx.root, state.story_id, key, stable)
+        if prev is None:
+            return 0
+        carried = revision_mod.load_messages(prev)
+        size = sum(history_size(m) for m in carried) - opening_size(carried)
+        budget = compaction_chars(self.ctx.config.schedule, DEFAULT_CHARS_PER_TOKEN)
+        if budget and size > CHAIN_ROOM * budget:
+            self.ctx.emit(
+                "worker.chain_skipped",
+                story_id=state.story_id,
+                agent=self.name,
+                task=number,
+                label=label,
+                chars=size,
+                budget=budget,
+            )
+            return 0
+        messages[:] = revision_mod.continue_with(prev, note, CHAIN_NEXT)
+        return max(guard.adopt(messages), 1)
 
     async def _dod_check(
         self, state: StoryState, wt: Worktree, task: str, summary: str, tests: str = ""

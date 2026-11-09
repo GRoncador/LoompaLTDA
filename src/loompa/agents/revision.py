@@ -185,6 +185,11 @@ def close_calls(messages: list[Message]) -> list[Message]:
     ]
 
 
+def load_messages(saved: dict[str, Any]) -> list[Message]:
+    """The saved conversation's messages, as they were kept."""
+    return [_load(d) for d in saved.get("messages") or []]
+
+
 def continue_with(saved: dict[str, Any], note: str, template: str = REVISE) -> list[Message]:
     """The saved conversation plus the correction, ready for another tool loop."""
     messages = [_load(d) for d in saved["messages"]]

@@ -497,6 +497,10 @@ class ACI:
         _, first, last, outline = self._render_read(self._resolve(path), path, start, lines)
         return first, last, outline
 
+    def read_now(self, path: str, start: int = 1, lines: int | None = None) -> str:
+        """What `read_file` would return now, without counting it as read."""
+        return self._render_read(self._resolve(path), path, start, lines)[0]
+
     def mark_read(self, rel: str) -> None:
         """The file's current text is in the model's context (in its prompt, or a result still
         verbatim in the history): it may be edited without another read."""

@@ -31,7 +31,7 @@ from typing import Any
 
 from loompa.aci import ACI
 from loompa.aci.tools import ToolResult
-from loompa.agents.toolbox import LOOKUP_TOOLS, RUN_TOOLS, WRITE_TOOLS
+from loompa.agents.toolbox import LOOKUP_TOOLS, PRUNED, RUN_TOOLS, WRITE_TOOLS
 from loompa.llm import Message
 
 REPEAT_PREFIX = "[repeated]"
@@ -251,6 +251,35 @@ class LoopGuard:
                     "above in your history, whole. Use it.",
                 )
         return None
+
+    def adopt(self, messages: list[Message]) -> int:
+        """A conversation carried on from an earlier task (ADR-0085, `chain`): its reads that are
+        still whole in the history and match the file as it is now count as read here, so a
+        repeat is answered from the history and the file may be edited without a read. A read
+        of a file that changed since, or that a compaction pruned, does not. Returns how many."""
+        if self.aci is None:
+            return 0
+        calls = {c.id: c for m in messages for c in m.tool_calls}
+        adopted = 0
+        for m in messages:
+            call = calls.get(m.tool_call_id or "") if m.role == "tool" else None
+            if call is None or call.name != "read_file" or m.content.startswith(PRUNED):
+                continue
+            args = call.arguments if isinstance(call.arguments, dict) else {}
+            path = str(args.get("path") or "")
+            fp = self.aci.fingerprint(path)
+            if fp is None:
+                continue
+            try:
+                now = self.aci.read_now(path, args.get("start") or 1, args.get("lines"))
+            except Exception:  # noqa: BLE001 - a read that no longer works is just not adopted
+                continue
+            if not m.content.startswith(now):
+                continue  # the file changed since, or the result was cut: it is read again
+            self._record_read(args, now, m)
+            self.aci.mark_read(fp[0])
+            adopted += 1
+        return adopted
 
     def _record_read(self, args: dict[str, Any], output: str, message: Message | None) -> None:
         m = _WINDOW.search(output)

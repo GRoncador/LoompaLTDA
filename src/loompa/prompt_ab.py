@@ -42,11 +42,34 @@ class PromptVariant:
     title: str  # pt-BR, for the report
     edits: tuple[tuple[str, str], ...]
     watch: str  # pt-BR: the numbers of the report that should move
+    # a variant of what the code does, not of a prompt's text: no edits, and the agent asks
+    # `behaviour_arm` which arm its story is in (ADR-0085)
+    behaviour: bool = False
 
 
-# Only the experiments being run live here: a decided one leaves (adopted into the code's prompt,
-# or deleted), and its record is in ADR-0035 with the commit that removed it.
-VARIANTS: dict[tuple[str, str], PromptVariant] = {}
+# How the Worker's tasks of one story share what they read (ADR-0085): the key no prompt has
+CONTEXT_KEY = "worker.context"
+
+# Only the experiments being run or ready to run live here: a decided one leaves (adopted into
+# the code, or deleted), and its record is in its ADR with the commit that removed it.
+VARIANTS: dict[tuple[str, str], PromptVariant] = {
+    (CONTEXT_KEY, "chain"): PromptVariant(
+        CONTEXT_KEY,
+        "chain",
+        "Worker: a tarefa seguinte da história continua a conversa da anterior",
+        (),
+        "leituras e custo por história devem cair; retrabalho e falhas do Inspector não podem subir",
+        behaviour=True,
+    ),
+    (CONTEXT_KEY, "handoff"): PromptVariant(
+        CONTEXT_KEY,
+        "handoff",
+        "Worker: conversa nova por tarefa, já com os arquivos que a história mudou",
+        (),
+        "leituras por história devem cair; custo da primeira chamada sobe; retrabalho não pode subir",
+        behaviour=True,
+    ),
+}
 
 
 def variant_text(template: str, prompt: str, name: str) -> str:
@@ -121,6 +144,17 @@ def prompt_for(
         return template, ""
 
 
+def behaviour_arm(ctx: EngineContext, state: StoryState, key: str) -> str:
+    """The variant a story runs for a behaviour experiment on `key` ("chain", "handoff"), or ""
+    (the control, a story outside the experiment, or none on). Drawn, kept and announced as a
+    prompt's arm is (`prompt_for`)."""
+    exp = next((e for e in ctx.config.schedule.prompt_ab if e.prompt == key), None)
+    if exp is None or (key, exp.variant) not in VARIANTS:
+        return ""
+    _, arm = prompt_for(ctx, state, key, "")
+    return exp.variant if arm == VARIANT else ""
+
+
 # ----------------------------------------------------------------------------- the report
 
 STORY_EVENTS = (
@@ -156,6 +190,7 @@ def _story(store: Store, sid: str) -> dict[str, Any]:
         "tasks": len(tasks),
         "unfinished": sum(1 for t in tasks if t.get("ended_by") not in ("done", "blocked")),
         "tool_calls": sum(int(t.get("tool_calls") or 0) for t in tasks),
+        "reads": sum(int(t.get("reads") or 0) for t in tasks),
         "cost_usd": float(row.get("cost_usd") or 0.0),
     }
 
@@ -206,6 +241,7 @@ def report(store: Store, factory: str, days: int = 180) -> list[dict[str, Any]]:
                 "blocks": round(sum(s["blocks"] for s in done) / n, 2),
                 "unfinished_tasks": round(sum(s["unfinished"] for s in done) / n, 2),
                 "tasks": round(sum(s["tasks"] for s in done) / n, 1),
+                "reads": round(sum(s["reads"] for s in done) / n, 1),
                 "cost_usd": round(sum(s["cost_usd"] for s in done) / n, 4),
                 "story_ids": sids,
             }

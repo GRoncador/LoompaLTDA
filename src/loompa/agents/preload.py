@@ -142,3 +142,23 @@ def task_files(text: str, guard: LoopGuard, max_lines: int = 400) -> str:
     if outlines:
         out += ("" if out else f"\n{TASK_FILES_HEADING}\n") + "\n\n".join(outlines) + "\n"
     return out
+
+
+# ADR-0085, `handoff`: a task opens a new conversation already holding the files the story
+# changed in its earlier tasks. SP-043 read files it had read in an earlier task of the same
+# story 76 times (561k characters): each task began with nothing of what the last one read.
+STORY_FILES_BUDGET_CHARS = 40_000
+STORY_FILES_HEADING = "## Files this story changed so far (whole files, current)"
+_STAT_PATH = re.compile(r"^\s*(\S+)\s+\|\s+\d+", re.M)
+
+
+def story_files(changed: str, guard: LoopGuard, skip: str = "") -> str:
+    """The files a story's diffstat (`changed`) names, whole when they fit, newest change
+    order kept; a file already whole in `skip` (the task's own files) is not repeated, and a
+    path git shortened (`.../x.js`) is left out."""
+    paths = [
+        p
+        for p in dict.fromkeys(m.group(1) for m in _STAT_PATH.finditer(changed or ""))
+        if not p.startswith("...") and f"### {p}\n" not in skip
+    ]
+    return _whole(guard, paths, STORY_FILES_HEADING, STORY_FILES_BUDGET_CHARS)
