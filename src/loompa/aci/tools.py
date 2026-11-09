@@ -137,6 +137,7 @@ OUTLINE_SYMBOLS = 120
 # OpenCode does (2,000 lines, 50 KB). The window is wider than before (400 lines) and narrower
 # than theirs: a read stays in the history until the compaction budget takes it.
 READ_MAX_LINES = 1000
+STORY_DOCS = ".loompa-story/"  # where a task reads its story's spec, plan and checklist
 READ_MAX_CHARS = 32_000
 READ_LINE_CHARS = 2000  # a longer line is cut, saying so (a minified bundle, a data blob)
 
@@ -397,6 +398,10 @@ class ACI:
         self.typecheck_command = typecheck_command
         self.allowed_paths = allowed_paths
         self.max_read_lines = max_read_lines
+        # the story's own spec, plan and checklist, kept by the factory outside the worktree:
+        # read-only, under STORY_DOCS (09/11; a Worker given a cut plan searched the repository
+        # for the rest, which was not there)
+        self.story_docs: dict[str, Path] = {}
         self._search = CodeSearch(self.root)
         self._symbols: SymbolIndex | None = None
         self.learnings: list[dict[str, str]] = []
@@ -433,6 +438,13 @@ class ACI:
 
     # ------------------------------------------------------------------ helpers
     def _resolve(self, path: str, *, for_write: bool = False) -> Path:
+        if path.strip().removeprefix("./").startswith(STORY_DOCS):
+            if for_write:
+                raise ToolError(
+                    f"{path} is the story's own document, kept by the factory: read it, but it "
+                    "is not changed from a task"
+                )
+            raise ToolError(f"no such document: {path} (the story's are {', '.join(sorted(self.story_docs))})")
         p = (self.root / path).resolve()
         if self.root not in (p, *p.parents):
             raise ToolError(f"path outside the repository: {path}")
@@ -463,7 +475,18 @@ class ACI:
         self._isolated = False
 
     def _rel(self, p: Path) -> str:
-        return str(p.relative_to(self.root))
+        try:
+            return str(p.relative_to(self.root))
+        except ValueError:
+            for name, doc in self.story_docs.items():
+                if doc == p:
+                    return name
+            raise
+
+    def _resolve_read(self, path: str) -> Path:
+        """`_resolve` for a read, which may also name one of the story's documents."""
+        doc = self.story_docs.get(path.strip().removeprefix("./"))
+        return doc if doc is not None else self._resolve(path)
 
     def _later_owners(self, failures: list) -> dict[str, int]:
         """The later tasks that own every failure, by test file; empty when any failure is not
@@ -482,7 +505,7 @@ class ACI:
         """The repository-relative path and a hash of a file's current text, or None when it is
         not a readable file: a read answered from the history must be of the same content."""
         try:
-            p = self._resolve(path)
+            p = self._resolve_read(path)
             if not p.is_file():
                 return None
             return self._rel(p), hash(p.read_bytes())
@@ -494,12 +517,12 @@ class ACI:
     ) -> tuple[int, int, bool]:
         """The lines `tool_read_file` would return for these arguments, as (first, last), and
         whether the result starts with the file's outline."""
-        _, first, last, outline = self._render_read(self._resolve(path), path, start, lines)
+        _, first, last, outline = self._render_read(self._resolve_read(path), path, start, lines)
         return first, last, outline
 
     def read_now(self, path: str, start: int = 1, lines: int | None = None) -> str:
         """What `read_file` would return now, without counting it as read."""
-        return self._render_read(self._resolve(path), path, start, lines)[0]
+        return self._render_read(self._resolve_read(path), path, start, lines)[0]
 
     def mark_read(self, rel: str) -> None:
         """The file's current text is in the model's context (in its prompt, or a result still
@@ -547,7 +570,7 @@ class ACI:
         120-line windows, 386 reads in 34 tasks, and every extra call re-sends the whole history.
         A larger file read from the top without a range gets its outline first. The result holds
         whole lines within `READ_MAX_CHARS` and always ends saying where to go on."""
-        p = self._resolve(path)
+        p = self._resolve_read(path)
         if p.is_dir():
             # "no such file" for a folder read as a lost file, and the triage sent it to Wonka
             # (tamagotchi SF-051, SP-035: `.loompa/specs`)

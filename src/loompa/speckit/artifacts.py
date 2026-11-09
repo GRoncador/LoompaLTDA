@@ -91,13 +91,16 @@ PLAN_FOR_REVIEW = (*PLAN_FOR_BUILDING, "Checagem", "Alternativas")
 # still cut (35 recent plans: median 9.6k, p90 15k, max 18k; specs median 8.3k, max 16k), and the
 # Worker searched the repository for the rest, which is not there (Wonka, 03/11; SP-043 read an
 # older story's tasks.md). In the cached prefix the whole text costs a cache read per round.
-SPEC_ROOM = 16_000
-PLAN_ROOM = 18_000
-# Said to a Worker whose spec or plan still had to be cut: the rest lives with the factory
+# Since 09/11 the Architect and the Spec Loompa write to `schedule.plan_max_chars` and
+# `spec_max_chars` (20k and 16k) and are asked once to tighten past them: these rooms are the
+# safety net for a document that grew later (plan amendments), about twice those sizes.
+SPEC_ROOM = 32_000
+PLAN_ROOM = 40_000
+# Said to a Worker whose document still had to be cut: the whole one is readable, not searchable
 NOT_IN_REPO = (
-    "\n(The full spec and plan are kept by the factory, not in the repository: do not search "
-    "for the parts left out above. What building needs comes first; if a part left out is what "
-    "your task needs, call `blocked` and say which.)\n"
+    "\n(The full spec, plan and checklist are kept by the factory, not in the repository: read "
+    "the part left out with read_file at .loompa-story/spec.md, .loompa-story/plan.md or "
+    ".loompa-story/tasks.md. They cannot be changed from a task.)\n"
 )
 
 

@@ -296,6 +296,7 @@ CHAIN_KEY = "chain-{attempt}"
 # the carried history may fill at most this share of the compaction budget, so the next task
 # has room before a cut, which would lose the prompt cache the chain is for
 CHAIN_ROOM = 0.75
+TASKS_ROOM = 20_000  # the story's checklist in each task's message
 CHAIN_LABELS = ("main", "self_check", "consolidate")
 CHAIN_NEXT = """## Next task of this story (the same conversation)
 The task above is finished and committed. What you read and changed is above: a file you read
@@ -796,7 +797,7 @@ class WorkerAgent(LoompaAgent):
             return AgentResult(ok=True, summary="todas as tarefas já concluídas")
         spec = paths.spec.read_text(encoding="utf-8") if paths.spec.is_file() else ""
         plan = paths.plan.read_text(encoding="utf-8") if paths.plan.is_file() else ""
-        aci = self.ctx.aci_for(wt.path, allowed_paths=self._fence(state, wt), diff_base=wt.base)
+        aci = self.ctx.aci_for(wt.path, allowed_paths=self._fence(state, wt), diff_base=wt.base, story=state.story_id)
         outline = repo_outline(wt.path)  # once per run: the same text keeps the prefix cached
         leftover = self._leftover(state, wt, pending[0].number)
         summaries: list[str] = []
@@ -882,6 +883,7 @@ class WorkerAgent(LoompaAgent):
             wt.path,
             allowed_paths=None if fence is None else [*fence, *SHARED_TEST_PATHS],
             diff_base=wt.base,
+            story=state.story_id,
         )
         number = max([*state.tasks_done, state.tasks_total or 0]) + 1
         self.ctx.emit(
@@ -1041,7 +1043,7 @@ class WorkerAgent(LoompaAgent):
         cited_before = cited_criteria(self._story_diff(wt))
         if reproducer:  # 7.7: tests only, and the code proves them red before the fix
             fence = writable_tests(state.allowed_paths) or ["tests/"]
-            task_aci = self.ctx.aci_for(wt.path, allowed_paths=fence, diff_base=wt.base)
+            task_aci = self.ctx.aci_for(wt.path, allowed_paths=fence, diff_base=wt.base, story=state.story_id)
         elif repro.get("status") == "red":
             # red on purpose until the fix: the tasks in between are told so by the test tool
             task_aci.expected_red = set(repro.get("failing") or [])
@@ -1409,7 +1411,7 @@ class WorkerAgent(LoompaAgent):
         spec = paths.spec.read_text(encoding="utf-8") if paths.spec.is_file() else ""
         plan = paths.plan.read_text(encoding="utf-8") if paths.plan.is_file() else ""
         tasks_md = paths.tasks.read_text(encoding="utf-8") if paths.tasks.is_file() else ""
-        aci = self.ctx.aci_for(wt.path, allowed_paths=self._fence(state, wt), diff_base=wt.base)
+        aci = self.ctx.aci_for(wt.path, allowed_paths=self._fence(state, wt), diff_base=wt.base, story=state.story_id)
         tier_label = self._fix_tier(state)
         self.set_state(
             "WORKING", state, model=tier_label, detail="corrigindo falhas apontadas pelo Inspector"
@@ -1720,9 +1722,12 @@ class WorkerAgent(LoompaAgent):
         )
         # the files the task names, whole when they fit: the reads every task opened with
         named = task_files(text, guard, aci.max_read_lines)
+        # the whole checklist: cut at 2000 characters, 31 of 35 recent tamagotchi stories showed
+        # only their first tasks (median 3.8k, max 10k; 09/11)
+        checklist = fit_for_worker(tasks_md, TASKS_ROOM, ())
         # ADR-0085 `handoff`: a new conversation that already holds what the story changed
         handed = story_files(changed, guard, skip=named) if context_arm == "handoff" else ""
-        user = f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{done_before}{leftover}{earlier}{base_red}{named}{handed}\n## Checklist\n{tasks_md[:2000]}\n"
+        user = f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{done_before}{leftover}{earlier}{base_red}{named}{handed}\n## Checklist\n{checklist}\n"
         messages = [Message("system", stable, cache=True), Message("user", user)]
         chain_key = CHAIN_KEY.format(attempt=f"{state.attempts_tier2}-{state.attempts_tier1}")
         saved = (
@@ -1768,7 +1773,7 @@ class WorkerAgent(LoompaAgent):
         if context_arm == "chain" and paused is None and saved is None and label in CHAIN_LABELS:
             chained = self._chain(state, chain_key, stable, guard, messages, number, label,
                                   f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{leftover}"
-                                  f"{base_red}\n## Checklist\n{tasks_md[:2000]}\n")
+                                  f"{base_red}\n## Checklist\n{checklist}\n")
         if context_arm:
             self.ctx.emit(
                 "worker.context",

@@ -475,10 +475,17 @@ class EngineContext:
 
     # ------------------------------------------------------------------- misc
     def aci_for(
-        self, root: Path, allowed_paths: list[str] | None = None, *, diff_base: str | None = None
+        self,
+        root: Path,
+        allowed_paths: list[str] | None = None,
+        *,
+        diff_base: str | None = None,
+        story: str | None = None,
     ) -> ACI:
+        """`story`: its spec, plan and checklist can be read, not changed, under
+        `aci.tools.STORY_DOCS` (they live with the factory, outside the worktree)."""
         q = self.config.quality
-        return ACI(
+        aci = ACI(
             root,
             test_command=q.test_command,
             lint_command=q.lint_command,
@@ -487,6 +494,17 @@ class EngineContext:
             allowed_paths=allowed_paths,
             diff_base=diff_base,
         )
+        if story:
+            from loompa.aci.tools import STORY_DOCS
+            from loompa.speckit import story_dir
+
+            paths = story_dir(self.factory.root, story)
+            aci.story_docs = {
+                f"{STORY_DOCS}{doc.name}": doc
+                for doc in (paths.spec, paths.plan, paths.tasks)
+                if doc.is_file()
+            }
+        return aci
 
     def index_memory(self) -> dict[str, int]:
         """(Re)index constitution, ADRs, learnings, specs and docs into organizational memory."""
