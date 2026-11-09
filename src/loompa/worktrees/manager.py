@@ -1013,7 +1013,17 @@ def fit_diff(text: str, max_chars: int) -> str:
         i = pending.pop(0)
         room[i] = min(len(files[i]), share)
         left -= room[i]
-    return "".join(
-        f if room[i] >= len(f) else f[: room[i]] + "\n" + cuts.mark(len(f) - room[i], doc, "this file") + "\n"
-        for i, f in enumerate(files)
-    )
+    out, at = [], 0
+    for i, f in enumerate(files):
+        if room[i] >= len(f):
+            out.append(f)
+        else:  # the mark reads the rest of this file only
+            left = len(f) - room[i]
+            out.append(
+                f[: room[i]]
+                + "\n"
+                + cuts.mark(left, doc, "this file", start=at + room[i], end=at + len(f))
+                + "\n"
+            )
+        at += len(f)
+    return "".join(out)

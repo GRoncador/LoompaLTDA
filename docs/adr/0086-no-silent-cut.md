@@ -24,6 +24,11 @@ TEST-2 ended in "termina sozi (").
   kept text in 32k windows that say where to go on. A one-shot call whose brief carries a mark is
   run as a short tool loop with only this tool (`DOC_READS` = 4 reads); a brief with no cut stays
   a plain call. Secrets are redacted before a tool result is cut, so the kept text has none.
+- **A mark reads only what was left out** (founder, 09/11): it carries the call for exactly the
+  missing part, `read_document("cut-…", start=…, end=…)` in character offsets of the whole text:
+  after a cut end, from where the prompt stops; before a kept tail, from 0 to where it starts; a
+  section or diff file cut, the rest of that section or file; a section left out, that section
+  alone; the oldest lessons left out, those lessons. Nothing already in the prompt is read again.
 - **Sizes tied together:** the Architect and the Spec Loompa write to `schedule.plan_max_chars`
   (20k) and `spec_max_chars` (16k), told in their prompts and tightened once past them; every
   reader's room is 1.5× that (`plan_room`, `spec_room`): Worker, UX, the Inspector's judge, the

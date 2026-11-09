@@ -59,7 +59,8 @@ def test_a_long_spec_keeps_whole_sections_by_priority_and_says_what_was_left_out
     assert len(out) <= 3500
     # the revision at the very end survives; what does not fit is named, never cut mid-word
     assert "critério 1 retirado pelo Founder" in out and "Dado A, quando B" in out
-    assert "[sections left out to fit: Entidades principais; Perguntas em aberto; the whole document: read_document(\"cut-" in out
+    left = "[sections left out to fit, each with the call that reads it: Entidades principais ("
+    assert left in out and "; Perguntas em aberto (read_document(" in out
     assert (
         out.index("## Objetivo")
         < out.index("## Critérios de aceitação")
@@ -91,7 +92,7 @@ def test_the_inspector_gets_the_scope_and_edge_cases_before_a_second_copy_of_the
     assert "exportar em PDF" in out and "lista vazia" in out
     assert "s" * 1500 in out and "b" * 1500 in out  # scope and edge cases whole
     assert "c" * 1500 not in out  # the second copy of the criteria gives way
-    assert "[sections left out to fit: Entidades principais;" in out
+    assert "each with the call that reads it: Entidades principais (read_document(" in out
 
 
 def test_a_dependency_spec_gives_its_decisions_before_its_criteria():
@@ -123,4 +124,4 @@ def test_a_research_redone_keeps_its_answer_before_its_sources():
     )
     out = fit_sections(report, RESEARCH_ROOM, RESEARCH_FOR_REDOING)
     assert "usar o gateway B" in out and "sem web" in out
-    assert "[sections left out to fit: Fontes consultadas;" in out
+    assert "each with the call that reads it: Fontes consultadas (read_document(" in out

@@ -257,12 +257,14 @@ class LoompaAgent:
             kept.insert(0, line)
             room -= len(line)
         left_out = len(lessons) - len(kept)
-        note = (
-            f"[the {left_out} oldest lessons are left out here; the whole constitution: "
-            f'{cuts.TOOL}("{cuts.keep(text)}")]\n'
-            if left_out
-            else ""
-        )
+        note = ""
+        if left_out:  # the call reads only the lessons left out, not the rules already here
+            first = text.find(lessons[0])
+            upto = text.find(kept[0], first) if kept else len(text)
+            note = (
+                f"[the {left_out} oldest lessons are left out here; read them with "
+                f"{cuts.call(cuts.keep(text), first, upto)}]\n"
+            )
         return head + sep + title + note + "".join(kept)
 
     def _secret_values(self) -> list[str]:

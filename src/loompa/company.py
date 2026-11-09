@@ -211,7 +211,7 @@ def company_block(loompa: Path, role: str, *, max_chars: int = 6000) -> str:
 
             parts.append(
                 f"### {BY_KIND[kind].title} ({BY_KIND[kind].file})\n[left out to fit, "
-                f"{len(text):,} characters; the whole text: {cuts.TOOL}(\"{cuts.keep(text)}\")]"
+                f"{len(text):,} characters; read it with {cuts.call(cuts.keep(text))}]"
             )
             continue
         used += len(text)

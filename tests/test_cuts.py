@@ -155,3 +155,67 @@ async def test_the_artifact_a_review_is_about_is_never_cut(factory: Factory):  #
         assert tail in brief and long in brief, brief[:200]
         assert "cut here" not in brief.split("## ")[0]
     await ctx.aclose()
+
+
+def _call(mark_text: str) -> tuple[str, int, int | None]:
+    import re
+
+    m = re.search(r'read_document\("(cut-[0-9a-f]{12})"(?:, start=(\d+))?(?:, end=(\d+))?\)', mark_text)
+    return m.group(1), int(m.group(2) or 0), int(m.group(3)) if m.group(3) else None
+
+
+def _body(read_out: str) -> str:
+    return read_out.split("\n", 1)[1].split("\n[… ")[0]
+
+
+def _read_all(doc: str, start: int, end: int | None) -> str:
+    """Every window of the part, following each "go on with" as an agent would."""
+    out = ""
+    while True:
+        page = cuts.read(doc, start, end)
+        out += _body(page)
+        if "go on with" not in page:
+            return out
+        _, start, end = _call(page.rsplit("go on with ", 1)[1])
+
+
+def test_a_mark_reads_only_the_part_left_out_never_again_what_the_prompt_has():
+    """Founder, 09/11: reading the rest must not re-read what is already in the prompt."""
+    text = "\n".join(f"linha {i:04d} " + "x" * 30 for i in range(400))
+    head = cuts.cut(text, 3000)
+    kept, mark = head.rsplit("\n", 1)
+    doc, start, end = _call(mark)
+    assert start == len(kept) and end is None
+    assert kept + _body(cuts.read(doc, start, end)) == text  # together, exactly the text
+    tail = cuts.cut(text, 3000, tail=True)
+    mark, kept = tail.split("\n", 1)
+    doc, start, end = _call(mark)
+    assert start == 0 and end == len(text) - len(kept)
+    assert _body(cuts.read(doc, start, end)) + kept == text
+
+
+def test_a_section_left_out_or_cut_is_read_by_itself():
+    from loompa.speckit.artifacts import fit_sections
+
+    sec = {n: f"## {n}\n" + f"{n.lower()} " * 400 + "\n" for n in ("Objetivo", "Escopo", "Riscos")}
+    text = "# Doc\n\n" + "".join(sec.values())
+    out = fit_sections(text, 4000, ("Objetivo",))
+    left = out.split("each with the call that reads it: ")[1]
+    for name in ("Escopo", "Riscos"):
+        piece = left.split(f"{name} (")[1]
+        doc, start, end = _call(piece)
+        assert _body(cuts.read(doc, start, end)) == sec[name]
+
+
+def test_a_diff_file_cut_is_read_from_where_it_stopped():
+    from loompa.worktrees.manager import fit_diff
+
+    def file(name: str, n: int) -> str:
+        return f"diff --git a/{name} b/{name}\n" + "".join(f"+linha {i} de {name}\n" for i in range(n))
+
+    text = file("a.js", 10) + file("longo.test.js", 3000) + file("b.js", 10)
+    out = fit_diff(text, 6000)
+    before, mark = out.split("\n[… ", 1)
+    doc, start, end = _call(mark)
+    shown = before[before.index("diff --git a/longo.test.js"):]
+    assert shown + _read_all(doc, start, end) == file("longo.test.js", 3000)

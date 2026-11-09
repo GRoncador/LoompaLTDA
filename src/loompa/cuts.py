@@ -27,15 +27,17 @@ _ID = re.compile(r"cut-[0-9a-f]{12}")
 SPEC = {
     "name": TOOL,
     "description": (
-        "Read the whole of a text that reached you cut: every cut is marked with the id to pass "
-        "here. Returns up to 32k characters from `start` (a character offset) and says where to "
-        "go on. Read only the part you need."
+        "Read what was left out of a text that reached you cut. Each cut's mark gives the call "
+        "for exactly the part you do not have (`id`, `start` and `end`, character offsets): pass "
+        "them as given, so you never read again what is already above. Returns up to 32k "
+        "characters at a time and says where to go on."
     ),
     "parameters": {
         "type": "object",
         "properties": {
             "id": {"type": "string", "description": "The id in the cut's mark, e.g. cut-1a2b3c4d5e6f"},
             "start": {"type": "integer", "default": 0},
+            "end": {"type": "integer", "description": "Where to stop (default: the end)"},
         },
         "required": ["id"],
     },
@@ -83,27 +85,38 @@ def whole(doc: str) -> str | None:
         return None
 
 
-def read(doc: str, start: int = 0) -> str:
-    """`read_document`: a window of a kept text, saying where to go on (itself never silent)."""
+def call(doc: str, start: int = 0, end: int | None = None) -> str:
+    """The `read_document` call for one part of a kept text, as a mark writes it."""
+    args = f'"{doc}"' + (f", start={start}" if start else "") + (f", end={end}" if end else "")
+    return f"{TOOL}({args})"
+
+
+def read(doc: str, start: int = 0, end: int | None = None) -> str:
+    """`read_document`: the part `start`-`end` of a kept text, 32k at a time, saying where to go
+    on (itself never silent). The marks give the part that was left out, so nothing already in
+    the prompt is read again."""
     text = whole(str(doc or "").strip())
     if text is None:
         return f"error: no document {doc!r}; pass the id exactly as its cut's mark gives it"
-    start = max(0, int(start or 0))
-    end = min(len(text), start + READ_CHARS)
-    if end < len(text):  # end at a line, so the next window starts on one
-        nl = text.rfind("\n", start, end)
-        end = nl + 1 if nl > start + READ_CHARS // 2 else end
+    stop = len(text) if end is None or int(end or 0) <= 0 else min(len(text), int(end))
+    start = max(0, min(int(start or 0), stop))
+    upto = min(stop, start + READ_CHARS)
+    if upto < stop:  # end at a line, so the next window starts on one
+        nl = text.rfind("\n", start, upto)
+        upto = nl + 1 if nl > start + READ_CHARS // 2 else upto
     more = (
-        f"\n[… {len(text) - end:,} more characters; go on with {TOOL}(\"{doc}\", start={end})]"
-        if end < len(text)
+        f"\n[… {stop - upto:,} more characters of this part; go on with "
+        f"{call(doc, upto, end if stop < len(text) else None)}]"
+        if upto < stop
         else ""
     )
-    return f"[{doc}: characters {start:,}-{end:,} of {len(text):,}]\n{text[start:end]}{more}"
+    return f"[{doc}: characters {start:,}-{upto:,} of {len(text):,}]\n{text[start:upto]}{more}"
 
 
-def mark(left: int, doc: str, what: str = "") -> str:
+def mark(left: int, doc: str, what: str = "", *, start: int = 0, end: int | None = None) -> str:
+    """The mark of a cut: how much was left out and the call that reads exactly that part."""
     of = f" of {what}" if what else ""
-    return f"[… {left:,} more characters{of} cut here; the whole text: {TOOL}(\"{doc}\")]"
+    return f"[… {left:,} more characters{of} cut here; read them with {call(doc, start, end)}]"
 
 
 def cut(text: str, limit: int, *, what: str = "", tail: bool = False) -> str:
@@ -119,16 +132,17 @@ def cut(text: str, limit: int, *, what: str = "", tail: bool = False) -> str:
         if 0 <= nl < len(kept) // 2:
             kept = kept[nl + 1 :]
         of = f" of {what}" if what else ""
+        missing = len(text) - len(kept)
         return (
-            f"[… the first {len(text) - len(kept):,} characters{of} cut here; the whole text: "
-            f"{TOOL}(\"{doc}\")]\n{kept}"
+            f"[… the first {missing:,} characters{of} cut here; read them with "
+            f"{call(doc, 0, missing)}]\n{kept}"
         )
     kept = text[:limit]
     nl = kept.rfind("\n")
     if nl > limit // 2:
         kept = kept[:nl]
     sep = " " if limit <= SHORT else "\n"
-    return f"{kept.rstrip()}{sep}{mark(len(text) - len(kept), doc, what)}"
+    return f"{kept.rstrip()}{sep}{mark(len(text) - len(kept), doc, what, start=len(kept))}"
 
 
 def clip(text: str, limit: int) -> str:

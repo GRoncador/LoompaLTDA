@@ -126,6 +126,11 @@ def fit_sections(text: str, budget: int, priority: tuple[str, ...] = ()) -> str:
     doc = cuts.keep(text)  # no silent cut: every mark below names the whole text (09/11)
     parts = re.split(r"(?m)^(?=## )", text)
     head, sections = (parts[0], parts[1:]) if not parts[0].startswith("## ") else ("", parts)
+    # where each section starts in the whole text: a mark gives the exact part left out
+    offsets, at = [], len(head)
+    for sec in sections:
+        offsets.append(at)
+        at += len(sec)
 
     def rank(section: str) -> int:
         title = section[3:].lstrip()
@@ -144,15 +149,30 @@ def fit_sections(text: str, budget: int, priority: tuple[str, ...] = ()) -> str:
             room -= len(sec)
         elif room > 400 and rank(sec) < len(priority):
             cut = sec[:room].rsplit("\n", 1)[0]
-            kept[i] = cut + "\n" + cuts.mark(len(sec) - len(cut), doc, "this section") + "\n"
+            kept[i] = (
+                cut
+                + "\n"
+                + cuts.mark(
+                    len(sec) - len(cut),
+                    doc,
+                    "this section",
+                    start=offsets[i] + len(cut),
+                    end=offsets[i] + len(sec),
+                )
+                + "\n"
+            )
             room = 0
-    left = [sections[i].splitlines()[0][3:].strip() for i in range(len(sections)) if i not in kept]
+    left = [
+        f"{sections[i].splitlines()[0][3:].strip()} "
+        f"({cuts.call(doc, offsets[i], offsets[i] + len(sections[i]))})"
+        for i in range(len(sections))
+        if i not in kept
+    ]
     if not sections and len(head) > budget:  # no sections to choose from: cut at a line
         return cuts.cut(text, budget)
     body = head + "".join(kept[i] for i in sorted(kept))
     return body + (
-        f"\n[sections left out to fit: {'; '.join(left)}; the whole document: "
-        f'{cuts.TOOL}("{doc}")]\n'
+        f"\n[sections left out to fit, each with the call that reads it: {'; '.join(left)}]\n"
         if left
         else ""
     )

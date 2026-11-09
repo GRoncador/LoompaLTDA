@@ -287,7 +287,7 @@ class Toolbox:
         if name == DOC_TOOL:
             from loompa import cuts
 
-            out = cuts.read(str(args.get("id") or ""), args.get("start") or 0)
+            out = cuts.read(str(args.get("id") or ""), args.get("start") or 0, args.get("end"))
             return ToolResult(not out.startswith("error:"), out)
         if name == MEMORY_TOOL:
             return self.search_memory(args)
