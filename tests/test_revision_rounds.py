@@ -464,6 +464,28 @@ async def test_a_real_product_gap_is_a_question_with_options_not_a_retry(factory
     assert msg.questions[0].options[0].recommended
     on = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="answer", answers={"g0": "1"}))
     assert on.phase == "spec" and "Um domínio que eu já tenho" in on.handoff["spec_review"]
+    # the review after the rewrite reads the founder's notes: the decision is there too
+    # (SP-043, SF-065: the same question stopped the story again, found by Wonka)
+    assert "Qual endereço o jogo vai ter? → Um domínio que eu já tenho" in on.founder_notes
+    await ctx.aclose()
+
+
+async def test_the_founders_own_words_on_a_spec_question_become_a_note(factory: Factory):  # noqa: F811
+    from loompa.comms import FounderAnswer
+    from loompa.engine.graph import apply_founder_answer, node_spec_review
+
+    settle = {"gaps": [{"gap": "o que as setas fazem", "kind": "product", "answer": "", "source": "",
+                        "question": "As setas apertam os botões ou só movem a seleção?", "why": "Muda o jogo.",
+                        "options": [{"label": "Só movem a seleção", "recommended": True},
+                                    {"label": "Apertam os botões", "recommended": False}]}]}
+    ctx = make_ctx(factory, _gaps_script(settle))
+    state = await node_spec_review(ctx, _spec_story(factory))
+    msg = ctx.store.get_message(state.blocked_message_id)
+    on = apply_founder_answer(
+        ctx, state, msg, FounderAnswer(option_key="answer", text="as setas movem, o Enter aperta")
+    )
+    assert "as setas movem, o Enter aperta" in on.founder_notes
+    assert not any(n.startswith("The founder answered") for n in on.founder_notes)
     await ctx.aclose()
 
 

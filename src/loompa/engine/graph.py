@@ -4824,6 +4824,14 @@ def apply_founder_answer(
 
         settled = list(state.extra.pop(SETTLED_KEY, None) or [])
         decided = [] if key == "accept" else _answers(msg, answer, use_defaults=key != "answer")
+        # the decision is the founder's note too: the review after the rewrite reads the notes,
+        # not this hand-off, and asked the same thing again (SP-043, SF-065, found by Wonka)
+        written = (answer.text or "").strip()
+        for d in decided:
+            if not d.startswith("The founder answered in their own words"):
+                state.note(d)
+        if written and key != "accept":
+            state.note(written)
         state.spec_review_rounds = 1
         state.hand_off(
             SETTLED_HANDOFF
