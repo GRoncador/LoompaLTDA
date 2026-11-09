@@ -1403,7 +1403,7 @@ class ArchitectAgent(LoompaAgent):
             PREFLIGHT_SYSTEM.format(language=self.language) + EXPLORE_HINT,
             f"# Story {state.story_id}: {state.title}\n\n## Facts\n{matrix}\n\n"
             + (f"## Uses of what the plan changes\n{cuts.cut(uses, 5000, what='the uses')}\n\n" if uses else "")
-            + f"## Plan\n{fit_sections(plan, plan_room(self.ctx.config.schedule), PLAN_FOR_BUILDING)}\n\n"
+            + f"## Plan\n{plan}\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
             + f"## Spec (excerpt)\n{fit_sections(spec, spec_room(self.ctx.config.schedule), SPEC_FOR_BUILDING)}",
             self.explore_tools(),
             story=state,
@@ -1651,7 +1651,7 @@ class ArchitectAgent(LoompaAgent):
         cards = "\n".join(f"- {sid}: {title}" for sid, title in open_cards.items()) or "- (none)"
         user = (
             "## Finding to judge\n"
-            f"{str(item.get('title') or '').strip()}\n{cuts.cut(str(item.get('detail') or '').strip(), 1200)}\n\n"
+            f"{str(item.get('title') or '').strip()}\n{str(item.get('detail') or '').strip()}\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
             f"## Story where it was found\n{state.story_id}: {state.title}\n\n"
             f"## Open cards of the running sprint\n{cards}"
         )

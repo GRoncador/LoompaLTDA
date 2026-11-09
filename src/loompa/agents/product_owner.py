@@ -71,12 +71,9 @@ from loompa.spec_rules import (
 )
 from loompa.speckit import story_dir
 from loompa.speckit.artifacts import (
-    PLAN_FOR_REVIEW,
     SPEC_FOR_BUILDING,
-    SPEC_FOR_REVIEW,
-    TASKS_ROOM,
     fit_sections,
-    plan_room,
+    spec_room,
 )
 from loompa.sprints import SprintBoard, SprintError
 
@@ -1582,7 +1579,7 @@ class ProductOwnerAgent(LoompaAgent):
         lines = []
         for c in picked:
             row = self.ctx.store.get_story(c.id) or {}
-            text = cuts.cut(" ".join(str(row.get("description") or "").split()), 700)
+            text = " ".join(str(row.get("description") or "").split())  # under review: whole, never cut (ADR-0086, founder 09/11)
             lines.append(
                 f"### {c.id} · {c.origin} · written {str(row.get('created_at') or '')[:10]}\n"
                 f"{c.title}\n{text or '(no description)'}"
@@ -1685,7 +1682,7 @@ class ProductOwnerAgent(LoompaAgent):
         lines = []
         for c in picked:
             row = self.ctx.store.get_story(c.id) or {}
-            text = cuts.cut(" ".join(str(row.get("description") or "").split()), 600)
+            text = " ".join(str(row.get("description") or "").split())  # under review: whole, never cut (ADR-0086, founder 09/11)
             tags = [
                 "filed by the factory" if c.origin in FACTORY_ORIGINS else f"from the {c.origin}",
                 f"P{c.priority}",
@@ -2005,7 +2002,7 @@ class ProductOwnerAgent(LoompaAgent):
             + founder_notes_block(state)
             + delivered_brief(self.ctx.store, state.story_id)
             + cited_screens_brief(self.ctx.root, state.story_id, story_text(state))
-            + f"## Spec under review\n{fit_sections(spec, 16000, SPEC_FOR_REVIEW)}\n\n"
+            + f"## Spec under review\n{spec}\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
             + f"## Declared dependencies\n{declared_dependencies(self.ctx.root) or '(none)'}\n\n"
             + f"{self.grounding(3000)}"
         )
@@ -2034,7 +2031,7 @@ class ProductOwnerAgent(LoompaAgent):
             + "## Automatic checks\n"
             + ("\n".join(f"- {p}" for p in problems) or "- nothing measured against the plan")
             + approved_on_file(self.ctx.root, state.story_id)
-            + f"\n\n## Plan under review\n{fit_sections(plan, plan_room(self.ctx.config.schedule), PLAN_FOR_REVIEW)}\n\n## Tasks\n{cuts.cut(tasks, TASKS_ROOM, what='the checklist')}\n\n"
+            + f"\n\n## Plan under review\n{plan}\n\n## Tasks\n{tasks}\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
             + f"{self.grounding(2500)}"
         )
         return await self._verdict(
@@ -2068,7 +2065,7 @@ class ProductOwnerAgent(LoompaAgent):
             + "\n".join(f"- {t}" for t in failing[:15])
             + f"\n\n## Test output (filtered)\n{cuts.cut(report, 3000, what='the test output')}\n\n"
             + (
-                f"## The story's test changes\n```diff\n{cuts.cut(tests_diff, 6000, what='the test diff')}\n```\n\n"
+                f"## The story's test changes\n```diff\n{tests_diff}\n```\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
                 if tests_diff
                 else ""
             )
@@ -2152,8 +2149,9 @@ class ProductOwnerAgent(LoompaAgent):
             + founder_notes_block(state)
             + f"## Acceptance criteria\n{numbered}\n\n"
             + "## What the Inspector failed, twice, and why\n"
-            + "\n".join(f"- {cuts.cut(c['text'], 300)}: {cuts.cut(c['reason'], 600)}" for c in failed[:6])
-            + f"\n\n## Spec\n{fit_sections(spec, 8000, SPEC_FOR_BUILDING)}"
+            # under review: whole, never cut (ADR-0086, founder 09/11)
+            + "\n".join(f"- {c['text']}: {c['reason']}" for c in failed)
+            + f"\n\n## Spec\n{fit_sections(spec, spec_room(self.ctx.config.schedule), SPEC_FOR_BUILDING)}"
         )
         try:
             data = await self.ask_json(
@@ -2311,7 +2309,7 @@ class ProductOwnerAgent(LoompaAgent):
             + founder_notes_block(state)
             + "## Automatic checks\n"
             + ("\n".join(f"- {p}" for p in problems) or "- all sources verified")
-            + f"\n\n## Report under review\n{fit_sections(text, 16_000, ())}"
+            + f"\n\n## Report under review\n{text}"  # under review: whole, never cut (ADR-0086, founder 09/11)
         )
         res = await self._verdict(
             state,
@@ -2343,7 +2341,7 @@ class ProductOwnerAgent(LoompaAgent):
                 else ""
             )
             + founder_notes_block(state)
-            + f"## Document written ({doc.get('path', '')})\n{fit_sections(content, 16_000, ())}"
+            + f"## Document written ({doc.get('path', '')})\n{content}"  # under review: whole, never cut (ADR-0086, founder 09/11)
         )
         return await self._verdict(
             state,

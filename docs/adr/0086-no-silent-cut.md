@@ -34,6 +34,28 @@ TEST-2 ended in "termina sozi (").
 - **Guard:** `tests/test_cuts.py` fails on a 200+ character slice inside an f-string in the
   agents, the engine, the tools and the meetings. `CLAUDE.md` states the rule.
 
+## Addendum (founder, 09/11): what a review reviews is never cut
+
+"Se vou revisar o spec, preciso do spec sem corte nenhum." A marked cut leaves it to the
+reviewer to ask for the rest; a review that read part of its artifact approves what it did not
+see. So the artifact a review is about comes **whole, with no cut and no room**; only the material
+around it (a spec the judge checks against, a test run as evidence) follows the rule above.
+
+| Review | Artifact, whole |
+|---|---|
+| Product Owner, spec review; Compliance | the spec |
+| Product Owner, plan review | the plan and its checklist |
+| Product Owner, research and document reviews | the report, the document |
+| Product Owner, review of the story's tests and of twice-failed criteria | the test diff; the criteria and the judge's reasons |
+| Product Owner, review of old cards in a meeting | each card's description |
+| Architect, pre-flight; judging the Kaizen's findings | the plan; each finding |
+| Inspector's judge and its second look | the story's diff; the hunks the second look picked |
+
+The sizes at the source (plan 20k, spec 16k, tightened once) keep these within a call. An
+artifact that still does not fit the model fails the review loudly (the provider's overflow)
+instead of being reviewed in part. Each site says so in a comment ("under review: whole, never
+cut"), and `tests/test_cuts.py` checks the spec, plan and compliance reviews with a 50k artifact.
+
 ## Not documents (left as they are)
 
 - Event payloads (`emit(..., error=str(exc)[:300])`) and trace attributes (marked with their size

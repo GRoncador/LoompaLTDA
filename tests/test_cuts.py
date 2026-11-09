@@ -119,3 +119,39 @@ def test_no_text_built_for_a_model_is_cut_silently():
                 if size >= 200 and "cuts." not in m.group(0):
                     found.append(f"{path.relative_to(root)}:{n}: {m.group(0)}")
     assert not found, "silent cuts: " + "; ".join(found)
+
+
+async def test_the_artifact_a_review_is_about_is_never_cut(factory: Factory):  # noqa: F811
+    """Founder, 09/11 (ADR-0086, addendum): a spec, plan, report or document under review comes
+    whole: a reviewer that read part of it approves what it did not see."""
+    import json
+
+    from loompa.agents.compliance import ComplianceAgent
+    from loompa.agents.product_owner import ProductOwnerAgent
+    from loompa.engine.state import StoryState
+    from loompa.speckit import story_dir
+
+    seen: list[str] = []
+
+    def script(model, messages, tools):  # noqa: ANN001
+        seen.append(messages[1].content)
+        return json.dumps({"approved": True, "ok": True, "missing": [], "unsupported": [],
+                           "request_gaps": [], "notes": "", "issues": []})
+
+    ctx = make_ctx(factory, script)
+    state = StoryState(story_id="S-1", title="t", acceptance=["Dado A, quando B, então C."])
+    paths = story_dir(factory.root, "S-1")
+    paths.root.mkdir(parents=True, exist_ok=True)
+    tail = "FIM DO ARTEFATO"
+    long = "# Doc\n\n" + "".join(f"## Seção {i}\n" + "linha\n" * 600 for i in range(14)) + tail
+    assert len(long) > 50_000
+    for name in ("spec", "plan", "tasks", "research"):
+        getattr(paths, name).write_text(long, encoding="utf-8")
+    po = ProductOwnerAgent(ctx)
+    await po.review_spec(state)
+    await po.review_plan(state, [])
+    await ComplianceAgent(ctx).review_spec(state)
+    for brief in seen:
+        assert tail in brief and long in brief, brief[:200]
+        assert "cut here" not in brief.split("## ")[0]
+    await ctx.aclose()

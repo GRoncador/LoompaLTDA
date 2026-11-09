@@ -57,7 +57,6 @@ from loompa.smoke import smoke
 from loompa.speckit import story_dir
 from loompa.speckit.artifacts import SPEC_FOR_JUDGING, fit_sections, spec_room
 from loompa.worktrees import Worktree, WorktreeManager
-from loompa.worktrees.manager import fit_diff
 
 BEHIND_LOGIN_KEY = "behind_login"  # approved screens behind a sign-in the product cannot open
 
@@ -200,16 +199,14 @@ keep paths and quotes as they are.
 # The judge reads the story's diff whole up to here (~40k tokens). At 60,000 chars tamagotchi
 # SF-030B (SP-027, 23/10) shared the room among 27 files: its 28k-char test file showed its head
 # only and the judge failed 24 criteria for "the excerpt does not show it", three rounds running.
-JUDGE_DIFF_ROOM = 160_000
 SECOND_LOOKS = 3  # failed criteria per judgement that get a second look
-SECOND_LOOK_ROOM = 24_000
 _QUOTED = re.compile(r"`([^`\n]{4,160})`|'([^'\n]{4,160})'|\"([^\"\n]{4,160})\"|“([^”\n]{4,160})”")
 _PATH_IN = re.compile(r"[\w./-]+\.\w{1,5}")
 
 
 def evidence_in_diff(needs: str, diff: str) -> str:
     """The files of `diff` that contain what `needs` quotes or names (a test's name, a path), whole
-    while they fit `SECOND_LOOK_ROOM`; empty when the change has none of it."""
+    whole (they are what it reviews); empty when the change has none of it."""
     marks = [next(g for g in m.groups() if g) for m in _QUOTED.finditer(needs)]
     marks += [p.strip(".,;:()") for p in _PATH_IN.findall(needs)]
     marks = [m for m in dict.fromkeys(marks) if len(m) >= 4]
@@ -217,7 +214,7 @@ def evidence_in_diff(needs: str, diff: str) -> str:
         return ""
     files = [f for f in re.split(r"(?m)^(?=diff --git )", diff) if f.strip()]
     hits = [f for f in files if any(m in f for m in marks)]
-    return fit_diff("".join(hits), SECOND_LOOK_ROOM) if hits else ""
+    return "".join(hits)  # under review: whole, never cut (ADR-0086, founder 09/11)
 
 
 DESIGN_CHECK_KEY = "design_checked"  # the last comparison with the approved screens, and its key
@@ -990,7 +987,7 @@ class InspectorAgent(LoompaAgent):
     async def _judge(
         self, state: StoryState, wt: Worktree, checks: str = "", full_diff: str | None = None
     ) -> dict:
-        diff = self.ctx.worktrees.diff(wt, max_chars=JUDGE_DIFF_ROOM)
+        diff = self.ctx.worktrees.diff(wt, max_chars=0)  # under review: whole, never cut (ADR-0086, founder 09/11)
         if not diff.strip():
             return {
                 "verdict": "FAIL",

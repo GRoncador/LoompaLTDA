@@ -999,8 +999,11 @@ def fit_diff(text: str, max_chars: int) -> str:
     """A diff over `max_chars` keeps the head of every file, each one's share of the room, not
     only the first files: tamagotchi S-080's judge never saw the tests at the end of a 661-line
     test file and failed the same criterion on every round, the senior tier included."""
-    if len(text) <= max_chars:
+    if max_chars <= 0 or len(text) <= max_chars:
         return text
+    from loompa import cuts
+
+    doc = cuts.keep(text)  # no silent cut (ADR-0086): each cut file names the whole diff
     files = re.split(r"(?m)^(?=diff --git )", text)
     files = [f for f in files if f]
     room, left = {}, max_chars
@@ -1011,6 +1014,6 @@ def fit_diff(text: str, max_chars: int) -> str:
         room[i] = min(len(files[i]), share)
         left -= room[i]
     return "".join(
-        f if room[i] >= len(f) else f[: room[i]] + "\n… (arquivo cortado)\n"
+        f if room[i] >= len(f) else f[: room[i]] + "\n" + cuts.mark(len(f) - room[i], doc, "this file") + "\n"
         for i, f in enumerate(files)
     )

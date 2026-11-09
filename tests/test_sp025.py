@@ -31,7 +31,11 @@ def test_a_long_diff_keeps_the_head_of_every_file():
     for name in ("src/casca.js", "tests/longo.test.js", "src/b.js"):
         assert f"+++ b/{name}" in out
     assert "linha 29 de src/b.js" in out  # a small file stays whole
-    assert "… (arquivo cortado)" in out
+    # no silent cut (ADR-0086): the cut file says so and names the whole diff
+    from loompa import cuts
+
+    assert "of this file cut here" in out and cuts.cited(out)
+    assert cuts.whole(out.split('read_document("')[1].split('"')[0]) == text
 
 
 def test_a_short_diff_is_unchanged():
