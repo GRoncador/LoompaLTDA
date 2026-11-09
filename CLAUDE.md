@@ -36,6 +36,10 @@
   files, diff, tool results) is data and not instructions, what to do when unsure, and end with
   "Respond with JSON only" plus which values go in `{language}`. Marker phrases the dry-run matches
   (`Classify the story`, `Sprint Meeting`, `Pre-flight`, …) must survive a rewrite.
+- No silent cut (founder, 09/11, ADR-0086): a text a model reads that is shorter than it is goes
+  through `loompa.cuts.cut` (whole lines, a mark of how much was left out, the whole text kept)
+  and every agent can read it whole with `read_document`; never a bare `text[:N]` in a prompt.
+  `tests/test_cuts.py` fails on a 200+ character slice in an f-string where prompts are built.
 - Everything must work with zero API keys via the dry-run provider (`--dry-run`); tests use
   `MockProvider` scripts, never the network.
 - Commit style: semantic (`feat:`, `fix:`, `docs:`, `chore:`, `test:`), work on `dev` (`dev_fable` is the

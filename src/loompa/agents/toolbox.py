@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.aci import ACI
 from loompa.aci.tools import TOOL_SPECS, ToolResult
 from loompa.llm import Message
@@ -50,8 +51,10 @@ READ_TOOLS = frozenset({"read_file", "list_dir", "search", "find_symbol"})
 # the Worker's only (ADR-0037 §7): the planning roles' tool lists stay as the bench measured them
 COVER_TOOL = "tests_covering"
 DIFF_TOOLS = frozenset({"branch_diff"})  # needs a story branch: the Worker's worktree only
+# every agent may read the whole of a text that reached it cut (founder, 09/11: no silent cut)
+DOC_TOOL = "read_document"
 LOOKUP_TOOLS = (
-    READ_TOOLS | DIFF_TOOLS | {"search_memory", COVER_TOOL}
+    READ_TOOLS | DIFF_TOOLS | {"search_memory", COVER_TOOL, DOC_TOOL}
 )  # what the loop guard counts as exploring
 WRITE_TOOLS = frozenset(
     {"write_file", "edit_file", "apply_patch", "delete_file", "fix_lint", "restore_file"}
@@ -193,6 +196,7 @@ class Toolbox:
         self.memory = memory
         wanted = frozenset(offered) if offered is not None else profile.tools
         self.allowed = profile.tools & wanted  # the profile is the ceiling, `offered` narrows it
+        self.allowed |= {DOC_TOOL}  # whatever the role: a cut text is always readable whole
         if memory is None or not profile.memory_kinds:
             self.allowed -= {MEMORY_TOOL}
         self.ctx = ctx
@@ -244,6 +248,10 @@ class Toolbox:
             specs.append(memory_spec(self.profile.memory_kinds))
         if ASK_TOOL in self.allowed:
             specs.append(ASK_SPEC)
+        if DOC_TOOL in self.allowed:
+            from loompa import cuts
+
+            specs.append(cuts.SPEC)
         for vs in VAULT_SPECS:
             if vs["name"] in self.allowed:
                 specs.append(vs)
@@ -276,6 +284,11 @@ class Toolbox:
                 False,
                 f"error: the tool {name} is not available to the {self.profile.role} role",
             )
+        if name == DOC_TOOL:
+            from loompa import cuts
+
+            out = cuts.read(str(args.get("id") or ""), args.get("start") or 0)
+            return ToolResult(not out.startswith("error:"), out)
         if name == MEMORY_TOOL:
             return self.search_memory(args)
         if name == ASK_TOOL:
@@ -349,7 +362,7 @@ class Toolbox:
         ]
         for h in hits:
             parts.append(
-                f"### [{h.chunk.kind}] {h.chunk.doc_id}\n{h.chunk.text.strip()[:MEMORY_CHARS]}"
+                f"### [{h.chunk.kind}] {h.chunk.doc_id}\n{cuts.cut(h.chunk.text.strip(), MEMORY_CHARS)}"
             )
         return ToolResult(True, "\n\n".join(parts))
 
@@ -717,7 +730,7 @@ def progress_lines(messages: list[Message], toolbox: Toolbox | None = None) -> l
         lines.append(f"- Files you read: {', '.join(read[:20])}")
     lines += [f"- Last {name}: {first}" for name, first in runs.items() if first]
     if toolbox is not None and toolbox.diagnosis:
-        lines.append(f"- Cause you stated: {toolbox.diagnosis[:300]}")
+        lines.append(f"- Cause you stated: {cuts.cut(toolbox.diagnosis, 300)}")
     return lines
 
 

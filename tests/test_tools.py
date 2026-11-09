@@ -48,7 +48,8 @@ def test_profiles_by_role():
 async def test_profile_is_enforced_when_the_tool_is_called(factory: Factory):
     ctx = make_ctx(factory)
     box = Toolbox.for_role(ctx, "analyst")
-    assert {t["name"] for t in box.spec()} == set(profile_for("analyst").tools)
+    # the profile, plus reading the whole of a cut text (every role, 09/11)
+    assert {t["name"] for t in box.spec()} == set(profile_for("analyst").tools) | {"read_document"}
     # a tool outside the profile is refused even though the model "made it up"
     res = await box.call("run_tests", {})
     assert not res.ok and "not available to the analyst role" in res.output
@@ -71,7 +72,7 @@ async def test_profile_is_enforced_when_the_tool_is_called(factory: Factory):
 async def test_offered_narrows_the_profile_and_never_widens_it(factory: Factory):
     ctx = make_ctx(factory)
     reader = Toolbox.for_role(ctx, "analyst", offered=READ_TOOLS)
-    assert {t["name"] for t in reader.spec()} == set(READ_TOOLS)
+    assert {t["name"] for t in reader.spec()} == set(READ_TOOLS) | {"read_document"}
     refused = await reader.call("write_file", {"path": ".loompa/specs/S-009/x.md", "content": "x"})
     assert not refused.ok and "not available" in refused.output
     wide = Toolbox.for_role(ctx, "analyst", offered=READ_TOOLS | {"run_tests", "done"})

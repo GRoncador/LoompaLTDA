@@ -14,11 +14,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.agents import revision as revision_mod
 from loompa.agents.loopguard import REPEAT_PREFIX, LoopGuard
 from loompa.agents.revision import Revision
 from loompa.agents.toolbox import (
+    DOC_TOOL,
     EXPLORE_TOOLS,
+    READ_ONLY,
     RESTRICTED_KINDS,
     Toolbox,
     add_progress_note,
@@ -52,6 +55,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_TOOL_RESULT_CHARS = 12000
+DOC_READS = 4  # reads of cut texts a one-shot call may make before answering
 
 
 def result_limit(tool: str) -> int:
@@ -230,9 +234,12 @@ class LoompaAgent:
         return self.ctx.worktrees.as_role(self.role)
 
     def constitution(self, max_chars: int = 6000) -> str:
-        """The constitution within `max_chars`: its rules whole, then the newest lessons that fit.
+        """The constitution: its rules always whole, then the newest lessons within `max_chars`.
         A plain cut kept the oldest lessons and dropped every new one: tamagotchi's Worker read
-        3000 characters of a 5900-character file, one lesson and a half (ADR-0036 §9)."""
+        3000 characters of a 5900-character file, one lesson and a half (ADR-0036 §9). Then the
+        rules alone grew past the room of six roles (3.9k for 1.5-3k, audit of 09/11) and were cut
+        mid-sentence with no lesson at all: rules are never cut now, and what is left out of the
+        lessons is marked with the whole text readable."""
         text = self.ctx.factory.constitution_text()
         if len(text) <= max_chars:
             return text
@@ -240,9 +247,9 @@ class LoompaAgent:
         lines = tail.splitlines(keepends=True)
         title, lessons = (lines[0], lines[1:]) if lines else ("", [])
         lessons = [x for x in lessons if x.startswith("- [")]
-        if not sep or len(head) >= max_chars or not lessons:
-            return text[:max_chars]
-        room = max_chars - len(head) - len(sep) - len(title) - 60
+        if not sep or not lessons:  # no lessons section to choose from: cut at a line, marked
+            return cuts.cut(text, max(max_chars, len(head)), what="the constitution")
+        room = max_chars - len(head) - len(sep) - len(title) - 120
         kept: list[str] = []
         for line in reversed(lessons):
             if room - len(line) < 0:
@@ -250,12 +257,21 @@ class LoompaAgent:
             kept.insert(0, line)
             room -= len(line)
         left_out = len(lessons) - len(kept)
-        note = f"(the {left_out} oldest lessons are left out here)\n" if left_out else ""
+        note = (
+            f"[the {left_out} oldest lessons are left out here; the whole constitution: "
+            f'{cuts.TOOL}("{cuts.keep(text)}")]\n'
+            if left_out
+            else ""
+        )
         return head + sep + title + note + "".join(kept)
 
     def _secret_values(self) -> list[str]:
         secrets = getattr(self.ctx, "secrets", None)
         return secrets.values_for_redaction() if secrets is not None else []
+
+    def document_tools(self) -> Toolbox:
+        """Only `read_document`: for a one-shot call whose brief carries a cut text."""
+        return Toolbox(self.ctx.aci_for(self.ctx.root), READ_ONLY, offered=())
 
     def grounding(self, max_chars: int = 6000) -> str:
         """The constitution excerpt, then the company documents this role reads whole (13.2)."""
@@ -707,8 +723,13 @@ class LoompaAgent:
                             # a secret's value never reaches a model, whatever printed it: a
                             # product's test login reads its account from the secrets (plan,
                             # screens behind login)
-                            redact_secrets(
-                                result.output[: result_limit(call.name)], self._secret_values()
+                            # a result past the limit is cut and marked, the whole one
+                            # readable (A6, 09/11): branch_diff's own "narrow it" was lost. The
+                            # secrets go first, so the kept whole text has none either
+                            cuts.cut(
+                                redact_secrets(result.output, self._secret_values()),
+                                result_limit(call.name),
+                                what=f"the {call.name} result",
                             ),
                             tool_call_id=call.id,
                             name=call.name,
@@ -848,7 +869,9 @@ class LoompaAgent:
             if max_iterations is not None
             else self.ctx.config.schedule.agent_tool_iterations
         )
-        if rounds <= 0 or not toolbox.spec():
+        # the document tool alone is offered only when the brief has a cut to read
+        offered = [t for t in toolbox.spec() if t["name"] != DOC_TOOL]
+        if rounds <= 0 or not (offered or cuts.cited(system + user)):
             return await self.ask_json(
                 system,
                 user,
@@ -858,6 +881,7 @@ class LoompaAgent:
                 max_tokens=max_tokens,
                 reasoning_effort=reasoning_effort,
                 images=images,
+                _plain=True,
             )
         keep = revision is not None and story is not None and toolbox.aci is not None
         # the founder's pause keeps this conversation, and the same call goes on from it on Play;
@@ -968,12 +992,27 @@ class LoompaAgent:
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
         images: list[str] | None = None,
+        _plain: bool = False,
     ) -> dict[str, Any]:
         """One-shot structured call; retries once asking for valid JSON. `images` (data URLs) go
         with the user message, to the models in `models.vision` first (plan 15.1).
 
         `task` names one of `ROLE_TASKS`, so the founder can give that call its own tier without
         it being hard-coded here (a summary does not need the tier a decision does)."""
+        if not _plain and cuts.cited(system + user):
+            # a brief with a cut text: the model may read the whole of it first (founder, 09/11)
+            return await self.ask_json_with_tools(
+                system + cuts.HINT,
+                user,
+                self.document_tools(),
+                story=story,
+                tier_override=tier_override,
+                task=task,
+                max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort,
+                images=images,
+                max_iterations=DOC_READS,
+            )
         messages = [Message("system", system), Message("user", user, images=list(images or []))]
         kept = (
             revision_mod.answer_key(task or self.role, system, user, list(images or []))

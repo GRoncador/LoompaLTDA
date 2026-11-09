@@ -473,6 +473,7 @@ async def test_planning_roles_are_offered_only_read_tools(factory: Factory, role
         "search",
         "find_symbol",
         "search_memory",
+        "read_document",  # any agent reads the whole of a text that reached it cut (09/11)
     }
     await ctx.aclose()
 
