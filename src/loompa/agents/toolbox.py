@@ -654,6 +654,39 @@ def opening_size(messages: list[Message]) -> int:
     return size
 
 
+# The suffix a released tool call's id carries (`release_reasoning`).
+RELEASED = "~r"
+
+
+def release_reasoning(messages: list[Message], keep_last: int = 2) -> int:
+    """Let the provider forget the reasoning of all but the last `keep_last` tool turns, and
+    return how many turns let it go.
+
+    MiMo's servers (Xiaomi's own, OpenCode's, some of OpenRouter's) keep each answer's reasoning
+    under its tool call's id and put it back in front of the model on every later call; the
+    factory never sends it (SP-044, 09/11: SF-064C's T6 sent 85k tokens and was billed 444k).
+    A call whose id the server does not know comes without it (bench, 09/11: 1,781 -> 986
+    tokens). The call and its result get the same new id, so every lookup by id still pairs
+    them; an id already released is left as it is, so a second release changes nothing."""
+    turns = [i for i, m in enumerate(messages) if m.role == "assistant" and m.tool_calls]
+    older = turns[:-keep_last] if keep_last > 0 else turns
+    renamed: dict[str, str] = {}
+    released = 0
+    for i in older:
+        m = messages[i]
+        if all(c.id.endswith(RELEASED) for c in m.tool_calls):
+            continue
+        for c in m.tool_calls:
+            if not c.id.endswith(RELEASED):
+                renamed[c.id] = c.id + RELEASED
+                c.id = renamed[c.id]
+        released += 1
+    for m in messages:
+        if m.role == "tool" and m.tool_call_id in renamed:
+            m.tool_call_id = renamed[m.tool_call_id]
+    return released
+
+
 def next_compaction(messages: list[Message], budget_chars: int) -> int:
     """After a cut, the size the history must reach before the next one: it grows by half the
     budget on an unchanged prefix first, whatever the cut managed."""

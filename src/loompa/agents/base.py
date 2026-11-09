@@ -31,6 +31,7 @@ from loompa.agents.toolbox import (
     opening_size,
     profile_for,
     prune_tool_history,
+    release_reasoning,
 )
 from loompa.company import company_block
 from loompa.config.secrets import redact_secrets
@@ -84,6 +85,24 @@ def compaction_tokens(sched: Any, chars_per_token: float) -> int:
     """`compaction_chars` in tokens, the unit the provider bills and the hard cap compares."""
     return int(compaction_chars(sched, chars_per_token) / chars_per_token) if chars_per_token else 0
 CONTEXT_GROWTH = 3  # a loop's context past this many times its first call's is traced (Fase 21.1)
+# Past this share of the model's context window (in the tokens the provider bills), the loop lets
+# the provider forget the reasoning of its older turns (`release_reasoning`): a guard against
+# running out of window, not a saving. Releasing loses the prompt cache, and the bench of 09/11
+# found the model thought no less without the old reasoning, so it waits until the window is at
+# stake (Gustavo, 09/11: no cut that inflates the cost).
+WINDOW_GUARD = 0.8
+RELEASE_KEEP = 2  # the last tool turns that keep their reasoning
+
+
+def context_window(config: Any, provider: str, model: str) -> int:
+    """The model's context window in tokens on `provider`, from models.dev; 0 when unknown."""
+    try:
+        from loompa.llm import modelsdev
+
+        card = modelsdev.card(config, provider, model)
+    except Exception:  # noqa: BLE001 - no catalogue is no guard, never a failed call
+        return 0
+    return int(card.context or 0) if card is not None else 0
 CONTEXT_ALARM_KEY = "context_alarm:{story}"  # the founder hears of a capped context once a story
 JSON_ONLY = (
     "Answer again with ONLY the JSON object the instructions ask for: no prose, no code fences."
@@ -550,6 +569,7 @@ class LoompaAgent:
         # the opening is the floor the compaction never cuts; after a cut, the next waits until
         # the history grew again (P1, 08/11): the history only grows between cuts
         floor_chars, compact_at = opening_size(messages), 0
+        windows: dict[tuple[str, str], int] = {}  # the context window of each model it ran on
         i = -1
         while (i := i + 1) < max_iterations + free:
             with tracer.span(
@@ -576,9 +596,11 @@ class LoompaAgent:
                     routed = await self.ctx.router.complete(self.role, messages, **call)
                 except ContextOverflow:
                     # the history does not fit the model: compact it all but the last results,
-                    # with a note of the progress, and call once more (20/10)
+                    # with a note of the progress, and call once more (20/10); the provider's
+                    # copy of the older reasoning goes too, or the same call overflows again
+                    released = release_reasoning(messages, keep_last=RELEASE_KEEP)
                     pruned = prune_tool_history(messages, keep_last=2)
-                    if not pruned:
+                    if not pruned and not released:
                         raise
                     add_progress_note(messages, toolbox)
                     self.ctx.emit(
@@ -586,6 +608,7 @@ class LoompaAgent:
                         story_id=story_id,
                         agent=self.name,
                         pruned=pruned,
+                        released=released,
                         reason="overflow",
                     )
                     sent = sum(history_size(m) for m in messages)
@@ -610,6 +633,26 @@ class LoompaAgent:
                 ct = compaction_tokens(self.ctx.config.schedule, chars_per_token)
                 cap = max(3 * ct, int(floor_chars / chars_per_token) + 2 * ct) if ct else 0
                 held = int(sent / chars_per_token)  # the tokens of what this loop sends
+                # what the provider put in front of the model beyond what the loop sent (its own
+                # copy of earlier reasoning), measured on every round for the limit's ROI
+                extra = max(0, int(resp.input_tokens or 0) - held)
+                round_span.set(sent_tokens=held, provider_tokens=extra)
+                key = (routed.candidate.provider, routed.candidate.model)
+                if key not in windows:
+                    windows[key] = context_window(self.ctx.config, *key)
+                window = windows[key]
+                if window and resp.input_tokens > WINDOW_GUARD * window:
+                    released = release_reasoning(messages, keep_last=RELEASE_KEEP)
+                    if released:
+                        self.ctx.emit(
+                            "llm.reasoning_released",
+                            story_id=story_id,
+                            agent=self.name,
+                            tokens=resp.input_tokens,
+                            held=held,
+                            window=window,
+                            released=released,
+                        )
                 if cap and held > cap:
                     pruned = prune_tool_history(
                         messages,

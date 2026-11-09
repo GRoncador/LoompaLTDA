@@ -414,6 +414,84 @@ async def test_a_hidden_context_billed_by_the_upstream_neither_shrinks_the_budge
     await ctx.aclose()
 
 
+def test_releasing_reasoning_renames_older_tool_turns_in_pairs_and_only_once():
+    """SP-044 (09/11): MiMo's servers keep each answer's reasoning under its tool call's id and
+    put it back on every later call; a new id makes them forget it."""
+    from loompa.agents.toolbox import RELEASED, release_reasoning
+
+    messages = [Message("system", "s"), Message("user", "u")]
+    for i in range(4):
+        messages += [Message("assistant", "", tool_calls=[ToolCall(f"c{i}", "list_dir", {"path": "app"})]),
+                     Message("tool", "x", tool_call_id=f"c{i}", name="list_dir")]
+    assert release_reasoning(messages, keep_last=2) == 2
+    ids = [c.id for m in messages for c in m.tool_calls]
+    assert ids == [f"c0{RELEASED}", f"c1{RELEASED}", "c2", "c3"]
+    results = [m.tool_call_id for m in messages if m.role == "tool"]
+    assert results == ids  # each result still answers its call
+    assert release_reasoning(messages, keep_last=2) == 0  # nothing new to let go
+
+
+async def test_near_the_models_window_the_provider_forgets_the_older_reasoning(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+):
+    """A guard, not a saving (Gustavo, 09/11): far from the window nothing changes, so the cache
+    holds; past 80% of it the older turns get new ids and the factory's own text stays whole."""
+    from loompa.agents import base
+    from loompa.agents.toolbox import RELEASED
+    from loompa.llm import LLMResponse
+
+    monkeypatch.setattr(base, "context_window", lambda *a: 100_000)
+
+    def turn(i: int, tokens: int) -> LLMResponse:
+        return LLMResponse(content="", tool_calls=[ToolCall(f"c{i}", "list_dir", {"path": "app"})],
+                           model="m", provider="mock", input_tokens=tokens, output_tokens=10)
+
+    script, _ = scripted_loop([turn(1, 10_000), turn(2, 40_000), turn(3, 70_000), turn(4, 85_000), "pronto"])
+    ctx = make_ctx(factory, script)
+    agent = Prober(ctx)
+    messages = [Message("system", "s"), Message("user", "u")]
+    await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
+    events = ctx.store.events_since(0, limit=1000)
+    (ev,) = [e["payload"] for e in events if e["type"] == "llm.reasoning_released"]
+    # checked when the 85k answer came: its own turn joins the history after, with its reasoning
+    assert ev["tokens"] == 85_000 and ev["window"] == 100_000 and ev["released"] == 1
+    ids = [c.id for m in messages for c in m.tool_calls]
+    assert ids == [f"c1{RELEASED}", "c2", "c3", "c4"]
+    assert not [e for e in events if e["type"] in ("llm.history_compacted", "llm.context_capped")]
+    await ctx.aclose()
+
+
+async def test_an_overflow_lets_the_provider_forget_the_older_reasoning_before_the_retry(
+    factory: Factory,
+):
+    """Compacting the factory's own text alone left the provider's copy of the reasoning, and the
+    same call would overflow again."""
+    from loompa.agents.toolbox import RELEASED
+    from loompa.llm.providers import ContextOverflow
+
+    calls = 0
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ContextOverflow("context_length_exceeded")
+        return "pronto"
+
+    ctx = make_ctx(factory, script)
+    agent = Prober(ctx)
+    messages = [Message("system", "s"), Message("user", "u")]
+    for i in range(3):
+        messages += [Message("assistant", "", tool_calls=[ToolCall(f"c{i}", "list_dir", {"path": "app"})]),
+                     Message("tool", "x", tool_call_id=f"c{i}", name="list_dir")]
+    res = await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
+    assert res.ended_by == "text" and calls == 2
+    assert [c.id for m in messages for c in m.tool_calls][0] == f"c0{RELEASED}"
+    (ev,) = [e["payload"] for e in ctx.store.events_since(0, limit=1000) if e["type"] == "llm.history_compacted"]
+    assert ev["reason"] == "overflow" and ev["released"] == 1
+    await ctx.aclose()
+
+
 def test_the_hard_cap_counts_the_budget_the_compaction_applies():
     """Wonka (SP-037, 02/11): the cap was three times the token budget while the compaction kept
     the smaller of its characters and tokens budgets; at MiMo's ~3.9 characters a token the
