@@ -423,13 +423,19 @@ def test_a_workers_task_follows_its_own_complexity_not_the_storys():
     assert agent._task_tier(state, simple) == "tier1" and agent._task_tier(state, hard) == "tier1"
 
 
-def test_a_complex_story_does_not_lift_the_designer():
+def test_a_complex_story_lifts_only_who_specifies_plans_or_reviews():
     """Gustavo, 18/10: the Designer follows its image slots (draft, final, vision); its one text
-    call, writing the pictures' prompts, stays on its default whatever the story's complexity."""
+    call, writing the pictures' prompts, stays on its default whatever the story's complexity.
+    Gustavo, 09/11: the UX, Metrics and Storyteller stay on their default too."""
     from loompa.llm.router import ModelRouter
 
-    assert "designer" not in ModelRouter.LIFT_ON_COMPLEX
-    assert "ux" in ModelRouter.LIFT_ON_COMPLEX and "worker" not in ModelRouter.LIFT_ON_COMPLEX
+    for role in ("designer", "ux", "metrics", "storyteller", "worker"):
+        assert role not in ModelRouter.LIFT_ON_COMPLEX
+    for role in ("product", "architect", "product_owner", "inspector"):
+        assert role in ModelRouter.LIFT_ON_COMPLEX
+    router = ModelRouter(LoompaConfig())
+    assert router.candidates("ux", complexity="COMPLEX")[0] == "tier2"
+    assert router.candidates("architect", complexity="COMPLEX")[0] == "tier1"
 
 
 async def test_a_task_that_fails_climbs_its_own_ladder_not_the_storys():

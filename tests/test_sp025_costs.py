@@ -52,13 +52,16 @@ def test_a_complex_story_lifts_its_spec_and_plan_but_not_what_builds_it():
     assert routing_complexity(None) is None
 
 
-def test_the_ux_of_a_complex_design_story_stays_on_its_default_while_it_draws(factory: Factory):
+def test_the_ux_of_a_complex_design_story_stays_on_its_default(factory: Factory):
+    """SP-025: not while it draws; Gustavo, 09/11: not while the story is planned either."""
     ctx = make_ctx(factory, dry_run_script)
     router = ctx.router
     default = ctx.config.models.tier_for("ux")
     drawing, _ = router.candidates("ux", complexity=routing_complexity(_story(Stage.DEV)))
     planning, _ = router.candidates("ux", complexity=routing_complexity(_story(Stage.SPEC)))
-    assert drawing == default and planning != default
+    assert drawing == default and planning == default
+    spec, _ = router.candidates("product", complexity=routing_complexity(_story(Stage.SPEC)))
+    assert spec != ctx.config.models.tier_for("product")
 
 
 # ------------------------------------------------------------ lookups answered from the context

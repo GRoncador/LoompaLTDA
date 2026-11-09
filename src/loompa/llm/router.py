@@ -688,16 +688,16 @@ class ModelRouter:
     # complexity (worker._task_tier). The Designer follows its image slots (draft, final, vision),
     # which have no ladder, and stays out too (Gustavo, 18/10). In DEV no role climbs for the
     # story: agents pass no story complexity there (base.routing_complexity, Gustavo, 20/10).
+    # UX, Metrics and Storyteller left the list (Gustavo, 09/11): tier 1 is for specifying,
+    # planning and reviewing; on SP-044 the UX's 7 tier-1 calls were 17% of the sprint, and no
+    # evidence was found that a larger model draws better screens.
     LIFT_ON_COMPLEX = (
         "product",
         "product_owner",
         "inspector",
         "analyst",
         "architect",
-        "ux",
         "compliance",
-        "metrics",
-        "storyteller",
     )
 
     BUDGET_RECHECK_S = 60.0
