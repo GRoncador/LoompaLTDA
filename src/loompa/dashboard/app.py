@@ -1826,19 +1826,14 @@ def create_app(
         rt, chats = _chat(slug)
         async with rt.chat_lock(conversation_id):
             with _chat_errors():
-                # taking out, restarting or cancelling a story that may be executing needs the
-                # engine stopped; this dashboard's own engine is paused and resumed around it
-                # a line the founder already paused, with nothing in flight, has no work to race:
-                # stopping and starting it again lifted the pause (SP-026, finding 114)
+                # taking out, restarting or cancelling a story that may be executing stops that
+                # story first, and only it: the whole engine stopped cancelled the other stories'
+                # calls in flight (SP-044, SF-065B). A paused line keeps its pause
                 sched = rt.scheduler
-                still = sched is not None and sched.pausing and not sched.running
-                paused = (
-                    chats.touches_work_in_flight(conversation_id)
-                    and hub.engine_running(slug)
-                    and not still
-                )
-                if paused:
-                    await hub.stop_engine(slug)
+                moving = chats.work_in_flight(conversation_id)
+                stopping = bool(moving) and sched is not None and hub.engine_running(slug)
+                if stopping:
+                    await sched.stop_stories(moving)
                 try:
                     result = await chats.commit(
                         conversation_id,
@@ -1849,8 +1844,8 @@ def create_app(
                         rank_later=True,  # the founder's OK returns; the ranking follows
                     )
                 finally:
-                    if paused:  # a pause the founder left in place stays
-                        await hub.start_engine(slug, keep_pause=True)
+                    if stopping:
+                        sched.release(moving)
                 conv = chats.board.require(conversation_id, open_only=False)
         # `--no-engine` means the panel runs no stories: the sprint starts and waits for an engine
         # (a `loompa run`, or the panel's own start button), it does not start one by itself

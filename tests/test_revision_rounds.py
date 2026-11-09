@@ -633,3 +633,67 @@ def test_a_resumed_guard_goes_on_from_the_counts_it_had():
     assert second.since_write == 20 and second.reads_in_a_row == 7
     second.resume(None)  # nothing kept: as it was
     assert second.since_write == 20
+
+
+async def test_a_task_resumed_after_a_pause_may_edit_what_it_read_before_it(factory: Factory):  # noqa: F811
+    """SP-044, SF-065B: after a resume the first edit was refused ("read it with read_file
+    before changing it") and the file read again, though its text was above, unchanged."""
+    import pytest
+
+    from loompa.agents.worker import WorkerAgent
+    from loompa.llm import EnginePaused, ToolCall
+
+    seen: list[list[Message]] = []
+    calls = {"n": 0}
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) != "worker":
+            return dry_run_script(model, messages, tools)
+        calls["n"] += 1
+        seen.append(list(messages))
+        if calls["n"] == 1:
+            return [ToolCall("r1", "read_file", {"path": "app/util.py"})]
+        if calls["n"] == 2:
+            raise EnginePaused("worker")
+        if calls["n"] == 3:
+            return [ToolCall("w1", "write_file", {"path": "app/util.py", "content": "def dobro(x):\n    return 2 * x\n", "reason": "dobro somava em vez de multiplicar; troco pela multiplicação"})]
+        return [ToolCall(f"d{calls['n']}", "done", {"summary": "pronto"})]
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Somar")
+    state = load_state(ctx, sid)
+    wt = ctx.worktrees.create(sid, title=state.title)
+    # a file the task does not name (a named one comes preloaded, read already)
+    (wt.path / "app" / "util.py").write_text("def dobro(x):\n    return x + x\n")
+    state.allowed_paths = ["app/calc.py", "app/util.py"]
+    state.failure_history = ["[findings]\n- QA-1 (medium): soma errada [in app/calc.py]"]
+    worker = WorkerAgent(ctx)
+    with pytest.raises(EnginePaused):
+        await worker._fix_pass(state, wt)
+    await worker._fix_pass(state, wt)
+    after_write = seen[3]  # the call after the write: its result is the last message
+    result = next(m for m in reversed(after_write) if m.role == "tool")
+    assert "before changing it" not in result.content
+    await ctx.aclose()
+
+
+async def test_a_meeting_stops_only_the_story_it_changes(factory: Factory):  # noqa: F811
+    """SP-044: restarting SF-064B stopped the whole engine and cancelled SF-065B's model call
+    and test run in flight. Only the story the meeting changes stops, and it is not dispatched
+    again until the meeting is applied."""
+    import asyncio
+
+    from loompa.engine.scheduler import Scheduler
+
+    ctx = make_ctx(factory, lambda *a: "{}")
+    sched = Scheduler(ctx)
+    other = asyncio.create_task(asyncio.sleep(30), name="story:S-2")
+    moving = asyncio.create_task(asyncio.sleep(30), name="story:S-1")
+    sched.running = {"S-1": moving, "S-2": other}
+    await sched.stop_stories({"S-1"})
+    assert moving.cancelled() and not other.done()
+    assert "S-1" not in sched.running and "S-2" in sched.running and "S-1" in sched.held
+    sched.release({"S-1"})
+    assert not sched.held
+    other.cancel()
+    await ctx.aclose()

@@ -1087,20 +1087,25 @@ class Conversations:
 
     def touches_work_in_flight(self, conversation_id: str) -> bool:
         """Committing this meeting would take out, restart or cancel a story that may be
-        executing right now: the engine has to stop first (the dashboard pauses it)."""
+        executing right now: those stories stop first (`work_in_flight`)."""
+        return bool(self.work_in_flight(conversation_id))
+
+    def work_in_flight(self, conversation_id: str) -> set[str]:
+        """The stories at work that committing this meeting takes out, restarts or cancels."""
         conv = self.board.require(conversation_id)
         if conv.mode != MeetingMode.CURRENT:
-            return False
+            return set()
         moving = {
             i.story_id
             for i in conv.draft.items
             if i.story_id in conv.draft.members
             and (conv.draft.cancel_sprint or i.restart or not i.in_sprint)
         }
-        return any(
-            (row := self.ctx.store.get_story(sid)) is not None and row["stage"] in AT_WORK
+        return {
+            sid
             for sid in moving
-        )
+            if (row := self.ctx.store.get_story(sid)) is not None and row["stage"] in AT_WORK
+        }
 
     async def commit(
         self,

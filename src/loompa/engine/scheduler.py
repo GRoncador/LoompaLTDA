@@ -167,6 +167,7 @@ class Scheduler:
     ctx: EngineContext
     max_parallel: int | None = None
     running: dict[str, asyncio.Task] = field(default_factory=dict)
+    held: set[str] = field(default_factory=set)  # stopped for a meeting being applied
     completed: list[str] = field(default_factory=list)
     crashes: dict[str, int] = field(default_factory=dict)  # runner crashes per story (session)
     not_before: dict[str, float] = field(default_factory=dict)  # story -> monotonic retry time
@@ -208,6 +209,26 @@ class Scheduler:
         self.ctx.router.founder_calls = False
         self.ctx.emit("engine.resumed")
 
+    async def stop_stories(self, story_ids: set[str]) -> None:
+        """Stop these stories now (a meeting takes them out, restarts or cancels them), and only
+        these: the others go on. Stopping the whole engine for one story cancelled another's
+        model call and test run in flight (SP-044, SF-065B lost 44 s and a run)."""
+        self.held |= story_ids  # not dispatched again until `release`
+        tasks = [t for sid, t in list(self.running.items()) if sid in story_ids and not t.done()]
+        for t in tasks:
+            t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        for sid in story_ids:  # gone for good: nothing to reap or to time
+            self.running.pop(sid, None)
+            self.started.pop(sid, None)
+            self.last_seen.pop(sid, None)
+            self.last_event.pop(sid, None)
+
+    def release(self, story_ids: set[str]) -> None:
+        """The meeting was applied: these stories may run again (or are gone)."""
+        self.held -= story_ids
+
     @property
     def state(self) -> str:
         """running | pausing (calls in flight still finishing) | paused"""
@@ -242,6 +263,7 @@ class Scheduler:
             if s["stage"] not in TERMINAL
             and s["stage"] not in PAUSED
             and s["id"] not in self.running
+            and s["id"] not in self.held  # a meeting is applying a change to it
             and s["stage"] != Stage.BACKLOG  # cards wait for a sprint
             and not still_waiting(rows, s)  # parked before `plan` or before `review` (11.5)
             and not waits_for_base_spec(rows, s)  # its base's spec first (ADR-0063 §7)

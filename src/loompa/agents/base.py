@@ -520,6 +520,7 @@ class LoompaAgent:
         raise_on_trouble: bool = False,
         red_tests_ok: bool = False,
         task: str | None = None,
+        rounds_before: int = 0,
     ) -> LoopResult:
         """Call the model, run the tools it asks for, feed the results back, until it stops.
 
@@ -552,7 +553,12 @@ class LoompaAgent:
         i = -1
         while (i := i + 1) < max_iterations + free:
             with tracer.span(
-                "round", str(i + 1), story_id=story_id, agent=self.name, label=label or None
+                # a pass resumed after a pause numbers its rounds on from where it stopped
+                "round",
+                str(i + 1 + rounds_before),
+                story_id=story_id,
+                agent=self.name,
+                label=label or None,
             ) as round_span:
                 call = dict(
                     agent=self.name,

@@ -1741,6 +1741,7 @@ class WorkerAgent(LoompaAgent):
             else None
         )
         paused_key = PAUSED_KEY.format(number=number)
+        resumed_rounds = 0
         paused = revision_mod.resumable(
             self.ctx.root, state.story_id, paused_key, system.format(language=self.language)
         )
@@ -1749,6 +1750,10 @@ class WorkerAgent(LoompaAgent):
             # guard with the counts it had (SP-040)
             messages = revision_mod.continue_with(paused, "", PAUSE_RESUME)
             guard.resume(paused.get("guard"))
+            # what it read is still above and unchanged: it may edit without reading it again
+            # (SP-044, SF-065B: the first edit after a resume was refused and the file re-read)
+            guard.adopt(messages)
+            resumed_rounds = sum(1 for m in messages if m.role == "assistant")
             saved = None
             self.ctx.emit(
                 "worker.pause_resumed",
@@ -1807,6 +1812,7 @@ class WorkerAgent(LoompaAgent):
                 reasoning_effort="low" if light else None,
                 raise_on_trouble=light,
                 red_tests_ok=red_tests_ok,
+                rounds_before=resumed_rounds,
             )
 
         try:
