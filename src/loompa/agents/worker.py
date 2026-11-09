@@ -83,7 +83,7 @@ from loompa.speckit.artifacts import (
     SPEC_FOR_BUILDING,
     SPEC_ROOM,
     TaskItem,
-    fit_sections,
+    fit_for_worker,
     mark_task_done,
 )
 from loompa.worktrees import Worktree
@@ -1679,8 +1679,8 @@ class WorkerAgent(LoompaAgent):
                 else ""
             )
             + f"\n## Story {state.story_id} — {state.title}\n\n## Allowed paths\n{json.dumps(state.allowed_paths, ensure_ascii=False)}\n\n"
-            f"## Spec\n{fit_sections(spec, SPEC_ROOM, SPEC_FOR_BUILDING)}\n\n"
-            f"## Plan\n{fit_sections(plan, PLAN_ROOM, PLAN_FOR_BUILDING)}\n\n"
+            f"## Spec\n{fit_for_worker(spec, SPEC_ROOM, SPEC_FOR_BUILDING)}\n\n"
+            f"## Plan\n{fit_for_worker(plan, PLAN_ROOM, PLAN_FOR_BUILDING)}\n\n"
             + (f"\n{VISUAL_RULE}\n" if screens else "")
             + screens
         )

@@ -87,9 +87,24 @@ PLAN_FOR_BUILDING = (
 )
 PLAN_FOR_REVIEW = (*PLAN_FOR_BUILDING, "Checagem", "Alternativas")
 # Room for them in the Worker's cached prefix: the median tamagotchi spec is 8k characters and its
-# plan 10k, where the old 4k heads left half the criteria out.
-SPEC_ROOM = 9_000
-PLAN_ROOM = 8_000
+# plan 10k, where the old 4k heads left half the criteria out. At 9k and 8k most plans were
+# still cut (35 recent plans: median 9.6k, p90 15k, max 18k; specs median 8.3k, max 16k), and the
+# Worker searched the repository for the rest, which is not there (Wonka, 03/11; SP-043 read an
+# older story's tasks.md). In the cached prefix the whole text costs a cache read per round.
+SPEC_ROOM = 16_000
+PLAN_ROOM = 18_000
+# Said to a Worker whose spec or plan still had to be cut: the rest lives with the factory
+NOT_IN_REPO = (
+    "\n(The full spec and plan are kept by the factory, not in the repository: do not search "
+    "for the parts left out above. What building needs comes first; if a part left out is what "
+    "your task needs, call `blocked` and say which.)\n"
+)
+
+
+def fit_for_worker(text: str, budget: int, priority: tuple[str, ...]) -> str:
+    """`fit_sections` for a Worker's prompt, saying where the rest is when something was cut."""
+    out = fit_sections(text, budget, priority)
+    return out + NOT_IN_REPO if out != text else out
 
 
 def fit_sections(text: str, budget: int, priority: tuple[str, ...] = ()) -> str:
