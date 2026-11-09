@@ -109,6 +109,11 @@ class ScheduleConfig(BaseModel):
     # and Portuguese measured 2 to 3 characters per token, not 4: 200k characters let Worker
     # histories reach 100k tokens before anything was compacted (tamagotchi, 20/10).
     context_compact_tokens: int = Field(64_000, ge=0)
+    # The size a story's plan and spec are written to (09/11): the Architect and the Spec Loompa
+    # hear it in their prompts, and one past it is sent back once to be tightened. Every Worker
+    # call of the story carries both whole (35 recent tamagotchi plans: max 18k, specs max 16k).
+    plan_max_chars: int = Field(20_000, ge=2_000)
+    spec_max_chars: int = Field(16_000, ge=2_000)
     # The streak of reads without a change after which the Worker is told to stop exploring.
     worker_explore_nudge: int = Field(10, ge=0)  # 0 = never
     # Lookups with no write in a task, runs in between included, after which the Worker is told

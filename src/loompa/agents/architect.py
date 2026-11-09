@@ -11,6 +11,7 @@ from typing import Any
 
 from loompa.agents.base import EXPLORE_HINT, AgentResult, LoompaAgent, repo_outline
 from loompa.agents.revision import Revision, founder_guidance
+from loompa.agents.tighten import size_rule, tighten
 from loompa.callers import callers_of_plan
 from loompa.comms.executive import clip
 from loompa.dependencies import delivered_brief
@@ -1057,7 +1058,9 @@ class ArchitectAgent(LoompaAgent):
             SIMPLE_SYSTEM if lean else prompt_for(self.ctx, state, "architect.SYSTEM", SYSTEM)[0]
         )
         data = await self.ask_json_with_tools(
-            system.format(language=self.language) + EXPLORE_HINT,
+            system.format(language=self.language)
+            + size_rule("plan", self.ctx.config.schedule.plan_max_chars)
+            + EXPLORE_HINT,
             user,
             self.explore_tools(at),
             story=state,
@@ -1113,8 +1116,8 @@ class ArchitectAgent(LoompaAgent):
             for line in precedents.splitlines()
             if line.startswith("### ")
         ]
-        paths.plan.write_text(
-            render_plan(
+        def drafted() -> str:
+            return render_plan(
                 story_id=state.story_id,
                 title=state.title,
                 approach=str(data.get("approach") or ""),
@@ -1133,9 +1136,33 @@ class ArchitectAgent(LoompaAgent):
                 rollback=_text(data.get("rollback")),
                 traceability=_traceability(data.get("traceability"), state.acceptance),
                 constitution_check=_constitution_check(data.get("constitution_check")),
-            ),
-            encoding="utf-8",
-        )
+            )
+
+        text = drafted()
+        limit = self.ctx.config.schedule.plan_max_chars
+        if len(text) > limit:
+            # past the size the prompt asked for: tightened once by its author (09/11)
+            prose = {
+                "approach": str(data.get("approach") or ""),
+                "contracts": str(data.get("contracts") or ""),
+                "risks": self._list(data, "risks"),
+                "impact": _text(data.get("impact")),
+                "rollback": _text(data.get("rollback")),
+            }
+            tighter = await tighten(
+                self, state, doc="plan", size=len(text), limit=limit, fields=prose,
+                task="architect.plan",
+            )
+            before = len(text)
+            if tighter:
+                data = {**data, **tighter}
+                shorter = drafted()
+                text = shorter if len(shorter) < before else text
+            self.ctx.emit(
+                "plan.tightened", story_id=state.story_id, before=before, after=len(text),
+                limit=limit,
+            )
+        paths.plan.write_text(text, encoding="utf-8")
         paths.tasks.write_text(
             render_tasks(story_id=state.story_id, title=state.title, tasks=tasks), encoding="utf-8"
         )

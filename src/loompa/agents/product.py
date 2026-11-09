@@ -15,6 +15,7 @@ from typing import Any
 
 from loompa.agents.base import EXPLORE_HINT, AgentResult, LoompaAgent
 from loompa.agents.revision import Revision, founder_guidance
+from loompa.agents.tighten import size_rule, tighten
 from loompa.dependencies import delivered_brief
 from loompa.design.approved import cited_screens_brief, story_text
 from loompa.engine.state import StoryState
@@ -361,7 +362,9 @@ class ProductAgent(LoompaAgent):
             + changing
         )
         data = await self.ask_json_with_tools(
-            SYSTEM.format(language=self.language) + EXPLORE_HINT,
+            SYSTEM.format(language=self.language)
+            + size_rule("spec", self.ctx.config.schedule.spec_max_chars)
+            + EXPLORE_HINT,
             user,
             self.explore_tools(),
             story=state,
@@ -390,23 +393,51 @@ class ProductAgent(LoompaAgent):
         paths.root.mkdir(parents=True, exist_ok=True)
         from loompa.speckit import render_spec
 
-        paths.spec.write_text(
-            render_spec(
+        def drafted(a: SpecArtifacts, d: dict) -> str:
+            return render_spec(
                 story_id=state.story_id,
                 title=state.title,
-                goal=artifacts.goal,
-                in_scope=artifacts.in_scope,
-                out_of_scope=artifacts.out_of_scope,
-                acceptance=artifacts.acceptance,
-                rules=artifacts.rules,
-                questions=artifacts.questions,
-                nfrs=self._list(data, "nfrs"),
-                edge_cases=self._list(data, "edge_cases"),
-                entities=self._list(data, "entities"),
-                assumptions=self._list(data, "assumptions"),
-            ),
-            encoding="utf-8",
-        )
+                goal=a.goal,
+                in_scope=a.in_scope,
+                out_of_scope=a.out_of_scope,
+                acceptance=a.acceptance,
+                rules=a.rules,
+                questions=a.questions,
+                nfrs=self._list(d, "nfrs"),
+                edge_cases=self._list(d, "edge_cases"),
+                entities=self._list(d, "entities"),
+                assumptions=self._list(d, "assumptions"),
+            )
+
+        text = drafted(artifacts, data)
+        limit = self.ctx.config.schedule.spec_max_chars
+        if len(text) > limit:
+            # past the size the prompt asked for: tightened once by its author (09/11). The
+            # acceptance criteria are not offered: their words are what the checks compare
+            prose = {
+                "goal": artifacts.goal,
+                "in_scope": artifacts.in_scope,
+                "out_of_scope": artifacts.out_of_scope,
+                "rules": artifacts.rules,
+                **{k: self._list(data, k) for k in ("nfrs", "edge_cases", "entities", "assumptions")},
+            }
+            tighter = await tighten(
+                self, state, doc="spec", size=len(text), limit=limit,
+                fields={k: v for k, v in prose.items() if v}, task=None,
+            )
+            before = len(text)
+            if tighter:
+                own = ("goal", "in_scope", "out_of_scope", "rules")
+                trial = artifacts.model_copy(update={k: tighter[k] for k in own if k in tighter})
+                trial_data = {**data, **{k: v for k, v in tighter.items() if k not in own}}
+                shorter = drafted(trial, trial_data)
+                if len(shorter) < before:
+                    text, artifacts, data = shorter, trial, trial_data
+            self.ctx.emit(
+                "spec.tightened", story_id=state.story_id, before=before, after=len(text),
+                limit=limit,
+            )
+        paths.spec.write_text(text, encoding="utf-8")
         state.acceptance = artifacts.acceptance
         open_cards = {
             str(r["id"]): str(r.get("title") or "")
