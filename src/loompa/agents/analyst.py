@@ -27,6 +27,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.aci.tools import ToolResult
 from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
 from loompa.agents.revision import Revision
@@ -492,7 +493,7 @@ class AnalystAgent(LoompaAgent):
             source = paths.research if paths.research.is_file() else paths.spec
             if source.is_file():
                 title = (self.ctx.store.get_story(dep) or {}).get("title", "")
-                parts.append(f"### {dep}: {title}\n{source.read_text(encoding='utf-8')[:6000]}")
+                parts.append(f"### {dep}: {title}\n{cuts.cut(source.read_text(encoding='utf-8'), 6000, what=f'the spec of {dep}')}")
         if not parts:
             return ""
         return (

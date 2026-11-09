@@ -31,6 +31,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from loompa import cuts
 from loompa.agents.ux import UXAgent
 from loompa.comms import (
     FounderAnswer,
@@ -935,7 +936,7 @@ def apply_design_answer(
                     state,
                     "The founder approved the screens drawn with these choices; where they "
                     "differ from an earlier adjustment, the approved choice stands:\n"
-                    + "\n".join(f"- {a[:400]}" for a in said[:8]),
+                    + "\n".join(f"- {cuts.cut(a, 400)}" for a in cuts.cut_list(said, 8, what='answers')),
                 )
         d["approved"] = n
         d["approved_sprint"] = _sprint_id(ctx)

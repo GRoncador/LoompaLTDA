@@ -18,6 +18,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from loompa import cuts
 from loompa.comms import FounderMessage, MessageKind
 from loompa.engine.context import EngineContext
 from loompa.engine.state import TERMINAL
@@ -186,7 +187,7 @@ class LineWatch:
             "red": red,
             "failing": failing[:40],
             # what the suite printed on the base: the fix is planned from it (finding 142)
-            "output": str(checks.get("output") or "")[-3000:] if red else "",
+            "output": cuts.cut(str(checks.get("output") or ""), 3000, tail=True) if red else "",
             "card": card if red else None,
             "targets": targets if card and red else [],
             "since": before.get("since") if red and before.get("red") else now_iso(),

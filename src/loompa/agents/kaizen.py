@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
 
+from loompa import cuts
 from loompa.agents.architect import ArchitectAgent
 from loompa.agents.base import _SHADOW, LoompaAgent
 from loompa.agents.product_owner import ProductOwnerAgent
@@ -729,7 +730,7 @@ class KaizenAgent(LoompaAgent):
     def record_resolution(self, state: StoryState, failure: str, fix: str) -> None:
         """Persist a past bug resolution so future workers can recall it."""
         title = f"Resolução em {state.story_id}: {state.title}"
-        body = f"# {title}\n\nFalha (filtrada):\n{failure[:1500]}\n\nComo foi resolvido:\n{fix[:800]}\n"
+        body = f"# {title}\n\nFalha (filtrada):\n{cuts.cut(failure, 1500)}\n\nComo foi resolvido:\n{cuts.cut(fix, 800)}\n"
         self.ctx.memory.upsert_document(
             f"resolution/{state.story_id}", body, kind="learning", title=title
         )

@@ -629,7 +629,9 @@ class ACI:
             raise ToolError(f"no such folder: {path}")
         skip = {"node_modules", ".venv", "__pycache__", ".git", ".loompa", "dist", "build"}
         entries = sorted(e for e in p.iterdir() if e.name not in skip)
-        return "\n".join(f"{e.name}/" if e.is_dir() else e.name for e in entries[:300]) or "(empty)"
+        more = f"\n… {len(entries) - 300} more entries not shown" if len(entries) > 300 else ""
+        listed = "\n".join(f"{e.name}/" if e.is_dir() else e.name for e in entries[:300])
+        return (listed + more) or "(empty)"
 
     def tool_search(self, pattern: str, glob: str | None = None) -> str:
         try:
@@ -640,7 +642,12 @@ class ACI:
         hits = [h for h in self._search.grep(pattern, glob=glob) if not is_protected(h.path)]
         if not hits:
             return f"{note}no matches"
-        return note + "\n".join(f"{h.path}:{h.line}: {h.text}" for h in hits[:60])
+        more = (
+            f"\n… {len(hits) - 60} more matches not shown: narrow the pattern or the glob"
+            if len(hits) > 60
+            else ""
+        )
+        return note + "\n".join(f"{h.path}:{h.line}: {h.text}" for h in hits[:60]) + more
 
     def tool_find_symbol(self, name: str) -> str:
         if self._symbols is None:

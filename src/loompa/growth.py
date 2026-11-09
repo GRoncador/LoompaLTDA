@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option
 from loompa.design import DesignPaths, read_json, write_json
 from loompa.factory_kind import profile
@@ -137,7 +138,7 @@ async def make(
         data = await writer.plan(phase, brief)
         (folder / "plano-de-marketing.md").write_text(data["plan"], encoding="utf-8")
         manifest |= {"title": data["title"], "files": ["plano-de-marketing.md"]}
-        context = data["plan"][:3500]
+        context = cuts.cut(data["plan"], 3500)
     elif kind in ("copy", "emails"):
         what = "e-mail sequence" if kind == "emails" else "landing and store texts"
         data = await writer.copy(what, brief, phase)
@@ -149,7 +150,7 @@ async def make(
         name = "emails.md" if kind == "emails" else "textos.md"
         (folder / name).write_text("\n".join(lines), encoding="utf-8")
         manifest |= {"title": data["title"], "files": [name], "notes": data["notes"]}
-        context = "\n".join(lines)[:3500]
+        context = cuts.cut("\n".join(lines), 3500)
     else:
         networks = [n_ for n_ in networks if n_ in FORMATS] or ["instagram", "linkedin"]
         manifest["networks"] = networks
@@ -167,7 +168,7 @@ async def make(
             "images": [p["image"] for p in data["posts"] if p.get("image")],
             "notes": data["notes"],
         }
-        context = text[:3000]
+        context = cuts.cut(text, 3000)
     write_json(folder / "manifest.json", manifest)
     msg = _ask(ctx, manifest, context)
     manifest["message_id"] = msg.id

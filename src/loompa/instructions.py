@@ -15,6 +15,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.comms import sanitize_for_founder
 from loompa.comms.executive import FounderAnswer, FounderMessage, MessageClosed, MessageStatus
 from loompa.engine.state import TERMINAL, BlockedReason, Stage, StoryState
@@ -26,7 +27,7 @@ log = logging.getLogger(__name__)
 
 MAX_READINGS = 3  # readings of one note: after that, an option or a meeting (no model loop)
 LOCK_S = 300  # a reading or a confirm in flight older than this died with its process
-MAX_TEXT = 4000
+MAX_TEXT = 16_000
 MAX_NEW_CARDS = 3
 MAX_BACKLOG = 5
 MAX_RULES = 2
@@ -145,7 +146,7 @@ class Instructions:
                     {
                         "do": "new_card",
                         "title": title,
-                        "description": str(item.get("description") or "").strip()[:MAX_TEXT],
+                        "description": cuts.cut(str(item.get("description") or "").strip(), MAX_TEXT),
                         "sprint": bool(item.get("sprint")),
                         "before": bool(item.get("before")),
                     }
@@ -210,7 +211,7 @@ class Instructions:
         state: StoryState | None,
         dropped: list[str],
     ) -> dict[str, Any] | None:
-        note = str(item.get("note") or item.get("reason") or "").strip()[:1500]
+        note = cuts.cut(str(item.get("note") or item.get("reason") or "").strip(), 1500)
         if do == "option":
             key = str(item.get("key") or "").strip()
             if key not in keys:
@@ -219,7 +220,7 @@ class Instructions:
             questions = {q.id: q for q in msg.questions}
             answers = (
                 {
-                    str(k): str(v).strip()[:1000]
+                    str(k): cuts.cut(str(v).strip(), 1000)
                     for k, v in (item.get("answers") or {}).items()
                     if str(k) in questions and str(v).strip()
                 }
@@ -324,7 +325,7 @@ class Instructions:
         msg = self._message(message_id)
         if why := self.refusal(msg):
             raise InstructionError(why)
-        text = (text or "").strip()[:MAX_TEXT]
+        text = cuts.cut((text or "").strip(), MAX_TEXT)
         if not text:
             raise InstructionError("Escreva o que a fábrica deve fazer.")
         ins = dict(msg.instruction or {})
@@ -507,7 +508,7 @@ class Instructions:
         entry = {
             "at": _now(),
             "message": msg.id,
-            "text": literal[:2000],
+            "text": cuts.cut(literal, 16_000),
             "actions": [a["do"] for a in actions],
         }
         sched = Scheduler(self.ctx)
@@ -597,7 +598,7 @@ class Instructions:
             "inbox.instructed",
             story_id=msg.story_id,
             message_id=msg.id,
-            text=literal[:2000],
+            text=cuts.cut(literal, 16_000),
             actions=[{k: v for k, v in a.items() if k != "description"} for a in actions],
         )
         return final
@@ -716,7 +717,7 @@ class Instructions:
         if do == "restart":
             # the reason is the copy's first founder note: only what was said about this story
             fresh = await Scheduler(self.ctx).restart_story(
-                state.story_id, (note or words)[:1500] or "Recomeçada a pedido do fundador."
+                state.story_id, cuts.cut(note or words, 1500) or "Recomeçada a pedido do fundador."
             )
             self._add_words(fresh, entry)
             save_state(self.ctx, fresh, "founder_instruction")

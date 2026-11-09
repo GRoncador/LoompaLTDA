@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from loompa import cuts
 from loompa.comms.executive import sanitize_for_founder
 from loompa.engine.state import StoryState
 
@@ -61,15 +62,15 @@ def facts(state: StoryState, *, cost_usd: float = 0.0) -> list[str]:
         )
     out.append(f"Final review verdict: {state.qa_verdict.value if state.qa_verdict else 'none'}")
     if state.last_test_summary:
-        out.append("Last test run: " + " ".join(state.last_test_summary.split())[:400])
+        out.append("Last test run: " + cuts.cut(" ".join(state.last_test_summary.split()), 400))
     for f in state.qa_findings:
         out.append(
             f"Finding {f.get('id', '?')} ({f.get('severity', 'low')}"
-            f"{', vision model only' if is_vision(f) else ''}): {str(f.get('text', ''))[:500]}"
+            f"{', vision model only' if is_vision(f) else ''}): {cuts.cut(str(f.get('text', '')), 500)}"
         )
     if state.failure_history:
         out.append("What went wrong on the way (oldest first):")
-        out += [f"- {' '.join(h.split())[:300]}" for h in state.failure_history[-6:]]
+        out += [f"- {cuts.cut(' '.join(h.split()), 300)}" for h in state.failure_history[-6:]]
     if cost_usd:
         out.append(f"Cost: US$ {cost_usd:.2f}")
     return out

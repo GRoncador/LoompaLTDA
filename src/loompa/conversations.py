@@ -22,6 +22,7 @@ from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
+from loompa import cuts
 from loompa.backlog import DEFAULT_PRIORITY, Triage, normalize_title
 from loompa.comms.executive import short_name
 from loompa.config.schema import PublishTarget
@@ -32,6 +33,7 @@ MAX_ITEMS = 40  # cards a draft may hold
 MAX_TITLE = 120
 PROMPT_TURNS = 16  # transcript turns replayed to the model; the draft carries the rest
 PROMPT_TURN_CHARS = 1500
+FOUNDER_TURN_CHARS = 6000  # a founder's message in a meeting reaches the agents whole up to this
 DELIVERED_LIMIT = 30  # delivered stories shown to a meeting, newest first
 DELIVERED_SUMMARY_CHARS = 220
 
@@ -953,7 +955,7 @@ def materialize(
             item = DraftItem(
                 key=f"D{draft.next_key}",
                 title=title,
-                description=str(part.get("description") or "").strip()[:4000],
+                description=cuts.cut(str(part.get("description") or "").strip(), 16_000),
                 epic=card.epic,
                 priority=card.priority,
                 origin=card.origin,
@@ -1343,7 +1345,7 @@ def render_draft(draft: Draft) -> str:
                 where += " · RESTARTS FROM SCRATCH"
             lines.append(f'- {i.key} · P{i.priority} · {where} · "{i.title}"')
             if i.note:
-                lines.append(f"    Product Owner: {i.note[:300]}")
+                lines.append(f"    Product Owner: {cuts.cut(i.note, 300)}")
             continue
         where = "IN SPRINT" if i.in_sprint else "backlog only"
         if i.in_sprint and draft.members:
@@ -1355,11 +1357,11 @@ def render_draft(draft: Draft) -> str:
         needs = f" · depends on {', '.join(i.depends_on)}" if i.depends_on else ""
         lines.append(f'- {i.key} · P{i.priority} · {where}{existing}{epic}{needs} · "{i.title}"')
         if i.description and not i.story_id:
-            lines.append(f"    {i.description[:400]}")
+            lines.append(f"    {cuts.cut(i.description, 400)}")
         if i.note:
-            lines.append(f"    Product Owner: {i.note[:300]}")
+            lines.append(f"    Product Owner: {cuts.cut(i.note, 300)}")
     for sid, reason in draft.retire.items():
-        lines.append(f"- {sid} · LEAVES THE BACKLOG when the meeting is saved · {reason[:200]}")
+        lines.append(f"- {sid} · LEAVES THE BACKLOG when the meeting is saved · {cuts.cut(reason, 200)}")
     for sid in draft.restore:
         lines.append(f"- {sid} · COMES BACK to the backlog when the meeting is saved")
     waiting = [g for g in draft.grooming if g.accepted is None]
@@ -1372,24 +1374,24 @@ def render_draft(draft: Draft) -> str:
             what = {"merge": f"merge into {g.into}", "split": f"split in {len(g.parts)}"}.get(
                 g.action, "retire"
             )
-            lines.append(f"- {g.ref} · {what} · {g.reason[:200]}")
+            lines.append(f"- {g.ref} · {what} · {cuts.cut(g.reason, 200)}")
     return "\n".join(lines)
 
 
 def render_opinion(o: Opinion, *, limit: int = 900) -> str:
     """One opinion as the models read it."""
-    parts = [f"{o.key} · {o.name} · asked: {o.question[:200]}"]
+    parts = [f"{o.key} · {o.name} · asked: {cuts.cut(o.question, 200)}"]
     if o.failed:
         return parts[0] + "\n    (could not be asked)"
     parts.append(f"    Summary: {o.summary[:limit]}")
     if o.attention:
-        parts.append("    Attention: " + "; ".join(a[:200] for a in o.attention[:5]))
+        parts.append("    Attention: " + "; ".join(cuts.cut(a, 200) for a in cuts.cut_list(o.attention, 5, what="points")))
     if o.cost:
-        parts.append(f"    Cost: {o.cost[:300]}")
+        parts.append(f"    Cost: {cuts.cut(o.cost, 300)}")
     if o.benefit:
-        parts.append(f"    Benefit: {o.benefit[:300]}")
+        parts.append(f"    Benefit: {cuts.cut(o.benefit, 300)}")
     if o.counterpoints:
-        parts.append("    Counterpoints: " + "; ".join(c[:200] for c in o.counterpoints[:4]))
+        parts.append("    Counterpoints: " + "; ".join(cuts.cut(c, 200) for c in cuts.cut_list(o.counterpoints, 4, what="counterpoints")))
     if o.dismissed:
         parts.append("    (the founder set this opinion aside: do not weigh it)")
     return "\n".join(parts)
@@ -1436,9 +1438,9 @@ def render_brainstorm(draft: Draft) -> str:
         existing = f" · builds on backlog card {i.story_id}" if i.story_id else ""
         lines.append(f'- {i.key} · P{i.priority}{existing} · "{i.title}"')
         if i.description and not i.story_id:
-            lines.append(f"    {i.description[:400]}")
+            lines.append(f"    {cuts.cut(i.description, 400)}")
         if i.note:
-            lines.append(f"    Product Owner: {i.note[:300]}")
+            lines.append(f"    Product Owner: {cuts.cut(i.note, 300)}")
     if not draft.items:
         lines.append("(none yet)")
     if draft.consults:
@@ -1550,7 +1552,12 @@ def render_transcript(conv: Conversation, *, limit: int = PROMPT_TURNS, me: str 
             return f"You ({me})"
         return t.name or "You"
 
-    return "\n".join(f"{who(t)}: {t.text[:PROMPT_TURN_CHARS]}" for t in turns)
+    # the founder's words whole up to FOUNDER_TURN_CHARS; every cut is marked (09/11)
+    return "\n".join(
+        f"{who(t)}: "
+        + cuts.cut(t.text, FOUNDER_TURN_CHARS if t.who == "founder" else PROMPT_TURN_CHARS)
+        for t in turns
+    )
 
 
 # --------------------------------------------------------------------------------- board

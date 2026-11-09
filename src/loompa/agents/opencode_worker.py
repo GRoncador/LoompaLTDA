@@ -15,20 +15,21 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from loompa import cuts
 from loompa.agents.architect import in_task_order
 from loompa.agents.base import AgentResult, LoompaAgent
-from loompa.agents.worker import TASKS_ROOM
 from loompa.engine.state import StoryState
 from loompa.finance import UsageRecord
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import (
     PLAN_FOR_BUILDING,
-    PLAN_ROOM,
     SPEC_FOR_BUILDING,
-    SPEC_ROOM,
+    TASKS_ROOM,
     TaskItem,
     fit_for_worker,
     mark_task_done,
+    plan_room,
+    spec_room,
 )
 from loompa.worktrees import DEPLOYER_ONLY, Worktree
 
@@ -202,8 +203,8 @@ class OpenCodeWorker(LoompaAgent):
         cfg = self.ctx.config.worker
         prompt = (
             f"# Story {state.story_id} — {state.title}\n\n"
-            f"## Spec\n{fit_for_worker(spec, SPEC_ROOM, SPEC_FOR_BUILDING)}\n\n"
-            f"## Plan\n{fit_for_worker(plan, PLAN_ROOM, PLAN_FOR_BUILDING)}\n\n"
+            f"## Spec\n{fit_for_worker(spec, spec_room(self.ctx.config.schedule), SPEC_FOR_BUILDING)}\n\n"
+            f"## Plan\n{fit_for_worker(plan, plan_room(self.ctx.config.schedule), PLAN_FOR_BUILDING)}\n\n"
             f"## Task T{number}\n{text}\n\n## Checklist\n{fit_for_worker(tasks_md, TASKS_ROOM, ())}\n"
         )
         argv = [
@@ -225,12 +226,12 @@ class OpenCodeWorker(LoompaAgent):
             raise TimeoutError(f"opencode excedeu {cfg.opencode_timeout_s}s na tarefa T{number}")
         if not res.ok:
             raise RuntimeError(
-                f"opencode terminou com erro na tarefa T{number}: {res.output[-800:]}"
+                f"opencode terminou com erro na tarefa T{number}: {cuts.cut(res.output, 800, tail=True)}"
             )
         summary, blocked = self._parse_output(res.stdout)
         if blocked:
             return AgentResult(ok=False, blocked_reason=blocked)
-        return AgentResult(ok=True, summary=summary[:300] or "tarefa encerrada")
+        return AgentResult(ok=True, summary=cuts.cut(summary, 1200) or "tarefa encerrada")
 
     @staticmethod
     def _parse_output(stdout: str) -> tuple[str, str | None]:

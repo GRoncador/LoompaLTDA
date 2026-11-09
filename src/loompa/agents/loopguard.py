@@ -29,6 +29,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
+from loompa import cuts
 from loompa.aci import ACI
 from loompa.aci.tools import ToolResult
 from loompa.agents.toolbox import LOOKUP_TOOLS, PRUNED, RUN_TOOLS, WRITE_TOOLS
@@ -333,7 +334,7 @@ class LoopGuard:
             return ToolResult(
                 True,
                 f"{REPEAT_PREFIX} Nothing in the code changed since you ran this {ago} call(s) "
-                f"ago, so the result is the same:\n{prev.output[:2000]}\n"
+                f"ago, so the result is the same:\n{cuts.cut(prev.output, 2000)}\n"
                 "Change the code before running it again, or call `done`/`blocked`.",
             )
         # a read was checked against the file's own content above; the tree version misses a

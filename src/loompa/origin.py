@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from loompa import cuts
 from loompa.store import now_iso
 
 REQUEST_KEY = "request"  # state.extra: {"text", "source", "ref", "at"}
@@ -46,7 +47,7 @@ def own_request_text(extra: dict[str, Any]) -> str:
 
 
 def request_record(text: str, source: str, ref: str = "") -> dict[str, str]:
-    return {"text": text.strip()[:4000], "source": source, "ref": ref, "at": now_iso()}
+    return {"text": cuts.cut(text.strip(), 64_000), "source": source, "ref": ref, "at": now_iso()}
 
 
 def ensure_request(extra: dict[str, Any], *, text: str, source: str) -> None:
@@ -67,11 +68,14 @@ def _days_since(iso: str, now: datetime | None = None) -> int:
     return max(0, ((now or datetime.now(UTC)) - then).days)
 
 
+REQUEST_ROOM = 16_000  # the founder's request a reader gets whole (stored up to 64k)
+
+
 def request_block(extra: dict[str, Any], heading: str = "##", now: datetime | None = None) -> str:
     """The original request as a section for a model, with what to do with it; "" for a card
     filed before requests were recorded."""
     req = extra.get(REQUEST_KEY) or {}
-    text = str(req.get("text") or "").strip()
+    text = cuts.cut(str(req.get("text") or "").strip(), REQUEST_ROOM, what="the request")
     if not text:
         return ""
     label = _LABEL.get(str(req.get("source") or ""), "what the card was filed from")

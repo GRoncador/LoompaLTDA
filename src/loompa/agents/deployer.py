@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from loompa import cuts
 from loompa.agents.base import AgentResult, LoompaAgent
 from loompa.agents.inspector import SHOTS_KEY, shots_dir
 from loompa.agents.kaizen import KaizenAgent
@@ -275,7 +276,7 @@ class DeployerAgent(LoompaAgent):
                 REPORT_SYSTEM.format(language=self.language),
                 f"Story: {state.title}\n\nFacts:\n{material}\n\nCommits:\n"
                 + "\n".join(log[:10])
-                + f"\n\nChanged files:\n{stat[:1500]}",
+                + f"\n\nChanged files:\n{cuts.cut(stat, 1500, what='the diffstat')}",
                 story=state,
                 task="deployer.report",
                 max_tokens=1800,
@@ -663,9 +664,9 @@ class DeployerAgent(LoompaAgent):
             return "ask_founder"
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## Operation\n{operation}\n\n"
-            f"## Error\n```\n{error[-3000:]}\n```\n\n"
-            f"## Main checkout (git status)\n```\n{self.git.main_status()[:1500]}\n```\n\n"
-            f"## Story worktree (git status)\n```\n{chr(10).join(self.git.status(wt))[:1500]}\n```\n"
+            f"## Error\n```\n{cuts.cut(error, 3000, tail=True)}\n```\n\n"
+            f"## Main checkout (git status)\n```\n{cuts.cut(self.git.main_status(), 1500)}\n```\n\n"
+            f"## Story worktree (git status)\n```\n{cuts.cut(chr(10).join(self.git.status(wt)), 1500)}\n```\n"
             + (f"\nThis is try {attempt + 1}; the tries before failed.\n" if attempt else "")
             + (
                 # what the founder said about this failure: "those lines are the factory's, keep
@@ -711,7 +712,7 @@ class DeployerAgent(LoompaAgent):
         user = (
             "## Signals\n"
             + "\n".join(
-                f"- [{s['source']}·{s['severity']}] {s['message'][:400]}" for s in signals[:80]
+                f"- [{s['source']}·{s['severity']}] {cuts.cut(s['message'], 400)}" for s in cuts.cut_list(signals, 80, what='signals')
             )
             + "\n\n## Register (problems already known)\n"
             + (
@@ -802,7 +803,7 @@ class DeployerAgent(LoompaAgent):
                 SUMMARY_SYSTEM.format(language=self.language),
                 f"Story: {state.title}\n\nWorker notes:\n{state.worker_summary}\n\nCommits:\n"
                 + "\n".join(log[:10])
-                + f"\n\nChanged files:\n{stat[:1500]}",
+                + f"\n\nChanged files:\n{cuts.cut(stat, 1500, what='the diffstat')}",
                 story=state,
                 task="deployer.summary",
                 max_tokens=400,

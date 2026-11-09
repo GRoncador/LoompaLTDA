@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.comms import FounderMessage, MessageKind, Option
 from loompa.company import BY_KIND, company_dir, ensure_templates, filled
 from loompa.factory_kind import profile
@@ -66,11 +67,11 @@ async def run_discovery(
         sender="Product Manager Loompa",
         title="Descoberta do produto: Lean Canvas, concorrentes e hipóteses",
         context=(
-            drafted["canvas"][:2500]
+            cuts.cut(drafted["canvas"], 2500)
             + "\n\nConcorrentes:\n"
-            + drafted["competitors"][:1500]
+            + cuts.cut(drafted["competitors"], 1500)
             + "\n\nHipóteses:\n"
-            + hypotheses[:1200]
+            + cuts.cut(hypotheses, 1200)
             + (f"\n\nVocê já escreveu {', '.join(kept)}: esses ficam como estão." if kept else "")
         ),
         impact="Gravados, esses documentos passam a orientar o Product Owner, o Master e o PM.",

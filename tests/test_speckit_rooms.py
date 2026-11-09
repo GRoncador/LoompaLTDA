@@ -14,27 +14,35 @@ from loompa.agents import tighten as tighten_mod
 from loompa.config.store import default_config
 from loompa.engine.state import StoryState
 from loompa.speckit.artifacts import (
-    NOT_IN_REPO,
     PLAN_FOR_BUILDING,
-    PLAN_ROOM,
-    SPEC_ROOM,
+    ROOM_FACTOR,
     fit_for_worker,
+    plan_room,
+    spec_room,
 )
 from test_speed import factory  # noqa: F401
 
 
-def test_the_worker_rooms_are_twice_the_size_the_documents_are_written_to():
+def test_a_readers_room_follows_the_size_the_document_is_written_to():
+    """Founder, 09/11: one number, not two that do not know each other."""
     sched = default_config().schedule
-    assert 2 * sched.plan_max_chars <= PLAN_ROOM and 2 * sched.spec_max_chars <= SPEC_ROOM
+    assert plan_room(sched) == int(sched.plan_max_chars * ROOM_FACTOR)
+    assert spec_room(sched) == int(sched.spec_max_chars * ROOM_FACTOR)
+    sched.plan_max_chars = 30_000
+    assert plan_room(sched) == 45_000  # the factory's own size moves its readers' room
     plan = "# Plano\n\n" + "".join(f"## Seção {i}\n" + "linha do plano\n" * 70 for i in range(16))
-    assert fit_for_worker(plan, PLAN_ROOM, PLAN_FOR_BUILDING) == plan  # the usual plan, whole
+    assert fit_for_worker(plan, plan_room(default_config().schedule), PLAN_FOR_BUILDING) == plan
 
 
-def test_a_document_still_cut_points_to_the_whole_one():
+def test_a_document_still_cut_is_marked_and_readable_whole():
+    from loompa import cuts
+
     plan = "# Plano\n\n## Abordagem\n" + "a\n" * 300 + "## Riscos\n" + "r\n" * 30_000
-    out = fit_for_worker(plan, PLAN_ROOM, PLAN_FOR_BUILDING)
-    assert len(out) < len(plan) and out.endswith(NOT_IN_REPO)
-    assert f"{STORY_DOCS}plan.md" in out
+    room = plan_room(default_config().schedule)
+    out = fit_for_worker(plan, room, PLAN_FOR_BUILDING)
+    assert len(out) <= room and cuts.cited(out)
+    doc = out.split('read_document("')[1].split('"')[0]
+    assert cuts.whole(doc) == plan
 
 
 async def test_the_storys_documents_are_readable_and_never_written_from_a_task(tmp_path: Path):

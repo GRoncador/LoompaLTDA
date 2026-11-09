@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from loompa import cuts
+
 REGRESSION_RULE = (
     "- Regression: when the story changes existing behaviour, the spec says what stays as it is. "
     "Behaviour changed without saying so is missing. Removing or changing behaviour the product "
@@ -361,7 +363,7 @@ def spec_problems(root: Path, text: str) -> list[str]:
 
     for item in [*criteria, *edges]:
         if _CUT.search(item):
-            problems.append(f"text cut off in the spec: “{item[:80]}”; write the whole sentence")
+            problems.append(f"text cut off in the spec: “{cuts.clip(item, 80)}”; write the whole sentence")
         elif _cut_mid_sentence(item):
             problems.append(f"sentence cut off in the spec: “…{item[-60:]}”; write it whole")
 
@@ -371,7 +373,7 @@ def spec_problems(root: Path, text: str) -> list[str]:
             words = _stems(edge)
             if len(words) >= 3 and not (words & covered):
                 problems.append(
-                    f"edge case with no criterion covering it: “{edge[:80]}”; add a criterion for it"
+                    f"edge case with no criterion covering it: “{cuts.clip(edge, 80)}”; add a criterion for it"
                 )
 
     problems.extend(stale_references(root, criteria))

@@ -51,6 +51,7 @@ from loompa.design.theme import read_theme, theme_brief
 from loompa.engine.state import StoryState
 from loompa.llm import image_data_url
 from loompa.speckit import story_dir
+from loompa.speckit.artifacts import fit_sections, spec_room
 
 MAX_SCREENS = 6
 # a screen shows a piece as `pieces/<name>.png`; on disk the pieces sit beside the rounds
@@ -385,7 +386,7 @@ class UXAgent(LoompaAgent):
         return (
             f"# Story {state.story_id}: {state.title}\n\n{state.description or ''}\n\n"
             f"## Acceptance criteria (numbered)\n{_numbered(state.acceptance)}\n\n"
-            + (f"## Spec\n{body[:8000]}\n\n" if body else "")
+            + (f"## Spec\n{fit_sections(body, spec_room(self.ctx.config.schedule), ())}\n\n" if body else "")
         )
 
     def _tokens_block(self) -> str:

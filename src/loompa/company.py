@@ -206,9 +206,14 @@ def company_block(loompa: Path, role: str, *, max_chars: int = 6000) -> str:
         text = filled(loompa, kind)
         if not text:
             continue
-        text = text[: max(0, max_chars - used)]
-        if not text:
-            break
+        if used + len(text) > max_chars:  # whole or out, never cut mid-text (09/11)
+            from loompa import cuts
+
+            parts.append(
+                f"### {BY_KIND[kind].title} ({BY_KIND[kind].file})\n[left out to fit, "
+                f"{len(text):,} characters; the whole text: {cuts.TOOL}(\"{cuts.keep(text)}\")]"
+            )
+            continue
         used += len(text)
         parts.append(f"### {BY_KIND[kind].title} ({BY_KIND[kind].file})\n{text}")
     if not parts:

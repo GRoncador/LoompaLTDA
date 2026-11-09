@@ -21,7 +21,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from loompa import gates
+from loompa import cuts, gates
 from loompa.agents import (
     AnalystAgent,
     ArchitectAgent,
@@ -142,7 +142,7 @@ from loompa.reuse import REUSE_KEY
 from loompa.risk import needs_preflight, touches_infra, touches_security
 from loompa.spec_rules import spec_problems
 from loompa.speckit import story_dir, tasks_from_markdown
-from loompa.speckit.artifacts import TaskItem
+from loompa.speckit.artifacts import TASKS_ROOM, TaskItem
 from loompa.sprints import SprintBoard, SprintError
 from loompa.stack_check import STACK_KEY, foreign_files, mismatch_note
 from loompa.store import now_iso
@@ -1349,7 +1349,7 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             ours = [g for g in settled if g["kind"] != "product"]
             theirs = [g for g in settled if g["kind"] == "product"]
             state.extra[SETTLED_KEY] = [
-                f"{g['gap'][:300]} -> {g['answer'][:400]} ({g['source'][:200]})" for g in ours
+                f"{cuts.cut(g['gap'], 300)} -> {cuts.cut(g['answer'], 400)} ({cuts.cut(g['source'], 200)})" for g in ours
             ]
             ctx.emit(
                 "spec.gaps_settled",
@@ -1369,7 +1369,7 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
                 state,
                 BlockedReason.SPEC_GAPS,
                 "spec gaps that are the founder's to decide: "
-                + "; ".join(g["gap"] for g in theirs)[:800],
+                + cuts.cut("; ".join(g["gap"] for g in theirs), 800),
                 resume="spec_review",
                 message=spec_questions_message(ctx, state, theirs, len(ours)),
             )
@@ -1714,7 +1714,7 @@ def _previous_plan(ctx: EngineContext, state: StoryState) -> str:
     the checks had fixed (two new test files, in SF-014, SB-003 and SF-010; 15/10)."""
     paths = story_dir(ctx.root, state.story_id)
     tasks = paths.tasks.read_text(encoding="utf-8") if paths.tasks.is_file() else ""
-    return tasks.strip()[:4000]
+    return cuts.cut(tasks.strip(), TASKS_ROOM, what="the previous checklist")
 
 
 async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
@@ -1827,7 +1827,7 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
                     "kind": "opportunity",
                     "title": "Plano seguiu com avisos da checagem automática",
                     "process": True,  # about how the story went, not the product (ADR-0037 §8)
-                    "detail": "; ".join(kept[:8])[:500],
+                    "detail": cuts.cut("; ".join(kept[:8]), 500),
                 }
             )
     if overlaps := _sprint_overlap(ctx, state):
@@ -1883,7 +1883,7 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
     if not review.ok:
         # one round only, as with the spec: the concerns travel with the story instead of holding
         # the line, and the Inspector still judges the criteria at `test`
-        state.failure_history.append(f"Plan reviewed with concerns: {review.summary[:400]}")
+        state.failure_history.append(f"Plan reviewed with concerns: {cuts.cut(review.summary, 1200)}")
         state.learnings.append(
             {
                 "kind": "opportunity",
@@ -2440,7 +2440,7 @@ async def _reorder_tasks(ctx: EngineContext, state: StoryState, res: AgentResult
         "The Worker stopped because the order of the tasks does not work: a task needs what a "
         "later task builds (a tool installed, a file created). Reorder or merge the open tasks so "
         "each one can be done with what the earlier ones leave; drop a task that cannot be done "
-        f"in this repository at all. Never move a finished task. The Worker said: {reason[:1500]}"
+        f"in this repository at all. Never move a finished task. The Worker said: {cuts.cut(reason, 1500)}"
     )
     try:
         await ArchitectAgent(ctx).amend(state, guidance, source="worker")
@@ -2563,7 +2563,7 @@ async def _widen_fence(ctx: EngineContext, state: StoryState, res: AgentResult) 
     reason = res.blocked_reason or res.summary or ""
     guidance = (
         f"The plan's paths refused these files: {', '.join(refused)}. "
-        f"What the Worker said when it stopped: {reason[:1500]}"
+        f"What the Worker said when it stopped: {cuts.cut(reason, 1500)}"
     )
     try:
         await ArchitectAgent(ctx).amend(state, guidance, source="worker")
@@ -2795,7 +2795,7 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
             state.failure_history.append(
                 "Inspector reservations to settle before delivery: "
                 + "; ".join(
-                    f"{f.get('id', 'QA')}: {str(f.get('text', ''))[:200]}" for f in to_fix[:4]
+                    f"{f.get('id', 'QA')}: {cuts.cut(str(f.get('text', '')), 600)}" for f in to_fix[:4]
                 )
             )
             ctx.emit("story.concerns_fix", story_id=state.story_id, findings=len(to_fix))
@@ -2827,7 +2827,7 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
         return advance(state)
     if verdict == QAVerdict.WAIVED:
         serious = [f for f in findings if f.get("severity") == "high"] or findings
-        detail = "; ".join(str(f.get("text", ""))[:160] for f in serious[:3])
+        detail = "; ".join(cuts.cut(str(f.get("text", "")), 600) for f in serious[:3])
         if not state.extra.get(SELFHEAL_KEY) and "dev" in state.route:
             # a second reading before anyone is sent back for it (plan 20.7): a finding the code
             # does not bear out goes to the register, and the story ships as CONCERNS
@@ -2848,7 +2848,7 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
             state.extra[SELFHEAL_KEY] = True
             state.failure_history.append(
                 "Inspector found (high severity): "
-                + "; ".join(str(f.get("text", ""))[:160] for f in confirmed[:3])
+                + "; ".join(cuts.cut(str(f.get("text", "")), 600) for f in confirmed[:3])
                 + " (confirmed on a second reading)"
             )
             ctx.emit("story.self_healing", story_id=state.story_id, findings=len(confirmed))
@@ -2904,7 +2904,7 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
         state.extra[MANY_FAILED_KEY] = len(judged)
         if twice:
             state.extra[CRITERIA_TASKS_KEY] = True
-            unmet = "; ".join(" ".join(str(c["text"]).split())[:160] for c in judged[:20])
+            unmet = "; ".join(cuts.cut(" ".join(str(c["text"]).split()), 600) for c in judged[:20])
             guidance = (
                 f"The review failed {len(judged)} acceptance criteria twice in a row, and a fix "
                 "pass meets only a few of them each round. Add tasks after the ones done, one per "
@@ -3423,7 +3423,7 @@ async def _bring_up_to_date(ctx: EngineContext, state: StoryState, wt: Worktree)
     DeployerAgent(ctx).as_it_lands(state, wt)
     res = await InspectorAgent(ctx).run(state, wt, judge=False)
     if not res.ok:
-        return "with the base merged in, the checks failed:\n" + res.summary[-1500:]
+        return "with the base merged in, the checks failed:\n" + cuts.cut(res.summary, 1500, tail=True)
     return None
 
 
@@ -3754,7 +3754,7 @@ async def node_review(ctx: EngineContext, state: StoryState) -> StoryState:
         and wonka_room(ctx, state)
     ):
         vision = "; ".join(
-            str(f.get("text", ""))[:400] for f in open_findings(state) if is_vision(f)
+            cuts.cut(str(f.get("text", "")), 600) for f in open_findings(state) if is_vision(f)
         )
         await wonka_reads(
             ctx,
@@ -4767,14 +4767,14 @@ def apply_founder_answer(
                 {
                     "kind": "risk",
                     "title": "Risco aceito pelo Founder",
-                    "detail": state.handoff.get("test", "")[:500],
+                    "detail": cuts.cut(state.handoff.get("test", ""), 500),
                 }
             )
             goto(state, "review")
         else:  # fix (default)
             if guidance:
                 state.note(guidance)
-            state.failure_history.append("Inspector found: " + state.handoff.get("test", "")[:800])
+            state.failure_history.append("Inspector found: " + cuts.cut(state.handoff.get("test", ""), 800))
             goto(state, "dev")
     elif reason == BlockedReason.PERSISTENT_FAILURE:
         # "Try again" is not guidance by itself, but what the founder wrote alongside it is.

@@ -22,6 +22,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
+from loompa import cuts
 from loompa.comms import FounderMessage, MessageKind, MessageStatus, with_subject
 from loompa.engine.context import EngineContext
 from loompa.engine.state import Stage
@@ -170,7 +171,7 @@ def _feedback_text(summary: str, inline: list[str]) -> str:
     if summary.strip():
         parts.append(summary.strip())
     parts += [f"- {c}" for c in inline]
-    return "\n".join(parts)[:MAX_FEEDBACK_CHARS]
+    return cuts.cut("\n".join(parts), MAX_FEEDBACK_CHARS)
 
 
 def _story_for(ctx: EngineContext, branch: str, pr_url: str) -> str | None:

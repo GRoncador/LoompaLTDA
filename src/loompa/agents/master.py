@@ -8,7 +8,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from loompa import sprint_report
+from loompa import cuts, sprint_report
 from loompa.agents.base import LoompaAgent
 from loompa.agents.conversation import (
     DOC_EDIT_OP,
@@ -1218,9 +1218,9 @@ class MasterAgent(LoompaAgent):
         try:
             data = await self.ask_json(
                 EXPLAIN_SYSTEM.format(language=self.language),
-                f"Story: {state.title}\nRequest: {(state.description or state.title)[:1500]}\n\n"
-                f"## The note\nTitle: {msg.title}\n{msg.context[:4000]}\n{msg.impact}\n\n"
-                f"## Its options\n{options}\n\n## The technical record\n{technical[:3000]}",
+                f"Story: {state.title}\nRequest: {cuts.cut(state.description or state.title, 1500)}\n\n"
+                f"## The note\nTitle: {msg.title}\n{cuts.cut(msg.context, 4000)}\n{msg.impact}\n\n"
+                f"## Its options\n{options}\n\n## The technical record\n{cuts.cut(technical, 3000)}",
                 story=state,
                 task="master.explain",
                 max_tokens=1500,
@@ -1281,7 +1281,7 @@ class MasterAgent(LoompaAgent):
                         if executive
                         else ""
                     )
-                    + f"Problem:\n{technical_reason[:3000]}\n\n"
+                    + f"Problem:\n{cuts.cut(technical_reason, 3000)}\n\n"
                     f"Options: {options or DEFAULT_BLOCK_OPTIONS}",
                     story=state,
                     task="master.exec_options",

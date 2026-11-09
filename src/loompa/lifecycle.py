@@ -35,6 +35,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option, Question
 from loompa.comms.executive import clip, short_name
 from loompa.factory_kind import profile
@@ -219,7 +220,7 @@ class Lifecycle:
         deadline and the budget, which bound its epics' (ADR-0069)."""
         phase = self._phase(key)
         allowed: dict[str, Any] = {
-            k: str(v).strip()[:2000]
+            k: cuts.cut(str(v).strip(), 2000)
             for k, v in fields.items()
             if k in ("goal", "exit_criterion", "facts", "measure", "metric", "unit")
             and v is not None
@@ -1151,7 +1152,7 @@ class Lifecycle:
         elif not row.get("title"):
             raise ValueError("escreva o objetivo")
         row["key_results"] = (
-            key_results.strip()[:1000] if key_results else row.get("key_results", "")
+            cuts.cut(key_results.strip(), 1000) if key_results else row.get("key_results", "")
         )
         row["status"] = status or row.get("status") or "active"
         return self.store.upsert_objective(row)

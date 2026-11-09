@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from loompa import cuts
 from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
 from loompa.agents.conversation import DOC_EDIT_OP, TurnResult, founder_text
 from loompa.backlog import (
@@ -73,7 +74,9 @@ from loompa.speckit.artifacts import (
     PLAN_FOR_REVIEW,
     SPEC_FOR_BUILDING,
     SPEC_FOR_REVIEW,
+    TASKS_ROOM,
     fit_sections,
+    plan_room,
 )
 from loompa.sprints import SprintBoard, SprintError
 
@@ -1128,7 +1131,7 @@ class ProductOwnerAgent(LoompaAgent):
             f"## Story where they were found\n{story.story_id}: {story.title}\n\n"
             "## Findings to triage\n"
             + "\n".join(
-                f'- {f["key"]} · {f["label"]} · "{f["title"]}": {f["detail"][:600]}'
+                f'- {f["key"]} · {f["label"]} · "{f["title"]}": {cuts.cut(f["detail"], 600)}'
                 for f in findings
             )
             + f"\n\n## Backlog\n{render_backlog(self._cards())}"
@@ -1579,7 +1582,7 @@ class ProductOwnerAgent(LoompaAgent):
         lines = []
         for c in picked:
             row = self.ctx.store.get_story(c.id) or {}
-            text = " ".join(str(row.get("description") or "").split())[:700]
+            text = cuts.cut(" ".join(str(row.get("description") or "").split()), 700)
             lines.append(
                 f"### {c.id} · {c.origin} · written {str(row.get('created_at') or '')[:10]}\n"
                 f"{c.title}\n{text or '(no description)'}"
@@ -1682,7 +1685,7 @@ class ProductOwnerAgent(LoompaAgent):
         lines = []
         for c in picked:
             row = self.ctx.store.get_story(c.id) or {}
-            text = " ".join(str(row.get("description") or "").split())[:600]
+            text = cuts.cut(" ".join(str(row.get("description") or "").split()), 600)
             tags = [
                 "filed by the factory" if c.origin in FACTORY_ORIGINS else f"from the {c.origin}",
                 f"P{c.priority}",
@@ -1902,7 +1905,7 @@ class ProductOwnerAgent(LoompaAgent):
                     extra={
                         "brainstorm": {
                             "conversation": conv.id,
-                            "direction": (approved.direction if approved else "")[:1200],
+                            "direction": cuts.cut(approved.direction if approved else "", 1200),
                             "ideas": item.ideas,
                         },
                         REQUEST_KEY: request_record(
@@ -2031,7 +2034,7 @@ class ProductOwnerAgent(LoompaAgent):
             + "## Automatic checks\n"
             + ("\n".join(f"- {p}" for p in problems) or "- nothing measured against the plan")
             + approved_on_file(self.ctx.root, state.story_id)
-            + f"\n\n## Plan under review\n{fit_sections(plan, 12000, PLAN_FOR_REVIEW)}\n\n## Tasks\n{tasks[:3000]}\n\n"
+            + f"\n\n## Plan under review\n{fit_sections(plan, plan_room(self.ctx.config.schedule), PLAN_FOR_REVIEW)}\n\n## Tasks\n{cuts.cut(tasks, TASKS_ROOM, what='the checklist')}\n\n"
             + f"{self.grounding(2500)}"
         )
         return await self._verdict(
@@ -2063,9 +2066,9 @@ class ProductOwnerAgent(LoompaAgent):
             + f"## Acceptance criteria\n{numbered}\n\n"
             + "## Failing tests (all written for this story)\n"
             + "\n".join(f"- {t}" for t in failing[:15])
-            + f"\n\n## Test output (filtered)\n{report[:3000]}\n\n"
+            + f"\n\n## Test output (filtered)\n{cuts.cut(report, 3000, what='the test output')}\n\n"
             + (
-                f"## The story's test changes\n```diff\n{tests_diff[:6000]}\n```\n\n"
+                f"## The story's test changes\n```diff\n{cuts.cut(tests_diff, 6000, what='the test diff')}\n```\n\n"
                 if tests_diff
                 else ""
             )
@@ -2102,7 +2105,7 @@ class ProductOwnerAgent(LoompaAgent):
             f"{state.description or state.title}\n\n"
             + founder_notes_block(state)
             + "## Gaps the spec review found\n"
-            + "\n".join(f"{i}. {g[:600]}" for i, g in enumerate(gaps[:5], 1))
+            + "\n".join(f"{i}. {cuts.cut(g, 600)}" for i, g in enumerate(gaps[:5], 1))
             + "\n\n## The product's decisions, documents and the founder's earlier answers\n"
             + (records or "- none found")
             + "\n\n"
@@ -2149,7 +2152,7 @@ class ProductOwnerAgent(LoompaAgent):
             + founder_notes_block(state)
             + f"## Acceptance criteria\n{numbered}\n\n"
             + "## What the Inspector failed, twice, and why\n"
-            + "\n".join(f"- {c['text'][:300]}: {c['reason'][:600]}" for c in failed[:6])
+            + "\n".join(f"- {cuts.cut(c['text'], 300)}: {cuts.cut(c['reason'], 600)}" for c in failed[:6])
             + f"\n\n## Spec\n{fit_sections(spec, 8000, SPEC_FOR_BUILDING)}"
         )
         try:
@@ -2179,7 +2182,7 @@ class ProductOwnerAgent(LoompaAgent):
         numbered = "\n".join(f"{i}. {c}" for i, c in enumerate(state.acceptance, 1))
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## The founder's request for changes\n"
-            f"{guidance[:3000]}\n\n## Acceptance criteria\n{numbered}"
+            f"{guidance}\n\n## Acceptance criteria\n{numbered}"
         )
         try:
             data = await self.ask_json(
@@ -2308,7 +2311,7 @@ class ProductOwnerAgent(LoompaAgent):
             + founder_notes_block(state)
             + "## Automatic checks\n"
             + ("\n".join(f"- {p}" for p in problems) or "- all sources verified")
-            + f"\n\n## Report under review\n{text[:7000]}"
+            + f"\n\n## Report under review\n{fit_sections(text, 16_000, ())}"
         )
         res = await self._verdict(
             state,
@@ -2340,7 +2343,7 @@ class ProductOwnerAgent(LoompaAgent):
                 else ""
             )
             + founder_notes_block(state)
-            + f"## Document written ({doc.get('path', '')})\n{content[:7000]}"
+            + f"## Document written ({doc.get('path', '')})\n{fit_sections(content, 16_000, ())}"
         )
         return await self._verdict(
             state,
@@ -2519,7 +2522,7 @@ def _split(data: dict, draft, cards: dict) -> tuple[list[DraftItem], dict[str, s
             continue
         before = len(split)
         title = clip(str(raw.get("title") or ""), 120)
-        text = str(raw.get("description") or "").strip()[:4000]
+        text = cuts.cut(str(raw.get("description") or "").strip(), 16_000)
         into = str(raw.get("into") or "").strip().upper()
         keys = [k for k in (str(x).strip().upper() for x in raw.get("ideas") or []) if k in ideas]
         common = {

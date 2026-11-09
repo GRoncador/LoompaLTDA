@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -56,7 +57,6 @@ SPEC_FOR_JUDGING = (
     "Objetivo",
     "Critérios",
 )
-SPEC_JUDGE_ROOM = 8_000
 # A spec read by the stories that build on it: what it decided comes first (its data, rules,
 # premises and scope); the Spec Loompa takes those as given (14.3: 32 of 40 tamagotchi specs ran
 # past the old 6000-character head, which cut exactly those sections, at the end).
@@ -92,22 +92,26 @@ PLAN_FOR_REVIEW = (*PLAN_FOR_BUILDING, "Checagem", "Alternativas")
 # Worker searched the repository for the rest, which is not there (Wonka, 03/11; SP-043 read an
 # older story's tasks.md). In the cached prefix the whole text costs a cache read per round.
 # Since 09/11 the Architect and the Spec Loompa write to `schedule.plan_max_chars` and
-# `spec_max_chars` (20k and 16k) and are asked once to tighten past them: these rooms are the
-# safety net for a document that grew later (plan amendments), about twice those sizes.
-SPEC_ROOM = 32_000
-PLAN_ROOM = 40_000
-# Said to a Worker whose document still had to be cut: the whole one is readable, not searchable
-NOT_IN_REPO = (
-    "\n(The full spec, plan and checklist are kept by the factory, not in the repository: read "
-    "the part left out with read_file at .loompa-story/spec.md, .loompa-story/plan.md or "
-    ".loompa-story/tasks.md. They cannot be changed from a task.)\n"
-)
+# `spec_max_chars` and are asked once to tighten past them. A reader's room is tied to that size
+# (founder, 09/11: one number, not two that do not know each other): half again as much, the net
+# for a document whose tightening fell short or that grew by amendments.
+ROOM_FACTOR = 1.5
+TASKS_ROOM = 20_000  # a story's checklist (35 recent tamagotchi ones: max 10k)
+
+
+def spec_room(sched: Any) -> int:
+    """The characters of a story's spec a reader gets whole (Worker, UX, judge, Architect)."""
+    return int(sched.spec_max_chars * ROOM_FACTOR)
+
+
+def plan_room(sched: Any) -> int:
+    """The characters of a story's plan a reader gets whole (Worker, plan review, amendments)."""
+    return int(sched.plan_max_chars * ROOM_FACTOR)
 
 
 def fit_for_worker(text: str, budget: int, priority: tuple[str, ...]) -> str:
-    """`fit_sections` for a Worker's prompt, saying where the rest is when something was cut."""
-    out = fit_sections(text, budget, priority)
-    return out + NOT_IN_REPO if out != text else out
+    """`fit_sections`, kept for the Worker's callers: every cut is marked with the whole text."""
+    return fit_sections(text, budget, priority)
 
 
 def fit_sections(text: str, budget: int, priority: tuple[str, ...] = ()) -> str:
@@ -117,6 +121,9 @@ def fit_sections(text: str, budget: int, priority: tuple[str, ...] = ()) -> str:
     larger than the room left is cut at a line, saying so."""
     if len(text) <= budget:
         return text
+    from loompa import cuts
+
+    doc = cuts.keep(text)  # no silent cut: every mark below names the whole text (09/11)
     parts = re.split(r"(?m)^(?=## )", text)
     head, sections = (parts[0], parts[1:]) if not parts[0].startswith("## ") else ("", parts)
 
@@ -128,7 +135,7 @@ def fit_sections(text: str, budget: int, priority: tuple[str, ...] = ()) -> str:
         return len(priority)
 
     order = sorted(range(len(sections)), key=lambda i: rank(sections[i]))
-    room = budget - len(head) - 120
+    room = budget - len(head) - 320  # the marks name the whole text (09/11)
     kept: dict[int, str] = {}
     for i in order:
         sec = sections[i]
@@ -137,11 +144,18 @@ def fit_sections(text: str, budget: int, priority: tuple[str, ...] = ()) -> str:
             room -= len(sec)
         elif room > 400 and rank(sec) < len(priority):
             cut = sec[:room].rsplit("\n", 1)[0]
-            kept[i] = cut + f"\n(… section cut here: {len(sec) - len(cut)} more characters)\n"
+            kept[i] = cut + "\n" + cuts.mark(len(sec) - len(cut), doc, "this section") + "\n"
             room = 0
     left = [sections[i].splitlines()[0][3:].strip() for i in range(len(sections)) if i not in kept]
+    if not sections and len(head) > budget:  # no sections to choose from: cut at a line
+        return cuts.cut(text, budget)
     body = head + "".join(kept[i] for i in sorted(kept))
-    return body + (f"\n(left out to fit: {'; '.join(left)})\n" if left else "")
+    return body + (
+        f"\n[sections left out to fit: {'; '.join(left)}; the whole document: "
+        f'{cuts.TOOL}("{doc}")]\n'
+        if left
+        else ""
+    )
 
 
 def _template(name: str) -> str:

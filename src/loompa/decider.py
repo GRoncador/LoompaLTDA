@@ -26,6 +26,7 @@ from typing import Any, Literal, Protocol
 
 import httpx
 
+from loompa import cuts
 from loompa.llm.providers import resolve_key
 
 Kind = Literal["noul", "choice", "score"]
@@ -259,8 +260,8 @@ PASSAGE_CHARS = 1200
 
 def passage_state(task: str, kind: str, title: str, text: str) -> dict[str, Any]:
     return {
-        "task": task[:800],
-        "passage": {"kind": kind, "title": title, "text": text.strip()[:PASSAGE_CHARS]},
+        "task": cuts.cut(task, 800),
+        "passage": {"kind": kind, "title": title, "text": cuts.cut(text.strip(), PASSAGE_CHARS)},
     }
 
 
@@ -285,7 +286,7 @@ SECTION_CHARS = 1500
 
 
 def claim_state(claim: str, section: str) -> dict[str, str]:
-    return {"claim": claim[:600], "source": section}
+    return {"claim": cuts.cut(claim, 600), "source": section}
 
 
 def nearest_section(text: str, claim: str, size: int = SECTION_CHARS) -> str:

@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from loompa import gates
+from loompa import cuts, gates
 from loompa.aci import ACI, run_command, summarize_tests
 from loompa.agents import revision as revision_mod
 from loompa.agents.architect import (
@@ -79,12 +79,13 @@ from loompa.spec_rules import USER_PATH_RULE
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import (
     PLAN_FOR_BUILDING,
-    PLAN_ROOM,
     SPEC_FOR_BUILDING,
-    SPEC_ROOM,
+    TASKS_ROOM,
     TaskItem,
     fit_for_worker,
     mark_task_done,
+    plan_room,
+    spec_room,
 )
 from loompa.worktrees import Worktree
 
@@ -296,7 +297,6 @@ CHAIN_KEY = "chain-{attempt}"
 # the carried history may fill at most this share of the compaction budget, so the next task
 # has room before a cut, which would lose the prompt cache the chain is for
 CHAIN_ROOM = 0.75
-TASKS_ROOM = 20_000  # the story's checklist in each task's message
 CHAIN_LABELS = ("main", "self_check", "consolidate")
 CHAIN_NEXT = """## Next task of this story (the same conversation)
 The task above is finished and committed. What you read and changed is above: a file you read
@@ -503,7 +503,7 @@ def pass_summary(messages: list, toolbox: Toolbox, last_text: str, *, wrote: boo
         for line in progress_lines(messages, toolbox)
         if wrote or not line.startswith("- Files you read")
     ]
-    said = " ".join(last_text.split())[:600]
+    said = cuts.cut(" ".join(last_text.split()), 600)
     if said:
         lines.append(f"- Its last words on the plan: {said}")
     if not lines:
@@ -848,7 +848,7 @@ class WorkerAgent(LoompaAgent):
             summaries.append(f"T{task.number}: {result.summary}")
             # what a task found lasts for the next ones, across runs: the inventory S-105's T1
             # made lived only in its conversation, and T3 asked the founder for it (13/10)
-            state.extra.setdefault(TASK_NOTES_KEY, {})[str(task.number)] = result.summary[:3000]
+            state.extra.setdefault(TASK_NOTES_KEY, {})[str(task.number)] = cuts.cut(result.summary, 3000)
             if task is not pending[-1] and (spent := over_cap(self.ctx, state)) is not None:
                 # past the story's cap: stop between tasks, with this one committed, and let the
                 # founder decide (finance/story_cap.py)
@@ -1348,7 +1348,7 @@ class WorkerAgent(LoompaAgent):
                 state.review_notes = (
                     state.review_notes
                     + "\nThe reproducer found the bug no longer happens: "
-                    + result.summary[:300]
+                    + cuts.cut(result.summary, 300)
                 ).strip()
                 break
         self.ctx.emit(
@@ -1545,7 +1545,7 @@ class WorkerAgent(LoompaAgent):
                     if res.ok:
                         written.append(rel)
                     else:
-                        skipped[rel] = f"write refused: {res.output[:200]}"
+                        skipped[rel] = f"write refused: {cuts.clip(res.output, 200)}"
         for rel in large:
             why = await self._resolve_hunks(state, aci, wt, rel)
             if why:
@@ -1605,7 +1605,7 @@ class WorkerAgent(LoompaAgent):
             cursor = end + 1
         out += lines[cursor:]
         res = await aci.call("write_file", {"path": rel, "content": "".join(out)})
-        return "" if res.ok else f"write refused: {res.output[:200]}"
+        return "" if res.ok else f"write refused: {cuts.clip(res.output, 200)}"
 
     async def _run_task(
         self,
@@ -1654,7 +1654,7 @@ class WorkerAgent(LoompaAgent):
         if state.failure_history:
             retry_ctx = (
                 "\n## Last failure (filtered) — fix this first\n"
-                + state.failure_history[-1][:3500]
+                + cuts.cut(state.failure_history[-1], 3500, what="the last failure")
                 + "\n"
             )
         notes = (
@@ -1681,13 +1681,13 @@ class WorkerAgent(LoompaAgent):
                 else ""
             )
             + f"\n## Story {state.story_id} — {state.title}\n\n## Allowed paths\n{json.dumps(state.allowed_paths, ensure_ascii=False)}\n\n"
-            f"## Spec\n{fit_for_worker(spec, SPEC_ROOM, SPEC_FOR_BUILDING)}\n\n"
-            f"## Plan\n{fit_for_worker(plan, PLAN_ROOM, PLAN_FOR_BUILDING)}\n\n"
+            f"## Spec\n{fit_for_worker(spec, spec_room(self.ctx.config.schedule), SPEC_FOR_BUILDING)}\n\n"
+            f"## Plan\n{fit_for_worker(plan, plan_room(self.ctx.config.schedule), PLAN_FOR_BUILDING)}\n\n"
             + (f"\n{VISUAL_RULE}\n" if screens else "")
             + screens
         )
         done_before = (
-            f"\n## Already changed in this story (earlier commits)\n{changed.strip()[-1500:]}\n"
+            f"\n## Already changed in this story (earlier commits)\n{cuts.cut(changed.strip(), 1500, tail=True, what='the diffstat')}\n"
             if changed.strip()
             else ""
         )
@@ -1760,7 +1760,7 @@ class WorkerAgent(LoompaAgent):
         elif saved is not None:
             # the last fix pass goes on with what it read and tried (finding 129)
             messages = revision_mod.continue_with(
-                saved, state.failure_history[-1][:2500], FIX_AGAIN
+                saved, cuts.cut(state.failure_history[-1], 2500, what="the failure"), FIX_AGAIN
             )
             self.ctx.emit(
                 "round.continued",
@@ -1905,7 +1905,7 @@ class WorkerAgent(LoompaAgent):
             + (f"; last test run: {runs[-1].strip().splitlines()[0][:200]}" if runs else "")
         )
         if loop.ended_by == "done":
-            return AgentResult(ok=True, summary=str(loop.args.get("summary", ""))[:3000])
+            return AgentResult(ok=True, summary=cuts.cut(str(loop.args.get("summary", "")), 3000))
         if loop.ended_by == "blocked":
             opts = loop.args.get("options") or []
             return AgentResult(
@@ -1914,7 +1914,7 @@ class WorkerAgent(LoompaAgent):
                 blocked_options=[str(o) for o in opts][:3] or None,
             )
         if loop.ended_by == "text":  # the model stopped without `done`: accept what it said
-            return AgentResult(ok=True, summary=loop.text[:200] or "tarefa encerrada")
+            return AgentResult(ok=True, summary=cuts.cut(loop.text, 1200) or "tarefa encerrada")
         # `limit` or `loop`: the task did not get to `done`. What the next attempt needs to know
         # goes in the summary, which becomes its "last failure" (model-facing, so English).
         why = (
@@ -1926,7 +1926,7 @@ class WorkerAgent(LoompaAgent):
         diagnosis = (
             f"Task T{number} was stopped before `done`: {why}."
             + (f" Calls it kept repeating: {repeated}." if repeated else "")
-            + (f" Cause it stated: {toolbox.diagnosis[:300]}." if toolbox.diagnosis else "")
+            + (f" Cause it stated: {cuts.cut(toolbox.diagnosis, 300)}." if toolbox.diagnosis else "")
             + (
                 # the next attempt starts from what this one read, not from zero (ADR-0064 §3)
                 f" It wrote nothing; it had already read: {', '.join(guard.read_paths[:15])}."
@@ -2009,7 +2009,7 @@ class WorkerAgent(LoompaAgent):
                 f"# Already committed in this story by earlier tasks\n```diff\n"
                 f"{committed or '(nothing)'}\n```"
                 # SP-032: SF-038B's task 5 was refused for three test files that passed unchanged
-                + (f"\n\n# Last test run (data)\n{tests[:1500]}" if tests else ""),
+                + (f"\n\n# Last test run (data)\n{cuts.cut(tests, 1500, what='the test run')}" if tests else ""),
             ),
         ]
         try:

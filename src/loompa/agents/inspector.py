@@ -18,7 +18,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from loompa import suite_cache
+from loompa import cuts, suite_cache
 from loompa.aci import run_command, summarize_lint, summarize_tests, summarize_typecheck
 from loompa.aci.filters import slowest_tests
 from loompa.agents.base import AgentResult, LoompaAgent, founder_guidance
@@ -55,7 +55,7 @@ from loompa.run_contract import ensure_installed as install_deps_for
 from loompa.run_contract import install as install_deps
 from loompa.smoke import smoke
 from loompa.speckit import story_dir
-from loompa.speckit.artifacts import SPEC_FOR_JUDGING, SPEC_JUDGE_ROOM, fit_sections
+from loompa.speckit.artifacts import SPEC_FOR_JUDGING, fit_sections, spec_room
 from loompa.worktrees import Worktree, WorktreeManager
 from loompa.worktrees.manager import fit_diff
 
@@ -402,7 +402,7 @@ class InspectorAgent(LoompaAgent):
             out["tests_ok"] = summary.ok and not res.timed_out
             out["failing"] = sorted({f.name for f in summary.failures})
             if not out["tests_ok"]:
-                out["output"] = res.output[-3000:]
+                out["output"] = cuts.cut(res.output, 3000, tail=True, what="the run")
                 if cause is not None:  # the machine's, not the product's (P4)
                     out["env"], out["env_what"] = cause.key, cause.what
         if lint and q.lint_command:
@@ -508,7 +508,7 @@ class InspectorAgent(LoompaAgent):
         ):
             res = await run_command("coderabbit review --plain", wt.path, timeout=600)
             parts.append(
-                "[coderabbit] " + ("no critical findings" if res.ok else res.output[-1500:])
+                "[coderabbit] " + ("no critical findings" if res.ok else cuts.cut(res.output, 1500, tail=True))
             )
             ok = ok and res.ok
             others_ok = others_ok and res.ok
@@ -662,8 +662,8 @@ class InspectorAgent(LoompaAgent):
                 + (
                     "\n"
                     + "\n".join(
-                        f"- {c.get('text', '')[:120]}: {c.get('reason', '')[:200]}"
-                        + (f" (would be shown by: {c['needs'][:200]})" if c.get("needs") else "")
+                        f"- {cuts.cut(c.get('text', ''), 300)}: {cuts.cut(c.get('reason', ''), 600)}"
+                        + (f" (would be shown by: {cuts.cut(c['needs'], 400)})" if c.get("needs") else "")
                         for c in failed
                     )
                     if failed
@@ -676,9 +676,9 @@ class InspectorAgent(LoompaAgent):
                 # where it is and the line that shows it: a fix from the text alone repeated a
                 # change that did not reach the cause (SP-027, finding 129)
                 + "\n".join(
-                    f"- {f['id']} ({f['severity']}): {f['text'][:200]}"
+                    f"- {f['id']} ({f['severity']}): {cuts.cut(f['text'], 600)}"
                     + (f" [in {f['file']}]" if f.get("file") else "")
-                    + (f' quoting: "{str(f["evidence"])[:200]}"' if f.get("evidence") else "")
+                    + (f' quoting: "{cuts.cut(str(f["evidence"]), 400)}"' if f.get("evidence") else "")
                     for f in findings
                 )
             )
@@ -834,7 +834,7 @@ class InspectorAgent(LoompaAgent):
             data = await self.ask_json(
                 COMPARE_SYSTEM,
                 f"# Story {state.story_id}: {state.title}\n\n## The picture\n{label}\n\n"
-                f"## Code diff of the story's front-end files (excerpt)\n```diff\n{diff[:12000]}\n```\n",
+                f"## Code diff of the story's front-end files (excerpt)\n```diff\n{cuts.cut(diff, 12000, what='the diff')}\n```\n",
                 story=state,
                 max_tokens=3000,
                 images=[image_data_url(picture.read_bytes(), "image/png")],
@@ -1003,7 +1003,7 @@ class InspectorAgent(LoompaAgent):
             }
         paths = story_dir(self.ctx.root, state.story_id)
         spec = (
-            fit_sections(paths.spec.read_text(encoding="utf-8"), SPEC_JUDGE_ROOM, SPEC_FOR_JUDGING)
+            fit_sections(paths.spec.read_text(encoding="utf-8"), spec_room(self.ctx.config.schedule), SPEC_FOR_JUDGING)
             if paths.spec.is_file()
             else ""
         )
@@ -1039,7 +1039,7 @@ class InspectorAgent(LoompaAgent):
             )
             + (
                 "## Uses outside the diff (lines that mention a name the diff changed)\n"
-                + callers[:6000]
+                + cuts.cut(callers, 6000, what="the uses")
                 + "\n\n"
                 if (callers := callers_of_diff(wt.path, full_diff or diff))
                 else ""

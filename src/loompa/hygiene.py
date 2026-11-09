@@ -25,6 +25,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from loompa import cuts
+
 DEBRIS_SUFFIXES = (".log", ".tmp", ".bak", ".orig", ".rej", ".swp", ".swo", ".pyc")
 DEBRIS_NAMES = {"nohup.out", ".DS_Store", "Thumbs.db"}
 _DEBRIS_STEM = re.compile(
@@ -337,7 +339,7 @@ def scan_diff(diff: str, allowed: list[str] | None = None) -> list[HygieneIssue]
                 add(
                     "machine_path",
                     not test,  # in a test it may be data; elsewhere it leaks a machine
-                    f"absolute path of a machine or worktree: `{text.strip()[:80]}`",
+                    f"absolute path of a machine or worktree: `{cuts.clip(text.strip(), 80)}`",
                 )
             if test and _READS_RECORDS.search(text) and not _RECORDS_ABSENT.search(text):
                 add(
@@ -345,7 +347,7 @@ def scan_diff(diff: str, allowed: list[str] | None = None) -> list[HygieneIssue]
                     True,
                     "a test reads the factory's records under .loompa/, which never reach the "
                     "base with the story: it passes here and fails after the merge. Test what the "
-                    f"product does instead: `{text.strip()[:80]}`",
+                    f"product does instead: `{cuts.clip(text.strip(), 80)}`",
                 )
             if (
                 test
@@ -358,18 +360,18 @@ def scan_diff(diff: str, allowed: list[str] | None = None) -> list[HygieneIssue]
                     True,
                     "a test starts the project's test runner, so the suite runs inside the suite "
                     "and every run pays for it again; that the suite runs clean is checked by the "
-                    f"factory. Test the code itself instead: `{text.strip()[:80]}`",
+                    f"factory. Test the code itself instead: `{cuts.clip(text.strip(), 80)}`",
                 )
             if _CONFLICT.match(text):
                 add("conflict_marker", True, "merge conflict marker left in the file")
             if code and (_DEBUGGER_PY.match(text) or _DEBUGGER_JS.match(text)):
-                add("debugger", True, f"debugger statement: `{text.strip()[:80]}`")
+                add("debugger", True, f"debugger statement: `{cuts.clip(text.strip(), 80)}`")
             if _TODO.search(text):
-                add("todo", False, f"new TODO/FIXME left behind: `{text.strip()[:80]}`")
+                add("todo", False, f"new TODO/FIXME left behind: `{cuts.clip(text.strip(), 80)}`")
             if code and not test and _DEBUG_PRINT.search(text):
-                add("debug_print", False, f"debug print: `{text.strip()[:80]}`")
+                add("debug_print", False, f"debug print: `{cuts.clip(text.strip(), 80)}`")
             if code and not test and _CONSOLE_LOG.search(text):
-                add("debug_print", False, f"console.log left in: `{text.strip()[:80]}`")
+                add("debug_print", False, f"console.log left in: `{cuts.clip(text.strip(), 80)}`")
         if (
             not f.new
             and f.added
@@ -504,7 +506,7 @@ def weak_tests(diff: str) -> list[dict[str, str]]:
                 {
                     "severity": "high",
                     "file": f.path,
-                    "text": f"{f.path}: tautological assertion `{fake[:60]}` proves nothing "
+                    "text": f"{f.path}: tautological assertion `{cuts.clip(fake, 60)}` proves nothing "
                     "about the code",
                 }
             )

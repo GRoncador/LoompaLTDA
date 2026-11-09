@@ -4,8 +4,8 @@ Every Worker call of a story carries its spec and plan whole, in the cached pref
 document past the size the Architect and the Spec Loompa are told (`schedule.plan_max_chars`,
 `spec_max_chars`) is sent back to its author once, asking for the same facts in fewer words;
 the shorter one is kept. It never blocks the story and never loops: if the second version is
-still long, the Worker gets it whole up to its own room (`speckit.artifacts.PLAN_ROOM`), and
-past that, cut with the path to the whole document.
+still long, its readers get it whole up to their room (`speckit.artifacts.plan_room`, half again
+the size), and past that, cut and marked with the whole text readable.
 """
 
 from __future__ import annotations

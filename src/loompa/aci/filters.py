@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from loompa import cuts
+
 _PYTEST_SUMMARY = re.compile(r"^=+ (.*?) =+$")
 _PYTEST_FAIL_HEADER = re.compile(r"^_{3,} (?:ERROR collecting )?(.+?) _{3,}$")
 _PYTEST_SHORT = re.compile(r"^(FAILED|ERROR) (\S+)(?: - (.*))?$")
@@ -87,7 +89,7 @@ class CommandSummary:
         for f in self.failures[:max_failures]:
             lines.append(f"- {f.name}" + (f" @ {f.location}" if f.location else ""))
             if f.message:
-                lines.append(f"    {f.message[:300]}")
+                lines.append(f"    {f.message}")  # cut and marked when it was kept
             for fr in f.frames[-max_frames:]:
                 lines.append(f"    {fr}")
         if len(self.failures) > max_failures:
@@ -149,7 +151,7 @@ def _summarize_go(text: str, returncode: int) -> CommandSummary:
         s.failures.append(
             Failure(
                 name="(failure with no test identified)",
-                message="; ".join(line for line in text.splitlines()[-6:] if line.strip())[:600],
+                message=cuts.cut("; ".join(line for line in text.splitlines()[-6:] if line.strip()), FAILURE_CHARS),
             )
         )
     return s
@@ -176,7 +178,7 @@ def _summarize_cargo(text: str, returncode: int) -> CommandSummary:
         s.failures.append(
             Failure(
                 name="(failure with no test identified)",
-                message="; ".join(line for line in text.splitlines()[-6:] if line.strip())[:600],
+                message=cuts.cut("; ".join(line for line in text.splitlines()[-6:] if line.strip()), FAILURE_CHARS),
             )
         )
     return s
@@ -202,11 +204,14 @@ def summarize_tests(output: str, returncode: int, *, cwd_prefix: str = "") -> Co
     if returncode != 0:
         tail = [line for line in text.splitlines() if line.strip()][-15:]
         summary.failures.append(
-            Failure(name="(unrecognised output)", message="; ".join(tail)[:600])
+            Failure(name="(unrecognised output)", message=cuts.cut("; ".join(tail), FAILURE_CHARS))
         )
     return summary
 
 
+# a failure's message for the model: the expected and received values fit; a longer one is
+# cut and marked, readable whole (09/11; 300 characters lost the diff of an assertion)
+FAILURE_CHARS = 800
 _TAP_TOP = re.compile(r"^(?:not )?ok \d+ - (.+?)\s*$")
 _TAP_DURATION = re.compile(r"^\s+duration_ms: ([\d.]+)")
 _PYTEST_SLOW = re.compile(r"^([\d.]+)s (?:call|setup|teardown)\s+(\S+)", re.M)
@@ -300,7 +305,7 @@ def _summarize_tap(text: str, returncode: int, *, cwd_prefix: str = "") -> Comma
                 re.search(r"error: '(.*)'", meta) or re.search(r"error: (.*)", meta) or [None, ""]
             )[1]
         )
-        s.failures.append(Failure(name=name, location=location, message=str(message)[:300]))
+        s.failures.append(Failure(name=name, location=location, message=cuts.cut(str(message), FAILURE_CHARS)))
     return s
 
 
@@ -350,7 +355,7 @@ def _summarize_pytest(text: str, returncode: int) -> CommandSummary:
             known = next((f for f in s.failures if f.name.endswith(last)), None)
             if known is None:
                 s.failures.append(
-                    Failure(name=sm.group(2), message=(sm.group(3) or "")[:300], nodeid=sm.group(2))
+                    Failure(name=sm.group(2), message=cuts.cut(sm.group(3) or "", FAILURE_CHARS), nodeid=sm.group(2))
                 )
             elif not known.nodeid:
                 known.nodeid = sm.group(2)
@@ -370,7 +375,7 @@ def _summarize_pytest(text: str, returncode: int) -> CommandSummary:
     if returncode != 0 and not s.failures:
         tail = [line for line in lines if line.strip()][-10:]
         s.failures.append(
-            Failure(name="(failure with no test identified)", message="; ".join(tail)[:600])
+            Failure(name="(failure with no test identified)", message=cuts.cut("; ".join(tail), FAILURE_CHARS))
         )
     if s.failed == 0 and s.errors == 0 and returncode != 0 and s.failures:
         s.failed = len(s.failures)
@@ -420,7 +425,7 @@ def _summarize_js(text: str, returncode: int) -> CommandSummary:
         s.failures.append(
             Failure(
                 name="(failure with no test identified)",
-                message="; ".join(text.splitlines()[-8:])[:600],
+                message=cuts.cut("; ".join(text.splitlines()[-8:]), FAILURE_CHARS),
             )
         )
     return s
@@ -458,7 +463,7 @@ def summarize_lint(output: str, returncode: int) -> CommandSummary:
             if m:
                 s.issues.append(f"{m.group(1)}:{m.group(2)} {m.group(5)}")
     if returncode != 0 and not s.issues:
-        s.issues.append("; ".join(line for line in text.splitlines()[-6:] if line.strip())[:500])
+        s.issues.append(cuts.cut("; ".join(line for line in text.splitlines()[-6:] if line.strip()), FAILURE_CHARS))
     s.failed = len(s.issues)
     if fixable and s.issues:
         s.issues.append("(mechanical fix: e.g. sort the imports or reformat; `fix_lint` does it)")
@@ -482,7 +487,7 @@ def summarize_typecheck(output: str, returncode: int) -> CommandSummary:
             if m and (not m.group(4) or "error" in (m.group(4) or "").lower()):
                 s.issues.append(f"{m.group(1)}:{m.group(2)} {m.group(5)}")
     if returncode != 0 and not s.issues:
-        s.issues.append("; ".join(line for line in text.splitlines()[-6:] if line.strip())[:500])
+        s.issues.append(cuts.cut("; ".join(line for line in text.splitlines()[-6:] if line.strip()), FAILURE_CHARS))
     s.failed = len(s.issues)
     return s
 

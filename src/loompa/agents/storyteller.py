@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
 
 if TYPE_CHECKING:
@@ -143,7 +144,7 @@ class StorytellerAgent(LoompaAgent):
         before = DOC_TARGET_KEY in state.extra and state.handoff.get("docs_review")
         previous_file = self.ctx.root / ".loompa" / str(state.extra.get(DOC_TARGET_KEY) or "")
         previous = (
-            previous_file.read_text(encoding="utf-8")[:DOC_ROOM]
+            cuts.cut(previous_file.read_text(encoding="utf-8"), DOC_ROOM, what="the previous version")
             if before and previous_file.is_file()
             else ""
         )
@@ -254,7 +255,7 @@ class StorytellerAgent(LoompaAgent):
                 "asks for; keep every other section and line word for word. Where the founder's "
                 "notes above give the document's text or ask to bring something back, follow them "
                 f"over this version. Your last answer dropped these sections: {', '.join(lost[:6])}.\n"
-                f"{existing[:DOC_ROOM]}\n",
+                f"{cuts.cut(existing, DOC_ROOM, what='the current version')}\n",
                 story=state,
                 task="storyteller.write",
                 max_tokens=8000,

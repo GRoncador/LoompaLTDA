@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from loompa import cuts
 from loompa.agents.base import LoompaAgent
 from loompa.comms.executive import clip
 from loompa.lifecycle import Lifecycle
@@ -243,7 +244,7 @@ class ProductManagerAgent(LoompaAgent):
                 DraftItem(
                     key=f"P{n}",
                     title=clip(str(i.get("title") or "").strip(), 120),
-                    description=str(i.get("description") or "").strip()[:4000],
+                    description=cuts.cut(str(i.get("description") or "").strip(), 16_000),
                     origin="founder",
                 )
                 for n, i in enumerate((x for x in ideas if isinstance(x, dict)), 1)
@@ -391,7 +392,7 @@ class ProductManagerAgent(LoompaAgent):
         verdict = str(data.get("exit_met") or "unknown").lower()
         return {
             "exit_met": verdict if verdict in ("yes", "no", "unknown") else "unknown",
-            "evidence": str(data.get("evidence") or "")[:1200],
+            "evidence": cuts.cut(str(data.get("evidence") or ""), 1200),
             "missing": self._list(data, "missing")[:5],
         }
 
@@ -443,4 +444,4 @@ class MetricsMeasure(LoompaAgent):
             max_tokens=1200,
             reasoning_effort="low",
         )
-        return str(data.get("measure") or "").strip()[:1200]
+        return cuts.cut(str(data.get("measure") or "").strip(), 1200)

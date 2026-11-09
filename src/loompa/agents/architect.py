@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from loompa import cuts
 from loompa.agents.base import EXPLORE_HINT, AgentResult, LoompaAgent, repo_outline
 from loompa.agents.revision import Revision, founder_guidance
 from loompa.agents.tighten import size_rule, tighten
@@ -36,6 +37,8 @@ from loompa.speckit.artifacts import (
     SPEC_FOR_REVIEW,
     TaskItem,
     fit_sections,
+    plan_room,
+    spec_room,
     strip_self_number,
 )
 from loompa.stack_check import STACK_KEY, STACK_STATES
@@ -370,7 +373,7 @@ def prerequisite_of(raw: object, waiting: set[str]) -> dict[str, Any] | None:
     shared = [str(x).strip().upper() for x in shared] if isinstance(shared, list) else []
     return {
         "title": title[:120],
-        "description": str(raw.get("description") or "").strip()[:3000],
+        "description": cuts.cut(str(raw.get("description") or "").strip(), 16_000),
         "why": str(raw.get("why") or "").strip()[:600],
         "shared_with": [x for x in dict.fromkeys(shared) if x in waiting][:8],
     }
@@ -1025,7 +1028,7 @@ class ArchitectAgent(LoompaAgent):
             )
         )
         user = (
-            f"# Story {state.story_id}: {state.title}\n\n## Spec\n{fit_sections(spec, 16000, SPEC_FOR_REVIEW)}\n\n"
+            f"# Story {state.story_id}: {state.title}\n\n## Spec\n{fit_sections(spec, spec_room(self.ctx.config.schedule), SPEC_FOR_REVIEW)}\n\n"
             + approved_html(self.ctx.root, state.story_id, PLAN_SCREENS_ROOM)
             + delivered_brief(self.ctx.store, state.story_id)
             + self._waiting_cards(state)
@@ -1225,7 +1228,7 @@ class ArchitectAgent(LoompaAgent):
             "\n\n## What this story's branch already holds (check any claim that work is missing "
             "against this before planning it again)\n"
             + ("Commits:\n" + "\n".join(log_lines[:20]) + "\n" if log_lines else "")
-            + (f"Files changed since the base:\n{stat[:3000]}\n" if stat else "")
+            + (f"Files changed since the base:\n{cuts.cut(stat, 3000, what='the diffstat')}\n" if stat else "")
             + (
                 "Every file it changed, committed or not: " + ", ".join(pending[:30]) + "\n"
                 if pending
@@ -1261,12 +1264,12 @@ class ArchitectAgent(LoompaAgent):
         user = (
             f"# Story {state.story_id}: {state.title}\n\n"
             + AMEND_HEADING.get(source, AMEND_HEADING["worker"])
-            + f"{guidance[:3000]}\n\n"
-            f"## Current plan\n{fit_sections(plan, 8000, PLAN_FOR_BUILDING)}\n\n"
+            + f"{guidance}\n\n"
+            f"## Current plan\n{fit_sections(plan, plan_room(self.ctx.config.schedule), PLAN_FOR_BUILDING)}\n\n"
             f"## Tasks\n{tasks_for_amend(tasks_md)}\n\n"
             f"## Paths the Worker may touch now\n"
             + "\n".join(state.allowed_paths)
-            + (f"\n\n## Current test run in the story's worktree\n{suite[:4000]}" if suite else "")
+            + (f"\n\n## Current test run in the story's worktree\n{cuts.cut(suite, 4000, what='the test run')}" if suite else "")
             + self._committed(state)
         )
         data = await self.ask_json_with_tools(
@@ -1355,6 +1358,17 @@ class ArchitectAgent(LoompaAgent):
                     + (str(data.get("reason") or "").strip() + "\n" if data.get("reason") else "")
                     + "".join(f"- {f}\n" for f in files)
                 )
+            size = len(paths.plan.read_text(encoding="utf-8"))
+            if size > self.ctx.config.schedule.plan_max_chars:
+                # amendments add a short section each and are not tightened: measured, to see
+                # whether they ever take a plan past its readers' room (09/11)
+                self.ctx.emit(
+                    "plan.over_size",
+                    story_id=state.story_id,
+                    chars=size,
+                    limit=self.ctx.config.schedule.plan_max_chars,
+                    source=source,
+                )
         self.ctx.emit(
             "plan.amended",
             story_id=state.story_id,
@@ -1388,9 +1402,9 @@ class ArchitectAgent(LoompaAgent):
         data = await self.ask_json_with_tools(
             PREFLIGHT_SYSTEM.format(language=self.language) + EXPLORE_HINT,
             f"# Story {state.story_id}: {state.title}\n\n## Facts\n{matrix}\n\n"
-            + (f"## Uses of what the plan changes\n{uses[:5000]}\n\n" if uses else "")
-            + f"## Plan\n{fit_sections(plan, 8000, PLAN_FOR_BUILDING)}\n\n"
-            + f"## Spec (excerpt)\n{fit_sections(spec, 4000, SPEC_FOR_BUILDING)}",
+            + (f"## Uses of what the plan changes\n{cuts.cut(uses, 5000, what='the uses')}\n\n" if uses else "")
+            + f"## Plan\n{fit_sections(plan, plan_room(self.ctx.config.schedule), PLAN_FOR_BUILDING)}\n\n"
+            + f"## Spec (excerpt)\n{fit_sections(spec, spec_room(self.ctx.config.schedule), SPEC_FOR_BUILDING)}",
             self.explore_tools(),
             story=state,
             max_iterations=4,
@@ -1525,7 +1539,7 @@ class ArchitectAgent(LoompaAgent):
         at = Path(state.worktree) if state.worktree and Path(state.worktree).is_dir() else None
         opts = "\n".join(f"- {o}" for o in options or []) or "- (none)"
         user = (
-            f"## Worker's question\n{question.strip()[:2000]}\n\n## Its options\n{opts}\n\n"
+            f"## Worker's question\n{cuts.cut(question.strip(), 2000)}\n\n## Its options\n{opts}\n\n"
             f"## Story\n{state.story_id}: {state.title}\n\n"
             # whole, whatever the Worker's room: SF-036B's Worker asked the founder to resend an
             # approved screen its own prompt had cut (SP-033)
@@ -1637,7 +1651,7 @@ class ArchitectAgent(LoompaAgent):
         cards = "\n".join(f"- {sid}: {title}" for sid, title in open_cards.items()) or "- (none)"
         user = (
             "## Finding to judge\n"
-            f"{str(item.get('title') or '').strip()}\n{str(item.get('detail') or '').strip()[:1200]}\n\n"
+            f"{str(item.get('title') or '').strip()}\n{cuts.cut(str(item.get('detail') or '').strip(), 1200)}\n\n"
             f"## Story where it was found\n{state.story_id}: {state.title}\n\n"
             f"## Open cards of the running sprint\n{cards}"
         )
@@ -1732,7 +1746,7 @@ class ArchitectAgent(LoompaAgent):
         try:
             data = await self.ask_json(
                 LESSON_SYSTEM.format(language=self.language),
-                f"Story: {state.title}\n\n## Failure (filtered)\n{failure[:1500]}\n\n## How it was fixed\n{fix_summary[:800]}",
+                f"Story: {state.title}\n\n## Failure (filtered)\n{cuts.cut(failure, 1500)}\n\n## How it was fixed\n{cuts.cut(fix_summary, 800)}",
                 story=state,
                 task="architect.lesson",
                 reasoning_effort="low",  # ADR-0016: wording a rule the fix already found

@@ -16,6 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from loompa import cuts
 from loompa.agents.base import LoompaAgent
 from loompa.agents.toolbox import profile_for
 from loompa.design import DesignPaths, load_tokens, write_json
@@ -256,7 +257,7 @@ class DesignerAgent(LoompaAgent):
             PIECES_SYSTEM,
             f"# Story {state.story_id}: {state.title}\n\n## Pieces\n{listing}\n\n"
             + (f"## Palette\n{', '.join(palette)}\n\n" if palette else "")
-            + f"## The screens\n{screens_note[:3000]}\n\n"
+            + f"## The screens\n{cuts.cut(screens_note, 3000)}\n\n"
             + self.grounding(3000),
             story=state,
         )

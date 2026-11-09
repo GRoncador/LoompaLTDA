@@ -32,6 +32,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from loompa import cuts
 from loompa.agents.ops import INCIDENT_KEY, OpsAgent
 from loompa.dependencies import WAIT_KEY
 from loompa.doc_edits import track as track_documents
@@ -133,7 +134,7 @@ def build_graph(
                     break
                 except Exception as exc:  # noqa: BLE001 - a crash isolates this story only
                     log.exception("story %s failed in %s", state.story_id, name)
-                    technical = f"{type(exc).__name__}: {exc}\n{traceback.format_exc()[-3000:]}"
+                    technical = f"{type(exc).__name__}: {exc}\n{cuts.cut(traceback.format_exc(), 3000, tail=True)}"
                     ctx.emit(
                         "story.error", story_id=state.story_id, node=name, error=str(exc)[:300]
                     )

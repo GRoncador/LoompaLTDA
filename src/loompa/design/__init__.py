@@ -26,6 +26,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from loompa import cuts
+
 DESIGN_DIR = "design"
 STATES = ("main", "empty", "error", "loading")
 VIEWPORT_NAMES = ("desktop", "mobile")
@@ -567,7 +569,7 @@ def screen_setup(raw: Any) -> dict[str, Any]:
         entry: dict[str, Any] = {"method": method, "path": path}
         if (body := r.get("body")) is not None:
             text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
-            entry["body"] = text[:4000]
+            entry["body"] = cuts.cut(text, 4000)
         requests.append(entry)
     if requests:
         out["requests"] = requests[:8]
@@ -654,7 +656,7 @@ def approved_html(
         if f["setup"]:
             setup = (
                 "\nThe factory opens the built page with this saved data before comparing it: "
-                f"`{json.dumps(f['setup'], ensure_ascii=False)[:600]}`"
+                f"`{cuts.cut(json.dumps(f['setup'], ensure_ascii=False), 600)}`"
             )
         fence = "diff" if text.startswith(SAME_AS) else "html"
         parts.append(f"### {title}{route}\n```{fence}\n{text}\n```{setup}")
@@ -670,7 +672,7 @@ def approved_html(
         "with that component, not a copy of its markup. The example data in them is illustrative. Saved data a "
         "screen is opened with shows the format the product reads: store and read exactly that "
         "key and those fields, or say in the plan's risks why the spec's format differs.\n"
-        + (f"Design tokens:\n```css\n{tokens_css(tokens)[:2500]}```\n" if tokens else "")
+        + (f"Design tokens:\n```css\n{cuts.cut(tokens_css(tokens), 2500, what='the tokens')}```\n" if tokens else "")
     )
     return head + "\n\n".join(parts) + "\n\n"
 

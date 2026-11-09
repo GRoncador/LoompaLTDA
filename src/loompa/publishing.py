@@ -36,6 +36,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option
 from loompa.config.secrets import hub_home
 from loompa.config.settings import store_key
@@ -275,10 +276,10 @@ class Publisher:
         for name in ("product.md", "produto.md", "vision.md"):
             f = folder / name
             if f.is_file():
-                parts.append(f.read_text(encoding="utf-8")[:2500])
+                parts.append(cuts.cut(f.read_text(encoding="utf-8"), 2500))
         constitution = self.ctx.factory.paths.loompa / "constitution.md"
         if not parts and constitution.is_file():
-            parts.append(constitution.read_text(encoding="utf-8")[:2500])
+            parts.append(cuts.cut(constitution.read_text(encoding="utf-8"), 2500, what="the constitution"))
         return "\n\n".join(parts)
 
     # ---------------------------------------------- 18.3 the environment story

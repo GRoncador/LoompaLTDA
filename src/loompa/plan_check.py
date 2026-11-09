@@ -28,6 +28,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from loompa import cuts
 from loompa.agents.architect import FILE_REF, LEAVE_ALONE, PATH_REF
 from loompa.hygiene import is_test_path
 from loompa.reuse import reuse_problems
@@ -187,7 +188,7 @@ def simple_test_ceiling(plan_md: str, tasks: list[str], *, simple: bool) -> list
         if _WHOLE_PAGE.search(t) and _TEST_WORDS.search(t):
             out.append(
                 f"task {i} compares the whole page: a small story tests what its criteria "
-                f"change, not a copy of the page before and after ({t[:80]})"
+                f"change, not a copy of the page before and after ({cuts.clip(t, 80)})"
             )
     return out
 
@@ -196,7 +197,7 @@ def tasks_without_file(tasks: list[str]) -> list[str]:
     """The plan prompt: "the task names the exact files it touches". A task that names none is
     either a process step the engine already does or a task nobody can bound."""
     return [
-        f"task {i}: names no file ({t[:80]})"
+        f"task {i}: names no file ({cuts.clip(t, 80)})"
         for i, t in enumerate(tasks, 1)
         if not FILE_REF.search(t)
     ]

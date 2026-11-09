@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from loompa import cuts
 from loompa.engine.state import TERMINAL, Stage, kanban_column
 
 WAIT_KEY = "waiting"  # state.extra: parked at the gate before `plan`, with what it waits for
@@ -536,9 +537,9 @@ def delivered_brief(store: Any, story_id: str, *, limit: int = 4000) -> str:
             lines += [f"- {c}" for c in st["acceptance"][:15]]
         if st.get("founder_notes"):
             lines.append("The founder's guidance on it, which its delivery follows:")
-            lines += [f"- {n[:600]}" for n in st["founder_notes"][-5:]]
+            lines += [f"- {cuts.cut(n, 600)}" for n in st["founder_notes"][-5:]]
         if st.get("worker_summary"):
-            lines.append(f"What was built:\n{str(st['worker_summary'])[:1200]}")
+            lines.append(f"What was built:\n{cuts.cut(str(st['worker_summary']), 1200)}")
         parts.append("\n".join(lines))
     if not parts:
         return ""

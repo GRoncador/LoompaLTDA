@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from loompa import cuts
 from loompa.comms import FounderAnswer, FounderMessage, MessageKind, Option
 from loompa.config.secrets import hub_home
 
@@ -169,7 +170,7 @@ class Adopter:
             + "• alternativas próximas e quando seriam melhores.\n\n"
             "Termina com uma recomendação clara: seguir ou não, e por quê."
             + (
-                f"\n\nO que outras fábricas já aprenderam sobre {technology}:\n{known[-2500:]}"
+                f"\n\nO que outras fábricas já aprenderam sobre {technology}:\n{cuts.cut(known, 2500, tail=True)}"
                 if known
                 else ""
             )
@@ -227,8 +228,8 @@ class Adopter:
             item["status"] = "deciding"
             item["message_id"] = msg.id
             item["study"] = {
-                "summary": str(research.get("summary") or "")[:1500],
-                "recommendation": str(research.get("recommendation") or "")[:800],
+                "summary": cuts.cut(str(research.get("summary") or ""), 1500),
+                "recommendation": cuts.cut(str(research.get("recommendation") or ""), 800),
                 "sources": [str(s) for s in (research.get("sources") or [])][:12],
             }
             self._put(item)
