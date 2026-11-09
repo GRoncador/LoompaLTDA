@@ -399,7 +399,7 @@ async def test_read_file_returns_a_file_whole_or_its_outline(tmp_path: Path):
     each one a model round that sends the whole history again."""
     small = "\n".join(f"x{i} = {i}" for i in range(300))
     big = "\n".join(
-        f"def f{i}():\n" + "\n".join(f"    y = {j}" for j in range(8)) + "\n" for i in range(60)
+        f"def f{i}():\n" + "\n".join(f"    y = {j}" for j in range(8)) + "\n" for i in range(130)
     )
     (tmp_path / "small.py").write_text(small)
     (tmp_path / "big.py").write_text(big)
@@ -409,12 +409,37 @@ async def test_read_file_returns_a_file_whole_or_its_outline(tmp_path: Path):
     out = (await aci.call("read_file", {"path": "big.py"})).output
     total = len(big.splitlines())
     assert out.startswith(f"Outline of big.py ({total} lines")
-    assert "      1  function f0" in out and "function f59" in out
+    assert "      1  function f0" in out and "function f119" in out
     assert f"big.py [1-80 of {total}]" in out and "use start=81" in out
     out = (await aci.call("read_file", {"path": "big.py", "start": 100, "lines": 50})).output
     assert out.startswith(f"big.py [100-149 of {total}]")  # a range never gets the outline
-    out = (await aci.call("read_file", {"path": "big.py", "start": 1, "lines": 1000})).output
-    assert out.startswith(f"big.py [1-400 of {total}]")  # 400 lines at most per call
+    out = (await aci.call("read_file", {"path": "big.py", "start": 1, "lines": 5000})).output
+    assert out.startswith(f"big.py [1-1000 of {total}]")  # 1000 lines at most per call
+    assert out.endswith("use start=1001)")
+
+
+async def test_a_read_returns_whole_lines_within_its_size_and_says_where_to_go_on(tmp_path: Path):
+    """SP-043: the loop cut 59 of 295 reads at 12k characters, mid-line, under a header that
+    promised the whole window, with the "use start=" note cut off; the Worker paged the same
+    files again in overlapping windows."""
+    from loompa.agents.base import result_limit
+    from loompa.aci.tools import READ_LINE_CHARS, READ_MAX_CHARS
+
+    wide = "\n".join(f"linha_{i} = '{'x' * 90}'" for i in range(600))  # ~63k characters
+    (tmp_path / "wide.js").write_text(wide)
+    aci = ACI(tmp_path)
+    out = (await aci.call("read_file", {"path": "wide.js", "start": 1, "lines": 600})).output
+    assert len(out) <= READ_MAX_CHARS <= result_limit("read_file")
+    head, _, rest = out.partition("\n")
+    last = int(head.split("[1-")[1].split(" ")[0])
+    assert 250 < last < 600 and out.endswith(f"use start={last + 1})")
+    assert rest.splitlines()[-2].startswith(f"{last:5d}| linha_{last - 1} = ")  # a whole line
+    first, end, _ = aci.read_window("wide.js", 1, 600)  # what the guard compares
+    assert (first, end) == (1, last)
+    # a minified line is cut on its own, saying so
+    (tmp_path / "min.js").write_text("var a=1;" * 2000)
+    out = (await aci.call("read_file", {"path": "min.js"})).output
+    assert f"(line cut at {READ_LINE_CHARS} chars)" in out and len(out) < READ_MAX_CHARS
 
 
 def test_node_test_tap_output_is_summarised():

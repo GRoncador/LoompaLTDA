@@ -52,6 +52,15 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_TOOL_RESULT_CHARS = 12000
+
+
+def result_limit(tool: str) -> int:
+    """The characters of a tool's result that reach the model. A read sizes itself to whole
+    lines within its own limit and says where to go on; cut here, it ended in the middle of a
+    line with that note lost (SP-043: 59 of 295 reads)."""
+    from loompa.aci.tools import READ_MAX_CHARS
+
+    return READ_MAX_CHARS if tool == "read_file" else MAX_TOOL_RESULT_CHARS
 # Until a loop's first answer says how many tokens its request was: code with line numbers and
 # Portuguese measured 2 to 3 characters per token on tamagotchi (20/10)
 DEFAULT_CHARS_PER_TOKEN = 2.5
@@ -699,7 +708,7 @@ class LoompaAgent:
                             # product's test login reads its account from the secrets (plan,
                             # screens behind login)
                             redact_secrets(
-                                result.output[:MAX_TOOL_RESULT_CHARS], self._secret_values()
+                                result.output[: result_limit(call.name)], self._secret_values()
                             ),
                             tool_call_id=call.id,
                             name=call.name,

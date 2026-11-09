@@ -129,6 +129,16 @@ def _rewrite_note(path: str, old: list[str], new: list[str]) -> str:
 SHRINK_MIN_LINES = 100  # a whole-file rewrite of a file this long may not drop below a fifth
 HEAD_LINES = 80  # what a large file read without a range shows after its outline
 OUTLINE_SYMBOLS = 120
+# One read, in lines and in characters (header, outline and the note of what is left included).
+# The loop used to cut every result at 12k characters after the tool had put up to 400 lines in
+# it: SP-043 cut 59 of 295 reads in the middle of a line, under a header that promised the whole
+# window and with the "use start=" note cut off, and the Worker paged the same files again in
+# overlapping windows. The tool now returns whole lines that fit and says where to go on, as
+# OpenCode does (2,000 lines, 50 KB). The window is wider than before (400 lines) and narrower
+# than theirs: a read stays in the history until the compaction budget takes it.
+READ_MAX_LINES = 1000
+READ_MAX_CHARS = 32_000
+READ_LINE_CHARS = 2000  # a longer line is cut, saying so (a minified bundle, a data blob)
 
 
 class ToolError(Exception):
@@ -191,7 +201,7 @@ class ToolResult:
 TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "read_file",
-        "description": "Read a file with line numbers. Without `lines`, a file of up to 400 lines comes whole in one call; a larger one returns its outline (functions and classes with their lines) and its first lines, so you read the part you need with `start` and `lines` (at most 400).",
+        "description": f"Read a file with line numbers. Without `lines`, a file of up to {READ_MAX_LINES} lines and {READ_MAX_CHARS // 1000}k characters comes whole in one call; a larger one returns its outline (functions and classes with their lines) and its first lines, so you read the part you need with `start` and `lines`. A read returns whole lines up to {READ_MAX_LINES} lines or {READ_MAX_CHARS // 1000}k characters and ends saying where to go on. Prefer one larger read to several small windows of the same file: each call re-sends the whole conversation.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -375,7 +385,7 @@ class ACI:
         typecheck_command: str = "",
         format_command: str = "",
         allowed_paths: list[str] | None = None,
-        max_read_lines: int = 400,
+        max_read_lines: int = READ_MAX_LINES,
         diff_base: str | None = None,
     ):
         self.root = Path(root).resolve()
@@ -484,14 +494,8 @@ class ACI:
     ) -> tuple[int, int, bool]:
         """The lines `tool_read_file` would return for these arguments, as (first, last), and
         whether the result starts with the file's outline."""
-        p = self._resolve(path)
-        total = len(p.read_text(encoding="utf-8", errors="replace").splitlines())
-        start = max(1, int(start))
-        big = lines is None and start == 1 and total > self.max_read_lines
-        if lines is None:
-            lines = HEAD_LINES if big else self.max_read_lines
-        lines = max(1, min(int(lines), self.max_read_lines))
-        return start, min(total, start + lines - 1), big
+        _, first, last, outline = self._render_read(self._resolve(path), path, start, lines)
+        return first, last, outline
 
     def mark_read(self, rel: str) -> None:
         """The file's current text is in the model's context (in its prompt, or a result still
@@ -537,7 +541,8 @@ class ACI:
     def tool_read_file(self, path: str, start: int = 1, lines: int | None = None) -> str:
         """A whole file when it fits, in one call: contas Sprint 2 paged an 815-line test file in
         120-line windows, 386 reads in 34 tasks, and every extra call re-sends the whole history.
-        A larger file read from the top without a range gets its outline first."""
+        A larger file read from the top without a range gets its outline first. The result holds
+        whole lines within `READ_MAX_CHARS` and always ends saying where to go on."""
         p = self._resolve(path)
         if p.is_dir():
             # "no such file" for a folder read as a lost file, and the triage sent it to Wonka
@@ -545,16 +550,24 @@ class ACI:
             raise ToolError(f"{path} is a folder, not a file: list it with list_dir")
         if not p.is_file():
             raise ToolError(f"no such file: {path}")
-        start = max(1, int(start))
-        content = p.read_text(encoding="utf-8", errors="replace").splitlines()
         self._known.add(self._rel(p))
+        return self._render_read(p, path, start, lines)[0]
+
+    def _render_read(
+        self, p: Path, path: str, start: int, lines: int | None
+    ) -> tuple[str, int, int, bool]:
+        """The read's text, its first and last line, and whether it opens with the outline."""
+        start = max(1, int(start))
+        text = p.read_text(encoding="utf-8", errors="replace")
+        content = text.splitlines()
         total = len(content)
         outline = ""
+        big = lines is None and start == 1 and (total > self.max_read_lines or len(text) > READ_MAX_CHARS)
         if lines is None:
             lines = self.max_read_lines
-            if start == 1 and total > self.max_read_lines:
+            if big:
                 lines = HEAD_LINES
-                symbols = file_symbols("\n".join(content), self._rel(p))
+                symbols = file_symbols(text, self._rel(p))
                 if symbols:
                     shown = "\n".join(
                         f"  {s.line:5d}  {s.kind} {s.name}" for s in symbols[:OUTLINE_SYMBOLS]
@@ -565,11 +578,23 @@ class ACI:
                         f"{shown}" + (f"\n  … {more} more" if more > 0 else "") + "\n\n"
                     )
         lines = max(1, min(int(lines), self.max_read_lines))
-        chunk = content[start - 1 : start - 1 + lines]
-        body = "\n".join(f"{start + i:5d}| {line}" for i, line in enumerate(chunk))
-        end = start + len(chunk) - 1
-        more = f"\n… ({total - end} more lines; use start={end + 1})" if end < total else ""
-        return f"{outline}{path} [{start}-{end} of {total}]\n{body}{more}"
+        # whole lines while they fit, the room for the header and the closing note kept
+        room = READ_MAX_CHARS - len(outline) - len(path) - 160
+        body: list[str] = []
+        for i, line in enumerate(content[start - 1 : start - 1 + lines]):
+            if len(line) > READ_LINE_CHARS:
+                line = line[:READ_LINE_CHARS] + f" … (line cut at {READ_LINE_CHARS} chars)"
+            row = f"{start + i:5d}| {line}"
+            if body and room - len(row) - 1 < 0:
+                break
+            room -= len(row) + 1
+            body.append(row)
+        end = start + len(body) - 1
+        more = ""
+        if end < total:
+            more = f"\n… ({total - end} more lines; use start={end + 1})"
+        out = f"{outline}{path} [{start}-{end} of {total}]\n" + "\n".join(body) + more
+        return out, start, end, big
 
     def tool_list_dir(self, path: str = ".") -> str:
         p = self._resolve(path)
