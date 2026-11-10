@@ -65,6 +65,34 @@ def test_whitespace_only_change_is_noted():
     assert scan_diff(_diff("src/app.py", ["x = 2"], new=False, removed=["x = 1"])) == []
 
 
+def test_a_moved_block_is_not_a_whitespace_change():
+    """SP-046/047: SF-066 and SF-066B swapped two cards of a page and were told "only
+    whitespace changed; revert it" (the added lines were the removed ones, elsewhere)."""
+    card = ['      <li class="c">', "        <h3>Brincar</h3>", "      </li>"]
+    moved = (
+        "diff --git a/guia.html b/guia.html\n--- a/guia.html\n+++ b/guia.html\n"
+        "@@ -1,9 +1,9 @@\n <h3>Alimentar</h3>\n"
+        + "".join(f"-{c}\n" for c in card)
+        + " <h3>Banho</h3>\n"
+        + "".join(f"+{c}\n" for c in card)
+        + " <h3>Dormir</h3>\n"
+    )
+    assert scan_diff(moved) == []
+    # the same move with no context lines comes as two hunks
+    bare = (
+        "diff --git a/guia.html b/guia.html\n--- a/guia.html\n+++ b/guia.html\n"
+        "@@ -2,3 +1,0 @@\n" + "".join(f"-{c}\n" for c in card)
+        + "@@ -6,0 +4,3 @@\n" + "".join(f"+{c}\n" for c in card)
+    )
+    assert scan_diff(bare) == []
+    # a reindent inside a hunk is still noted
+    reindent = (
+        "diff --git a/src/a.js b/src/a.js\n--- a/src/a.js\n+++ b/src/a.js\n"
+        "@@ -1,3 +1,3 @@\n f() {\n-  return 1;\n+    return 1;\n }\n"
+    )
+    assert [i.rule for i in scan_diff(reindent)] == ["whitespace_only"]
+
+
 # ------------------------------------------------------------------------ in the pipeline
 
 

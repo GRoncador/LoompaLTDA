@@ -243,6 +243,8 @@ class _FileDiff:
     deleted: bool = False
     added: list[str] | None = None
     removed: list[str] | None = None
+    # each hunk's old side and new side, in order and with its context lines
+    hunks: list[tuple[list[str], list[str]]] | None = None
 
 
 def _files(diff: str) -> list[_FileDiff]:
@@ -251,7 +253,9 @@ def _files(diff: str) -> list[_FileDiff]:
     for line in diff.splitlines():
         if line.startswith("diff --git "):
             m = re.match(r"diff --git a/(.+?) b/(.+)$", line)
-            cur = _FileDiff(m.group(2) if m else line.split()[-1], added=[], removed=[])
+            cur = _FileDiff(
+                m.group(2) if m else line.split()[-1], added=[], removed=[], hunks=[]
+            )
             files.append(cur)
             continue
         if cur is None:
@@ -262,10 +266,19 @@ def _files(diff: str) -> list[_FileDiff]:
             cur.deleted = True
         elif line.startswith("+++ ") or line.startswith("--- "):
             continue
+        elif line.startswith("@@"):
+            cur.hunks.append(([], []))  # type: ignore[union-attr]
         elif line.startswith("+"):
             cur.added.append(line[1:])  # type: ignore[union-attr]
+            if cur.hunks:
+                cur.hunks[-1][1].append(line[1:])
         elif line.startswith("-"):
             cur.removed.append(line[1:])  # type: ignore[union-attr]
+            if cur.hunks:
+                cur.hunks[-1][0].append(line[1:])
+        elif line.startswith(" ") and cur.hunks:
+            cur.hunks[-1][0].append(line[1:])
+            cur.hunks[-1][1].append(line[1:])
     return files
 
 
@@ -376,7 +389,7 @@ def scan_diff(diff: str, allowed: list[str] | None = None) -> list[HygieneIssue]
             not f.new
             and f.added
             and f.removed
-            and _squash(f.added) == _squash(f.removed)
+            and _whitespace_only(f)
             and not f.path.endswith((".md", ".txt"))
         ):
             add("whitespace_only", False, "only whitespace changed in this file; revert it")
@@ -386,6 +399,16 @@ def scan_diff(diff: str, allowed: list[str] | None = None) -> list[HygieneIssue]
 
 def _squash(lines: list[str]) -> str:
     return "".join("".join(line.split()) for line in lines)
+
+
+def _whitespace_only(f: _FileDiff) -> bool:
+    """Each hunk reads the same before and after once whitespace is dropped. Comparing all the
+    added lines with all the removed ones took a moved block for whitespace: tamagotchi SF-066
+    and SF-066B (SP-046/047) swapped two cards of a page and were told to revert it, a wasted
+    self-check pass each."""
+    if f.hunks:
+        return all(_squash(old) == _squash(new) for old, new in f.hunks)
+    return _squash(f.added or []) == _squash(f.removed or [])
 
 
 def blocking(issues: list[HygieneIssue]) -> list[HygieneIssue]:
