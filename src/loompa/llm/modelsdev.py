@@ -245,9 +245,16 @@ def identity(
     # several own ids under one canonical id (DeepSeek's deepseek-flash, deepseek-v4-flash and
     # deepseek-v4-flash-vision-exp all say deepseek-v4.1-flash-1017): which one serves it is a
     # guess, so none is paired; an explicit `byok_models` pair still is
+    # One of them named exactly as OpenRouter's id (after the vendor) is no guess: OpenCode Go's
+    # minimax-m3.1-flash and minimax-m3.1-flash-free both say MiniMax-M3.1-Flash, and the paid
+    # one lost its route with the free one (10/11)
     for or_id, owns in claims.items():
+        exact = [o for o in owns if o.lower() == or_id.rsplit("/", 1)[-1].lower()]
         if len(owns) == 1:
             out.pairs[or_id] = owns[0]
+        elif len(exact) == 1:
+            out.pairs[or_id] = exact[0]
+            out.unmatched.extend(o for o in owns if o != exact[0])
         else:
             out.unmatched.extend(owns)
     if cfg is not None:

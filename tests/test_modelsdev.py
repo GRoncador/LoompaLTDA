@@ -117,3 +117,19 @@ def test_several_own_ids_under_one_canonical_id_pair_none_of_them():
     ident = identity(default_config(), "deepseek", data)
     assert "deepseek/x-1017" not in ident.pairs
     assert {"flash", "vision-exp"} <= set(ident.unmatched)
+
+
+def test_of_several_own_ids_the_one_named_as_openrouters_id_is_paired():
+    """10/11: OpenCode Go's minimax-m3.1-flash and minimax-m3.1-flash-free share a canonical id,
+    and the paid model lost its route with the free one. The exact name is no guess."""
+    from loompa.config import default_config
+    from loompa.llm.modelsdev import identity
+
+    canon = {"canonical_model_id": "minimax/MiniMax-M3.1-Flash"}
+    data = {
+        "openrouter": {"models": {"minimax/minimax-m3.1-flash": canon}},
+        "deepseek": {"models": {"minimax-m3.1-flash": canon, "minimax-m3.1-flash-free": canon}},
+    }
+    ident = identity(default_config(), "deepseek", data)
+    assert ident.pairs["minimax/minimax-m3.1-flash"] == "minimax-m3.1-flash"
+    assert "minimax-m3.1-flash-free" in ident.unmatched
