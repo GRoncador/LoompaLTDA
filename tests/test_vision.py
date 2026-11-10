@@ -23,47 +23,59 @@ def _item(oid: str, inputs: list[str], prompt: str = "0.000001", completion: str
     }
 
 
-def _aa(creator: str, slug: str, index: float) -> dict:
-    return {
-        "slug": slug,
-        "name": slug,
-        "model_creator": {"slug": creator},
-        "evaluations": {"artificial_analysis_intelligence_index": index},
-        "pricing": {"price_1m_blended_3_to_1": 1.0},
-    }
-
-
 CATALOG = [
     _item("acme/seer-pro", ["text", "image"], "0.000002", "0.00001"),  # strong, dear
     _item("acme/seer-flash", ["text", "image"], "0.0000002", "0.0000008"),  # strong enough, cheap
     _item("acme/seer-mini", ["text", "image"], "0.0000001", "0.0000002"),  # weak
     _item("acme/seer-flash:batch", ["text", "image"]),  # answers hours later
-    _item("acme/writer", ["text"]),  # reads no picture
+    _item("acme/writer", ["text"]),  # reads no picture, even if it ranks first
+    _item("acme/seer-new", ["text", "image"]),  # in the catalogue, not rated yet
 ]
-AA = [_aa("acme", "seer-pro", 60), _aa("acme", "seer-flash", 52), _aa("acme", "seer-mini", 30)]
 
 
-def test_the_suggestion_lists_models_that_take_images_by_index_per_price():
-    out = vision_catalog.suggest(AA, CATALOG)
+def _rated(score: float, usd: float) -> dict:
+    return {"general": {"score": score, "task_usd": usd, "task_value": round(score / usd, 1),
+                        "task_basis": "estimate", "unit": "tarefa"}}  # fmt: skip
+
+
+TABLE = {
+    "acme/seer-pro": _rated(60, 0.30),
+    "acme/seer-flash": _rated(52, 0.05),
+    "acme/seer-mini": _rated(25, 0.01),
+    "acme/writer": _rated(70, 0.01),
+}
+
+
+def test_the_suggestion_is_the_tier2_rule_among_the_models_that_take_images():
+    """No measurement of the factory's own: any founder gets a list, and it follows the catalogue."""
+    out = vision_catalog.suggest(TABLE, CATALOG)
     ids = [p["openrouter_id"] for p in out["picks"]]
-    assert out["basis"] == "aa_index" and "não mede leitura de tela" in out["note"]
-    assert ids == ["acme/seer-flash", "acme/seer-pro"]  # mini is under 80% of the best index
-    assert "acme/writer" not in ids and not any(":" in i for i in ids)
+    assert out["basis"] == "ranking" and "50%" in out["note"]
+    assert ids == ["acme/seer-flash", "acme/seer-pro"]  # mini is under half the best score
+    assert out["considered"] == 3  # the writer reads no picture, the new one has no score yet
+    # a new model that reads images and is rated comes in without any bench
+    out = vision_catalog.suggest({**TABLE, "acme/seer-new": _rated(58, 0.02)}, CATALOG)
+    assert out["picks"][0]["openrouter_id"] == "acme/seer-new"
 
 
-def test_the_factorys_own_bench_comes_before_the_benchmark():
+def test_the_vision_bench_brakes_a_model_that_failed_it_but_does_not_shrink_the_list():
     measured = {
-        "openrouter/acme/seer-pro": {
-            "accuracy": 0.75, "correct": 6, "cases": 8, "invented": 0, "cost_per_case_usd": 0.01,
+        "openrouter/acme/seer-flash": {
+            "accuracy": 0.625, "correct": 5, "cases": 8, "invented": 0, "cost_per_case_usd": 0.001,
         },
-        "openrouter/acme/seer-mini": {
-            "accuracy": 0.875, "correct": 7, "cases": 8, "invented": 0, "cost_per_case_usd": 0.001,
+        "openrouter/acme/seer-pro": {
+            "accuracy": 1.0, "correct": 8, "cases": 8, "invented": 0, "cost_per_case_usd": 0.01,
+        },
+        "plan_go/seer-pro": {  # the same model through another provider: pooled
+            "accuracy": 0.75, "correct": 6, "cases": 8, "invented": 0, "cost_per_case_usd": 0.03,
         },
     }  # fmt: skip
-    out = vision_catalog.suggest(AA, CATALOG, measured, configured=["acme/seer-pro"])
-    assert out["basis"] == "bench"
-    assert [p["openrouter_id"] for p in out["picks"]] == ["acme/seer-mini", "acme/seer-pro"]
-    assert out["picks"][1]["configured"] is True
+    out = vision_catalog.suggest(TABLE, CATALOG, measured, configured=["acme/seer-pro"])
+    assert [p["openrouter_id"] for p in out["picks"]] == ["acme/seer-pro", "acme/seer-flash"]
+    pro = out["picks"][0]
+    assert pro["configured"] is True
+    assert (pro["bench"]["correct"], pro["bench"]["cases"]) == (14, 16)
+    assert pro["bench"]["cost_per_case_usd"] == 0.02
 
 
 def test_a_factory_without_vision_says_so():
@@ -190,7 +202,7 @@ def test_the_panel_serves_the_vision_suggestion(client):  # noqa: F811
     r = client.get("/api/factories/demo-hq/vision/suggest")
     assert r.status_code == 200
     body = r.json()
-    assert body["sees"] is False and body["basis"] in ("bench", "aa_index") and "picks" in body
+    assert body["sees"] is False and body["basis"] == "ranking" and "picks" in body
     s = client.get("/api/factories/demo-hq/settings").json()
     assert s["design"]["vision_blocks"] is False
 

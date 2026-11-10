@@ -1429,7 +1429,7 @@ def unit_costs(
                     )
                     p1m = api.get(e.aa_id) or 0.0
                     base_prior = (p1m * st.tokens[cluster] / 1_000_000) * cal[cluster].factor
-                    measured_extra = max(sent_think, max(0.0, rec.per_call - base_prior))
+                    measured_extra = max(sent_think, max(0.0, (rec.per_call or 0.0) - base_prior))
                     unmeasured_think = max(0.0, think - measured_extra)
             c = task_cost.per_unit(
                 cluster,

@@ -3,13 +3,24 @@
 Today the UX Loompa's check of its own screens, the comparison of a built page with its approved
 screen and the Designer's pick among drafts are skipped when no model sees ("looked": false).
 This suggests the slot the way the other tiers are suggested, and the founder applies it in the
-settings, never in the middle of a sprint (ADR-0011/0025):
+settings, never in the middle of a sprint (ADR-0011/0025).
 
-1. **The factory's own measurement first.** A model run on the vision bench (`bench/vision.py`,
-   real screens with known answers) is ranked by what it got right, then by cost per case.
-2. **A benchmark otherwise.** Artificial Analysis has no vision benchmark in its API (MMMU-Pro
-   is on its site only), so among the models OpenRouter says take images, the ranking uses AA's
-   general intelligence index per price, said plainly: it does not measure reading a screen.
+The rule works for any factory and any founder, with no measurement of their own (Founder, 10/11:
+the list had shrunk to the models the vision bench had run, and a new model never came in):
+
+1. **Candidates from the API:** the models OpenRouter's catalogue says take a picture and answer
+   in text. A new model that reads images comes in as soon as the catalogue lists it.
+2. **Order by the benchmark's tier-2 shape:** the factory's own ranking of the general cluster
+   (AA plus the hybrid sources, cost per unit learned from the hub, ADR-0066), among those
+   models: the ones within `FLOOR_SHARE` of the best score, by points per dollar. No API rates
+   reading a screen (AA's list has no vision benchmark), so a general score stands in for it,
+   said plainly in the note. The floor is lower than the text tiers' because reading a screen
+   saturates early: on the vision bench of 10/11, models from score 48 to 94 all got 6-8 of 8
+   right, and the same model went from 8/8 to 6/8 by changing its route (noise, not skill).
+   Tier 2's 75% would have left out a model that got 8/8 at score 67.
+3. **The vision bench, when it ran, is a brake, not the list:** a model that missed more than one
+   case in four, or reported a problem the screen did not have, drops below the others. The
+   same model measured through different providers is pooled.
 
 Sources are the caches the factory already keeps (AA's list, OpenRouter's catalogue): no network.
 """
@@ -20,16 +31,19 @@ import json
 from pathlib import Path
 from typing import Any
 
-INDEX = "artificial_analysis_intelligence_index"
-PICKS = 8
-# Only models within this share of the best index are ranked by value: a cheap model that reads
-# nothing right is not a bargain.
-STRONG_SHARE = 0.8
-BASIS_NOTE = {
-    "bench": "Ordem pela bancada de visão da fábrica (telas reais com resposta conhecida).",
-    "aa_index": "Ordem pelo índice geral da Artificial Analysis por preço, entre os modelos que "
-    "aceitam imagem: ele não mede leitura de tela. Rode a bancada de visão para a fábrica medir.",
-}
+PROFILE = "general"
+PICKS = 10
+# share of the best general score a reader must reach (see 2. above: the bench's lowest passing
+# model sat at half the best score)
+FLOOR_SHARE = 0.5
+# the bench's brake: below this share of right cases, or with an invented problem
+BENCH_PASS = 0.75
+NOTE = (
+    "Modelos que aceitam imagem (catálogo da OpenRouter), na regra do Tier 2 do benchmark geral: "
+    "os de nota a partir de {floor}% da melhor, por pontos por dólar (ler tela satura cedo). Nenhuma API mede leitura de tela, "
+    "então a nota geral faz as vezes dela. A bancada de visão, quando rodou, só rebaixa quem "
+    "errou nela."
+)
 
 
 NO_VISION = (
@@ -85,73 +99,79 @@ def vision_models(catalog: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _bench_key(oid: str) -> set[str]:
-    return {oid, f"openrouter/{oid}"}
+def _tail(model: str) -> str:
+    return model.rsplit("/", 1)[-1].lower()
+
+
+def _pooled(measured: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """One record per model, whatever provider ran it (`openrouter/x/m`, `opencode_go/m`)."""
+    out: dict[str, dict[str, Any]] = {}
+    for key, b in measured.items():
+        have = out.setdefault(
+            _tail(key), {"correct": 0, "cases": 0, "invented": 0, "_cost": 0.0, "routes": []}
+        )
+        have["correct"] += b["correct"]
+        have["cases"] += b["cases"]
+        have["invented"] += b["invented"]
+        have["_cost"] += b["cost_per_case_usd"] * b["cases"]
+        have["routes"].append(key)
+    for have in out.values():
+        cases = have["cases"] or 1
+        have["accuracy"] = have["correct"] / cases
+        have["cost_per_case_usd"] = round(have.pop("_cost") / cases, 6)
+    return out
+
+
+def _failed(bench: dict[str, Any] | None) -> bool:
+    return bool(bench) and (bench["accuracy"] < BENCH_PASS or bench["invented"] > 0)
 
 
 def suggest(
-    aa_data: list[dict[str, Any]],
+    table: dict[str, dict[str, dict[str, Any]]],
     catalog: list[dict[str, Any]],
     measured: dict[str, dict[str, Any]] | None = None,
     configured: list[str] | None = None,
+    floor_share: float = FLOOR_SHARE,
 ) -> dict[str, Any]:
-    """The vision slot's candidates, best first, and the basis of the order."""
-    from loompa.llm import aa_rank
-
-    entries = aa_rank.parse(aa_data)
-    known = {e.aa_id for e in entries} | {e.base for e in entries}
-    by_id = {e.aa_id: e for e in entries}
-    by_base: dict[str, Any] = {}
-    for e in entries:
-        if INDEX in e.bench and (
-            e.base not in by_base or e.bench[INDEX] > by_base[e.base].bench.get(INDEX, 0)
-        ):
-            by_base[e.base] = e
-    measured = measured or {}
+    """The vision slot's candidates, best first. `table`: OpenRouter id -> profile -> the
+    benchmark's numbers (`aa_rank.suggest()["table"]`)."""
+    pooled = _pooled(measured or {})
     rows = []
     for m in vision_models(catalog):
-        aid = aa_rank.aa_id_of(m["openrouter_id"], known)
-        entry = by_id.get(aid or "") or by_base.get(aid or "")
-        index = entry.bench.get(INDEX) if entry else None
-        bench = next((measured[k] for k in _bench_key(m["openrouter_id"]) if k in measured), None)
-        blended = (3 * m["price_in"] + (m["price_out"] or m["price_in"])) / 4
+        rated = (table.get(m["openrouter_id"]) or {}).get(PROFILE)
+        if not rated or rated.get("score") is None:
+            continue
         rows.append(
             {
                 **m,
-                "aa_index": round(index, 1) if index is not None else None,
-                "value": round(index / blended, 1) if index is not None and blended else None,
-                "bench": bench,
+                "score": rated["score"],
+                "task_usd": rated.get("task_usd"),
+                "task_basis": rated.get("task_basis") or "",
+                "unit": rated.get("unit") or "",
+                "value": rated.get("task_value"),
+                "bench": pooled.get(_tail(m["openrouter_id"])),
                 "configured": m["openrouter_id"] in (configured or []),
             }
         )
-    tested = [r for r in rows if r["bench"]]
-    if tested:
-        basis = "bench"
-        ranked = sorted(
-            tested,
-            key=lambda r: (
-                -r["bench"]["accuracy"],
-                r["bench"]["invented"],
-                r["bench"]["cost_per_case_usd"],
-            ),
-        )
-    else:
-        basis = "aa_index"
-        rated = [r for r in rows if r["aa_index"] is not None]
-        best = max((r["aa_index"] for r in rated), default=0)
-        strong = [r for r in rated if r["aa_index"] >= STRONG_SHARE * best]
-        ranked = sorted(strong, key=lambda r: -(r["value"] or 0))
+    best = max((r["score"] for r in rows), default=0)
+    strong = [r for r in rows if r["score"] >= floor_share * best]
+    ranked = sorted(
+        strong,
+        key=lambda r: (_failed(r["bench"]), r["value"] is None, -(r["value"] or 0), -r["score"]),
+    )
     return {
-        "basis": basis,
-        "note": BASIS_NOTE[basis],
-        "attribution": "Notas: Artificial Analysis (artificialanalysis.ai); preços: OpenRouter",
+        "basis": "ranking",
+        "note": NOTE.format(floor=round(floor_share * 100)),
+        "attribution": "Notas: Artificial Analysis (artificialanalysis.ai) e fontes do benchmark; "
+        "quem aceita imagem: OpenRouter",
         "picks": ranked[:PICKS],
         "considered": len(rows),
     }
 
 
 def suggest_cached(config: Any, home: Path | None = None, secrets: Any = None) -> dict[str, Any]:
-    """`suggest` from the caches on disk: AA's list, OpenRouter's catalogue, the vision bench."""
+    """`suggest` from the caches on disk: the benchmark's ranking, OpenRouter's catalogue, the
+    vision bench."""
     from loompa.bench.vision import measured
     from loompa.llm import aa_rank
     from loompa.llm.catalog import CATALOG_CACHE_DIR, CATALOG_CACHE_FILE
@@ -160,8 +180,14 @@ def suggest_cached(config: Any, home: Path | None = None, secrets: Any = None) -
         catalog = json.loads((CATALOG_CACHE_DIR / CATALOG_CACHE_FILE).read_text())["data"]
     except (OSError, ValueError, KeyError, TypeError):
         catalog = []
+    ranking = aa_rank.suggest(config, catalog=catalog, hub=True, secrets=secrets)
     configured = [c.model for c in config.models.vision]
-    out = suggest(aa_rank.load().get("data") or [], catalog, measured(home), configured=configured)
+    out = suggest(
+        ranking.get("table") or {},
+        catalog,
+        measured(home),
+        configured=configured,
+    )
     # the providers that serve each pick, like the text clusters' suggestions (06/11)
     routes_of = aa_rank.provider_routes(config, secrets)
     for pick in out.get("picks") or []:

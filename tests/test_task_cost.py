@@ -353,6 +353,9 @@ def test_max_effort_pays_for_extra_thinking_and_unmeasured_entries_never_hold_ba
     assert strat["anthropic/claude-haiku-5-5-low"].basis == "real"
     assert strat["anthropic/claude-haiku-5-5-max"].usd > strat["anthropic/claude-haiku-5-5-low"].usd * 3
     assert strat["openai/gpt-6-luna-max"].usd > strat["openai/gpt-6-luna-none"].usd * 5
+    # calls measured at no cost (a plan's own use, 10/11): no cost per call, and no crash
+    st.real["strategy"]["anthropic/claude-haiku-5.5"] = task_cost.Record(0.0, 1_000_000, 1000)
+    assert unit_costs(entries, st, {}, known)[0]["strategy"]["anthropic/claude-haiku-5-5-max"].usd
 
     # (4) MiMo (measured, higher score, lower cost) is not held behind an unmeasured model in `prev`
     r = rank(

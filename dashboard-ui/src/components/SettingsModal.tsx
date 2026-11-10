@@ -749,8 +749,7 @@ function VisionSlot({ slug, vision, setVision, defaultRoute, makerOf, tools }: {
         ))}
       </SlotBox>
       {open && (
-        <SlotPopup title="Imagem · Leitura" note={sug?.basis === "bench" ? "Ordenados pelos acertos na bancada de visão da fábrica." : "Ordenados pelo índice geral da Artificial Analysis por preço (não mede leitura de tela)."}
-          warn={sug?.note} onClose={() => setOpen(false)} onAddId={(id) => { use({ provider: "openrouter", model: id.trim().replace(/^openrouter\//, "") }); setOpen(false); }} placeholder="id na OpenRouter, ex.: google/gemini-…">
+        <SlotPopup title="Imagem · Leitura" note={sug?.note ?? ""} onClose={() => setOpen(false)} onAddId={(id) => { use({ provider: "openrouter", model: id.trim().replace(/^openrouter\//, "") }); setOpen(false); }} placeholder="id na OpenRouter, ex.: google/gemini-…">
           {sug ? <VisionPicksTable sug={sug} limit={10} onUse={(_m, r) => { use({ provider: r.provider, model: r.model }); setOpen(false); }} /> : <p className="text-[10px] text-slate-500">carregando…</p>}
           {sug && <p className="text-[9px] text-slate-500">{sug.attribution}</p>}
         </SlotPopup>
@@ -815,46 +814,32 @@ const IMAGE_PRICE_NOTE =
  *  orders), else AA's general index per price (it does not measure reading a screen). */
 function VisionPicksTable({ sug, onUse, limit = 8 }: { sug: VisionSuggestion; onUse?: (p: VisionPick, r: AARoute) => void; limit?: number }) {
   if (sug.picks.length === 0) return <p className="text-[10px] text-slate-500">Sem modelos com preço e nota: atualize as listas na aba Benchmark de modelos.</p>;
-  const bench = sug.basis === "bench";
   return (
     <table className="w-full text-[11px]">
       <thead className="text-slate-500"><tr>
         <th className="text-left font-normal">modelo</th>
-        {bench ? (
-          <>
-            <th className="text-right font-normal"><Tip text="Casos da bancada de visão da fábrica (telas reais com resposta conhecida) que o modelo acertou: veredito certo, problema real nomeado, nada inventado.">acertos</Tip></th>
-            <th className="text-right font-normal"><Tip text="Casos em que apontou um problema que a tela não tinha.">inventou</Tip></th>
-            <th className="text-right font-normal"><Tip text="Custo real médio por caso na bancada.">$/caso</Tip></th>
-          </>
-        ) : (
-          <>
-            <th className="text-right font-normal"><Tip text="Índice de Inteligência geral da Artificial Analysis. Não mede leitura de tela: rode a bancada de visão para a fábrica medir.">índice AA</Tip></th>
-            <th className="text-right font-normal"><Tip text="Preço por milhão de tokens na OpenRouter, 3 de entrada para 1 de saída.">$/M tok (API 3:1)</Tip></th>
-            <th className="text-right font-normal"><Tip text="Índice por dólar; só entre os modelos com índice de pelo menos 80% do melhor.">índice/$</Tip></th>
-          </>
-        )}
+        <th className="text-right font-normal"><Tip text="Nota do cluster Geral no benchmark de modelos (Artificial Analysis e fontes ligadas a ela). Nenhuma API mede leitura de tela: a nota geral faz as vezes dela.">nota</Tip></th>
+        <th className="text-right font-normal"><Tip text="Custo por tarefa no benchmark de modelos: estimativa da API corrigida pelo que as fábricas mediram.">US$/tarefa</Tip></th>
+        <th className="text-right font-normal"><Tip text="Pontos de nota por dólar: o que ordena a lista, entre os de nota perto da melhor (regra do Tier 2).">pts/US$</Tip></th>
+        <th className="text-right font-normal"><Tip text="Acertos na bancada de visão da fábrica, quando o modelo rodou nela. Quem errou mais de 1 em 4, ou apontou problema que a tela não tinha, desce para o fim.">bancada</Tip></th>
         <th className="pl-2 text-left font-normal"><Tip text="Um botão por provedor com chave que serve este modelo, na ordem de Provedores e chaves.">{onUse ? "usar em" : "provedores"}</Tip></th>
       </tr></thead>
       <tbody>
-        {sug.picks.slice(0, limit).map((m) => (
-          <tr key={m.openrouter_id} className="border-t border-line/40">
-            <td className="py-0.5 text-slate-300"><Tip text={m.openrouter_id}>{m.name}</Tip></td>
-            {bench ? (
-              <>
-                <td className="text-right tabular-nums text-amber-300">{m.bench ? `${m.bench.correct}/${m.bench.cases}` : "—"}</td>
-                <td className="text-right tabular-nums text-slate-300">{m.bench ? m.bench.invented : "—"}</td>
-                <td className="text-right tabular-nums text-slate-300">{m.bench ? m.bench.cost_per_case_usd.toFixed(4) : "—"}</td>
-              </>
-            ) : (
-              <>
-                <td className="text-right tabular-nums text-slate-100">{m.aa_index ?? "—"}</td>
-                <td className="text-right tabular-nums text-slate-300">{((3 * m.price_in + (m.price_out ?? m.price_in)) / 4).toFixed(2)}</td>
-                <td className="text-right tabular-nums text-amber-300">{m.value != null ? Math.round(m.value) : "—"}</td>
-              </>
-            )}
-            <td className="pl-2"><Routes routes={m.routes ?? []} onUse={onUse ? (r) => onUse(m, r) : undefined} /></td>
-          </tr>
-        ))}
+        {sug.picks.slice(0, limit).map((m) => {
+          const failed = m.bench && (m.bench.accuracy < 0.75 || m.bench.invented > 0);
+          return (
+            <tr key={m.openrouter_id} className="border-t border-line/40">
+              <td className="py-0.5 text-slate-300"><Tip text={m.openrouter_id}>{m.name}</Tip></td>
+              <td className="text-right tabular-nums text-slate-100">{m.score.toFixed(1)}</td>
+              <td className="text-right tabular-nums text-slate-300">{m.task_usd != null ? m.task_usd.toFixed(3) : "—"}</td>
+              <td className="text-right tabular-nums text-amber-300">{m.value != null ? Math.round(m.value) : "—"}</td>
+              <td className={`text-right tabular-nums ${failed ? "text-rose-300" : "text-slate-300"}`}>
+                {m.bench ? <Tip text={`${m.bench.invented} inventado(s) · US$ ${m.bench.cost_per_case_usd.toFixed(4)} por caso`}>{`${m.bench.correct}/${m.bench.cases}`}</Tip> : "—"}
+              </td>
+              <td className="pl-2"><Routes routes={m.routes ?? []} onUse={onUse ? (r) => onUse(m, r) : undefined} /></td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -3155,7 +3140,7 @@ function BenchmarkPanel({
         {vis && (
           <div>
             <div className="mb-1 mt-2 text-[10px] uppercase tracking-wide text-slate-500">
-              Leitura · <span className="normal-case">{vis.basis === "bench" ? "acertos na bancada de visão da fábrica" : "índice geral da Artificial Analysis por dólar (não mede leitura de tela)"}</span>
+              Leitura · <span className="normal-case">regra do Tier 2 do benchmark geral, entre os modelos que aceitam imagem</span>
             </div>
             <VisionPicksTable sug={vis} />
           </div>

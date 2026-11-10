@@ -523,16 +523,17 @@ export interface ImagesSettings { draft: string[]; final: string[]; final_ceilin
 export interface ImagePick { id: string; name: string; price: number; elo: number; edit_elo: number | null; value: number; references: number; price_list?: number | null; observed?: boolean; observed_images?: number; billing?: "image" | "token" | ""; routes?: AARoute[] }
 export interface ImageSuggestion { draft: ImagePick[]; final: ImagePick[]; fetched_at?: number; note: string; attribution: string }
 
-/** The vision slot's suggestion: the factory's vision bench when it ran, else AA's general index
- * per price among the models that take images (it does not measure reading a screen). */
+/** The vision slot's suggestion (10/11): the benchmark's tier-2 rule of the general cluster among
+ * the models OpenRouter says take images; the factory's vision bench, when it ran, only brakes. */
 export interface VisionPick {
   openrouter_id: string; name: string; price_in: number; price_out: number | null;
-  aa_index: number | null; value: number | null; configured: boolean;
+  score: number; task_usd: number | null; task_basis: string; unit: string; value: number | null;
+  configured: boolean;
   /** the providers with a key that serve it, in the settings' order (06/11) */
   routes?: AARoute[];
   bench: { accuracy: number; correct: number; cases: number; invented: number; cost_per_case_usd: number; at?: string } | null;
 }
-export interface VisionSuggestion { basis: "bench" | "aa_index"; note: string; attribution: string; picks: VisionPick[]; considered: number; sees: boolean }
+export interface VisionSuggestion { basis: "ranking"; note: string; attribution: string; picks: VisionPick[]; considered: number; sees: boolean }
 
 export interface Settings {
   factory?: { name: string; kind: FactoryKind; kinds: { key: FactoryKind; label: string; hint: string }[] };

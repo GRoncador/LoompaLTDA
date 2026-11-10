@@ -51,3 +51,15 @@ label and the diff.
 - Fidelity to a reference now depends on the description; the look at the screens (4) and the
   reproduction bench (5) are how it is watched. Not yet seen live.
 - OpenAI-compatible requests now put the pictures before the text, as the Anthropic branch did.
+
+## Amendment 10/11/2026 — the slot's suggestion without a bench of one's own
+
+Founder (10/11): the suggestion had shrunk to the models the factory's vision bench had run, and a
+new model could never enter it; the rule must work for any factory and founder from the APIs.
+`vision_catalog.suggest` now lists the models OpenRouter's catalogue says take images, ordered by
+the benchmark's own ranking of the general cluster (ADR-0066 cost per unit) in the tier-2 shape:
+score from 50% of the best, by points per dollar. No API rates reading a screen, so the general
+score stands in. The floor is lower than tier 2's 75% from the bench of 10/11: scores 48 to 94
+all got 6-8 of 8, and MiMo Pro went 8/8 → 6/8 by route alone, so reading saturates early. The
+bench, when it ran, only drops a model that missed more than one case in four or invented a
+problem, and the same model measured through two providers is pooled.

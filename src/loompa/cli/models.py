@@ -267,9 +267,9 @@ def models_aa(
 
 @models_app.command("vision")
 def models_vision(factory: str | None = typer.Option(None, "--factory", "-f")) -> None:
-    """Sugestão para a vaga de leitura de imagem do cluster Imagem: pela bancada de visão da
-    fábrica quando ela já rodou; senão, pelo índice geral da Artificial Analysis por preço, entre
-    os modelos que aceitam imagem. Só sugere: escolher e configurar é do Founder."""
+    """Sugestão para a vaga de leitura de imagem do cluster Imagem: a regra do Tier 2 do
+    benchmark geral entre os modelos que aceitam imagem; a bancada de visão, quando rodou, só
+    rebaixa quem errou nela. Só sugere: escolher e configurar é do Founder."""
     from loompa.llm import vision_catalog
 
     f = resolve_factory(factory)
@@ -281,16 +281,16 @@ def models_vision(factory: str | None = typer.Option(None, "--factory", "-f")) -
         console.print("Sem modelos com preço e nota: atualize com `loompa models aa --refresh`.")
         return
     table = Table(title=f"Leitura de imagem ({result['considered']} modelos aceitam imagem)")
-    for col in ("modelo", "id na OpenRouter", "US$/mi entrada", "US$/mi saída", "índice AA", "bancada"):
+    for col in ("modelo", "id na OpenRouter", "nota", "US$/tarefa", "pts/US$", "bancada"):
         table.add_column(col)
     for p in result["picks"]:
         bench = p["bench"]
         table.add_row(
             p["name"],
             p["openrouter_id"],
-            f"{p['price_in']:.2f}",
-            f"{p['price_out']:.2f}" if p["price_out"] is not None else "—",
-            f"{p['aa_index']:.1f}" if p["aa_index"] is not None else "—",
+            f"{p['score']:.1f}",
+            f"{p['task_usd']:.3f}" if p["task_usd"] is not None else "—",
+            f"{p['value']:.0f}" if p["value"] is not None else "—",
             f"{bench['correct']}/{bench['cases']}" if bench else "—",
         )
     console.print(table)
