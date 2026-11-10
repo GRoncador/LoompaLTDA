@@ -314,6 +314,31 @@ def test_a_story_with_tests_many_times_its_product_is_told_to_trim():
     assert tests_to_trim(diff("tests/a.test.js", 250)) == ""  # a few careful tests
 
 
+def test_the_trim_note_states_the_limit_it_holds_the_story_to():
+    """SP-046: told only "over 6x" of a 4-line change, SF-066 trimmed from 505 to 311 lines for
+    four hours, not knowing the limit was 300. The note names the number, which is exactly the
+    one the check passes under, and says to stop there."""
+    from loompa.hygiene import tests_to_trim, trim_target
+
+    def diff(path: str, n: int) -> str:
+        body = "".join(f"+line {i}\n" for i in range(n))
+        return (
+            f"diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n"
+            f"@@ -0,0 +1,{n} @@\n{body}"
+        )
+
+    note = tests_to_trim(diff("guia.html", 4) + diff("tests/guia.test.js", 505))
+    assert "under 300 lines" in note and "stop trimming" in note
+    assert trim_target(4) == 300  # the floor, not 6 x 4
+    assert trim_target(100) == 601 and trim_target(200) == 800  # 6x, then the absolute cap
+    assert trim_target(100, ratio=10, absolute=1500) == 1001  # a library's limits
+    # the number is the check's own boundary, for small and large product changes
+    for product in (0, 4, 49, 50, 51, 100, 133, 134, 400):
+        target = trim_target(product)
+        assert tests_to_trim(diff("src/p.js", product) + diff("tests/p.test.js", target - 1)) == ""
+        assert tests_to_trim(diff("src/p.js", product) + diff("tests/p.test.js", target)) != ""
+
+
 def test_the_criteria_the_tests_name_are_read_from_the_diff():
     from loompa.hygiene import cited_criteria
 
@@ -381,7 +406,7 @@ def test_tests_that_read_page_source_and_too_many_test_lines_are_called_out():
         + "diff --git a/src/b.js b/src/b.js\n--- /dev/null\n+++ b/src/b.js\n"
         + "".join(f"+const v{i} = {i};\n" for i in range(300))
     )
-    assert "over 800 lines" in tests_to_trim(many)
+    assert "under 800 lines" in tests_to_trim(many)
 
 
 def test_a_delivery_with_two_new_test_files_is_called_out():

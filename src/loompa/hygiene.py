@@ -721,13 +721,27 @@ def tests_to_trim(
     tests, product = _sizes(files)
     if tests < absolute and (tests < TEST_TRIM_MIN_LINES or tests <= ratio * max(product, 1)):
         return ""
+    # the limit this check really holds the story to, stated as a number: told only "over 6x" of
+    # a 4-line change, tamagotchi SF-066 (SP-046) kept cutting a test file from 505 to 311 lines
+    # for four hours, rereading its own reasoning each turn, with no way to know it was 12 lines
+    # from done (the floor below which a few careful tests are fine was never said)
+    target = trim_target(product, ratio=ratio, absolute=absolute)
     return (
-        f"Test size: this story adds {tests} lines of tests for {product} lines of product "
-        f"(over {ratio}x, or over {absolute} lines). Cut the tests this story added down to the behaviour, its "
-        "limits and its error paths: merge tests that walk the same path with other values, and "
-        "drop the ones that pin implementation details (exact pixels, counts of drawn points, "
-        "the text of a stylesheet or of a comment). Keep every acceptance criterion covered."
+        f"Test size: this story adds {tests} lines of tests for {product} lines of product. "
+        f"The limit is under {target} lines of tests for this story (the larger of "
+        f"{TEST_TRIM_MIN_LINES} lines and {ratio}x its product, {absolute} at most): cut them to "
+        f"under {target}, then stop trimming. Cut the tests this story added down to the "
+        "behaviour, its limits and its error paths: merge tests that walk the same path with "
+        "other values, and drop the ones that pin implementation details (exact pixels, counts "
+        "of drawn points, the text of a stylesheet or of a comment). Keep every acceptance "
+        "criterion covered."
     )
+
+
+def trim_target(product: int, *, ratio: int = TEST_TRIM_RATIO, absolute: int = TEST_TRIM_ABSOLUTE) -> int:
+    """The story's test lines must stay under this for `tests_to_trim` to pass: under
+    `absolute`, and either under the floor or within `ratio` times the product change."""
+    return min(absolute, max(TEST_TRIM_MIN_LINES, ratio * max(product, 1) + 1))
 
 
 _CRITERION = re.compile(
