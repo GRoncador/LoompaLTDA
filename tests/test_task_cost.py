@@ -42,6 +42,13 @@ def test_the_estimate_moves_from_the_api_to_the_factory_as_calls_come_in():
     assert abs(c["call"] * c["cpt"] - a.usd) / a.usd < 0.01
     assert c["prior_call"] == round(1.0 * st.tokens["engineering"] / 1_000_000, 6)
     assert "cpt" not in many.chain and many.chain["real_calls"] == 1000
+    # 10/11: a model's own calls per task come from the tasks it started, scaled to the hub's
+    # level with retries: the retries it finished for a cheaper model are not held against it
+    st.first_cpt = st.calls_per_task / 1.25  # retries add 25% to the hub's calls per task
+    rescuer = task_cost.Record(10.0, 0, 1000, unit_calls=1000, done=20, first_calls=200, first_done=10)
+    r = task_cost.per_unit("engineering", 1.0, st, cal, rescuer)
+    assert r.chain["real_cpt"] == 25.0 and r.chain["real_tasks"] == 10  # 20 a first try x 1.25
+    assert r.usd < a.usd
 
 
 def test_the_house_moves_the_score_by_the_done_rate_as_steps_come_in():

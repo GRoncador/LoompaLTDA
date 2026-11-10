@@ -263,3 +263,44 @@ def test_a_model_is_compared_only_with_models_on_its_own_tier():
         ]
     )
     assert not gpt.flagged and not mimo.flagged and not deepseek.flagged
+
+
+def test_every_use_of_the_factory_is_priced_a_plans_call_at_its_list_price():
+    """Founder, 10/11: 73% of the calls went through a flat plan (cost 0) and measured nothing.
+    A plan's call counts at its list price; a maker's or OpenRouter's reported cost as before;
+    an old estimate stays out."""
+    from loompa.finance.house import call_cost
+
+    assert call_cost({"cost_source": "reported", "cost_usd": 0.02}) == 0.02
+    assert call_cost({"cost_source": "table", "cost_usd": 0.01}) == 0.01
+    assert call_cost({"cost_source": "subscription", "cost_usd": 0, "list_cost_usd": 0.004}) == 0.004
+    assert call_cost({"cost_source": "subscription", "cost_usd": 0, "list_cost_usd": 0}) is None
+    assert call_cost({"cost_source": "estimate", "cost_usd": 0.5, "list_cost_usd": 0.3}) is None
+    store = Store(":memory:")
+    store.record_usage(
+        factory="f", story_id="S-1", agent="Worker", role="worker", provider="plan_go",
+        model="a/one", tier="tier2", input_tokens=100, output_tokens=10, cached_tokens=0,
+        cost_usd=0.0, duration_ms=10, cost_source="subscription", list_cost_usd=0.004,
+    )  # fmt: skip
+    (one,) = [s for s in house_scores(store, "f", default_config()) if s.role == "worker"]
+    assert (one.priced, one.cost_usd, one.tokens) == (1, 0.004, 110)
+
+
+def test_a_tasks_first_try_is_counted_apart_from_the_retries_a_higher_tier_finishes():
+    """10/11: a tier-1 model also finishes the tasks a cheaper one failed; its calls per task are
+    read from the tasks it started."""
+    store = Store(":memory:")
+
+    def run(story: str, n: int, model: str, tier: str, calls: int, ended: str) -> None:
+        store.emit("f", "worker.task", story_id=story, task=n, ended_by=ended, tool_calls=1,
+                   duration_s=1, calls=[{"model": f"openrouter/{model}", "tier": tier, "calls": calls}])  # fmt: skip
+
+    run("S-1", 1, "a/cheap", "tier2", 10, "limit")  # started by the cheap one, failed
+    run("S-1", 1, "b/dear", "tier1", 40, "done")  # the dear one finishes the hard retry
+    run("S-2", 1, "b/dear", "tier1", 12, "done")  # a task the dear one started
+    run("S-2", 2, "a/cheap", "tier2", 8, "done")
+    w = {s.model: s for s in house_scores(store, "f", default_config()) if s.role == "worker"}
+    dear, cheap = w["b/dear"], w["a/cheap"]
+    assert (dear.first_calls, dear.first_tasks, dear.first_done) == (12, 1, 1)
+    assert (dear.tasks, dear.done) == (2, 2)  # the done rate still counts both
+    assert (cheap.first_calls, cheap.first_tasks, cheap.first_done) == (18, 2, 1)

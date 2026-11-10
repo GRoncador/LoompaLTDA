@@ -45,6 +45,12 @@ class HouseScore:
     flagged: bool = False
     tiers: dict[str, float] = field(default_factory=dict)  # the steps' share run at each tier
     tiers_done: dict[str, float] = field(default_factory=dict)  # of those, the ones that ended well
+    # the Worker's tasks this model started (a task's first try): its calls and how many ended
+    # well. A tier-1 model also finishes the tasks a cheaper one failed, the hardest ones, and its
+    # calls per task must not carry them (10/11: MiMo Pro 26.8 against Haiku's 17.7)
+    first_calls: float = 0.0
+    first_tasks: float = 0.0
+    first_done: float = 0.0
 
     @property
     def done_rate(self) -> float | None:
@@ -81,6 +87,19 @@ def _openrouter_id(config: LoompaConfig, provider: str, model: str) -> str:
     return back.get(model, f"{model} ({provider})")
 
 
+def call_cost(row: dict[str, Any]) -> float | None:
+    """What one call cost at the price the ranking compares, None when unknown. Every use of the
+    factory counts (Founder, 10/11): what OpenRouter or a maker's API reported or the price table
+    gave, and a flat plan's call at its list price (`list_cost_usd`, the call's real tokens and
+    cache at the list price; 73% of the calls of 06-10/11 went through a plan and measured
+    nothing). Older rows marked `estimate` carry bad numbers and stay out."""
+    source = row.get("cost_source")
+    if source in ("reported", "table"):
+        return float(row.get("cost_usd") or 0)
+    listed = float(row.get("list_cost_usd") or 0)
+    return listed if source != "estimate" and listed > 0 else None
+
+
 def _ts(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
@@ -104,8 +123,9 @@ def house_scores(
         model_of[r["id"]] = model
         s = score(r["role"], model)
         s.calls += 1
-        if r.get("cost_source") in ("reported", "table"):  # older rows carry bad estimates
-            s.cost_usd += float(r["cost_usd"] or 0)
+        cost = call_cost(r)
+        if cost is not None:
+            s.cost_usd += cost
             s.tokens += int(r["input_tokens"] or 0) + int(r["output_tokens"] or 0)
             s.priced += 1
         s.cut += r.get("finish_reason") == "length"
@@ -117,7 +137,11 @@ def house_scores(
         if e["type"] == "worker.salvaged"
     }
 
-    def credit(role: str, calls: list[dict[str, Any]], ok: bool, tools: int, secs: float) -> None:
+    seen_tasks: set[tuple[str, Any]] = set()
+
+    def credit(
+        role: str, calls: list[dict[str, Any]], ok: bool, tools: int, secs: float, first: bool = False
+    ) -> None:
         total = sum(int(c.get("calls") or 0) for c in calls)
         for c in calls:
             share = int(c.get("calls") or 0) / total if total else 0.0
@@ -130,6 +154,10 @@ def house_scores(
             tier = str(c.get("tier") or "")
             s.tiers[tier] = s.tiers.get(tier, 0.0) + share
             s.tiers_done[tier] = s.tiers_done.get(tier, 0.0) + share * ok
+            if first:
+                s.first_calls += int(c.get("calls") or 0)
+                s.first_tasks += share
+                s.first_done += share * ok
 
     for e in events:
         p = e.get("payload") or {}
@@ -140,8 +168,11 @@ def house_scores(
             continue
         ended = "salvaged" if (e["story_id"], p.get("task")) in salvaged else p.get("ended_by")
         tools, secs = int(p.get("tool_calls") or 0), float(p.get("duration_s") or 0)
+        key = (e["story_id"], p.get("task"))
+        first = key not in seen_tasks
+        seen_tasks.add(key)
         if p.get("calls"):
-            credit("worker", p["calls"], ended in DONE, tools, secs)
+            credit("worker", p["calls"], ended in DONE, tools, secs, first)
             continue
         # before 20/10 a task did not say what it ran on: the model with most calls in its window
         finished = _ts(e["created_at"])
@@ -226,7 +257,7 @@ def hub_house_scores(days: int = 30) -> list[HouseScore]:
             continue
         for h in rows:
             m = merged.setdefault((h.role, h.model), HouseScore(role=h.role, model=h.model))
-            for name in ("calls", "cost_usd", "tokens", "priced", "cut", "tasks", "done", "tool_calls", "seconds"):
+            for name in ("calls", "cost_usd", "tokens", "priced", "cut", "tasks", "done", "tool_calls", "seconds", "first_calls", "first_tasks", "first_done"):
                 setattr(m, name, getattr(m, name) + getattr(h, name))
             for tier, share in h.tiers.items():
                 m.tiers[tier] = m.tiers.get(tier, 0.0) + share

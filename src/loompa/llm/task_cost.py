@@ -60,6 +60,9 @@ class Record:
     done: float = 0.0  # delivered tasks
     steps: float = 0.0  # judged steps of the cluster's quality roles
     steps_done: float = 0.0
+    # the unit role's tasks the model started (first tries): calls and delivered share
+    first_calls: float = 0.0
+    first_done: float = 0.0
 
     @property
     def per_call(self) -> float | None:
@@ -73,6 +76,9 @@ class Stats:
     source: dict[str, str]  # cluster -> "hub" | "default"
     real: dict[str, dict[str, Record]]  # cluster -> OpenRouter id -> record
     done_rate: dict[str, float | None] = field(default_factory=dict)  # cluster -> hub done rate
+    # the hub's calls per delivered task on first tries only: scales a model's own first-try
+    # number back to the hub's level, retries included
+    first_cpt: float | None = None
 
 
 def stats(scores: list[Any]) -> Stats:
@@ -92,6 +98,8 @@ def stats(scores: list[Any]) -> Stats:
             if s.role in UNIT_ROLES.get(cluster, ()):
                 r.unit_calls += s.calls
                 r.done += s.done
+                r.first_calls += getattr(s, "first_calls", 0.0)
+                r.first_done += getattr(s, "first_done", 0.0)
             if s.role in QUALITY_ROLES.get(cluster, ()):
                 r.steps += s.tasks
                 r.steps_done += s.done
@@ -104,7 +112,8 @@ def stats(scores: list[Any]) -> Stats:
     eng = total["engineering"]
     cpt = eng.unit_calls / eng.done if eng.done >= K_TASKS else DEFAULT_CALLS_PER_TASK
     rates = {c: (t.steps_done / t.steps if t.steps else None) for c, t in total.items()}
-    return Stats(tokens, cpt, source, real, rates)
+    first = eng.first_calls / eng.first_done if eng.first_done >= K_TASKS else None
+    return Stats(tokens, cpt, source, real, rates, first)
 
 
 STATS_FILE = "ranking_stats.json"
@@ -168,6 +177,7 @@ def _dump(st: Stats) -> dict[str, Any]:
         "calls_per_task": st.calls_per_task,
         "source": st.source,
         "done_rate": st.done_rate,
+        "first_cpt": st.first_cpt,
         "real": {c: {m: asdict(r) for m, r in recs.items()} for c, recs in st.real.items()},
     }
 
@@ -179,6 +189,7 @@ def _load(data: dict[str, Any]) -> Stats:
         source=dict(data["source"]),
         real={c: {m: Record(**r) for m, r in recs.items()} for c, recs in data["real"].items()},
         done_rate=dict(data.get("done_rate") or {}),
+        first_cpt=data.get("first_cpt"),
     )
 
 
@@ -242,6 +253,16 @@ class TaskCost:
         return round(self.usd * (1 + self.error), 6)
 
 
+def own_calls_per_task(rec: Record, st: Stats) -> tuple[float | None, float]:
+    """(a model's own calls per delivered task, the tasks it rests on). From the tasks it started,
+    scaled by the hub's all-tasks / first-try ratio so retries stay in the price at the hub's
+    average: a tier-1 model also finishes what a cheaper one failed, and those hardest tasks are
+    not its own (10/11). Without first-try data (older events), every task it ran."""
+    if rec.first_done > 0 and st.first_cpt:
+        return rec.first_calls / rec.first_done * (st.calls_per_task / st.first_cpt), rec.first_done
+    return (rec.unit_calls / rec.done if rec.done else None), rec.done
+
+
 def per_unit(
     cluster: str,
     price_1m: float | None,
@@ -276,15 +297,15 @@ def per_unit(
         "call": round(call, 6),
     }
     if cluster in UNIT_ROLES:
-        own = rec.unit_calls / rec.done if rec.done else None
-        cpt, wt = blend(st.calls_per_task, own, rec.done, K_TASKS)
-        err = math.hypot(err, DEFAULT_ERROR * math.sqrt(K_TASKS / (rec.done + K_TASKS)))
+        own, tasks = own_calls_per_task(rec, st)
+        cpt, wt = blend(st.calls_per_task, own, tasks, K_TASKS)
+        err = math.hypot(err, DEFAULT_ERROR * math.sqrt(K_TASKS / (tasks + K_TASKS)))
         usd, prior = call * cpt, prior_call * st.calls_per_task
         weight = (w + wt) / 2
         chain |= {
             "hub_cpt": round(st.calls_per_task, 1),
             "real_cpt": round(own, 1) if own else None,
-            "real_tasks": round(rec.done, 1),
+            "real_tasks": round(tasks, 1),
             "cpt": round(cpt, 1),
         }
     return TaskCost(
