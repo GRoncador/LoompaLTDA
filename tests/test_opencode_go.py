@@ -155,6 +155,38 @@ def test_the_benchmark_offers_one_button_per_provider_that_serves_the_model():
     assert of(None) == []
 
 
+def test_the_routes_go_cheapest_first_with_each_ones_cost_and_share_of_the_plan(monkeypatch):
+    """Founder, 10/11: a plan route costs its list price times the plan's price over the model's
+    monthly limit (Go: US$ 10 for US$ 60 of MiMo Flash); every other route is compared against
+    the plan's US$ 10, or against the month's budget when the factory has no plan."""
+    from loompa.config.schema import Price
+    from loompa.llm import aa_rank, modelsdev
+
+    prices = {
+        ("openrouter", "xiaomi/mimo-v2.6-flash"): Price(input=0.2, output=0.4, cached_input=0.02),
+        ("opencode_go", "mimo-v2.6-flash"): Price(input=0.14, output=0.28, cached_input=0.0028),
+        ("xiaomi", "mimo-v2.6-flash"): Price(input=0.14, output=0.28, cached_input=0.0028),
+    }
+    monkeypatch.setattr(modelsdev, "price", lambda cfg, p, m: prices.get((p, m)))
+    cfg = default_config()
+    keys = {"OPENROUTER_API_KEY": "k", "OPENCODE_GO_API_KEY": "g", "XIAOMI_API_KEY": "x"}
+    routes = aa_rank.provider_routes(cfg, keys, shares=(0.5, 0.0, 0.5))("xiaomi/mimo-v2.6-flash")
+    assert [r["provider"] for r in routes] == ["opencode_go", "xiaomi", "openrouter"]
+    basis = aa_rank.cost_basis(cfg, keys)
+    assert basis["kind"] == "plan" and basis["usd"] == 10.0
+    aa_rank.price_routes(routes, 0.30, basis)  # US$ 0.30 a task at OpenRouter's price
+    go, xiaomi, router = routes
+    assert router["task_usd"] == 0.3 and router["share"] == 0.03  # 3% of US$ 10
+    assert xiaomi["task_usd"] == 0.21  # list price 0.21 against OpenRouter's 0.30
+    limit = cfg.providers["opencode_go"].plans["go"].limits_usd["mimo-v2.6-flash"]
+    assert go["plan"]["limit_usd"] == limit
+    assert go["share"] == round(0.21 / limit, 6)  # of the model's monthly limit
+    assert go["task_usd"] == round(0.21 * 10 / limit, 6)
+    # no plan with a key: the month's budget is the basis
+    no_plan = aa_rank.cost_basis(cfg, {"OPENROUTER_API_KEY": "k"})
+    assert no_plan["kind"] == "budget" and no_plan["usd"] > 0
+
+
 def test_a_plan_call_keeps_its_allowance_and_its_share_of_the_plan_price():
     """Plan 25.8c: `opencode.allowance` is what the call took from the model's monthly limit
     (the list price when the answer has none); its share of the price is the plan's cost."""

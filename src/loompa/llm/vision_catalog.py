@@ -190,6 +190,9 @@ def suggest_cached(config: Any, home: Path | None = None, secrets: Any = None) -
     )
     # the providers that serve each pick, like the text clusters' suggestions (06/11)
     routes_of = aa_rank.provider_routes(config, secrets)
+    basis = aa_rank.cost_basis(config, secrets)
     for pick in out.get("picks") or []:
         pick["routes"] = routes_of(pick.get("openrouter_id"))
+        aa_rank.price_routes(pick["routes"], pick.get("task_usd"), basis)
+    out["cost_basis"] = basis
     return out

@@ -2513,7 +2513,7 @@ const AA_NOTE = "Preço da Artificial Analysis: preço de lista com 3 tokens de 
 
 /** A hover note that works in every browser (Safari shows `title` late or not at all inside a
  *  table): shown while the pointer is on the number or the mark, without changing the cursor. */
-function Tip({ text, children }: { text: string; children: ReactNode }) {
+function Tip({ text, children, wide }: { text: ReactNode; children: ReactNode; wide?: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   return (
     <span
@@ -2526,7 +2526,7 @@ function Tip({ text, children }: { text: string; children: ReactNode }) {
       {children}
       {at && createPortal(
         <span role="tooltip" style={{ position: "fixed", left: at.x, top: at.y - 6, transform: "translate(-50%, -100%)" }}
-          className="pointer-events-none z-[1000] block w-max max-w-xs whitespace-pre-line rounded-md border border-line bg-ink px-2 py-1 text-left text-[11px] font-normal normal-case leading-snug tracking-normal text-slate-200 shadow-lg">
+          className={`pointer-events-none z-[1000] block w-max ${wide ? "max-w-xl" : "max-w-xs"} whitespace-pre-line rounded-md border border-line bg-ink px-2 py-1 text-left text-[11px] font-normal normal-case leading-snug tracking-normal text-slate-200 shadow-lg`}>
           {text}
         </span>,
         document.body,
@@ -2759,12 +2759,65 @@ function RouteButtons({ p, onUse }: { p: AAPick; onUse?: (p: AAPick, r: AARoute)
   return <Routes routes={p.routes ?? []} onUse={onUse ? (r) => onUse(p, r) : undefined} />;
 }
 
+const money = (v: number) => (v === 0 ? "0" : v < 0.01 ? v.toFixed(4) : v.toFixed(3));
+
+/** What each route costs per unit, cheapest first (Founder, 10/11): a flat plan's route against
+ *  the model's monthly limit (how much of the month one unit takes), the others against the plan's
+ *  price, or the month's budget when the factory has no plan. */
+function RouteCosts({ routes }: { routes: AARoute[] }) {
+  const priced = routes.filter((r) => r.task_usd != null);
+  if (priced.length === 0) return null;
+  const unit = priced[0].unit ?? "tarefa";
+  const basis = priced.find((r) => r.basis)?.basis;
+  const table = (
+    <span className="block space-y-1">
+      <span className="block font-semibold text-slate-100">Custo por {unit}, do mais barato ao mais caro</span>
+      <table className="text-[10px]">
+        <thead className="text-slate-500"><tr>
+          <th className="pr-2 text-left font-normal">provedor</th>
+          <th className="pr-2 text-right font-normal">US$/M entrada · cache · saída</th>
+          <th className="pr-2 text-right font-normal">comparado com</th>
+          <th className="pr-2 text-right font-normal">US$/{unit}</th>
+          <th className="pr-2 text-right font-normal">% por {unit}</th>
+          <th className="text-right font-normal">{unit}s/mês</th>
+        </tr></thead>
+        <tbody>
+          {priced.map((r) => (
+            <tr key={r.provider} className="border-t border-line/40">
+              <td className="pr-2">{r.label}</td>
+              <td className="pr-2 text-right tabular-nums">{r.price ? `${r.price.input} · ${r.price.cached} · ${r.price.output}` : "—"}</td>
+              <td className="pr-2 text-right">{r.plan ? `limite US$ ${r.plan.limit_usd} do modelo (plano US$ ${r.plan.price_usd})` : r.basis ? `US$ ${r.basis.usd} (${r.basis.kind === "plan" ? "preço do plano" : r.basis.label})` : "—"}</td>
+              <td className="pr-2 text-right tabular-nums">{money(r.task_usd!)}</td>
+              <td className="pr-2 text-right tabular-nums">{r.share != null ? `${(r.share * 100).toFixed(2)}%` : "—"}</td>
+              <td className="text-right tabular-nums">{r.share ? Math.floor(1 / r.share).toLocaleString("pt-BR") : r.share === 0 ? "∞" : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <span className="block text-slate-400">
+        {basis?.kind === "plan"
+          ? `No plano, a ${unit} custa o preço de lista × US$ do plano ÷ limite do modelo. Fora dele, o custo por ${unit} que a fábrica calcula é comparado com os US$ ${basis.usd} do plano: a mesma régua para os dois.`
+          : `Sem plano cadastrado: cada provedor é comparado com o orçamento do mês (US$ ${basis?.usd ?? "—"}).`}
+        {priced.some((r) => r.plan) ? " O OpenCode Go cobra o dobro em horário de pico (dias úteis, 01h-04h e 06h-10h UTC); a conta usa o preço normal." : ""}
+      </span>
+    </span>
+  );
+  return (
+    <Tip text={table} wide>
+      <span aria-label="Custo por provedor" className="flex h-6 w-5 items-center justify-center text-slate-500 hover:text-slate-200">
+        <Icon name="wallet" className="h-3.5 w-3.5" />
+      </span>
+    </Tip>
+  );
+}
+
 /** One small square per provider (with its key) that serves a suggestion, in the settings' order;
  *  the same in every cluster, the image one included (Founder, 06/11). */
 function Routes({ routes, onUse, useTip }: { routes: AARoute[]; onUse?: (r: AARoute) => void; useTip?: (r: AARoute) => string }) {
   if (routes.length === 0) return <span className="text-[10px] text-slate-500"><Tip text="Nenhum provedor com chave serve este modelo: configure a chave em Provedores e chaves.">—</Tip></span>;
   return (
-    <span className="flex flex-wrap gap-1">
+    <span className="flex flex-wrap items-center gap-1">
+      <RouteCosts routes={routes} />
       {routes.map((r) => {
         // only the provider's mark, in a small square: the name is in the hover (Founder, 06/11)
         const tip = `${r.label}: ${r.model}${r.keyed ? "" : " · sem chave nesta fábrica"}`;

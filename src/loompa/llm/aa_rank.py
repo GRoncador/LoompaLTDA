@@ -1111,7 +1111,78 @@ def routes(entries: list[Entry], catalog: list[dict[str, Any]]) -> dict[str, str
     return out
 
 
-def provider_routes(config: Any, secrets: Any = None, *, keyed_only: bool = True) -> Any:
+DEFAULT_SHARES = (0.75, 0.0, 0.25)  # AA's 3:1 without cache, when no factory measured a mix
+PEAK_NOTE = "OpenCode Go cobra o dobro em horário de pico (dias úteis, 01h-04h e 06h-10h UTC)."
+
+
+def _at_mix(price: Any, shares: tuple[float, float, float]) -> float | None:
+    """A price per million at the mix of uncached input, cached input and output."""
+    if price is None:
+        return None
+    fresh, cached, out = shares
+    return round(fresh * price.input + cached * price.cached_input + out * price.output, 6)
+
+
+def cost_basis(config: Any, secrets: Any = None) -> dict[str, Any]:
+    """What every route's cost per unit is compared against (Founder, 10/11): the flat plan's
+    price when the factory has one with a key (US$ 10 on OpenCode Go), else the budget tab's cap
+    over a month."""
+    from loompa.config.settings import _provider_rank
+    from loompa.finance.plans import plan_of
+    from loompa.llm.providers import resolve_key
+
+    for name in sorted(config.providers, key=_provider_rank):
+        cfg = config.providers[name]
+        plan = plan_of(cfg)
+        if plan and plan.price_usd and (not cfg.api_key_env or resolve_key(cfg.api_key_env, secrets)):
+            return {"kind": "plan", "usd": plan.price_usd, "label": cfg.label or name}
+    b = config.budget
+    monthly = b.cap_usd if b.period == "monthly" else b.cap_usd * 30 / 7
+    return {"kind": "budget", "usd": round(monthly, 2), "label": "orçamento do mês"}
+
+
+def price_routes(
+    routes: list[dict[str, Any]], task_usd: float | None, basis: dict[str, Any], unit: str = "tarefa"
+) -> None:
+    """Each route's cost per unit and its share of `basis`, in place. The ranking's cost per unit
+    is at OpenRouter's price; a route's is that times its price over OpenRouter's at the same mix.
+    A plan route pays its list price times the plan's price over the model's monthly limit (Go:
+    US$ 10 for US$ 60 of MiMo Flash), and its share is of that limit: how much of the month one
+    unit takes. Every other route's share is its cost over the basis."""
+    if task_usd is None:
+        return
+    priced = [r for r in routes if r.get("price_1m") is not None]
+    ref = next((r for r in priced if r["provider"] == "openrouter"), None) or next(
+        (r for r in priced if not r.get("plan")), None
+    ) or (priced[0] if priced else None)
+    if ref is None:
+        return
+    for r in routes:
+        if r.get("price_1m") is None:
+            continue
+        if ref["price_1m"] > 0:
+            listed = task_usd * r["price_1m"] / ref["price_1m"]
+        elif r["price_1m"] == 0:
+            listed = 0.0  # a free route measured against a free one
+        else:
+            continue
+        plan = r.get("plan")
+        r["unit"], r["basis"] = unit, basis
+        if plan:
+            r["task_usd"] = round(listed * plan["price_usd"] / plan["limit_usd"], 6)
+            r["share"] = round(listed / plan["limit_usd"], 6)
+        else:
+            r["task_usd"] = round(listed, 6)
+            r["share"] = round(listed / basis["usd"], 6) if basis.get("usd") else None
+
+
+def provider_routes(
+    config: Any,
+    secrets: Any = None,
+    *,
+    keyed_only: bool = True,
+    shares: tuple[float, float, float] | None = None,
+) -> Any:
     """OpenRouter id -> every provider that serves it, for the suggestions' buttons (one per
     provider): OpenRouter itself and each provider whose own id is known, by its `byok_models`
     and models.dev identity (a maker that did not opt in to BYOK still gets a button: the click
@@ -1144,6 +1215,37 @@ def provider_routes(config: Any, secrets: Any = None, *, keyed_only: bool = True
         return not cfg.api_key_env or bool(resolve_key(cfg.api_key_env, secrets))
 
     from loompa.config.settings import _provider_rank
+    from loompa.finance.plans import plan_of
+
+    if shares is None:
+        try:
+            shares = hub_mix().get("*") or DEFAULT_SHARES
+        except Exception:  # noqa: BLE001 - no hub: AA's 3:1
+            shares = DEFAULT_SHARES
+
+    def priced(route: dict[str, Any], cfg: Any) -> dict[str, Any]:
+        """The route's prices (models.dev, or the price table for OpenRouter's `:free`), at the
+        mix, and what a flat plan makes of them: ordered cheapest first (Founder, 10/11)."""
+        price = modelsdev.price(config, route["provider"], route["model"])
+        if price is None and route["model"].endswith(":free"):
+            from loompa.config.schema import Price
+
+            price = Price(input=0.0, output=0.0, cached_input=0.0)
+        route["price"] = (
+            {"input": price.input, "output": price.output, "cached": price.cached_input}
+            if price
+            else None
+        )
+        route["price_1m"] = _at_mix(price, shares)
+        route["effective_1m"] = route["price_1m"]
+        plan = plan_of(cfg)
+        if plan and route["price_1m"] is not None:
+            limit = plan.limits_usd.get(route["model"])
+            route["plan"] = {"price_usd": plan.price_usd, "limit_usd": limit} if limit else None
+            route["effective_1m"] = (
+                round(route["price_1m"] * plan.price_usd / limit, 6) if limit else None
+            )
+        return route
 
     def of(oid: str | None) -> list[dict[str, Any]]:
         if not oid:
@@ -1151,18 +1253,23 @@ def provider_routes(config: Any, secrets: Any = None, *, keyed_only: bool = True
         out: list[dict[str, Any]] = []
         if router:
             rc = config.providers[router]
-            out.append(
-                {"provider": router, "model": oid, "label": rc.label or router, "keyed": keyed(rc)}
-            )
+            out.append(priced(
+                {"provider": router, "model": oid, "label": rc.label or router, "keyed": keyed(rc)}, rc
+            ))  # fmt: skip
         for name, cfg, table in tables:
             own = table.get(oid) or table.get(oid.split(":")[0])
             if own:
-                out.append(
-                    {"provider": name, "model": own, "label": cfg.label or name, "keyed": keyed(cfg)}
-                )
+                out.append(priced(
+                    {"provider": name, "model": own, "label": cfg.label or name, "keyed": keyed(cfg)}, cfg
+                ))  # fmt: skip
         if keyed_only:
             out = [r for r in out if r["keyed"]]
-        return sorted(out, key=lambda r: _provider_rank(r["provider"]))
+        return sorted(
+            out,
+            key=lambda r: (
+                r["effective_1m"] is None, r["effective_1m"] or 0.0, _provider_rank(r["provider"])
+            ),
+        )  # fmt: skip
 
     return of
 
@@ -1303,7 +1410,8 @@ def suggest(
             )
             if have is None or (in_ceil, moved) > (have_in_ceil, have["score"]):
                 table[oid][p] = row
-    routes_of = provider_routes(config, secrets)
+    routes_of = provider_routes(config, secrets, shares=(mix_now or {}).get("*") or DEFAULT_SHARES)
+    basis = cost_basis(config, secrets)
     for prof in profiles_out:
         for key in ("tier1", "tier2", "tier3", "unpriced"):
             for pick in prof[key]:
@@ -1313,6 +1421,7 @@ def suggest(
                     oid = pick["free_at"][0].removeprefix("OpenRouter (").removesuffix(")")
                 pick["openrouter_id"] = oid
                 pick["routes"] = routes_of(oid)
+                price_routes(pick["routes"], pick.get("task_usd"), basis, prof.get("unit") or "tarefa")
                 record = by_aa.get(pick["aa_id"]) or by_aa.get(base) or {}
                 # every judged role the model was measured in; the profile's own roles head the
                 # cell, the others reach the hover (Founder, 27/10: MiMo Flash's 699 Worker tasks
@@ -1345,6 +1454,8 @@ def suggest(
             else ", na proporção de todas as fábricas, enquanto esta não tem a sua."
         ),
         "profiles": profiles_out,
+        "cost_basis": basis,
+        "peak_note": PEAK_NOTE,
         "units": {
             c: {
                 "tokens": round(st.tokens[c]),

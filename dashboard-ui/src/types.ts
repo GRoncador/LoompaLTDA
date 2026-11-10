@@ -696,7 +696,16 @@ export interface PlanWindow { key: string; hours: number; used_usd: number; limi
 export interface PlanUsage { provider: string; label: string; plan: string; price_usd: number; month_cost_usd: number; month_list_usd: number; calls: number; windows: PlanWindow[] }
 
 /** One provider that serves an AA pick: clicking it puts `model` on `provider` in the slot. */
-export interface AARoute { provider: string; model: string; label: string; keyed: boolean }
+export interface AARoute {
+  provider: string; model: string; label: string; keyed: boolean;
+  /** 10/11: list prices per million, at the factory's mix, and what a flat plan makes of them */
+  price?: { input: number; output: number; cached: number } | null;
+  price_1m?: number | null; effective_1m?: number | null;
+  plan?: { price_usd: number; limit_usd: number } | null;
+  /** cost of one unit by this route, and its share of the plan's model limit or of the basis */
+  task_usd?: number; share?: number | null; unit?: string;
+  basis?: { kind: "plan" | "budget"; usd: number; label: string };
+}
 
 /** Plan 9.4 (revised 04/10): the suggestion from Artificial Analysis alone. */
 export interface AAPick {
