@@ -203,6 +203,29 @@ def test_a_new_module_brings_the_files_that_list_its_siblings_into_the_plan(tmp_
     assert registries_left_out(tmp_path, [task], files) == []
 
 
+def test_every_registry_is_named_in_one_round_whatever_the_spelling(tmp_path: Path):
+    """SP-045 (finding 294): the check told 4 of SF-064D's 6 registries, the plan ran out of
+    rounds, and the Worker stopped at the fence on the 2 it was never told; "./src/x.js" and
+    "src/x.js" in the tasks made it say each one twice."""
+    from loompa.plan_check import registries_left_out
+
+    mods = ["apelido", "casca", "idade"]
+    listing = "[" + ",".join(f"'./src/{m}.js'" for m in mods) + "]"
+    lists = ["sw.js", *(f"tests/lista_{i}.test.js" for i in range(5))]
+    _repo(
+        tmp_path,
+        {**{f"src/{m}.js": "export {}" for m in mods}, **{f: f"const A = {listing};" for f in lists}},
+    )
+    tasks = [
+        "Criar ./src/abertura.js com os quadros da abertura",
+        "Criar src/abertura.js e ligar na página",
+    ]
+    problems = registries_left_out(tmp_path, tasks, ["src/abertura.js"])
+    assert len(problems) == len(lists)
+    assert all(any(f", and {f} lists" in p for p in problems) for f in lists)
+    assert not any("./src/abertura.js" in p for p in problems)
+
+
 def test_decision_numbers_follow_the_highest_and_never_repeat(tmp_path: Path):
     from loompa.agents.architect import _claim_number
 

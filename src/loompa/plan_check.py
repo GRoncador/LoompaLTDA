@@ -602,9 +602,11 @@ def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[
     added a module or a page, never planned the offline list nor its exact-list test, and each
     stopped at the fence to ask the founder for them."""
     fence = set(files)
+    # "./src/x.js" and "src/x.js" are one file: both spellings made SF-064D's check say each
+    # registry twice (SP-045)
     new = sorted(
         {
-            rel
+            rel.removeprefix("./")
             for t in tasks
             if _ADD.search(t) or _CREATED.search(t)
             for rel in PATH_REF.findall(t)
@@ -660,7 +662,10 @@ def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[
                     f"the plan creates {rel}, and {path} lists its siblings one by one ({listed} "
                     f"of them): add {path} to `files` and plan the new file into its list"
                 )
-    return list(dict.fromkeys(out))[:4]
+    # every one, in the same round: a cap of 4 told SF-064D's Architect 4 of its 6 registries, the
+    # plan ran out of rounds with 2 left, and the Worker stopped at the fence on exactly those
+    # two (SP-045, finding 294: 33 min blocked, two extra tasks)
+    return list(dict.fromkeys(out))
 
 
 _QUOTED = re.compile(r"""(?:id=["']|['"`])([A-Za-z][\w-]{2,60})["'`]""")
@@ -776,7 +781,7 @@ def closed_sets_left_out(
             else:
                 continue
             break
-    return list(dict.fromkeys(out))[:4]
+    return list(dict.fromkeys(out))  # every one, as for the registries above (finding 294)
 
 
 def check_plan(
