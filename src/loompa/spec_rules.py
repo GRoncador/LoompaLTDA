@@ -161,7 +161,11 @@ def _cut_mid_sentence(item: str) -> bool:
     if not words:
         return False
     last = words[-1]
-    if last.lower() in _CONNECTORS and not (len(last) == 1 and last.isupper()):
+    # a sentence closed by its own full stop was not cut, whatever its last word: "entre si." and
+    # "qualquer uma." end on a pronoun the list holds as a connector (tamagotchi SF-066B, SP-047:
+    # two spec rounds sent back for whole sentences)
+    closed = item.rstrip(" *_`'\"”’»)").endswith((".", "!", "?", "…"))
+    if not closed and last.lower() in _CONNECTORS and not (len(last) == 1 and last.isupper()):
         return True
     return item.count("(") != item.count(")") or item.count('"') % 2 == 1
 

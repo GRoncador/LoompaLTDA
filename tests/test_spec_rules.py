@@ -267,3 +267,17 @@ def test_multilingual_spec_problems(tmp_path: Path):
     )
     es_problems = spec_problems(tmp_path, es_spec)
     assert any("sentence cut off" in p for p in es_problems)
+
+
+def test_a_sentence_closed_by_its_full_stop_is_not_cut(tmp_path: Path):
+    """SP-047: "…só os cartões mudam de posição entre si." and "…reprova qualquer uma." were sent
+    back as cut, their last word being a pronoun the connector list holds."""
+    spec = (
+        "# Spec\n\n## Critérios de aceitação\n"
+        "- Os quatro cartões ficam na ordem fixa — só os cartões mudam de posição entre si.\n"
+        "- Uma etiqueta de script no texto bruto, inclusive dentro de comentários, reprova qualquer uma.\n"
+        "- O guia mostra o cuidado com\n"  # cut off
+        "\n## Casos de borda\n- Página vazia.\n"
+    )
+    problems = [p for p in spec_problems(tmp_path, spec) if "cut off" in p]
+    assert len(problems) == 1 and "cuidado com" in problems[0]
