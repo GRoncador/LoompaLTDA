@@ -470,6 +470,8 @@ export interface ModelPick {
   scores_aa?: Partial<Record<ClusterName, number | null>>;
   task?: Partial<Record<ClusterName, { task_usd: number | null; task_low: number | null; task_high: number | null; task_basis: string; unit: string }>>;
   effort?: string;
+  /** only on the catalogue list: the providers with a key that serve it, one button each (10/11) */
+  routes?: AARoute[];
   /** plan 9.5: what this factory's Worker measured with the model */
   house?: { tasks: number; done_rate: number | null; enough: boolean; flagged: boolean; cost_per_done: number | null };
   /** only on the full catalogue list: whether the ranking would consider it, and why not */

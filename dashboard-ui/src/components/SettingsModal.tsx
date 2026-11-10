@@ -1469,6 +1469,7 @@ function ModelRow({
   suggested,
   overCeiling,
   onSelect,
+  onRoute,
 }: {
   m: ModelPick;
   /** null in the extended search with no cluster filter: then only the raw benchmarks show. */
@@ -1477,7 +1478,10 @@ function ModelRow({
   suggested?: boolean;
   overCeiling?: boolean;
   onSelect: (id: string) => void;
+  /** the catalogue's rows: one button per provider that serves the model, in place of "Escolher" */
+  onRoute?: (r: AARoute) => void;
 }) {
+  const routes = onRoute ? m.routes ?? [] : [];
   return (
     <div
       className={`flex items-center justify-between gap-2 rounded-md border p-2 text-xs transition-colors ${
@@ -1530,9 +1534,16 @@ function ModelRow({
             {priceLabel(m.price)}
           </span>
         </div>
-        <button className="btn-primary px-2.5 py-1 text-xs font-semibold" onClick={() => onSelect(m.id)}>
-          Escolher
-        </button>
+        {routes.length > 0 ? (
+          <span className="flex flex-col items-end gap-0.5">
+            <span className="text-[9px] text-slate-500">escolher em</span>
+            <Routes routes={routes} onUse={onRoute} useTip={(r) => `Escolher pela ${r.label}: ${r.model}`} />
+          </span>
+        ) : (
+          <button className="btn-primary px-2.5 py-1 text-xs font-semibold" onClick={() => onSelect(m.id)}>
+            Escolher
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1720,6 +1731,7 @@ function ModelPickerModal({
                 suggested={!extended && suggested.has(m.id)}
                 overCeiling={tierTarget === "tier1" && overCeilingOf(m, extended ? (activeCluster ?? clusterTarget) : clusterTarget, tier1Ceiling, ceilingUnit)}
                 onSelect={pick}
+                onRoute={isDirect ? undefined : (r) => { onSelect(r.model, r.provider); onClose(); }}
               />
             ))
           )}
@@ -2764,7 +2776,7 @@ function RouteButtons({ p, onUse }: { p: AAPick; onUse?: (p: AAPick, r: AARoute)
 
 /** One small square per provider (with its key) that serves a suggestion, in the settings' order;
  *  the same in every cluster, the image one included (Founder, 06/11). */
-function Routes({ routes, onUse }: { routes: AARoute[]; onUse?: (r: AARoute) => void }) {
+function Routes({ routes, onUse, useTip }: { routes: AARoute[]; onUse?: (r: AARoute) => void; useTip?: (r: AARoute) => string }) {
   if (routes.length === 0) return <span className="text-[10px] text-slate-500"><Tip text="Nenhum provedor com chave serve este modelo: configure a chave em Provedores e chaves.">—</Tip></span>;
   return (
     <span className="flex flex-wrap gap-1">
@@ -2773,7 +2785,7 @@ function Routes({ routes, onUse }: { routes: AARoute[]; onUse?: (r: AARoute) => 
         const tip = `${r.label}: ${r.model}${r.keyed ? "" : " · sem chave nesta fábrica"}`;
         const square = `flex h-6 w-6 items-center justify-center rounded border border-line ${r.keyed ? "" : "opacity-50"}`;
         return onUse ? (
-          <Tip key={r.provider} text={`${r.label}: põe ${r.model} como 1º desta vaga, com o esforço fixo${r.keyed ? "" : ". Falta a chave dele: sem ela, a vaga pula este modelo"}`}>
+          <Tip key={r.provider} text={useTip ? useTip(r) : `${r.label}: põe ${r.model} como 1º desta vaga, com o esforço fixo${r.keyed ? "" : ". Falta a chave dele: sem ela, a vaga pula este modelo"}`}>
             <button type="button" aria-label={`Usar pela ${r.label}`} className={`${square} hover:bg-line`} onClick={() => onUse(r)}>
               <ProviderIcon provider={r.provider} className="h-3.5 w-3.5" />
             </button>
@@ -3252,9 +3264,9 @@ export function WonkaModelsEditor({ slug, value, onChange }: { slug: string; val
       {picker !== null && (
         <ModelPickerModal
           onClose={() => setPicker(null)}
-          onSelect={(modelId) => {
-            if (picker === "new") add("openrouter", modelId);
-            else set(picker, { provider: "openrouter", model: modelId });
+          onSelect={(modelId, prov) => {
+            if (picker === "new") add(prov || "openrouter", modelId);
+            else set(picker, { provider: prov || "openrouter", model: modelId });
             setPicker(null);
           }}
           clusterTarget="engineering"

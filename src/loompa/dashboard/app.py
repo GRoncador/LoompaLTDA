@@ -2060,9 +2060,17 @@ def create_app(
                 force_refresh=False,
                 house=house_for(ctx.store, ctx.slug, ctx.config),
             )
-            return {**proposal_to_dict(proposal), "openrouter": True}
+            out = {**proposal_to_dict(proposal), "openrouter": True}
         except Exception as exc:
             return {**empty, "openrouter": True, "error": str(exc)}
+        # every row names the providers with a key that serve it, one button each, like the
+        # suggestions (Founder, 10/11: "Escolher" set every pick to OpenRouter)
+        from loompa.llm.aa_rank import provider_routes
+
+        routes_of = provider_routes(ctx.config, ctx.secrets)
+        for row in out.get("all_models") or []:
+            row["routes"] = routes_of(row.get("id"))
+        return out
 
     @app.get("/api/factories/{slug}/models/available")
     async def get_models_available(slug: str, refresh: bool = False) -> dict[str, Any]:

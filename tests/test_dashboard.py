@@ -352,6 +352,11 @@ def test_models_sync_endpoints(client: TestClient, monkeypatch):
     cat_data = r_catalog.json()
     assert "clusters" in cat_data
     assert "all_models" in cat_data
+    # each row names the providers with a key that serve it: the picker's buttons (10/11)
+    assert cat_data["all_models"]
+    assert all(
+        [r["provider"] for r in m["routes"]] == ["openrouter"] for m in cat_data["all_models"]
+    )
 
     # Test preview-sync with low tier1_ceiling
     r_ceil = client.post("/api/factories/demo-hq/models/preview-sync", json={"tier1_ceiling": 1.0})
