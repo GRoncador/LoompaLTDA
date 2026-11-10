@@ -71,6 +71,7 @@ from loompa.smoke import plain_layout_problem, served
 
 DESIGN_KEY = "design"  # state.extra: the story's progress through the gate
 BASE_KEY = "design_base"  # state.extra: "asked" while this story's base proposal waits
+LAST_TRY = "last-try"  # the last try of a round, beside the rounds, while the next is drawn
 UX_TRIES = 3  # the founder's rule: three attempts before the founder (ADR-0016)
 ROUNDS_NOTE_FROM = 3
 SENDER = "UX Loompa"
@@ -391,6 +392,9 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         # spec, a compliance round): tamagotchi SF-008 (14/10) asked for the same screens twice
         ctx.emit("design.kept", story_id=state.story_id, round=d["approved"])
         return goto(state, state.next_phase("design_review") or "plan")
+    if d.get("skipped") == SMALL:
+        # judged a small change once: a spec written again does not draw it after all
+        return goto(state, state.next_phase("design_review") or "plan")
     if (source := _inherit_approved(ctx, state)) is not None:
         d["approved"] = d.get("approved") or 1
         d["approved_sprint"] = _sprint_id(ctx)
@@ -420,6 +424,8 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         d["asked"] = True
         found = await ux.questions(state)
         d["assumptions"] = found["assumptions"]
+        if small_change(ctx, state, d, found):
+            return await _skip_small(ctx, state, ux, d, found)
         if found["questions"]:
             return await block(
                 ctx,
@@ -432,8 +438,20 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     n = int(d.get("round") or 1)
     d["round"] = n
     folder = DesignPaths.of(ctx.root).round(state.story_id, n)
+    last = DesignPaths.of(ctx.root).story(state.story_id) / LAST_TRY
+    if last.exists():
+        shutil.rmtree(last)
+    previous = ""
     if folder.exists():
-        shutil.rmtree(folder)  # a new try of the same round replaces the last one
+        if d.get("tries"):
+            # a new try of the same round corrects the last one (item 3, 10/11): it is moved
+            # aside and given to the UX, never only described by the review
+            shutil.move(str(folder), str(last))
+            from loompa.design.approved import previous_try_reference
+
+            previous = previous_try_reference(ctx.root, last)
+        else:
+            shutil.rmtree(folder)  # a new round starts from the last round's screens instead
     result = await ux.draw(
         state,
         n,
@@ -448,6 +466,7 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         # more screens only when the founder's adjustments ask for them (SF-060: one screen to
         # fix came back as six)
         adjusted=asks_for_screens(d.get("adjustments") or []),
+        previous=previous,
     )
     made = await _pieces(ctx, state, result)
     problems, shots = await _check_round(ctx, state, folder, result)
@@ -498,6 +517,57 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     if not result["screens"]:
         raise RuntimeError("the UX Loompa drew no screen")
     return advance(state)
+
+
+SMALL = "small"  # d["skipped"]: a small change on an existing page, no screens drawn (item 6)
+
+
+def small_change(
+    ctx: EngineContext, state: StoryState, d: dict[str, Any], found: dict[str, Any]
+) -> bool:
+    """The UX judged the story a small change on a page the product has, and nothing says it
+    needs screens: no question for the founder, no reference picture of theirs, no adjustment
+    asked on screens, no alternatives, not a design story, not COMPLEX, and a product page to
+    photograph at delivery (Gustavo, 10/11)."""
+    from loompa.engine.state import Complexity
+
+    return (
+        ctx.config.design.skip_small
+        and found.get("scope") == SMALL
+        and not found.get("questions")
+        and state.kind != StoryKind.DESIGN
+        and state.complexity != Complexity.COMPLEX
+        and not d.get("adjustments")
+        and not d.get("alternatives")
+        and not list_references(ctx.root, state.story_id)
+        and has_screen(ctx)
+    )
+
+
+async def _skip_small(
+    ctx: EngineContext, state: StoryState, ux: UXAgent, d: dict[str, Any], found: dict[str, Any]
+) -> StoryState:
+    """No screens before code: the page and the saved data that show the change are kept, so the
+    delivery photographs the built page where the change is (`view`), and the founder approves
+    that once. A returning user's data is found as for the product's pictures, once."""
+    route = str(found.get("route") or "/")
+    view: dict[str, Any] = {"route": route}
+    if route == "/":
+        await _current_pictures(
+            ctx, state, lambda screen: ux.complete_setup(state, screen, ctx.root)
+        )
+        folder = DesignPaths.of(ctx.root).story(state.story_id) / CURRENT_DIR
+        if (folder / f"{RETURNING}.html").is_file():
+            setup = read_json(folder / RETURNING_SETUP).get("setup")
+            if isinstance(setup, dict) and setup:
+                view["setup"] = setup
+    d["skipped"], d["view"] = SMALL, view
+    ctx.emit("design.skipped", story_id=state.story_id, reason=SMALL, route=route)
+    state.note(
+        "Mudança pequena numa tela que já existe: as telas não foram desenhadas antes do código. "
+        "A foto da página construída vem com a entrega, para você aprovar uma vez só."
+    )
+    return goto(state, state.next_phase("design_review") or "plan")
 
 
 CURRENT_DIR = "current"  # the product's page as built, photographed once per story
@@ -593,10 +663,15 @@ async def _returning_pictures(
     write_json(folder / RETURNING_SETUP, {"setup": setup})
     if not setup:
         return
-    looks = await look_at([(base, folder / RETURNING, setup)], accessibility=False, markup=True)
+    looks = await look_at([(base, folder / RETURNING, setup)], accessibility=True, markup=True)
     shot = looks[0].shots.get("desktop") if looks else None
     if shot is not None and looks[0].html and difference(shots[0], shot) > SAME_PAGE:
         (folder / f"{RETURNING}.html").write_text(strip_scripts(looks[0].html), encoding="utf-8")
+        if looks[0].problems:
+            # the page a returning user sees has its own faults, and a screen of it drawn as a
+            # file is not failed for them either (item 5, 10/11)
+            known = sorted(baseline_problems(folder) | set(looks[0].problems))
+            write_json(folder / BASELINE_PROBLEMS, known)
         return
     for p in back:  # the same page as a first visit: nothing new to show
         p.unlink(missing_ok=True)
@@ -627,9 +702,11 @@ async def _check_round(
 ) -> tuple[list[str], list[tuple[str, Path]]]:
     """What code sees in a round: coverage of the criteria, colours outside the tokens, and the
     pages photographed at both widths with their layout and accessibility faults."""
-    problems: list[str] = []
+    # a patch that could not apply, with the reason, so the next try fixes the selector instead
+    # of drawing the whole page (SF-064D, SP-045)
+    problems: list[str] = list(result.get("unapplied") or [])
     if not result["screens"]:
-        return ["no screen was drawn"], []
+        return ["no screen was drawn", *problems], []
     covered = {c for s in result["screens"] for c in s.get("criteria") or []}
     covered |= set(result.get("not_visible") or [])
     missing = [i for i in range(1, len(state.acceptance) + 1) if i not in covered]
@@ -651,6 +728,8 @@ async def _check_round(
     for f in files:
         html = f["html"].read_text(encoding="utf-8") if f["html"].is_file() else ""
         body = html.split("</style>", 1)[-1] if 'data-loompa="tokens"' in html else html
+        if f.get("patch"):
+            body = str(f["patch"].get("html") or "")  # only what the story adds is its colours
         for ref in sorted(set(_PIECE_REF.findall(html))):
             if not (f["html"].parent / ref).is_file():
                 fix = (
@@ -667,13 +746,32 @@ async def _check_round(
             problems.append(
                 f"{f['screen']} ({f['state']}): colours outside the tokens: {', '.join(stray[:6])}"
             )
-    looks = await look_at([(file_url(f["html"]), f["html"].with_suffix("")) for f in files])
+    live = await _live_looks(ctx, state, files)
+    drawn = [f for i, f in enumerate(files) if i not in live]
+    static = await look_at([(file_url(f["html"]), f["html"].with_suffix("")) for f in drawn])
+    if static is None and not live:
+        looks = None
+    else:
+        by_file = iter(static or [])
+        looks = []
+        for i, _f in enumerate(files):
+            look = live[i][0] if i in live else next(by_file, None)
+            if look is None:
+                break
+            looks.append(look)
     shots: list[tuple[str, Path]] = []
     fonts = _token_fonts(load_tokens(ctx.root))
     known_base = baseline_problems(folder.parent / CURRENT_DIR)
-    for f, look in zip(files, looks or [], strict=False):
-        # U2: a problem the product's page already has, word for word, is not the drawing's
-        problems += [f"{f['screen']} ({f['state']}): {p}" for p in look.problems if p not in known_base]
+    for i, (f, look) in enumerate(zip(files, looks or [], strict=False)):
+        # U2: a problem the product's page already has, word for word, is not the drawing's; on
+        # the running page, the same page with the same data before the patch says it exactly
+        known = live[i][1] if i in live else known_base
+        problems += [f"{f['screen']} ({f['state']}): {p}" for p in look.problems if p not in known]
+        if i in live and live[i][2]:
+            problems.append(
+                f"{f['screen']} ({f['state']}): the patch's selector {live[i][2]!r} matches no "
+                "element of the running page with this setup"
+            )
         stray = {
             el: family
             for el, family in (look.fonts or {}).items()
@@ -693,6 +791,65 @@ async def _check_round(
     if looks is None:
         ctx.emit("design.not_rendered", story_id=state.story_id)
     return problems, shots
+
+
+async def _live_looks(
+    ctx: EngineContext, state: StoryState, files: list[dict[str, Any]]
+) -> dict[int, tuple[Any, set[str], str]]:
+    """The patched states photographed on the running product (item 1, 10/11): the page opened
+    at the screen's route with its setup, the patch put in place by the browser, and the same
+    page without it, whose problems are the product's own. By index of `files`: the look, the
+    problems before the patch, and the selector when it matched nothing. Empty when the product
+    does not open here: the drawn file is photographed instead, as before.
+    tamagotchi SP-044/045: drawn as static files, the pages lost what their scripts draw (the
+    game's screen came out empty or out of its shell), and most tries of SF-064, SF-064C and
+    SF-064D went back for that copy, not for the one line the story added."""
+    idx = [
+        i
+        for i, f in enumerate(files)
+        if f.get("patch") and not (f.get("setup") or {}).get("session")
+    ]
+    if not idx or ctx.dry_run:
+        return {}
+    try:
+        run = resolve(ctx.root, ctx.config.quality.smoke_command)
+    except ContractError:
+        return {}
+    if run is None or not run.opens:
+        return {}
+    from loompa.design.check import seed_served
+
+    try:
+        async with served(ctx.root, run.start, ready=run.ready) as app:
+            if not app.base:
+                return {}
+            await seed_served(ctx.root, run, app.base)
+            pages, before = [], []
+            for i in idx:
+                f = files[i]
+                url = app.base.rstrip("/") + "/" + str(f.get("route") or "/").lstrip("/")
+                setup = dict(f.get("setup") or {})
+                pages.append((url, f["html"].with_suffix(""), {**setup, "patch": f["patch"]}))
+                before.append((url, f["html"].parent / f".before-{f['state']}", setup or None))
+            looks = await look_at(pages)
+            bare = await look_at(before) or []
+    except Exception:  # noqa: BLE001 - the drawn file is photographed instead
+        ctx.emit("design.live_skipped", story_id=state.story_id)
+        return {}
+    if not looks:
+        return {}
+    out: dict[int, tuple[Any, set[str], str]] = {}
+    for k, i in enumerate(idx):
+        if k >= len(looks):
+            break
+        look = looks[k]
+        selector = str(files[i]["patch"].get("selector") or "")
+        missed = selector if selector in (look.setup_missed or []) else ""
+        out[i] = (look, set(bare[k].problems) if k < len(bare) else set(), missed)
+        for p in (bare[k].shots.values() if k < len(bare) else []):
+            p.unlink(missing_ok=True)  # the page before the patch is not a screen
+    ctx.emit("design.live", story_id=state.story_id, states=len(out))
+    return out
 
 
 _CODE_WORDS = re.compile(

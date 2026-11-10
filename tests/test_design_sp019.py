@@ -227,12 +227,36 @@ def test_a_patch_counts_nested_elements_and_refuses_what_it_cannot_apply():
     )
     assert "x!</div><p>old</p>" in (apply_html_patch(base, "div.a", "!", "append") or "")
     assert apply_html_patch(base, "main", "<h1>t</h1>", "prepend").startswith("<main><h1>t</h1>")
-    for selector in ("#missing", "", "div > p"):
+    for selector in ("#missing", "", "div + p", "p:first-child", "footer > p"):
         assert apply_html_patch(base, selector, "x") is None
     assert apply_html_patch("", "#card", "x") is None
     assert apply_html_patch(base, "#card", "x", "explode") is None
     # an element whose children close themselves still ends at its own end tag
     assert apply_html_patch("<ul id=l><li>a<li>b</ul><p>z</p>", "#l", "<ol></ol>") == "<ol></ol><p>z</p>"
+
+
+def test_a_patch_reads_attribute_tests_combinators_and_says_why_it_cannot_apply():
+    """SP-044/045: `a[href="./guia-cuidados.html"]`, the natural selector of a link with no id,
+    was refused; SF-064C's patches all came back as no screen, SF-064D's first try too, and the
+    UX only heard "no screen was drawn" and redrew the whole page."""
+    from loompa.design import apply_html_patch, patch_problem
+
+    base = (
+        '<body><nav class="menu topo"><a href="./guia.html">Guia</a><a href="./sobre.html">Sobre</a>'
+        '</nav><main><section id="s"><p data-x="1 2">a</p></section></main></body>'
+    )
+    out = apply_html_patch(base, 'a[href="./guia.html"]', '<a href="./guia.html">Guia</a><p>novo</p>')
+    assert out and "Guia</a><p>novo</p><a href=\"./sobre.html\"" in out
+    assert apply_html_patch(base, "a[href='./sobre.html']", "S") .count("S") >= 1
+    assert "X</nav>" in (apply_html_patch(base, "nav.menu.topo", "X", "append") or "")
+    assert apply_html_patch(base, 'nav > a[href$="sobre.html"]', "Z") is not None
+    assert apply_html_patch(base, "main p[data-x~=2]", "<b>b</b>", "inner").count("<b>b</b>") == 1
+    assert apply_html_patch(base, "main > p", "x") is None  # p is not main's child
+    assert patch_problem(base, 'a[href="./guia.html"]') == ""
+    assert "not supported" in patch_problem(base, "a:hover")
+    assert "matches no element" in patch_problem(base, "#nada")
+    assert "no markup" in patch_problem("", "#s")
+    assert "not one of" in patch_problem(base, "#s", "explode")
 
 
 def test_only_a_problem_the_product_page_already_has_word_for_word_is_discounted(tmp_path: Path):

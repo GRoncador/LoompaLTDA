@@ -114,6 +114,8 @@ async def look_at(
                 at_ms / 1000 if at_ms is not None else PAGE_SETTLE_S if settle_s is None else settle_s
             )
             missed = await _act(page, actions)
+            patch = (setup or {}).get("patch")
+            missed |= await _patch(page, patch)
             for viewport, width, height, mobile in VIEWPORTS:
                 await page.viewport(width, height, mobile)
                 if at_ms is not None:
@@ -121,6 +123,7 @@ async def look_at(
                     await page.call("Page.navigate", url=url)
                     await page.settle(at_ms / 1000)
                     missed |= await _act(page, actions)
+                    missed |= await _patch(page, patch)
                 else:
                     await page.settle(smoke.LAYOUT_SETTLE_S)
                 seen = await page.evaluate(LAYOUT_PROBE)
@@ -227,6 +230,30 @@ async def _request(page: Any, url: str, requests: list[dict[str, Any]]) -> list[
         return [str(x) for x in json.loads(raw or "[]")]
     except ValueError:
         return []
+
+
+# a screen's patch on the running page (plan 28.1, U1; item 1 of 10/11): the UX's snippet put in
+# place by the browser itself, so any selector works and what the page's scripts drew stays
+PATCH_SCRIPT = """((p) => { try { const el = document.querySelector(p.selector);
+  if (!el) return p.selector;
+  if (p.action === 'inner') el.innerHTML = p.html;
+  else if (p.action === 'append') el.insertAdjacentHTML('beforeend', p.html);
+  else if (p.action === 'prepend') el.insertAdjacentHTML('afterbegin', p.html);
+  else el.outerHTML = p.html;
+  return 'ok'; } catch (e) { return p.selector; } })"""
+
+
+async def _patch(page: Any, patch: dict[str, Any] | None) -> set[str]:
+    """Apply a screen's patch to the loaded page; the selector when it matched nothing."""
+    if not patch or not patch.get("selector"):
+        return set()
+    try:
+        found = await page.evaluate(f"{PATCH_SCRIPT}({json.dumps(patch)})")
+    except Exception:  # noqa: BLE001 - a selector the browser refuses matched nothing
+        found = str(patch.get("selector"))
+    await page.settle(smoke.LAYOUT_SETTLE_S)
+    # "ok" only when it ran: an evaluation that failed comes back empty, never as done
+    return set() if found == "ok" else {str(found or patch.get("selector"))}
 
 
 async def _act(page: Any, actions: list[dict[str, Any]]) -> set[str]:

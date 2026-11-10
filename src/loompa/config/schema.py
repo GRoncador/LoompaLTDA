@@ -953,6 +953,11 @@ class DesignConfig(BaseModel):
     # one. `full`: the states the spec asks for and, for the first screen of a new epic, two
     # alternatives. `light`: one screen per story, its main state. `off`: no screens before code.
     gate: Literal["auto", "full", "light", "off"] = "auto"
+    # A small change on a page the product already has (a line, a word, one control in a pattern
+    # the page already uses: the UX says so, code checks the rest) draws no screens: the founder
+    # sees the built page once, at delivery. Gustavo, 10/11: drawing SF-064D's one line cost more
+    # than building it, and he approves the built page anyway.
+    skip_small: bool = True
     # A built page whose picture differs from the approved one by more than this share of pixels
     # (after both are shrunk, see `loompa.design.compare`) is looked at by a model with vision.
     diff_threshold: float = Field(0.12, ge=0, le=1)

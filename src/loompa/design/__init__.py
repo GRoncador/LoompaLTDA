@@ -260,40 +260,148 @@ def reduce_dom_markup(html: str, max_chars: int = 20_000) -> str:
     return html
 
 
-def current_markup(pictures: list[Path], max_chars: int = 20_000) -> str:
-    """The markup saved beside the product's pictures, reduced cleanly for model context (U3)."""
+def _markup_path(pictures: list[Path]) -> Path | None:
     if not pictures:
-        return ""
+        return None
     # the first picture's own markup: a returning user's page (`returning.html`) when the list
     # starts with it, else the first visit's (`CURRENT_MARKUP`)
     first = Path(pictures[0])
     path = first.parent / (first.name.split(".", 1)[0] + ".html")
     if not path.is_file():
         path = first.parent / CURRENT_MARKUP
-    if not path.is_file():
+    return path if path.is_file() else None
+
+
+def current_markup(pictures: list[Path], max_chars: int = 20_000) -> str:
+    """The markup saved beside the product's pictures, reduced cleanly for model context (U3)."""
+    path = _markup_path(pictures)
+    if path is None:
         return ""
-    raw = path.read_text("utf-8", errors="ignore")
-    return reduce_dom_markup(raw, max_chars=max_chars)
+    return reduce_dom_markup(path.read_text("utf-8", errors="ignore"), max_chars=max_chars)
 
 
-_SELECTOR = re.compile(r"^([a-zA-Z][a-zA-Z0-9-]*)?(?:#([\w-]+)|\.([\w-]+))?$")
+def current_markup_whole(pictures: list[Path]) -> str:
+    """The same page's markup whole (scripts out): what a patch is applied to first, since the
+    reduced copy the UX reads leaves out the hidden elements a story often reveals."""
+    path = _markup_path(pictures)
+    return strip_scripts(path.read_text("utf-8", errors="ignore")) if path else ""
+
+
 PATCH_ACTIONS = ("replace", "inner", "append", "prepend")
+# One compound of a CSS selector: a tag, ids, classes and attribute tests, as `a[href="./x"]`,
+# `p.nota.destaque` or `section#guia > a`. Pseudo-classes (`:nth-child`) are not read.
+_COMPOUND = re.compile(
+    r"""(?P<tag>[a-zA-Z][a-zA-Z0-9-]*|\*)?(?P<rest>(?:\#[\w-]+|\.[\w-]+|\[[^\]]+\])*)"""
+)
+_PART = re.compile(r"""\#([\w-]+)|\.([\w-]+)|\[([^\]]+)\]""")
+_ATTR = re.compile(
+    r"""^\s*([\w:-]+)\s*(?:([~|^$*]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))\s*(?:\s[iI])?)?\s*$"""
+)
+
+
+def _compound(text: str) -> dict[str, Any] | None:
+    m = _COMPOUND.fullmatch(text)
+    if not m or not text:
+        return None
+    ids, classes, attrs = [], [], []
+    for part in _PART.finditer(m.group("rest") or ""):
+        if part.group(1):
+            ids.append(part.group(1))
+        elif part.group(2):
+            classes.append(part.group(2))
+        else:
+            a = _ATTR.match(part.group(3))
+            if not a:
+                return None
+            value = next((v for v in a.group(3, 4, 5) if v is not None), None)
+            attrs.append((a.group(1).lower(), a.group(2) or "", value))
+    tag = (m.group("tag") or "").lower()
+    return {"tag": "" if tag == "*" else tag, "ids": ids, "classes": classes, "attrs": attrs}
+
+
+def parse_selector(selector: str) -> list[tuple[str, dict[str, Any]]] | None:
+    """`selector` as compounds joined by a descendant (" ") or child (">") combinator, outermost
+    first; None for what this reader does not support (a list with commas, `+`, `~`, a
+    pseudo-class). The browser applies any selector (`PATCH_SCRIPT`); this one is for the page's
+    markup read without a browser."""
+    text = re.sub(r"\s*>\s*", " > ", (selector or "").strip())
+    outside = re.sub(r"\[[^\]]*\]", "", text)  # `~=` inside a test is no combinator
+    if not text or any(ch in outside for ch in ",+~:"):
+        return None
+    out: list[tuple[str, dict[str, Any]]] = []
+    comb = ""
+    # attribute values may hold spaces: split on spaces outside brackets only
+    for token in re.findall(r"(?:\[[^\]]*\]|[^\s\[])+|>", text):
+        if token == ">":
+            if not out or comb:
+                return None
+            comb = ">"
+            continue
+        compound = _compound(token)
+        if compound is None:
+            return None
+        out.append((comb or " " if out else "", compound))
+        comb = ""
+    return out if out and not comb else None
+
+
+def _attr_ok(values: dict[str, str], name: str, op: str, want: str | None) -> bool:
+    if name not in values:
+        return False
+    have = values[name]
+    if not op:
+        return True
+    want = want or ""
+    return {
+        "=": have == want,
+        "~=": want in have.split(),
+        "|=": have == want or have.startswith(want + "-"),
+        "^=": bool(want) and have.startswith(want),
+        "$=": bool(want) and have.endswith(want),
+        "*=": bool(want) and want in have,
+    }[op]
+
+
+def _compound_ok(c: dict[str, Any], tag: str, values: dict[str, str]) -> bool:
+    return (
+        (not c["tag"] or c["tag"] == tag)
+        and all(values.get("id") == i for i in c["ids"])
+        and all(k in values.get("class", "").split() for k in c["classes"])
+        and all(_attr_ok(values, n, op, v) for n, op, v in c["attrs"])
+    )
+
+
+def _chain_ok(chain: list[tuple[str, dict[str, Any]]], path: list[tuple[str, dict[str, str]]]) -> bool:
+    """The selector's compounds (outermost first) against an element and its ancestors (`path`,
+    outermost first, the element last)."""
+    if not chain or not path:
+        return not chain
+    comb, last = chain[-1]
+    tag, values = path[-1]
+    if not _compound_ok(last, tag, values):
+        return False
+    rest = chain[:-1]
+    if not rest:
+        return True
+    if comb == ">":
+        return _chain_ok(rest, path[:-1])
+    return any(_chain_ok(rest, path[:k]) for k in range(len(path) - 1, 0, -1))
 
 
 class _ElementFinder(HTMLParser):
-    """The span of the first element matching a simple selector, its nesting counted: offsets of
-    its start tag's end, of its end tag's start, and past its end tag."""
+    """The span of the first element matching a selector (`parse_selector`), its nesting counted:
+    offsets of its start tag's end, of its end tag's start, and past its end tag."""
 
     VOID = _HiddenDropper.VOID
 
-    def __init__(self, source: str, tag: str, ident: str, cls: str) -> None:
+    def __init__(self, source: str, chain: list[tuple[str, dict[str, Any]]]) -> None:
         super().__init__(convert_charrefs=False)
         self.source = source
-        self.want = (tag.lower(), ident, cls)
+        self.chain = chain
         self.lines = [0]
         for line in source.splitlines(keepends=True):
             self.lines.append(self.lines[-1] + len(line))
-        self.stack: list[str] = []
+        self.stack: list[tuple[str, dict[str, str]]] = []  # the open elements, outermost first
         self.depth: int | None = None  # stack length at the match's start tag
         self.start = self.open_end = self.close_start = self.end = -1
 
@@ -302,13 +410,8 @@ class _ElementFinder(HTMLParser):
         return self.lines[line - 1] + col
 
     def _matches(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
-        want_tag, ident, cls = self.want
-        values = {k: v or "" for k, v in attrs}
-        return (
-            (not want_tag or tag == want_tag)
-            and (not ident or values.get("id") == ident)
-            and (not cls or cls in values.get("class", "").split())
-        )
+        values = {k.lower(): v or "" for k, v in attrs}
+        return _chain_ok(self.chain, [*self.stack, (tag, values)])
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         here = self._offset()
@@ -320,7 +423,7 @@ class _ElementFinder(HTMLParser):
                 return
             self.depth = len(self.stack)
         if tag not in self.VOID:
-            self.stack.append(tag)
+            self.stack.append((tag, {k.lower(): v or "" for k, v in attrs}))
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         here = self._offset()
@@ -329,34 +432,43 @@ class _ElementFinder(HTMLParser):
             self.open_end = self.close_start = self.end = here + len(self.get_starttag_text() or "")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag not in self.stack:
+        if tag not in (t for t, _ in self.stack):
             return  # a stray end tag closes nothing
         here = self._offset()
         while self.stack:  # an end tag also closes what was left open inside it
             if self.depth is not None and len(self.stack) == self.depth + 1:
-                closed_here = self.stack[-1] == tag
+                closed_here = self.stack[-1][0] == tag
                 self.close_start = here
                 self.end = self.source.index(">", here) + 1 if closed_here else here
                 self.depth = None
-            if self.stack.pop() == tag:
+            if self.stack.pop()[0] == tag:
                 break
+
+
+def _find(base_html: str, selector: str) -> _ElementFinder | None:
+    chain = parse_selector(selector)
+    if not base_html or chain is None:
+        return None
+    finder = _ElementFinder(base_html, chain)
+    finder.feed(base_html)
+    finder.close()
+    return finder
 
 
 def apply_html_patch(
     base_html: str, selector: str, patch_html: str, action: str = "replace"
 ) -> str | None:
-    """Apply an HTML patch (plan 28.1, U1) to a base page instead of redrawing it. `selector` is
-    `tag`, `#id`, `.class`, `tag#id` or `tag.class`; the first match is patched, its nested
-    elements counted. `action`: replace (the element), inner (its content), append, prepend.
-    None when the patch cannot apply (no base, unknown selector or action, nothing matches): the
-    caller must not take the page unchanged for the new screen."""
-    m = _SELECTOR.match((selector or "").strip())
-    if not base_html or not m or not any(m.groups()) or action not in PATCH_ACTIONS:
+    """Apply an HTML patch (plan 28.1, U1) to a base page instead of redrawing it. `selector` is a
+    CSS selector of tags, ids, classes and attribute tests, joined by spaces or `>`
+    (`parse_selector`); the first match is patched, its nested elements counted. `action`:
+    replace (the element), inner (its content), append, prepend. None when the patch cannot
+    apply (`patch_problem` says why): the caller must not take the page unchanged for the new
+    screen. SP-044/045: `a[href="./guia-cuidados.html"]`, the natural selector of a link with no
+    id, was refused, and every patch of SF-064C and SF-064D came back as no screen at all."""
+    if action not in PATCH_ACTIONS:
         return None
-    finder = _ElementFinder(base_html, m.group(1) or "", m.group(2) or "", m.group(3) or "")
-    finder.feed(base_html)
-    finder.close()
-    if finder.start < 0:
+    finder = _find(base_html, selector)
+    if finder is None or finder.start < 0:
         return None
     if finder.end < 0:  # never closed: it runs to the end of the page
         finder.close_start = finder.end = len(base_html)
@@ -370,6 +482,25 @@ def apply_html_patch(
     if action == "append":
         return base_html[:close_start] + patch_html + base_html[close_start:]
     return base_html[:open_end] + patch_html + base_html[open_end:]
+
+
+def patch_problem(base_html: str, selector: str, action: str = "replace") -> str:
+    """Why `apply_html_patch` refused a patch, in words the UX can act on ("" when it applies)."""
+    if not base_html:
+        return "there is no markup of the page to patch: draw the whole page in `html`"
+    if action not in PATCH_ACTIONS:
+        return f"the action {action!r} is not one of {', '.join(PATCH_ACTIONS)}"
+    if parse_selector(selector) is None:
+        return (
+            f"the selector {selector!r} is not supported: use tags, #ids, .classes and "
+            '[attribute="value"] tests, joined by a space or ">" (no commas, "+", "~" or ":")'
+        )
+    finder = _find(base_html, selector)
+    if finder is None or finder.start < 0:
+        return f"the selector {selector!r} matches no element of the page's markup"
+    if action != "replace" and finder.open_end == finder.end:
+        return f"{selector!r} is an element with no content: use `replace`"
+    return ""
 
 
 def strip_scripts(html: str) -> str:
@@ -590,6 +721,7 @@ def screen_files(folder: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
                     "alt": s.get("alt") or "",
                     "route": s.get("route") or "",
                     "setup": s.get("setup") or {},
+                    "patch": (s.get("patches") or {}).get(name),
                     "state": name,
                     "html": d / f"{name}.html",
                     "desktop": d / f"{name}.desktop.png",

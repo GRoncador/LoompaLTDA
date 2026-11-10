@@ -354,6 +354,8 @@ async def check_design(
         )
         out.notes.append("not compared: the product does not open in a browser")
         return out
+    if not data and smoke_cmd and web:
+        await _small_change_view(worktree, state, smoke_cmd, shots_dir, out)
     if not data or not smoke_cmd:
         return out
     paths = DesignPaths.of(root)
@@ -519,6 +521,37 @@ async def check_design(
                 }
             )
     return out
+
+
+async def _small_change_view(
+    worktree: Path,
+    state: StoryState,
+    smoke_cmd: str | list[str],
+    shots_dir: Path,
+    out: DesignCheck,
+) -> None:
+    """A small change drew no screens (design gate, item 6 of 10/11): the built page where the
+    change shows, with the saved data that reaches it, goes with the delivery, so the founder
+    approves the change itself and not a first visit that may not show it."""
+    view = ((state.extra or {}).get("design") or {}).get("view")
+    if not isinstance(view, dict) or ((state.extra or {}).get("design") or {}).get("skipped") != "small":
+        return
+    route = str(view.get("route") or "/")
+    async with served(worktree, smoke_cmd) as app:
+        if not app.base:
+            return
+        await seed_served(worktree, _contract(worktree), app.base)
+        looks = await look_at(
+            [(app.base.rstrip("/") + "/" + route.lstrip("/"), shots_dir / "built-change",
+              view.get("setup") or None)],
+            accessibility=False,
+        )  # fmt: skip
+    if looks:
+        out.screens += [p.name for p in looks[0].shots.values()]
+        out.notes.append(
+            f"small change, no screens drawn before code: the built page at {route} goes with "
+            "the delivery for the founder to approve"
+        )
 
 
 async def _reach_approved(
