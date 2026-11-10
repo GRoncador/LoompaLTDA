@@ -678,9 +678,12 @@ def test_the_screenshots_of_a_delivery_are_served_and_nothing_else_is(client: Te
     folder = shots_dir("demo-hq", "S-001")
     folder.mkdir(parents=True)
     (folder / "mobile.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (folder / "built-change.desktop.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (folder / "segredo.txt").write_text("x")
     r = client.get("/api/factories/demo-hq/stories/S-001/shots/mobile.png")
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    # a small change's built page goes with its delivery (ADR-0087)
+    assert client.get("/api/factories/demo-hq/stories/S-001/shots/built-change.desktop.png").status_code == 200
     for bad in ("segredo.txt", "desktop.png", "..%2Fsegredo.txt"):
         assert client.get(f"/api/factories/demo-hq/stories/S-001/shots/{bad}").status_code == 404
     assert (
