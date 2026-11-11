@@ -133,6 +133,9 @@ class HygieneIssue:
     rule: str
     blocking: bool
     detail: str
+    # the other files the issue points at (a copy's twin, a helper's other definitions): merging
+    # it means editing them too, which a story may not be allowed to do
+    others: tuple[str, ...] = ()
 
     def line(self) -> str:
         return f"{self.path}: {self.detail}"

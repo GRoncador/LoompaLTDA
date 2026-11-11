@@ -99,3 +99,56 @@ def test_the_last_task_hears_the_story_s_copies_and_may_write_the_shared_helpers
     fenceless = SimpleNamespace(allowed_paths=None)
     assert worker._story_copies(state, wt, fenceless, "diff", []) == []
     assert fenceless.allowed_paths is None
+
+
+def test_a_copy_whose_twin_is_outside_the_story_s_paths_is_left_for_a_later_story(
+    factory: Factory, monkeypatch
+):
+    """SP-048, SF-069: the twin of a copy sat in a test file outside the plan's paths. Asked to
+    make every copy call one function, the Worker moved its half into a new helper, the closing
+    pass sat blocked for 20 minutes, and the review failed the helper for repeating the untouched
+    file. Such a copy stays recorded; one the story can reach on both sides is still merged."""
+    from loompa.duplication import ADVISORY_COPY, SHARED_OR_LEAVE
+
+    ctx, worker, state, wt, seen = _setup(factory, monkeypatch, [], AgentResult(ok=True, summary=""))
+    outside = HygieneIssue(
+        "tests/b.test.js", ADVISORY_COPY, False,
+        "lines 1-8 repeat `tests/old.test.js` lines 3-10, a test file" + SHARED_OR_LEAVE,
+        others=("tests/old.test.js",),
+    )
+    reachable = HygieneIssue(
+        "tests/b.test.js", ADVISORY_COPY, False,
+        "lines 9-16 repeat `tests/helpers/x.js` lines 1-8, a test file" + SHARED_OR_LEAVE,
+        others=("tests/helpers/x.js",),
+    )
+    mine = HygieneIssue(
+        "src/b.js", "copied_block", False, "lines 1-9 repeat `src/a.js`", others=("src/a.js",)
+    )
+    monkeypatch.setattr(
+        worker_mod, "duplication_issues", lambda root, diff: [outside, reachable, mine]
+    )
+    asked = worker._story_copies(state, wt, SimpleNamespace(allowed_paths=["src/a.js"]), "d", [])
+    assert len(asked) == 2 and not any("tests/old.test.js" in a for a in asked)
+    note = asyncio.run(worker._consolidate(state, wt, "", "", "", ""))
+    [(_, text, _, _)] = seen["runs"]
+    assert "tests/old.test.js" not in text and "tests/helpers/x.js" in text and note
+    # nothing the story can reach: no closing pass at all
+    state.extra.pop(CONSOLIDATED_KEY)
+    seen["runs"].clear()
+    monkeypatch.setattr(worker_mod, "duplication_issues", lambda root, diff: [outside])
+    assert asyncio.run(worker._consolidate(state, wt, "", "", "", "")) == ""
+    assert seen["runs"] == [] and CONSOLIDATED_KEY not in state.extra
+
+
+def test_the_copy_checks_say_which_other_files_they_point_at(tmp_path):
+    from loompa.duplication import copied_blocks
+
+    body = "".join(f"  const valor{n} = calcular({n}) * {n} + ajuste;\n" for n in range(9))
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "velho.test.js").write_text(f"test('a', () => {{\n{body}}});\n")
+    (tmp_path / "tests" / "novo.test.js").write_text(f"test('b', () => {{\n{body}}});\n")
+    diff = "+++ b/tests/novo.test.js\n@@ -0,0 +1,11 @@\n" + "".join(
+        "+" + line + "\n" for line in f"test('b', () => {{\n{body}}});".splitlines()
+    )
+    [issue] = copied_blocks(tmp_path, diff)
+    assert issue.others == ("tests/velho.test.js",)

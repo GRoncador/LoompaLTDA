@@ -171,6 +171,7 @@ def copied_blocks(root: Path, diff: str) -> list[HygieneIssue]:
                         ADVISORY_COPY,
                         False,
                         f"lines {first}–{last} repeat {where}, a test file" + SHARED_OR_LEAVE,
+                        others=(other,),
                     )
                 )
                 continue
@@ -181,6 +182,7 @@ def copied_blocks(root: Path, diff: str) -> list[HygieneIssue]:
                     False,
                     f"lines {first}–{last} repeat {where}: call or move the shared code "
                     "instead of copying it",
+                    others=(other,),
                 )
             )
     return issues
@@ -274,6 +276,7 @@ def helpers_defined_again(root: Path, diff: str, min_other_files: int = 2) -> li
                         f"helper `{sym.name}` (line {sym.line}) is also defined in "
                         f"{len(others)} other test files and no shared module has it"
                         + SHARED_OR_LEAVE,
+                        others=tuple(others),
                     )
                 )
             elif shared:

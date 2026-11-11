@@ -897,7 +897,7 @@ class WorkerAgent(LoompaAgent):
         Inspector, as before. Returns the summary line, or ""."""
         if state.extra.get(CONSOLIDATED_KEY):
             return ""
-        copies = duplication_issues(wt.path, self._story_diff(wt))
+        copies = self._mergeable(state, wt, duplication_issues(wt.path, self._story_diff(wt)))
         if not copies:
             return ""
         state.extra[CONSOLIDATED_KEY] = True
@@ -952,6 +952,19 @@ class WorkerAgent(LoompaAgent):
         )
         return f"Consolidação: {len(copies) - len(left)} de {len(copies)} cópias resolvidas"
 
+    def _mergeable(self, state: StoryState, wt: Worktree, copies: list) -> list:
+        """The copies this story can merge: every other file a copy points at is one it may write
+        (the plan's paths, the shared test helpers) or one its diff already changes. A copy whose
+        twin lives in a file outside them stays recorded for a later story, as the hygiene says:
+        asked to make every copy call one function, SF-069 moved its half into a new helper, the
+        closing pass sat blocked for 20 minutes on the other half, and the review then failed the
+        helper for repeating the untouched file (SP-048)."""
+        fence = self._fence(state, wt)
+        if fence is None:
+            return copies
+        writable = [*fence, *SHARED_TEST_PATHS]
+        return [c for c in copies if all(covered(o, writable) for o in c.others)]
+
     def _story_copies(
         self, state: StoryState, wt: Worktree, aci: ACI, story_diff: str, told: list
     ) -> list[str]:
@@ -965,7 +978,9 @@ class WorkerAgent(LoompaAgent):
         # it lacked inside a task (56 of tamagotchi's 79 copies since 25/10 were of that kind)
         copies = [
             i
-            for i in duplication_issues(wt.path, story_diff or self._story_diff(wt))
+            for i in self._mergeable(
+                state, wt, duplication_issues(wt.path, story_diff or self._story_diff(wt))
+            )
             if i.line() not in seen
         ]
         if not copies:
