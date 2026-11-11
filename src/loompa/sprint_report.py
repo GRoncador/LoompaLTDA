@@ -26,6 +26,7 @@ from loompa.comms.executive import pt_money
 from loompa.engine.state import KANBAN_COLUMNS, kanban_column
 from loompa.sprints import Sprint, SprintBoard, SprintStatus
 from loompa.store import Store, now_iso
+from loompa.story_loops import rework_in
 
 # A Worker task the plan did not write: who put it in the checklist (ADR-0015 §1).
 ORIGIN_LABEL = {
@@ -328,6 +329,8 @@ def _story(
         "review_rounds": len(verdicts),
         "verdicts": verdicts,
         "spec_rejections": len(by_type.get("spec.rejected", [])),
+        # every time work was done again, as the story's card counts it (`story_loops`)
+        "loops_rework": rework_in(evs),
         "tasks": tasks,
         "cuts": len(by_type.get("llm.cut", [])) if traced else None,
         "unfinished_tasks": len(by_type.get("story.task_unfinished", [])) if traced else None,
@@ -587,10 +590,13 @@ def _totals(
         "deliveries": sum(s["deliveries"] for s in stories),
         "changes_asked": sum(s["changes_asked"] for s in stories),
         "review_rounds": sum(s["review_rounds"] for s in stories),
-        # work done again: attempts after a failure, re-plans, restarts and changes the founder
-        # asked for. Extra review rounds are not added: each of those attempts is reviewed again
+        # work done again, as each story's card counts it: a spec or plan sent back, a task redone,
+        # a review that failed or asked for fixes, changes the founder asked for, a restart. The
+        # narrower sum (retries, re-plans, restarts, changes) told SP-048's founder "sem
+        # retrabalho" over two review fix rounds, a looped task and two plans sent back
         "rework": sum(
-            s["retries"] + s["replans"] + s["restarts"] + s["changes_asked"] for s in stories
+            s.get("loops_rework", s["retries"] + s["replans"] + s["restarts"] + s["changes_asked"])
+            for s in stories
         ),
         "tasks_done": sum(t["done"] for t in tasks) if tasks else None,
         "cuts": sum(s["cuts"] or 0 for s in stories) if traced else None,

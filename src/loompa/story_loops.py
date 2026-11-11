@@ -48,6 +48,8 @@ TYPES = (
     "story.restarted",
     "story.retry",
     "story.blocked",
+    "story.concerns_fix",
+    "plan.checked",
 )
 
 
@@ -73,6 +75,12 @@ def _loop(e: dict[str, Any]) -> tuple[str, str] | None:
         return "task", f"a tarefa {p.get('task', '?')} voltou: faltava algo para ficar pronta"
     if t == "inspector.verdict" and p.get("verdict") == "FAIL":
         return "review", "a revisão de qualidade reprovou a entrega"
+    # a review that passes every criterion but asks for fixes sends the story back all the same,
+    # and so does a plan the checks refuse: SP-048's report said "sem retrabalho" over two of each
+    if t == "story.concerns_fix":
+        return "review", "a revisão de qualidade pediu correções antes da entrega"
+    if t == "plan.checked" and p.get("problems"):
+        return "plan", "a checagem do plano devolveu o plano"
     if t == "inbox.answered" and p.get("option") == "changes":
         return "changes", "você pediu ajustes na entrega"
     if t == "story.reopened":
@@ -88,6 +96,22 @@ def _loop(e: dict[str, Any]) -> tuple[str, str] | None:
     if t == "story.blocked":
         return "question", "parou para perguntar a você"
     return None
+
+
+def rework_in(events: list[dict[str, Any]]) -> int:
+    """How many times work was done again, from a story's events (`type` and `payload`): the
+    same reading as `story_loops`, over the events a caller already has."""
+    answered = any(
+        e["type"] == "inbox.answered" and (e.get("payload") or {}).get("option") == "changes"
+        for e in events
+    )
+    n = 0
+    for e in events:
+        if answered and e["type"] == "story.reopened":
+            continue
+        found = _loop({"type": e["type"], "payload": e.get("payload") or {}})
+        n += bool(found and found[0] in REWORK)
+    return n
 
 
 def story_loops(store: Store, story_id: str, *, timeline: bool = False) -> dict[str, Any]:

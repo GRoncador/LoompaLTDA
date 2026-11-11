@@ -103,3 +103,18 @@ def test_the_delivered_stories_are_a_section_of_their_own_and_the_po_proposes():
     text = render_backlog({}, delivered=[card])
     assert "\n## Already delivered (not in the backlog)" in text and "SF-060B" in text
     assert "never that a card was retired" in " ".join(MEETING_CONTRACT.split())
+
+
+def test_a_review_that_asks_for_fixes_and_a_plan_sent_back_count_as_rework():
+    """SP-048, finding 322: the sprint report told the founder "sem retrabalho" over two review
+    fix rounds and two plans the checks sent back."""
+    from loompa.story_loops import rework_in
+
+    events = [
+        {"type": "plan.checked", "payload": {"problems": ["sw.js lists its siblings"]}},
+        {"type": "plan.checked", "payload": {"problems": []}},
+        {"type": "inspector.verdict", "payload": {"verdict": "CONCERNS"}},
+        {"type": "story.concerns_fix", "payload": {"findings": 1}},
+        {"type": "inspector.verdict", "payload": {"verdict": "PASS"}},
+    ]
+    assert rework_in(events) == 2
