@@ -154,3 +154,40 @@ def test_the_copy_checks_say_which_other_files_they_point_at(tmp_path):
     )
     [issue] = copied_blocks(tmp_path, diff)
     assert issue.others == ("tests/velho.test.js",)
+
+
+def test_a_preflight_task_that_adapts_passing_tests_is_settled_without_a_pass(
+    factory: Factory, monkeypatch, tmp_path
+):
+    """SP-048, SF-070: the Pre-flight planned to adapt the pixel scans of two tests the change
+    never reached, and the Worker looped 22 minutes looking for what to change. Its tests run
+    first now; green, the task is done. Red, or naming a product file, it is worked as written."""
+    from loompa.agents.architect import AFTER_TASKS_KEY
+    from loompa.speckit.artifacts import TaskItem
+
+    ctx = make_ctx(factory)
+    worker = WorkerAgent(ctx)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "src").mkdir()
+    for name in ("tests/festa.test.js", "tests/atalhos.test.js", "src/tela.js"):
+        (tmp_path / name).write_text("//\n")
+    outcome = {"tests/festa.test.js": "PASS", "tests/atalhos.test.js": "PASS"}
+    ran: list[str] = []
+
+    async def run_tests(selector=None):
+        ran.append(selector)
+        return f"[node:test] {outcome[selector]} (3 passed)"
+
+    aci = SimpleNamespace(root=tmp_path, tool_run_tests=run_tests)
+    text = "tests/festa.test.js e tests/atalhos.test.js: adaptar as varreduras à contagem"
+    task = TaskItem(number=7, text=text, done=False)
+    state = StoryState(story_id="S-1", title="t")
+    assert asyncio.run(worker._after_task_settled(state, aci, task)) == ""  # not a Pre-flight one
+    state.extra[AFTER_TASKS_KEY] = [text]
+    note = asyncio.run(worker._after_task_settled(state, aci, task))
+    assert note.startswith("não precisou") and ran == ["tests/festa.test.js", "tests/atalhos.test.js"]
+    outcome["tests/atalhos.test.js"] = "FAIL"
+    assert asyncio.run(worker._after_task_settled(state, aci, task)) == ""
+    product = TaskItem(number=8, text="src/tela.js e tests/festa.test.js: mostrar a contagem", done=False)
+    state.extra[AFTER_TASKS_KEY] = [text, product.text]
+    assert asyncio.run(worker._after_task_settled(state, aci, product)) == ""

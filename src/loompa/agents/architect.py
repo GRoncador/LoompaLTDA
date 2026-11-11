@@ -525,6 +525,10 @@ WITHDRAWN_MARK = " — (retirada pelo ajuste do plano)"
 
 
 COMPLEXITY_TAG = re.compile(r"^\s*\[(SIMPLE|STANDARD|COMPLEX)\]\s*", re.I)
+# The Pre-flight's tasks that adapt a use to the change after it is built (`after_tasks`), by their
+# text: the Worker runs the tests such a task names first, and one whose tests already pass is not
+# worked (SP-048: SF-070's T7 adapted two tests the change never reached, 22 minutes in a loop)
+AFTER_TASKS_KEY = "after_tasks"
 
 
 PLAN_SIZE_KEY = (
@@ -1449,6 +1453,10 @@ class ArchitectAgent(LoompaAgent):
                 ],
             )
             tasks = [*tasks[:at], *extra, *tasks[at:], *after]
+            state.extra[AFTER_TASKS_KEY] = [
+                *(state.extra.get(AFTER_TASKS_KEY) or []),
+                *(COMPLEXITY_TAG.sub("", a).strip() for a in after),
+            ]
             extra = [*extra, *after]
             paths.tasks.write_text(
                 render_tasks(story_id=state.story_id, title=state.title, tasks=tasks),

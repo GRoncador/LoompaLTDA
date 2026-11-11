@@ -20,6 +20,7 @@ from loompa import cuts, gates
 from loompa.aci import ACI, run_command, summarize_tests
 from loompa.agents import revision as revision_mod
 from loompa.agents.architect import (
+    AFTER_TASKS_KEY,
     PATH_REF,
     REPRO_KEY,
     in_task_order,
@@ -831,19 +832,24 @@ class WorkerAgent(LoompaAgent):
                 "WORKING", state, model=task_tier, detail=f"T{task.number}: {task.text[:60]}"
             )
             with self._task_span(state, task.number, task.text, task_tier) as mark:
-                result = await self._one_task(
-                    state,
-                    wt,
-                    aci,
-                    task.number,
-                    task.text,
-                    spec,
-                    plan,
-                    tasks_md,
-                    outline,
-                    tier=task_tier,
-                    task_item=task,
-                    leftover=leftover if task is pending[0] else "",
+                settled = await self._after_task_settled(state, aci, task)
+                result = (
+                    AgentResult(ok=True, summary=settled)
+                    if settled
+                    else await self._one_task(
+                        state,
+                        wt,
+                        aci,
+                        task.number,
+                        task.text,
+                        spec,
+                        plan,
+                        tasks_md,
+                        outline,
+                        tier=task_tier,
+                        task_item=task,
+                        leftover=leftover if task is pending[0] else "",
+                    )
                 )
                 mark["outcome"] = _outcome(result)
             if result.blocked_reason or unfinished(result):
@@ -888,6 +894,33 @@ class WorkerAgent(LoompaAgent):
         self.set_state("IDLE")
         state.worker_summary = "\n".join(summaries)
         return AgentResult(ok=True, summary=state.worker_summary)
+
+    async def _after_task_settled(self, state: StoryState, aci: ACI, task: TaskItem) -> str:
+        """A Pre-flight task that adapts tests to the change, run after the change is built: when
+        it names only test files and each of them passes now, there is nothing to adapt, and the
+        task is done without a pass. The Pre-flight guessed it before the change existed (SP-048:
+        SF-070's T7 adapted the pixel scans of two tests the change never reached, and the Worker
+        looped 22 minutes looking for what to change). A task that names a product file is
+        worked as written: a green test does not show that a page still reads right."""
+        after = state.extra.get(AFTER_TASKS_KEY) or []
+        if task.text.strip() not in after:
+            return ""
+        named = list(dict.fromkeys(m.group(0).strip("./") for m in _NAMED_PATH.finditer(task.text)))
+        tests = [p for p in named if is_test_path(p) and (aci.root / p).is_file()]
+        if not tests or any(not is_test_path(p) for p in named if (aci.root / p).exists()):
+            return ""
+        for path in tests:
+            out = await aci.tool_run_tests(path)
+            if not re.match(r"^\[[^\]]+\] PASS", out.strip()):
+                return ""
+        self.ctx.emit(
+            "worker.after_task_settled", story_id=state.story_id, agent=self.name, tests=tests
+        )
+        return (
+            "não precisou: os testes que esta tarefa adaptaria passam com a mudança ("
+            + ", ".join(tests)
+            + ")"
+        )
 
     async def _consolidate(
         self, state: StoryState, wt: Worktree, spec: str, plan: str, tasks_md: str, outline: str
