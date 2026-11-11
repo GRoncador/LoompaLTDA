@@ -81,11 +81,19 @@ def versions_cmd(
         if root is None or not (root / ".loompa" / "config.yaml").is_file():
             continue
         found += cases.harvest_factory(root, slug, Factory.open(root).config.factory.language)
-    table = Table("prompt", "versão", "de", "até", "chamadas", "US$", "US$/chamada", "histórias", "foram mal")
+    table = Table(
+        "prompt", "versão", "de", "até", "chamadas", "US$", "US$/chamada", "histórias", "foram mal"
+    )
     for r in cases.versions(found):
         table.add_row(
-            r["prompt"], r["version"][:8], r["first"][:10], r["last"][:10], str(r["calls"]),
-            f"{r['cost_usd']:.2f}", f"{r['per_call']:.4f}", str(r["stories"]),
+            r["prompt"],
+            r["version"][:8],
+            r["first"][:10],
+            r["last"][:10],
+            str(r["calls"]),
+            f"{r['cost_usd']:.2f}",
+            f"{r['per_call']:.4f}",
+            str(r["stories"]),
             "—" if r["hard_share"] is None else f"{r['hard_share']:.0%}",
         )
     console.print(table)
@@ -128,6 +136,17 @@ def compare_cmd(
     seed: int = typer.Option(14, help="Semente do sorteio (mesma semente, mesmos casos)."),
     judge: bool = typer.Option(True, "--judge/--no-judge", help="Juiz em pares, às cegas."),
     judge_model: str | None = typer.Option(None, help="provedor:modelo do juiz."),
+    judge_changed: bool = typer.Option(
+        False,
+        "--judge-changed",
+        help="Num prompt que decide (aprova, reprova, classifica), o juiz lê só os casos em que "
+        "A e B decidiram diferente.",
+    ),
+    fresh: bool = typer.Option(
+        False,
+        "--fresh",
+        help="Roda tudo de novo, sem reaproveitar respostas já pagas (rodada de confirmação).",
+    ),
     factory_slug: str | None = typer.Option(None, "--factory", help="Roteamento desta fábrica."),
     only: list[str] = typer.Option(None, "--from", help="Casos só destas fábricas."),
     b_from: list[str] = typer.Option(
@@ -141,6 +160,7 @@ def compare_cmd(
     """Roda o prompt atual e o candidato (ou dois modelos) sobre os mesmos casos (14.2)."""
     from loompa.bench import cases as cases_mod
     from loompa.bench import registry
+    from loompa.bench.cases import bench_dir
     from loompa.bench.compare import Variant, compare, save_report
     from loompa.config.secrets import Secrets
 
@@ -193,6 +213,8 @@ def compare_cmd(
             b,
             judge_model=judge_model,
             use_judge=judge,
+            judge_changed=judge_changed,
+            answers=None if fresh else bench_dir() / "answers",
             on_progress=progress,
         )
     )
@@ -251,6 +273,29 @@ def print_summary(data: dict) -> None:
         f"custo do juiz US$ {data.get('judge_cost_usd', 0)}",
         highlight=False,
     )
+    paired = data.get("paired") or {}
+    if j := paired.get("judge"):
+        same = paired.get("same_decision") or 0
+        console.print(
+            f"Juiz A×B {j['A']}×{j['B']} (p {j['p']})"
+            + (f" · {same} casos com a mesma decisão, sem juiz" if same else ""),
+            highlight=False,
+        )
+    if d := paired.get("decisions_agree"):
+        console.print(f"Decisões iguais em A e B: {d['same']} de {d['of']}", highlight=False)
+    for check in ("json_ok", "contract_ok", "founder_ok"):
+        if c := paired.get(check):
+            console.print(
+                f"{check}: só A {c['only_A']}, só B {c['only_B']} (p {c['p']})", highlight=False
+            )
+    reused = sum(s.get("reused", 0) for s in summary.values())
+    plan = sum(s.get("allowance_usd", 0) for s in summary.values())
+    plan += data.get("judge_allowance_usd", 0)
+    if reused or plan:
+        console.print(
+            f"Respostas reaproveitadas: {reused} · cota do plano usada: US$ {plan:.4f}",
+            highlight=False,
+        )
 
 
 # ----------------------------------------------------------------------------- live A/B (ADR-0035)

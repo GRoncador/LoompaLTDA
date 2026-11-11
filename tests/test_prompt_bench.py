@@ -276,6 +276,92 @@ async def test_variant_b_can_read_its_own_version_of_the_cases(tmp_path: Path):
     assert "sem" in texts["A"] and "com" in texts["B"]
 
 
+async def test_an_answer_already_paid_is_read_back_and_a_fresh_round_pays_again(tmp_path: Path):
+    """Lever 2 of the prompt audit (11/11): the text approved in one comparison is the A of the
+    next, and its answers are not bought twice; a confirmation round runs everything."""
+    root = tmp_path / "fab"
+    await _factory_with_trace(root)
+    picked = [c for c in cases.harvest_factory(root, "fab") if c.mode == "one_shot"]
+    calls: list[str] = []
+
+    def script(model, messages, tools):
+        calls.append(messages[0].content[:10])
+        return '{"summary": "Feito."}'
+
+    answers = tmp_path / "answers"
+
+    async def run(fresh: bool):
+        return await compare(
+            pinned(default_config(), "mock:m"),
+            {},
+            registry.get("deployer.SUMMARY_SYSTEM"),
+            picked,
+            Variant("A", model="mock:m"),
+            Variant("B", 'B {language}\nRespond with JSON only: {{"summary": str}}', "mock:m"),
+            use_judge=False,
+            answers=None if fresh else answers,
+            providers={"mock": MockProvider("mock", script)},
+        )
+
+    first = await run(fresh=False)
+    assert len(calls) == 2 and not any(r.reused for r in first.runs)
+    again = await run(fresh=False)
+    assert len(calls) == 2 and all(r.reused for r in again.runs)
+    assert again.summary()["A"]["reused"] == 1 and again.runs[0].checked["json_ok"]
+    await run(fresh=True)
+    assert len(calls) == 4
+
+
+async def test_the_judge_reads_only_the_cases_whose_decision_changed(tmp_path: Path):
+    """Lever 3: on a prompt that decides, equal decisions are not judged; a split is."""
+    import dataclasses
+
+    base = registry.get("product_owner.REVIEW_SYSTEM")
+    msgs = [{"role": "system", "content": base.render()}, {"role": "user", "content": "spec"}]
+    picked = [
+        cases.Case(
+            id=f"f:S-00{i}:x",
+            factory="f",
+            story=f"S-00{i}",
+            prompt=base.key,
+            similarity=1.0,
+            mode="one_shot",
+            language="pt-BR",
+            messages=msgs,
+        )
+        for i in (1, 2)
+    ]
+    picked[1] = dataclasses.replace(
+        picked[1], messages=[msgs[0], {"role": "user", "content": "SPLIT"}]
+    )
+    judged: list[str] = []
+
+    def script(model, messages, tools):
+        system = messages[0].content
+        if system.startswith("You are the reviewer of a prompt bench"):
+            judged.append(messages[-1].content)
+            return json.dumps({"better": "1", "score_1": 4, "score_2": 3, "reason": "r"})
+        approve = not (system.startswith("B ") and "SPLIT" in messages[-1].content)
+        return json.dumps({"approved": approve, "issues": []})
+
+    report = await compare(
+        pinned(default_config(), "mock:m"),
+        {},
+        base,
+        picked,
+        Variant("A"),
+        Variant("B", "B " + base.template),
+        judge_model="mock:judge",
+        judge_changed=True,
+        providers={"mock": MockProvider("mock", script)},
+    )
+    winners = {v.case_id: v.winner for v in report.verdicts}
+    assert winners["f:S-001:x"] == "same" and winners["f:S-002:x"] != "same"
+    assert len(judged) == 2  # the split case, read in both orders
+    paired = report.paired()
+    assert paired["same_decision"] == 1 and paired["decisions_agree"] == {"same": 1, "of": 2}
+
+
 def test_hard_cases_come_first_and_each_prompt_wording_is_measured_apart():
     """Fase 21.2 and 21.3: the bench measures a prompt where it fails, and a change of wording is
     seen beside the one before it."""

@@ -12,6 +12,14 @@ recording), and each answer gets:
   a verdict that flips is a tie;
 - tokens, cost and latency.
 
+Two ways to pay less for the same evidence (prompt audit of 11/11):
+- an answer is kept by the exact request it answered (messages, pinned model, tools, limits), so
+  the text approved in one comparison is not paid again as the A of the next; a confirmation round
+  passes `answers=None` and runs everything fresh;
+- on a prompt whose answer carries a decision (`checks.DECISIONS`), `judge_changed` sends to the
+  judge only the cases where A and B decided differently: for "no worse", whether the decisions
+  agree is the measure, and the judge settles the cases where they do not.
+
 The report keeps every answer, so a surprising number can be read case by case, and is written to
 `~/.loompa/bench/runs/`. Nothing here touches a factory's state: the bench reads cases and calls
 models, the way `scripts/decider_offline_eval.py` does.
@@ -22,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -100,16 +109,19 @@ class Run:
     ms: int = 0
     error: str = ""
     checked: dict[str, Any] = field(default_factory=dict)
+    allowance_usd: float = 0.0  # what the call counted toward a flat plan's pool (OpenCode Go)
+    reused: bool = False  # the same request was answered in an earlier comparison
 
 
 @dataclass
 class Verdict:
     case_id: str
-    winner: str  # A | B | tie | error
+    winner: str  # A | B | tie | error | same (decisions agree, not sent to the judge)
     score_a: float = 0
     score_b: float = 0
     reason: str = ""
     cost_usd: float = 0.0
+    allowance_usd: float = 0.0
     flipped: bool = False  # the two orders disagreed, so the verdict became a tie
 
 
@@ -135,7 +147,7 @@ class Report:
                 r for r in ok if r.checked.get("decision") and by_case[r.case_id].get("decision")
             ]
             wins = sum(1 for v in self.verdicts if v.winner == name)
-            scored = [v for v in self.verdicts if v.winner != "error"]
+            scored = [v for v in self.verdicts if v.winner not in ("error", "same")]
             out[name] = {
                 "n": len(runs),
                 "errors": len(runs) - len(ok),
@@ -163,10 +175,49 @@ class Report:
                 if scored
                 else None,
                 "cost_usd": round(sum(r.cost_usd for r in runs), 5),
+                "allowance_usd": round(sum(r.allowance_usd for r in runs), 5),
+                "reused": sum(r.reused for r in runs),
                 "avg_in": int(sum(r.input_tokens for r in ok) / max(len(ok), 1)),
                 "avg_out": int(sum(r.output_tokens for r in ok) / max(len(ok), 1)),
                 "avg_s": round(sum(r.ms for r in ok) / max(len(ok), 1) / 1000, 1),
                 "first_tools": _first_tools(ok),
+            }
+        return out
+
+    def paired(self) -> dict[str, Any]:
+        """What only a pairing per case shows: the judge's split with its sign-test p, the cases
+        where only one variant passed a check (McNemar), and how often A and B decided alike."""
+        a = {r.case_id: r for r in self.runs if r.variant == "A"}
+        b = {r.case_id: r for r in self.runs if r.variant == "B"}
+        both = [(a[c], b[c]) for c in a if c in b and not a[c].error and not b[c].error]
+        wins_a = sum(1 for v in self.verdicts if v.winner == "A")
+        wins_b = sum(1 for v in self.verdicts if v.winner == "B")
+        out: dict[str, Any] = {
+            "judge": {"A": wins_a, "B": wins_b, "p": round(sign_p(wins_b, wins_a + wins_b), 3)},
+            "same_decision": sum(1 for v in self.verdicts if v.winner == "same"),
+        }
+        for check in ("json_ok", "contract_ok", "founder_ok"):
+            only_a = sum(
+                1 for x, y in both if x.checked.get(check) is True and y.checked.get(check) is False
+            )
+            only_b = sum(
+                1 for x, y in both if y.checked.get(check) is True and x.checked.get(check) is False
+            )
+            if only_a or only_b:
+                out[check] = {
+                    "only_A": only_a,
+                    "only_B": only_b,
+                    "p": round(sign_p(only_b, only_a + only_b), 3),
+                }
+        decided = [
+            (x, y) for x, y in both if x.checked.get("decision") and y.checked.get("decision")
+        ]
+        if decided:
+            out["decisions_agree"] = {
+                "same": sum(
+                    1 for x, y in decided if x.checked["decision"] == y.checked["decision"]
+                ),
+                "of": len(decided),
             }
         return out
 
@@ -177,7 +228,9 @@ class Report:
             "variants": self.variants,
             "judge": self.judge,
             "summary": self.summary(),
+            "paired": self.paired(),
             "judge_cost_usd": round(sum(v.cost_usd for v in self.verdicts), 5),
+            "judge_allowance_usd": round(sum(v.allowance_usd for v in self.verdicts), 5),
             "cases": self.cases,
             "runs": [asdict(r) for r in self.runs],
             "verdicts": [asdict(v) for v in self.verdicts],
@@ -186,6 +239,16 @@ class Report:
 
 def _pct(part: int, whole: int) -> float:
     return round(100.0 * part / whole, 1) if whole else 0.0
+
+
+def sign_p(k: int, n: int) -> float:
+    """Two-sided exact binomial p of k successes in n at 1/2: is a split of wins, or of the cases
+    where only one variant passed a check, more than chance? (sign test; McNemar when paired)."""
+    if n == 0:
+        return 1.0
+    k = min(k, n - k)
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / 2**n
+    return min(1.0, 2 * tail)
 
 
 def _first_tools(runs: list[Run]) -> dict[str, int]:
@@ -301,10 +364,63 @@ def tools_for(case: Case) -> list[dict[str, Any]] | None:
     return specs or None
 
 
-async def replay(router: ModelRouter, prompt: registry.Prompt, case: Case, variant: Variant) -> Run:
+def request_key(case: Case, variant: Variant, messages: list[Message]) -> str:
+    """The exact request a replay sends, hashed: the same key is the same question to the same
+    model, whichever comparison asks it."""
+    raw = json.dumps(
+        {
+            "messages": [[m.role, m.content] for m in messages],
+            "model": variant.model,
+            "tools": sorted(case.tools) if case.mode == "first" else [],
+            "json": case.mode != "first",
+            "max_tokens": case.max_tokens,
+            "effort": case.reasoning_effort,
+            "complexity": case.complexity,
+            "task": case.task,
+            "role": case.role,
+        },
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _kept(answers: Path | None, key: str) -> Run | None:
+    path = answers / key[:2] / f"{key}.json" if answers else None
+    if path is None or not path.is_file():
+        return None
+    try:
+        return Run(**json.loads(path.read_text(encoding="utf-8")))
+    except (ValueError, TypeError):
+        return None
+
+
+def _keep(answers: Path | None, key: str, run: Run) -> None:
+    if answers is None or run.error:
+        return
+    path = answers / key[:2] / f"{key}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(asdict(run), ensure_ascii=False), encoding="utf-8")
+
+
+async def replay(
+    router: ModelRouter,
+    prompt: registry.Prompt,
+    case: Case,
+    variant: Variant,
+    answers: Path | None = None,
+) -> Run:
+    """One case through one variant. With `answers` and a pinned model, a request answered before
+    is read back instead of paid again (its cost stays in the report, marked `reused`)."""
     run = Run(case.id, variant.name)
     case = (variant.cases or {}).get(case.id, case)
     messages = messages_for(prompt, case, variant.template)
+    key = request_key(case, variant, messages) if answers and variant.model else ""
+    if key and (kept := _kept(answers, key)) is not None:
+        kept.case_id, kept.variant, kept.reused = case.id, variant.name, True
+        kept.checked = asdict(
+            c := checks.check(prompt, case.mode, kept.text, [{"name": n} for n in kept.tool_calls])
+        ) | {"ok": c.ok}
+        return kept
     t0 = time.monotonic()
     try:
         for attempt in range(2):  # as `ask_json`: one more try asking for the JSON alone
@@ -324,6 +440,7 @@ async def replay(router: ModelRouter, prompt: registry.Prompt, case: Case, varia
             run.input_tokens += resp.input_tokens
             run.output_tokens += resp.output_tokens
             run.cached_tokens += resp.cached_tokens
+            run.allowance_usd += resp.allowance_usd or 0.0
             run.model = f"{routed.candidate.provider}:{routed.candidate.model}"
             run.text = resp.text or ""
             run.tool_calls = [c.name for c in resp.tool_calls]
@@ -340,6 +457,8 @@ async def replay(router: ModelRouter, prompt: registry.Prompt, case: Case, varia
     if not run.error:
         got = checks.check(prompt, case.mode, run.text, [{"name": n} for n in run.tool_calls])
         run.checked = asdict(got) | {"ok": got.ok}
+        if key:
+            _keep(answers, key, run)
     return run
 
 
@@ -405,6 +524,7 @@ async def judge(
         score_b=round(sum(v.score_b for v in ok) / len(ok), 2),
         reason=" | ".join(dict.fromkeys(v.reason for v in ok if v.reason))[:600],
         cost_usd=cost,
+        allowance_usd=sum(v.allowance_usd for v in got),
         flipped=flipped,
     )
 
@@ -445,6 +565,7 @@ async def _judge_once(
         score_b=s2 if a_first else s1,
         reason=str(data.get("reason") or "")[:300],
         cost_usd=routed.cost_usd or _priced(router.config, routed),
+        allowance_usd=routed.response.allowance_usd or 0.0,
     )
 
 
@@ -468,6 +589,8 @@ async def compare(
     *,
     judge_model: str | None = None,
     use_judge: bool = True,
+    judge_changed: bool = False,
+    answers: Path | None = None,
     concurrency: int = 4,
     on_progress: Any = None,
     providers: dict[str, Any] | None = None,
@@ -510,17 +633,29 @@ async def compare(
         nonlocal done
         async with sem:
             ra, rb = await asyncio.gather(
-                replay(routers["A"], prompt, case, a), replay(routers["B"], prompt, case, b)
+                replay(routers["A"], prompt, case, a, answers),
+                replay(routers["B"], prompt, case, b, answers),
             )
             report.runs += [ra, rb]
             if jrouter is not None and case.mode != "first":  # a judge cannot weigh tool calls
-                report.verdicts.append(await judge(jrouter, prompt, case, ra, rb))
+                if judge_changed and _same_decision(prompt, ra, rb):
+                    report.verdicts.append(Verdict(case.id, "same", reason="same decision"))
+                else:
+                    report.verdicts.append(await judge(jrouter, prompt, case, ra, rb))
         done += 1
         if on_progress:
             on_progress(done, len(cases))
 
     await asyncio.gather(*(one(c) for c in cases))
     return report
+
+
+def _same_decision(prompt: registry.Prompt, a: Run, b: Run) -> bool:
+    """Both answers carry the prompt's decision fields and they are equal."""
+    if prompt.key not in checks.DECISIONS or a.error or b.error:
+        return False
+    da, db = a.checked.get("decision"), b.checked.get("decision")
+    return bool(da) and da == db
 
 
 def save_report(report: Report, home: Path | None = None) -> Path:

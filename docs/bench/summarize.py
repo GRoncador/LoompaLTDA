@@ -1,16 +1,17 @@
 """One table of the 14.3 bench round: every experiment's report, plus what each decision changed.
 
-    uv run python docs/bench/summarize.py ~/.loompa/bench/logs/r2
+uv run python docs/bench/summarize.py ~/.loompa/bench/logs/r2
 """
 
 from __future__ import annotations
 
 import json
-import math
 import re
 import sys
 from collections import Counter
 from pathlib import Path
+
+from loompa.bench.compare import sign_p
 
 
 def report_of(log: Path) -> dict | None:
@@ -77,16 +78,6 @@ def extra(report: dict, variant: str) -> str:
         picks = [p for d in data for p in d.get("picks") or [] if isinstance(p, dict)]
         return f"no sprint {sum(bool(p.get('in_sprint')) for p in picks)}/{len(picks)}"
     return ""
-
-
-def sign_p(k: int, n: int) -> float:
-    """Two-sided exact binomial p of k successes in n at 1/2: is a split of wins, or of the cases
-    where only one variant passed a check, more than chance? (sign test; McNemar when paired)."""
-    if n == 0:
-        return 1.0
-    k = min(k, n - k)
-    tail = sum(math.comb(n, i) for i in range(k + 1)) / 2**n
-    return min(1.0, 2 * tail)
 
 
 def paired_founder(report: dict) -> str:
