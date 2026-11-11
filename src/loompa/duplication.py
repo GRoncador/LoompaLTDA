@@ -170,9 +170,7 @@ def copied_blocks(root: Path, diff: str) -> list[HygieneIssue]:
                         rel,
                         ADVISORY_COPY,
                         False,
-                        f"lines {first}–{last} repeat {where}, a test file: if the plan's files "
-                        "include a shared test module, move the code there; otherwise leave it, "
-                        "it is recorded for a later story",
+                        f"lines {first}–{last} repeat {where}, a test file" + SHARED_OR_LEAVE,
                     )
                 )
                 continue
@@ -193,6 +191,12 @@ def copied_blocks(root: Path, diff: str) -> list[HygieneIssue]:
 ADVISORY_COPY = "copied_from_test"
 ADVISORY_HELPER = "helper_without_module"
 ADVISORY = {ADVISORY_COPY, ADVISORY_HELPER}
+# What an advisory copy says inside a task; the story's last task may write the shared test
+# helpers, so it hears the copy without it (worker `_story_copies`)
+SHARED_OR_LEAVE = (
+    ": if the plan's files include a shared test module, move it there; otherwise leave it, "
+    "it is recorded for a later story"
+)
 _RUNNER_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test\.\w+|[^/]*\.(test|spec)\.[jt]sx?|[^/]*\.(test|spec)\.m?js)$")
 
 
@@ -268,9 +272,8 @@ def helpers_defined_again(root: Path, diff: str, min_other_files: int = 2) -> li
                         ADVISORY_HELPER,
                         False,
                         f"helper `{sym.name}` (line {sym.line}) is also defined in "
-                        f"{len(others)} other test files and no shared module has it: if the "
-                        "plan's files include a shared test module, move it there; otherwise "
-                        "leave it, it is recorded for a later story",
+                        f"{len(others)} other test files and no shared module has it"
+                        + SHARED_OR_LEAVE,
                     )
                 )
             elif shared:

@@ -72,3 +72,30 @@ def test_an_unfinished_pass_is_dropped_and_the_story_goes_on(factory: Factory, m
     )
     assert asyncio.run(worker._consolidate(state, wt, "", "", "", "")) == ""
     assert seen["discarded"] == 1 and state.commits == []
+
+
+def test_the_last_task_hears_the_story_s_copies_and_may_write_the_shared_helpers(
+    factory: Factory, monkeypatch
+):
+    """A copy across the story's tasks reaches the last task's own conversation, which still
+    knows the code, instead of only a closing pass in a new one (39 of 137 copies settled since
+    25/10). A copy between test files is asked too, without "leave it": the shared helpers may
+    be written here. One the task already heard from its own diff is not repeated."""
+    from loompa.duplication import ADVISORY_COPY, SHARED_OR_LEAVE
+
+    ctx, worker, state, wt, seen = _setup(factory, monkeypatch, [], AgentResult(ok=True, summary=""))
+    across = HygieneIssue(
+        "tests/b.test.js", ADVISORY_COPY, False,
+        "lines 1-8 repeat `tests/a.test.js` lines 3-10, a test file" + SHARED_OR_LEAVE,
+    )
+    own = HygieneIssue("src/b.js", "copied_block", False, "lines 1-9 repeat `src/a.js`")
+    monkeypatch.setattr(worker_mod, "duplication_issues", lambda root, diff: [across, own])
+    aci = SimpleNamespace(allowed_paths=["src/a.js"])
+    asked = worker._story_copies(state, wt, aci, "diff", [own])
+    assert len(asked) == 1 and asked[0].startswith("Story copies: tests/b.test.js: lines 1-8")
+    assert "leave it" not in asked[0].split(". Move")[0] and "Move the shared part" in asked[0]
+    assert set(SHARED_TEST_PATHS) <= set(aci.allowed_paths)
+    monkeypatch.setattr(worker_mod, "duplication_issues", lambda root, diff: [])
+    fenceless = SimpleNamespace(allowed_paths=None)
+    assert worker._story_copies(state, wt, fenceless, "diff", []) == []
+    assert fenceless.allowed_paths is None
