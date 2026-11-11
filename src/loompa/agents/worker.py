@@ -77,7 +77,7 @@ from loompa.llm.router import TIER_ABOVE, TIER_RANK
 from loompa.prompt_ab import CONTEXT_KEY, behaviour_arm, prompt_for
 from loompa.quality import CODE_QUALITY_PROMPT, VISUAL_RULE
 from loompa.run_contract import CONTRACT
-from loompa.spec_rules import USER_PATH_RULE
+from loompa.spec_rules import PAGE_TOOL_RULE, USER_PATH_RULE
 from loompa.speckit import story_dir, tasks_from_markdown
 from loompa.speckit.artifacts import (
     PLAN_FOR_BUILDING,
@@ -121,6 +121,8 @@ How to work:
    task gives under "Test size so far": past it the factory has you cut them at the end of the
    story, a whole extra pass. """
     + USER_PATH_RULE
+    + " "
+    + PAGE_TOOL_RULE
     + """
    Test through the interface the user or the calling code uses, mocking only what the
    project does not own (network, clock, randomness), and write each expected value as a

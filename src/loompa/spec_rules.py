@@ -73,7 +73,11 @@ USER_PATH_RULE = (
     "function behind it proves the logic, not the criterion: keep such tests for the limits and "
     "error paths, and give each of those criteria a test on the user's path (the criteria of one "
     "flow may share one). Why: the review accepts only the user's path, so a criterion tested "
-    "only on the function behind it sends the story back with its code done. "
+    "only on the function behind it sends the story back with its code done."
+)
+# How such a test loads its tool: the Worker's, who writes it; the plan only decides the path
+# (prompt audit of 11/11, C5.1).
+PAGE_TOOL_RULE = (
     "Load such a tool the way the project's existing tests do, and where they skip when the tool "
     "is missing (an import guarded at the top of the file, a skip mark), do the same, so the suite "
     "still runs where the tool is absent. Why: a test that imports a missing tool at the top "

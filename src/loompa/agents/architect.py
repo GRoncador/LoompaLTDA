@@ -78,36 +78,27 @@ Plan in this order:
    last task drops the old one) so each still leaves the suite green; never one task that
    rewrites everything. When the modules outnumber the tasks, each task migrates one batch of
    them (a package, a directory), so the plan still fits in 8 tasks.
-   Tests: new tests for this story go in exactly ONE new test file of its own (never two: the
-   plan check refuses a second one),
-   next to the existing ones, named after what it tests and so the test runner finds it,
-   never appended to an existing test file; an existing one changes only where its own tests
-   change, and a test that pins a closed list the story adds to (the files kept offline, the
-   storage keys, the page's elements) is one: put it in `files` (search the tests for the
-   list). Why: parallel stories appending to the same file conflicted at every merge, and the
-   Worker re-reads a long file on every task. Setup that more than one test file needs (a fake, a
-   fixture, a builder) lives once, in the project's shared test helpers (`conftest.py` or a helpers
-   module, named in `files` when the plan creates it); a new test file imports it and never copies
-   it. Why: a copied fake drifts from the original, and the review counts it as duplication. A removal
-   or a move is proven by the diff: never a test that reads other test files' or the product's
-   source to check that names are gone. Why: such a guard stops every later story that touches
-   those names. Test
-   behaviour, by risk: each acceptance criterion,
-   plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
-   one past it, invalid input) — that is where bugs live (an external code read with the wrong
-   meaning, a number written in another locale's format). """
+   Tests: new tests for this story go in exactly ONE new test file of its own, next to the
+   existing ones and named so the test runner finds it; the plan check refuses a second one. An
+   existing test file changes only where its own tests change, and a test that pins a closed list
+   the story adds to (the files kept offline, the storage keys, the page's elements) is one: put
+   it in `files` (search the tests for the list). Why: parallel stories appending to one file
+   conflict at every merge.
+   Setup that more than one test file needs (a fake, a fixture, a builder) lives once, in the
+   project's shared test helpers (named in `files` when the plan creates it), and new test files
+   import it. Why: a copied fake drifts from the original, and the review counts it as duplication.
+   Test behaviour, by risk: each acceptance criterion, plus the limits and the error paths of the
+   code the story changes (empty, zero, the maximum and one past it, invalid input). """
     + USER_PATH_RULE
     + """
-   Leave out what costs and protects nothing: the same path repeated with other values, an
-   implementation detail pinned (an exact pixel, the stylesheet's text) and a copy of the current
-   code's data as the expected value. Such tests multiply the lines to maintain many times over the
-   code they cover, and the ones pinning pixels break on the next legitimate change. How the page looks (layout, size, position) is checked by the factory's browser
-   smoke, which renders it at desktop width and at 390 px, flags sideways scrolling, elements
-   sticking out of their box and drawings cut at a canvas edge, and sends the founder the
-   screenshots: trace such a criterion to that check plus at most one test of the markup or style
-   it needs, instead of many tests that parse the stylesheet. A change the program never runs (a
-   comment, a document) gets no test that reads a source file as text: when the story edits only
-   tests or documents, trace such a criterion to `review: <what the diff must show>`.
+   Plan no test that repeats a path with other values or pins a detail (an exact pixel, the
+   stylesheet's text, the current data as the expected value): it adds lines and breaks on the
+   next legitimate change. How the page looks (layout, size,
+   overflow) is checked by the factory's browser smoke: trace such a criterion to it, plus at most
+   one test of the markup it needs. A removal, a move or a change the program never runs (a
+   comment, a document) is proven by the diff, never by a test that reads source text: trace such
+   a criterion to `review: <what the diff must show>`. Why: a test that reads source text stops
+   every later story that touches it.
    Budget the tests with the code: the story's new test lines must stay under """
     + limit_rule()
     + """
@@ -188,32 +179,27 @@ Plan in this order:
 3. Tasks. 1-3 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str, "complexity": str}}: the task names the exact files it
    touches, `verify` the check that proves it done (the task's own test file run alone: the factory runs the whole suite at review, and no test may start the test runner itself), and `complexity` is "SIMPLE", "STANDARD" or "COMPLEX".
-   Tests: new tests for this story go in exactly ONE new test file of its own (never two: the
-   plan check refuses a second one),
-   next to the existing ones, named after what it tests and so the test runner finds it,
-   never appended to an existing test file; an existing one changes only where its own tests
-   change, and a test that pins a closed list the story adds to (the files kept offline, the
-   storage keys, the page's elements) is one: put it in `files` (search the tests for the
-   list). Why: parallel stories appending to the same file conflicted at every merge, and the
-   Worker re-reads a long file on every task. Test behaviour, by risk: each acceptance criterion,
-   plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
-   one past it, invalid input) — that is where bugs live (an external code read with the wrong
-   meaning, a number written in another locale's format). """
+   Tests: new tests for this story go in exactly ONE new test file of its own, next to the
+   existing ones and named so the test runner finds it; the plan check refuses a second one. An
+   existing test file changes only where its own tests change, and a test that pins a closed list
+   the story adds to (the files kept offline, the storage keys, the page's elements) is one: put
+   it in `files` (search the tests for the list). Why: parallel stories appending to one file
+   conflict at every merge.
+   Test behaviour, by risk: each acceptance criterion, plus the limits and the error paths of the
+   code the story changes (empty, zero, the maximum and one past it, invalid input). """
     + USER_PATH_RULE
     + """
-   Leave out what costs and protects nothing: the same path repeated with other values, an
-   implementation detail pinned (an exact pixel, the stylesheet's text) and a copy of the current
-   code's data as the expected value. Such tests multiply the lines to maintain many times over the
-   code they cover, and the ones pinning pixels break on the next legitimate change. This is a
+   Plan no test that repeats a path with other values or pins a detail (an exact pixel, the
+   stylesheet's text, the current data as the expected value): it adds lines and breaks on the
+   next legitimate change. This is a
    small story: plan at most two tests per acceptance criterion, and no test that compares the
    whole page before and after; the plan check refuses more. Why: in a small story the tests are
-   what outgrows the change. How the page looks (layout, size, position) is checked by the factory's browser
-   smoke, which renders it at desktop width and at 390 px, flags sideways scrolling, elements
-   sticking out of their box and drawings cut at a canvas edge, and sends the founder the
-   screenshots: trace such a criterion to that check plus at most one test of the markup or style
-   it needs, instead of many tests that parse the stylesheet. A change the program never runs (a
-   comment, a document) gets no test that reads a source file as text: when the story edits only
-   tests or documents, trace such a criterion to `review: <what the diff must show>`.
+   what outgrows the change. How the page looks (layout, size,
+   overflow) is checked by the factory's browser smoke: trace such a criterion to it, plus at most
+   one test of the markup it needs. A removal, a move or a change the program never runs (a
+   comment, a document) is proven by the diff, never by a test that reads source text: trace such
+   a criterion to `review: <what the diff must show>`. Why: a test that reads source text stops
+   every later story that touches it.
    Budget the tests with the code: the story's new test lines must stay under """
     + limit_rule()
     + """
