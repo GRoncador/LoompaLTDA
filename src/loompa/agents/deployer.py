@@ -110,6 +110,14 @@ def without_backstage(text: str) -> str:
 
 
 SHOTS_NOTE = "As imagens abaixo mostram a página como ela abriu no computador e num celular."
+# The smoke's own pictures are a first visit of the home page: said so, since the change may not
+# show there (SP-048: SF-069 changed Como jogar, SF-070 a state reached after a new egg, and both
+# notes said the pictures showed the page)
+FIRST_VISIT_SHOTS = ("desktop.png", "mobile.png")
+FIRST_VISIT_NOTE = (
+    "As imagens abaixo mostram a primeira visita à página inicial, no computador e num celular; "
+    "a mudança pode não aparecer nelas."
+)
 
 # What the Deployer may do about a git failure it was not built for (ADR-0016 §5). The model only
 # picks one; the code runs it, through the Deployer's own git (ADR-0008).
@@ -244,7 +252,8 @@ class DeployerAgent(LoompaAgent):
             # only a delivery that changed what a person sees shows the page: a document-only
             # card said "the pictures below show the page" (tamagotchi SD-002, SP-022, finding 39)
             msg.images = shots
-            msg.context = f"{msg.context} {SHOTS_NOTE}".strip()
+            note = FIRST_VISIT_NOTE if set(shots) <= set(FIRST_VISIT_SHOTS) else SHOTS_NOTE
+            msg.context = f"{msg.context} {note}".strip()
         self.ctx.inbox(msg)
         state.blocked_message_id = msg.id
         self.set_state("IDLE")

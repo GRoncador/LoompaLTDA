@@ -227,7 +227,7 @@ async def test_a_delivery_carries_the_screenshots_and_the_base_is_measured_once(
 ):
     """End to end (ADR-0030): the Inspector's smoke saves the screenshots under the hub, the
     delivery lists them for the founder, and the base's layout is measured once per baseline."""
-    from loompa.agents.deployer import SHOTS_NOTE
+    from loompa.agents.deployer import FIRST_VISIT_NOTE
     from loompa.agents.inspector import shots_dir
     from loompa.engine import Scheduler, load_state
     from loompa.smoke import SmokeResult
@@ -262,7 +262,8 @@ async def test_a_delivery_carries_the_screenshots_and_the_base_is_measured_once(
     assert runs == ["base", "story"]
     assert state.extra["baseline"]["layout"] == ["mobile:scroll"]
     msg = ctx.store.get_message(state.blocked_message_id)
-    assert msg.images == ["desktop.png", "mobile.png"] and SHOTS_NOTE in msg.context
+    # the smoke's own pictures are a first visit of the home page, and the note says so (SP-048)
+    assert msg.images == ["desktop.png", "mobile.png"] and FIRST_VISIT_NOTE in msg.context
     assert msg.executive_audit() == []
     assert (shots_dir(ctx.slug, sid) / "mobile.png").is_file()
     await ctx.aclose()
@@ -353,3 +354,40 @@ async def test_a_cli_command_that_never_ends_is_killed_and_reported(tmp_path):
 
     await asyncio.sleep(0.3)
     assert not marker.exists()  # nothing touches it any more
+
+
+async def test_a_reused_design_check_brings_back_the_small_change_picture(factory, monkeypatch):
+    """SP-048: SF-069 and SF-070 were photographed where their change shows at the first review;
+    the fix round's smoke cleared the folder, the design check was reused, and the delivery went
+    out with a first visit of the home page. The reuse puts the picture back."""
+    import shutil
+    from types import SimpleNamespace
+
+    from loompa.agents import inspector as inspector_mod
+    from loompa.agents.inspector import InspectorAgent, shots_dir
+    from loompa.design.check import DesignCheck
+    from loompa.engine.state import StoryState
+    from test_engine import make_ctx
+
+    ctx = make_ctx(factory)
+    agent = InspectorAgent(ctx)
+    state = StoryState(story_id="S-1", title="t")
+    folder = shots_dir(ctx.slug, "S-1")
+    calls: list[int] = []
+
+    async def fake_check(*a, **kw):
+        calls.append(1)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "built-change.desktop.png").write_bytes(b"\x89PNG")
+        return DesignCheck(screens=["built-change.desktop.png"])
+
+    monkeypatch.setattr(inspector_mod, "check_design", fake_check)
+    monkeypatch.setattr(inspector_mod, "load_tokens", lambda root: {"color": {}})
+    diff = "+++ b/como-jogar.html\n+<h2>Atalhos</h2>\n"
+    first = await agent._design_check(state, SimpleNamespace(path=factory.root), diff, "serve")
+    assert first.screens == ["built-change.desktop.png"]
+    shutil.rmtree(folder)  # the next round's smoke clears the folder
+    again = await agent._design_check(state, SimpleNamespace(path=factory.root), diff, "serve")
+    assert calls == [1] and again.screens == ["built-change.desktop.png"]
+    assert (folder / "built-change.desktop.png").is_file()
+    await ctx.aclose()

@@ -773,11 +773,26 @@ class InspectorAgent(LoompaAgent):
         # ...unless the comparison itself changed: SP-032 reused a FAIL after its prompt was fixed
         key = product_diff_key(diff) + ":" + hashlib.sha1(COMPARE_SYSTEM.encode()).hexdigest()[:8]
         last = state.extra.get(DESIGN_CHECK_KEY) or {}
-        if smoke_cmd and last.get("key") == key and all(Path(p).is_file() for p in last["shots"]):
+        kept = shots_dir(self.ctx.slug, state.story_id).with_name(f"{state.story_id}-design")
+        screens = list(last.get("screens") or [])
+        if (
+            smoke_cmd
+            and last.get("key") == key
+            and all(Path(p).is_file() for p in last["shots"])
+            and all((kept / n).is_file() for n in screens)
+        ):
+            # the delivery's pictures of a small change go back where the delivery reads them:
+            # the smoke cleared that folder, and SF-069 and SF-070 (SP-048) were delivered with
+            # a first visit of the home page instead of the page that changed
+            folder = shots_dir(self.ctx.slug, state.story_id)
+            folder.mkdir(parents=True, exist_ok=True)
+            for name in screens:
+                shutil.copy2(kept / name, folder / name)
             result = DesignCheck(
                 problems=list(last["problems"]),
                 findings=list(last["findings"]),
                 shots=list(last["shots"]),
+                screens=screens,
                 notes=[*last["notes"], "same screens as the last review: no product code changed"],
             )
             self.ctx.emit(
@@ -819,18 +834,22 @@ class InspectorAgent(LoompaAgent):
         )
         if smoke_cmd:
             # kept apart: each run clears the shots folder before the smoke test
-            kept = shots_dir(self.ctx.slug, state.story_id).with_name(f"{state.story_id}-design")
             shutil.rmtree(kept, ignore_errors=True)
             kept.mkdir(parents=True, exist_ok=True)
             copies = []
             for shot in result.shots:
                 if Path(shot).is_file():
                     copies.append(str(shutil.copy2(shot, kept / Path(shot).name)))
+            folder = shots_dir(self.ctx.slug, state.story_id)
+            pictures = [n for n in result.screens if (folder / n).is_file()]
+            for name in pictures:
+                shutil.copy2(folder / name, kept / name)
             state.extra[DESIGN_CHECK_KEY] = {
                 "key": key,
                 "problems": result.problems,
                 "findings": result.findings,
                 "shots": copies,
+                "screens": pictures,
                 "notes": result.notes,
             }
         return result
