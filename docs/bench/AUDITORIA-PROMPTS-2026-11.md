@@ -1,7 +1,8 @@
 # Auditoria dos prompts — novembro/2026
 
-11/11/2026: auditoria e plano de ajuste. **Nenhum prompt foi alterado.** Cada mudança abaixo entra
-pela bancada ou pelo A/B ao vivo, uma ideia por vez, como na rodada 14.3
+11/11/2026: auditoria e plano de ajuste (seções 0 a 7). No mesmo dia o Gustavo tomou as quatro
+decisões, a bancada rodou e o que ela aprovou entrou no código: o resultado está na **seção 8**.
+Cada mudança entrou pela bancada (ou pelos testes, onde não há casos), como na rodada 14.3
 ([PROPOSTA-14.3.md](PROPOSTA-14.3.md)).
 
 O pedido: achar o que sobra nos prompts, à luz da tendência atual de prompts mais curtos e claros.
@@ -44,6 +45,17 @@ O pedido: achar o que sobra nos prompts, à luz da tendência atual de prompts m
     repetidos em toda chamada (C2.1).
   - Bancada: ~US$ 5,10 em 36 comparações como está escrito; ~US$ 3,40 com quatro mudanças de
     método; perto de US$ 0 em dinheiro pela assinatura OpenCode Go (seção 6, "Custo da bancada").
+
+- **O resultado (seção 8, 11/11).**
+  - **Entrou no código, sem piorar na bancada:**
+    - a higiene de Worker, Inspector, Architect, SIMPLE, AMEND, perguntas do UX, Spec e revisão do
+      PO;
+    - a compressão do parágrafo de testes do Architect, confirmada numa segunda rodada;
+    - o SIMPLE só nomeia os helpers (−20% de entrada por chamada).
+  - **Ficou de fora, medido:**
+    - a voz neutra dos fragmentos da spec;
+    - a fusão do "Feasibility";
+    - duas versões das perguntas do UX, que mudavam decisões.
 
 ## 1. O que as fontes atuais dizem, e o que vale para os nossos modelos
 
@@ -365,7 +377,7 @@ Ordem: as ondas 1 e 2 são as de mais efeito pelo menor risco, porque contradiç
 raciocínio em toda chamada. A onda 4 é a única que muda o que o modelo sabe, e por isso vem por último
 entre as de texto.
 
-## 7. Decisões que esperam o Gustavo
+## 7. Decisões (tomadas pelo Gustavo em 11/11: 1A, 2A, 3 "- ", 4 medir)
 
 1. **Como rodar a bancada.**
    - **A (recomendo):** alavancas 1 a 4 e a assinatura OpenCode Go, sem sprint ligado: ~US$ 0 em
@@ -381,6 +393,159 @@ entre as de texto.
    manter o "• " do inbox.
 4. **Material anexado do plano SIMPLE** (seção 4): medir no braço de contexto da ADR-0085 ou deixar
    como está.
+
+## 8. Resultado da bancada (11/11)
+
+### Como foi medido
+
+- **Decisões do Gustavo (11/11).**
+  - 1: alavancas 1 a 4, pela assinatura OpenCode Go;
+  - 2: o juiz do Inspector recebe as regras da constituição;
+  - 3: a lista do PM no formato da janela;
+  - 4: medir o material do plano SIMPLE.
+- **Modelos.** As duas variantes no MiMo v2.6 Flash e o juiz no GLM 5.3 Flash, todos pelo plano Go.
+  O juiz lê cada par nas duas ordens.
+- **Casos (onda 0).** Colhidos de novo: 1.359 casos da tamagotchi, de 12/10 a 10/11. Os de outubro
+  estão guardados em `~/.loompa/bench/cases-2026-10-backup`.
+- **Material mudado sem mudar o prompt.** Três pastas de casos B
+  ([audit_cases.py](audit_cases.py)):
+  - a constituição sem a seção de qualidade, para o Worker;
+  - as regras da constituição na mensagem do juiz;
+  - os helpers só nomeados, para o SIMPLE.
+- **Candidatos.** [audit_2026_11.py](audit_2026_11.py) gera os textos e confere contrato,
+  marcadores do dry-run, formatação e ids, datas e ADRs. Ficam em `candidates/*.audit-*.txt`:
+  - `0`: o texto de antes;
+  - `h`: a higiene;
+  - `c`: a higiene mais a compressão;
+  - `h2`, `h3`, `h4`: as tentativas seguintes.
+- **Rodadas.** O comando de cada comparação está em [run_audit.sh](run_audit.sh), e os relatórios em
+  `~/.loompa/bench/runs/20261111T1*`.
+- **Custo.**
+  - **Cota usada:** ~US$ 5,20 da cota do plano Go, a preço de tabela, em 20 comparações; nada em
+    dinheiro.
+  - **Mais que a estimativa** (US$ 3,40), por dois motivos que a seção 6 previa:
+    - os casos novos têm mais material: o Architect lê ~50 mil tokens por caso;
+    - nove comparações foram tentativas seguintes ou controles.
+  - **Cache (alavanca 2):** 311 respostas foram reaproveitadas, pagas uma vez só.
+  - **Semana do plano:** ficou em ~97%. A tamagotchi está aposentada, então nada mais disputa a
+    cota até ela começar a liberar, em 13/11.
+
+### Dois defeitos da própria bancada
+
+- **`bd34da7`: o replay do Worker cortava o que vem antes da história.** A constituição e o mapa
+  do repositório, ~11 mil caracteres, sumiam em todo caso. A medida da 14.3 no Worker leu menos
+  do que o modelo real lê.
+- **`ad8bf10`: a resposta reaproveitada contava de novo na cota usada.** Além disso, o juiz das
+  perguntas do UX ganhou uma rubrica: o fundador aceita a resposta recomendada em toda pergunta
+  cosmética (ver abaixo).
+
+### Por prompt
+
+| Prompt | O que mudou | n | Juiz A×B (p) | Outras medidas | Veredito |
+| --- | --- | ---: | --- | --- | --- |
+| `worker.SYSTEM` | C1.1, C2.1 (constituição sem a seção de qualidade), C2.2, C4.3 | 30 | — (1ª chamada) | 1ª ferramenta igual em 27 de 30; `read_file` 21→22; −341 tokens por chamada; 0 erros | **entra** (`244902f`, `21c8d12`) |
+| `inspector.JUDGE_SYSTEM` | C3.1, C3.2 (regras da constituição na mensagem), C4.3/C5.3 | 30 | 1×3 (0,63) nos 6 casos com decisão diferente | mesma decisão em 23 de 29; B: 3 respostas longas falharam (laço de raciocínio, 2 JSON cortados) contra 0, p 0,25; saída +20% | **entra**, de olho no juiz sem veredito (`244902f`) |
+| `architect.SYSTEM` | C4.1, C4.3 | 30 | 9×10 (1,0) | contrato 97→93% (`story_size` faltando, 2 contra 1); 4,3→4,5 tarefas | **entra** (`21c8d12`) |
+| `architect.SIMPLE_SYSTEM` | C4.1, C4.3 | 25 | 9×10 (1,0) | mesma decisão nos 25 | **entra** (`21c8d12`) |
+| `architect.AMEND_SYSTEM` | C4.3, 1ª versão | 30 | 11×6 (0,33) | nota 4,27→3,93; B replanejou trabalho já feito | reescrita |
+| | C4.3, 2ª versão (o motivo guarda o gatilho) | 30 | 7×9 (0,80) | nota 4,18→4,10 | **entra** (`21c8d12`) |
+| `ux.QUESTIONS_SYSTEM` | C1.2 e C5.6, regra única | 30 | 6×14 (0,12) | mas +5 perguntas, 3 sobre título e posição | reescrita |
+| | 2ª versão, com a rubrica do fundador | 40 | 10×13 (0,68) | `scope small` 14→7 (7×0, p 0,02): mais histórias pagariam desenho de telas | reescrita |
+| | 3ª versão: tira "densidade" da lista, a regra estrita no tom da casa | 40 | 15×16 (1,0) | as mesmas 30 perguntas; `small` 14→10 (6×2, p 0,29) | **entra**, com o `Why` do `scope` intacto (`21c8d12`) |
+| `product.SYSTEM` | C4.2, C4.3, C3.3 (voz dos fragmentos) | 30 | 9×12 (0,66) | contrato 93→97%; `deferred` 17→12 (5×0, p 0,06) | a voz volta |
+| | com a voz original, mais a compressão C5.4 | 30 | 10×6 (0,45) | contrato 93→97%; critérios com valor 214→227; `deferred` 17→19 (3×3) | **entra a higiene** (`6818e12`); a compressão fica sem confirmação |
+| `product_owner.REVIEW_SYSTEM` | C2.4, C3.3, C4.3 | 30 | 4×3 (1,0) nos 8 com decisão diferente | aprovou 21→23; aprovou 4 specs de histórias canceladas que A reprovou | ver o controle |
+| | voz original, mais a compressão C5.4 | 40 | 5×4 (1,0) | aprovou 28→33; das 7 histórias canceladas, aprovou 2→6 | ver o controle |
+| | só os `Why` (com "Feasibility" de volta) | 40 | 5×1 (0,22) | aprovou 28→33; 6×1 nos casos em que só uma aprova (p 0,13) | **entra** (`6818e12`): o controle explica a diferença |
+| controle: o prompt de hoje contra ele mesmo, respostas novas | — | 40 | 6×2 (0,29) | aprovou 28→32; das 7 canceladas, 2→5 | a amostra de A em cache era severa por acaso |
+| SIMPLE: material (decisão 4) | helpers nomeados em vez de inteiros | 13 | 4×3 (1,0) | −9,2 mil tokens de entrada por chamada (−20%); nos 12 casos sem helpers, A contra A deu 3×6 (o ruído de uma rodada) | **entra** (`440bb1d`) |
+| `architect.SYSTEM`: compressão C5.1 | o parágrafo de testes enxuto | 30 | 9×8 (1,0) | nota 3,77→3,83; os mesmos traços `review:` (13 e 12) | confirmada numa rodada nova (casos e respostas novos): 10×9 (1,0), contrato 100% nos dois, saída 10,6→10,0 mil tokens: **entra** (`395fdeb`) |
+| `architect.SIMPLE_SYSTEM`: compressão C5.1 | o mesmo parágrafo | 25 | 4×12 (0,08) | nota 3,52→3,88; mesma decisão em 24 de 24 | **entra** com a confirmação do Architect, que tem o mesmo parágrafo (`395fdeb`) |
+
+### O que entrou, além da tabela (sem bancada)
+
+Higiene em prompts com menos de 30 casos, ou mecânica (alavanca 4, princípio 6), em `0683a12`:
+- C1.3: `feature` em todo prompt que decide o tipo;
+- C1.4 (decisão 3): a lista do PM em "- ";
+- C1.5: a vírgula dupla;
+- C3.4: o Compliance sem as regras de regressão;
+- C4.1, C4.2 e C4.3 em EXPLAIN, DOCS_CHAT, TEAM_DECISION, JUDGED, REVIEW_CARDS, DOCS_REVIEW, EPICS,
+  no documento do Storyteller, no Compliance e no stack do kickoff;
+- C5.6: o chat de documentos sem IMPORTANT/NEVER;
+- C6.1: um contrato e uma salvaguarda para os três revisores de critério, com os textos idênticos;
+- C6.3: os prompts de suporte dizem que o material é dado.
+
+C6.2 já estava feita: as duas classificações usam o mesmo `CLASSIFY_RULES`.
+
+Também entraram:
+- C2.3: a nota da web só vai a prompt que não tem as regras (`fa9c890`);
+- C7.1: o stack do kickoff, a explicação da saúde da fábrica, o impacto de edição de documento e os
+  três prompts de suporte no registro da bancada (`2c89f2b`, 83 prompts agora);
+- onda 0: um teste falha com id de história, data ou número de ADR em qualquer prompt
+  (`tests/test_prompt_audit.py`).
+
+### O que ficou de fora, e por quê
+
+- **C3.3, a voz neutra nos fragmentos da spec.** Quem escreve passou a adiar menos (5×0). A ordem
+  direta a cada lado vale mais do que um texto que serve aos dois.
+- **C2.4, juntar "Feasibility" à regra de tamanho.** O portão do PO fica com as suas três
+  verificações nomeadas. O controle mostrou que a diferença medida era ruído, mas o ganho seria de
+  uma linha.
+- **C5.4, os formatos de terceiros mais curtos** (Spec e revisão). Não pioraram, mas não tiveram a
+  rodada de confirmação: pagariam US$ 0,60 de cota por 600 caracteres.
+- **C5.2, a compressão das telas.** Não foi medida, porque cada caso das telas custa ~US$ 0,04. O
+  candidato está em `candidates/ux.SCREENS_SYSTEM.audit-c.txt`, e a higiene das telas (dois `Why`)
+  espera junto.
+- **C5.5, a definição curta de `bugfix`.** A auditoria já dizia "pode ficar". Não foi medida.
+- **`tighten.SYSTEM` no registro.** Pôr nele o marcador de papel faria o dry-run responder com um
+  plano inteiro no lugar do texto enxuto.
+
+### As frases de abertura ("You are the X Loompa…")
+
+Pedido de 11/11: cortar o que não agrega, como a abertura. Ficam, porque fazem trabalho:
+- dizem o papel e a tarefa na primeira linha, onde o modelo dá mais peso (IFScale);
+- "of an autonomous software factory" diz que quem lê a saída é código ou outro papel;
+- os epítetos dizem a responsabilidade: "guardian of the spec" (é também um marcador do dry-run),
+  "owner of the backlog", "the factory's quality gate";
+- "Loompa" é o nome pelo qual os papéis se citam no material (a constituição diz "passam pelo
+  Architect Loompa").
+
+Custam de 10 a 20 tokens num prefixo que vai em cache. O único candidato a corte seria o "a senior
+full-stack engineer" do Worker: a pesquisa não acha ganho em persona genérica. Mas a bancada do
+Worker só vê a primeira chamada, e não veria o efeito. Fica.
+
+Também procurei prompts inteiros sem uso: todos os 83 são chamados por algum código.
+
+### Lições
+
+1. **O juiz não sabe o que o fundador quer.** Ele preferiu, por 14×6, o prompt que fazia
+   perguntas cosméticas que o fundador tinha mandado suprimir. Onde há uma preferência do fundador,
+   ela vai na rubrica, e a medida olha a decisão, não só o juiz.
+2. **Olhar as decisões, não só o juiz.** O `scope small` (que poupa o desenho das telas) caiu à
+   metade numa versão que o juiz achou igual. As aprovações da revisão e o `deferred` da Spec
+   também só apareceram contando.
+3. **A resposta reaproveitada de A é uma amostra só.** Três candidatos da revisão "aprovaram mais"
+   do que a mesma amostra de A. O controle, o prompt de hoje com respostas novas, aprovou igual a
+   eles. Quando vários B diferem de A na mesma direção, roda-se o controle antes de culpar o texto.
+4. **O relato concreto às vezes ensina o gatilho.** No AMEND, o relato dizia quando desconfiar
+   ("o pedido diz que falta trabalho"), e o motivo geral perdeu isso (11×6). Reescrito com o
+   gatilho no motivo, empatou. O incidente sai, mas o gatilho fica.
+5. **Uma voz para dois papéis enfraquece os dois.** O fragmento que serve a quem escreve e a quem
+   revisa funciona melhor com a ordem direta a cada um.
+6. **A bancada também tinha defeito.** O replay do Worker perdia a constituição e o mapa
+   (`bd34da7`).
+
+### Pendente
+
+- Ao vivo, no próximo sprint (`loompa prompts versions` e os eventos):
+  - o juiz do Inspector sem veredito (laço de raciocínio, JSON cortado), que foi 3 contra 0 na
+    bancada;
+  - as leituras de helpers do plano SIMPLE, que agora só os nomeia;
+  - o `scope small` das perguntas do UX.
+- Quando a cota da semana voltar (a partir de 13/11): confirmar a C5.4 da Spec e da revisão, e
+  medir as telas (C4.3 e C5.2).
+- As duas fábricas da Fase 27, para a regra de medir em duas fábricas.
+
 
 ## Apêndice — cada prompt
 
