@@ -1518,9 +1518,11 @@ def render_delivered(cards: Sequence[DeliveredCard]) -> str:
     """The delivered stories, newest first. A meeting that saw only open cards drafted five
     stories the product already had (tamagotchi SP-005: decay, care actions, consequences and
     restart, delivered an hour before), with needs the code does not use."""
+    # a section of its own, not a line under "## Backlog": the Product Manager read SF-060B,
+    # listed here, as "already waiting in the backlog" (tamagotchi SP-048, finding 313)
     lines = [
-        "Already delivered and approved by the founder (the product does this today; never draft "
-        "it again, and use the names it uses):"
+        "\n## Already delivered (not in the backlog)\nApproved by the founder: the product does "
+        "this today; never draft it again, and use the names it uses."
     ]
     for c in cards:
         if c.older:

@@ -49,6 +49,7 @@ from loompa.agents.toolbox import (  # noqa: F401 (re-exported)
     progress_lines,
     prune_tool_history,
 )
+from loompa.delivery_report import FIXES_KEY
 from loompa.design import approved_html
 from loompa.duplication import (
     ADVISORY,
@@ -1605,6 +1606,10 @@ class WorkerAgent(LoompaAgent):
             )
         self.set_state("IDLE")
         state.worker_summary = f"fix: {result.summary}"
+        # what the fix itself did, for the delivery report: with only the finding's suggestion
+        # to go on, SF-069's report said the old test now called the shared helper, which the
+        # fix had not done (SP-048, finding 315)
+        state.extra[FIXES_KEY] = [*(state.extra.get(FIXES_KEY) or []), cuts.cut(result.summary, 500)][-4:]
         return AgentResult(ok=True, summary=state.worker_summary)
 
     def _fence(self, state: StoryState, wt: Worktree) -> list[str] | None:

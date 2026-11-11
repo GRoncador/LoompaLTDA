@@ -453,7 +453,8 @@ Respond with JSON only:
 `reply` is what the founder reads: plain {language}, at most five short sentences, no file names,
 code, stack traces or error names. Two or more items go one per line as "- " bullets in light
 Markdown (the window renders it; **bold** only for a key word, no headings or tables), and a
-question to the founder goes last, after a blank line.
+question to the founder goes last, after a blank line. Say what you propose ("I propose to retire
+S-010"), never that a card was retired, added or changed: only the founder's buttons apply it.
 `ops` edit the DRAFT of the sprint; nothing changes until the founder applies it. Operations:
 - {{"op": "update", "ref": "S-004", "priority"?: 1-5, "in_sprint"?: bool, "depends_on"?: [str],
    "pinned"?: false}}  (a ref to a backlog card pulls it into the draft; `"pinned": false` hands a

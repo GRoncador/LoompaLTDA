@@ -71,3 +71,35 @@ def test_the_simple_plan_names_the_test_helpers_instead_of_reading_them(tmp_path
     assert "relogioFalso" not in named and "tests/helpers/falsos.js" not in guard._preloaded
     whole = repository_context("worker", "", LoopGuard(ACI(tmp_path)))
     assert HELPERS_HEADING in whole and "relogioFalso" in whole
+
+
+def test_the_delivery_report_hears_what_each_fix_did_not_only_what_the_review_asked():
+    """SP-048, finding 315: the report read the finding's suggestion as what was done."""
+    from loompa.delivery_report import FIXES_KEY, facts
+    from loompa.engine.state import StoryState
+
+    state = StoryState(story_id="S-1", title="t")
+    state.qa_findings = [{"id": "TEST-1", "severity": "medium", "text": "move the helper; the old test should call it"}]
+    state.extra[FIXES_KEY] = ["removed the new helper's copy; each test imports the predicate"]
+    lines = facts(state)
+    assert any(line.startswith("What each fix round did") for line in lines)
+    assert "- removed the new helper's copy; each test imports the predicate" in lines
+
+
+def test_a_plural_factory_word_keeps_its_number_for_the_founder():
+    from loompa.comms.executive import sanitize_for_founder
+
+    text = sanitize_for_founder("A entrega terminou com dois commits registrados e um commit de ajuste.")
+    assert "dois registros registrados" in text and "um registro de ajuste" in text
+
+
+def test_the_delivered_stories_are_a_section_of_their_own_and_the_po_proposes():
+    """SP-048, findings 312 and 313: the PM read a delivered story under "## Backlog" as
+    waiting, and the PO said a card was retired before the founder's button."""
+    from loompa.agents.product_owner import MEETING_CONTRACT
+    from loompa.conversations import DeliveredCard, render_backlog
+
+    card = DeliveredCard(id="SF-060B", title="Comemorar o aniversário", kind="code")
+    text = render_backlog({}, delivered=[card])
+    assert "\n## Already delivered (not in the backlog)" in text and "SF-060B" in text
+    assert "never that a card was retired" in " ".join(MEETING_CONTRACT.split())

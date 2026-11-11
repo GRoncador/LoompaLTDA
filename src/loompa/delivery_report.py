@@ -31,6 +31,9 @@ VERDICT_PT = {
 }
 
 
+FIXES_KEY = "fixes"  # state.extra: what each fix round after the review reported, newest last
+
+
 def is_vision(finding: dict[str, Any]) -> bool:
     """A finding only the vision model raised, from looking at the screenshots (not blocking)."""
     return VISION_NOTE in str(finding.get("text") or "")
@@ -71,6 +74,10 @@ def facts(state: StoryState, *, cost_usd: float = 0.0) -> list[str]:
     if state.failure_history:
         out.append("What went wrong on the way (oldest first):")
         out += [f"- {cuts.cut(' '.join(h.split()), 300)}" for h in state.failure_history[-6:]]
+    if fixes := state.extra.get(FIXES_KEY):
+        # a finding says what the review asked; this says what the fix did (SP-048, finding 315)
+        out.append("What each fix round did, as it reported it (a finding above is only the ask):")
+        out += [f"- {cuts.cut(' '.join(str(f).split()), 300)}" for f in fixes]
     if cost_usd:
         out.append(f"Cost: US$ {cost_usd:.2f}")
     return out

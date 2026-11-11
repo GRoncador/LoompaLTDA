@@ -300,18 +300,28 @@ _TRAILING_NOISE = re.compile(r"\n{3,}")
 # and the factory's jargon detector (plan 8.6.7; a S-041 option said "versão guardada no branch"
 # after the detector already knew the word and the audit did not).
 TECH_WORDS: dict[str, str] = {
-    r"\bworktrees?\b": "espaço de trabalho",
-    r"\bbranch(?:es)?\b": "ramo de trabalho",
-    r"\bmerges?\b": "envio à versão principal",
-    r"\bcommits?\b": "registro",
-    r"\bchecklists?\b": "roteiro de verificação",
+    # the plural keeps its number: "dois commits registrados" became "dois registro registrados"
+    # in a delivery note (SP-048, finding 315)
+    r"\bworktrees\b": "espaços de trabalho",
+    r"\bworktree\b": "espaço de trabalho",
+    r"\bbranches\b": "ramos de trabalho",
+    r"\bbranch\b": "ramo de trabalho",
+    r"\bmerges\b": "envios à versão principal",
+    r"\bmerge\b": "envio à versão principal",
+    r"\bcommits\b": "registros",
+    r"\bcommit\b": "registro",
+    r"\bchecklists\b": "roteiros de verificação",
+    r"\bchecklist\b": "roteiro de verificação",
     r"\brebase\b": "realinhamento",
     r"\bpytest\b": "testes",
     r"\blint\b": "verificador de estilo",
     r"\bstack ?trace\b": "detalhe técnico",
-    r"\bdiffs?\b": "comparativo",
-    r"\bpull requests?\b": "pedido de revisão",
-    r"\bPRs?\b": "pedido de revisão",
+    r"\bdiffs\b": "comparativos",
+    r"\bdiff\b": "comparativo",
+    r"\bpull requests\b": "pedidos de revisão",
+    r"\bpull request\b": "pedido de revisão",
+    r"\bPRs\b": "pedidos de revisão",
+    r"\bPR\b": "pedido de revisão",
 }
 TECH_WORD = re.compile("|".join(TECH_WORDS), re.I)
 
