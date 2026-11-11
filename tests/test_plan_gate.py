@@ -140,11 +140,10 @@ def test_the_plan_prompts_ask_for_a_test_file_per_story_and_proportional_tests()
 
     for prompt in (SYSTEM, SIMPLE_SYSTEM):
         text = " ".join(prompt.split())
-        assert "new test file of its own" in text and "390 px" in text
+        # layout is the browser smoke's (desktop and 390 px, ADR-0030), which the plan traces to
+        assert "new test file of its own" in text and "browser smoke" in text
         # edge cases stay (limits and error paths); what goes is what pins the implementation
-        assert (
-            "the limits and the error paths" in text and "an implementation detail pinned" in text
-        )
+        assert "the limits and the error paths" in text and "pins a detail" in text
         assert "Respond with JSON only" in text
     worker = " ".join(WORKER.split())
     assert "limits and error paths" in worker and "an implementation detail pinned" in worker
