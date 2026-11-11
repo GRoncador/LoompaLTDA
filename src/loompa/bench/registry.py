@@ -64,15 +64,21 @@ class Prompt:
         return parse_contract(self.render())
 
 
+# Prompts that live outside `loompa.agents`, next to the code that sends them (audit of 11/11,
+# C7.1): the kickoff's stack proposal, the factory-health explanation and a document edit's impact.
+OTHER_MODULES = ("loompa.kickoff", "loompa.factory_health", "loompa.doc_edits")
+
+
 @cache
 def prompts() -> dict[str, Prompt]:
     found: dict[str, Prompt] = {}
-    for info in pkgutil.iter_modules(agents_pkg.__path__):
-        name = f"{agents_pkg.__name__}.{info.name}"
+    names = [f"{agents_pkg.__name__}.{info.name}" for info in pkgutil.iter_modules(agents_pkg.__path__)]
+    for name in [*names, *OTHER_MODULES]:
         try:
             mod = importlib.import_module(name)
         except Exception:  # noqa: BLE001 - an optional backend that does not import here
             continue
+        short = name.rsplit(".", 1)[1]
         for const, value in vars(mod).items():
             if (
                 const.isupper()
@@ -80,7 +86,9 @@ def prompts() -> dict[str, Prompt]:
                 and isinstance(value, str)
                 and value.lstrip().startswith("<!-- role:")
             ):
-                key = f"{info.name}.{const}"
+                key = f"{short}.{const}"
+                if any(p.template == value for p in found.values()):
+                    continue  # imported from another module: found where it is defined
                 found[key] = Prompt(key, name, const, value)
     return dict(sorted(found.items()))
 

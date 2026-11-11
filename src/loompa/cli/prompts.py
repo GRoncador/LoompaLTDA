@@ -274,7 +274,7 @@ def print_summary(data: dict) -> None:
         highlight=False,
     )
     paired = data.get("paired") or {}
-    if j := paired.get("judge"):
+    if (j := paired.get("judge")) and data.get("verdicts"):
         same = paired.get("same_decision") or 0
         console.print(
             f"Juiz A×B {j['A']}×{j['B']} (p {j['p']})"
