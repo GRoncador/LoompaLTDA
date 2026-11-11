@@ -70,7 +70,7 @@ Plan in this order:
 3. Tasks. 2-8 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str, "complexity": str}}: the task names the
    exact files it touches, `verify` the check that proves it done (the task's own test file run alone: the factory runs the whole suite at review, and no test may start the test runner itself), and
-   `complexity` is "SIMPLE", "STANDARD" or "COMPLEX" (ADR-0053 §3). A task that touches a schema,
+   `complexity` is "SIMPLE", "STANDARD" or "COMPLEX". A task that touches a schema,
    a migration or a public contract is COMPLEX; a task with no file is not SIMPLE. A task is what the
    Worker finishes in one run of a few dozen tool calls: one concern, a few files. A change that
    crosses many modules (a type or unit used everywhere, a rename) is several tasks, one module at
@@ -79,7 +79,7 @@ Plan in this order:
    rewrites everything. When the modules outnumber the tasks, each task migrates one batch of
    them (a package, a directory), so the plan still fits in 8 tasks.
    Tests: new tests for this story go in exactly ONE new test file of its own (never two: the
-   plan check refuses a second one, and five of six plans in one sprint lost a round to it),
+   plan check refuses a second one),
    next to the existing ones, named after what it tests and so the test runner finds it,
    never appended to an existing test file; an existing one changes only where its own tests
    change, and a test that pins a closed list the story adds to (the files kept offline, the
@@ -88,9 +88,9 @@ Plan in this order:
    Worker re-reads a long file on every task. Setup that more than one test file needs (a fake, a
    fixture, a builder) lives once, in the project's shared test helpers (`conftest.py` or a helpers
    module, named in `files` when the plan creates it); a new test file imports it and never copies
-   it. Why: the same fake copied into nineteen files is the cost the reviewer measures. A removal
+   it. Why: a copied fake drifts from the original, and the review counts it as duplication. A removal
    or a move is proven by the diff: never a test that reads other test files' or the product's
-   source to check that names are gone. Why: such guards stopped every later story that touched
+   source to check that names are gone. Why: such a guard stops every later story that touches
    those names. Test
    behaviour, by risk: each acceptance criterion,
    plus the limits and the error paths of the code the story changes (empty, zero, the maximum and
@@ -187,9 +187,9 @@ Plan in this order:
    `loompa.run.yaml` (the root file the factory opens the product with) and update it.
 3. Tasks. 1-3 atomic steps in build order; each becomes one commit, includes its tests and leaves
    the suite green. Each is {{"task": str, "verify": str, "complexity": str}}: the task names the exact files it
-   touches, `verify` the check that proves it done (the task's own test file run alone: the factory runs the whole suite at review, and no test may start the test runner itself), and `complexity` is "SIMPLE", "STANDARD" or "COMPLEX" (ADR-0053 §3).
+   touches, `verify` the check that proves it done (the task's own test file run alone: the factory runs the whole suite at review, and no test may start the test runner itself), and `complexity` is "SIMPLE", "STANDARD" or "COMPLEX".
    Tests: new tests for this story go in exactly ONE new test file of its own (never two: the
-   plan check refuses a second one, and five of six plans in one sprint lost a round to it),
+   plan check refuses a second one),
    next to the existing ones, named after what it tests and so the test runner finds it,
    never appended to an existing test file; an existing one changes only where its own tests
    change, and a test that pins a closed list the story adds to (the files kept offline, the
@@ -206,8 +206,8 @@ Plan in this order:
    code's data as the expected value. Such tests multiply the lines to maintain many times over the
    code they cover, and the ones pinning pixels break on the next legitimate change. This is a
    small story: plan at most two tests per acceptance criterion, and no test that compares the
-   whole page before and after; the plan check refuses more. Why: a one-colour change came with
-   seven times its size in tests. How the page looks (layout, size, position) is checked by the factory's browser
+   whole page before and after; the plan check refuses more. Why: in a small story the tests are
+   what outgrows the change. How the page looks (layout, size, position) is checked by the factory's browser
    smoke, which renders it at desktop width and at 390 px, flags sideways scrolling, elements
    sticking out of their box and drawings cut at a canvas edge, and sends the founder the
    screenshots: trace such a criterion to that check plus at most one test of the markup or style
@@ -469,22 +469,22 @@ does not need stays out). Decide what the plan needs so the Worker can follow th
 - `tasks`: 0-3 extra atomic tasks (one commit each, with its check) that carry out the request.
 Add only what the guidance needs and never repeat a task already done. When the request says
 earlier work is missing, check it against the branch's commits and changed files given below
-first, and plan only what is really absent. Why: a request that said "the first task's files are
-not in the tree" was re-planned whole while its commit held them, and the work was done twice.
+first, and plan only what is really absent. Why: a request that says earlier work
+is missing is often wrong about it, and work already committed that is planned again is done twice.
 A plain clarification needs
 nothing new: return empty lists. When the guidance lets old tests be adjusted and the current test
 run is given, open in one go every test file outside the plan's `files` that it shows failing
 because of this change. Why: asked one file at a time, the founder is interrupted once per
 file for the same decision. The story's spec, plan and tasks under `.loompa/` are not in the
 repository the Worker edits, and the factory updates the spec's criteria itself when the founder
-changes them: never name a `.loompa/` path in `files` or ask a task to edit it. Why: a task told the
-Worker to "adjust criterion 6 of the spec in .loompa/specs/" and it spent 18 rounds looking for it.
+changes them: never name a `.loompa/` path in `files` or ask a task to edit it. Why: the Worker cannot see those
+files, so a task that names one is spent looking for what is not there.
 - `drop_tasks`: the numbers of tasks not done yet that the guidance withdraws or makes pointless
   (the founder says the problem is already solved, or chose another way than that step). Why: the
   Worker always starts at the first open task, so a withdrawn step left open is done or asked
   about again, and the founder's answer changes nothing. The tasks you write replace the open
-  ones that do the same thing: name those in `drop_tasks` too. Why: a second note about the same
-  request left two copies of the same steps open, and the Worker ran the old one first.
+  ones that do the same thing: name those in `drop_tasks` too. Why: the old copy left open runs
+  first, and its step is done twice.
 Respond with JSON only: {{"files": [str], "tasks": [str], "drop_tasks": [int], "reason": str}}
 Write `tasks` and `reason` in {language}; paths as they are.
 """

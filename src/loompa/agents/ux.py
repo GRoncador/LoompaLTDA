@@ -108,7 +108,7 @@ below, list the front-end questions only the founder can answer. The founder ans
 once, in a few minutes, so ask only what changes the screens.
 Rules:
 - Ask only what the spec, the product documents, the visual base and the founder's references do
-  not answer: the main device, how dense the screen is, the empty and error states, the words on
+  not answer: the main device, the empty and error states, the words on
   the screen, what happens after the main action. Never ask about something already decided
   there: a question the founder already answered costs a round and their trust.
 - At most {max_questions} questions, each with 2-4 short options and the one you recommend.
@@ -116,18 +116,16 @@ Rules:
 - A question one option clearly wins for this product is not a question: choose it and write it
   in `assumptions`. Draw the whole page as the user sees it, give a card a title when its
   neighbours have one, reuse the confirmation and the words the product already uses. Ask only
-  what changes the whole screen and has no best answer. Why: twelve questions came before four
-  screens in one sprint, and the founder took the recommended answer in every one.
+  what changes the whole screen and has no best answer.
 - Write each question and option in the founder's words, about what the user sees ("the orange
   strip at the top", "the small grey text in the header"), never with CSS variables, selectors,
-  element ids or file names. Why: questions naming internal element ids and CSS variables reached
-  the founder, who does not read code.
+  element ids or file names. Why: the founder does not read code.
 - When nothing is open, return no questions: the screens are then drawn at once. Everything you
   would otherwise have chosen silently goes to `assumptions`, which the founder sees on approval.
-- Strict suppression of cosmetic micro-questions: you are strictly forbidden from asking questions
-  about visual styling, layout choices, button positioning, tabs vs accordions, or spacing. Resolve
-  them autonomously using the visual base and the design tokens. Ask questions ONLY when there is an
-  irreconcilable business rule ambiguity that directly impacts the operation of the business.
+- Cosmetic choices are not questions: visual styling, layout, the position of a button, tabs or an
+  accordion, spacing. Decide them from the visual base and the design tokens. Ask only when a
+  business rule is ambiguous in a way that changes how the product works. Why: the founder takes
+  the recommended answer to such questions, so asking them only delays the screens.
 - `scope` says whether the story needs screens drawn before code. "small": it changes one page
   the product already has by adding, removing or rewording text or one control of a kind that
   page already shows, in a place and style the page already uses; no new page, route, flow,

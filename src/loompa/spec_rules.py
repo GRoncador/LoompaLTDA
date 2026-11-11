@@ -74,12 +74,12 @@ USER_PATH_RULE = (
     "setup loading the page, the framework's test client, a subprocess. A test that calls the "
     "function behind it proves the logic, not the criterion: keep such tests for the limits and "
     "error paths, and give each of those criteria a test on the user's path (the criteria of one "
-    "flow may share one). Why: the review accepts only the user's path, and a story whose "
-    "criteria were all tested on the functions behind the page went back with its code done. "
+    "flow may share one). Why: the review accepts only the user's path, so a criterion tested "
+    "only on the function behind it sends the story back with its code done. "
     "Load such a tool the way the project's existing tests do, and where they skip when the tool "
     "is missing (an import guarded at the top of the file, a skip mark), do the same, so the suite "
-    "still runs where the tool is absent. Why: two page tests that imported a browser library at "
-    "the top broke the main branch's suite, which ran without it."
+    "still runs where the tool is absent. Why: a test that imports a missing tool at the top "
+    "breaks the whole suite wherever the tool is absent."
 )
 
 # Requirements a spec may cite as a library, without the project declaring them (checked in code).
