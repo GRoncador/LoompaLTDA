@@ -28,8 +28,14 @@ ROLE_MARK = re.compile(r"<!-- role:([a-z_{}]+) -->")
 JSON_LINE = "Respond with JSON only"
 MIN_SIMILARITY = 0.55  # below this a recorded system message belongs to no known prompt
 # Where agents start what they append to a prompt: the explore hint of the roles that read the
-# repository first, and the story block of the Worker's cache-friendly prefix.
-TAIL_MARKERS = ("\nYou may explore the repository with the read-only tools", "\n## Story ")
+# repository first, the constitution excerpt and the story block of the Worker's cache-friendly
+# prefix. The earliest one found is the start: the Worker's constitution and repository outline
+# come before its story, and cutting at the story dropped them from every replay (audit, 11/11).
+TAIL_MARKERS = (
+    "\nYou may explore the repository with the read-only tools",
+    "\n## Constitution (excerpt)",
+    "\n## Story ",
+)
 
 
 @dataclass(frozen=True)
@@ -119,10 +125,9 @@ def tail_after(prompt_text: str, recorded: str) -> str:
     """What the agent appended after the prompt in a recorded system message (the Worker puts the
     story, spec and plan there; tool-using roles the explore hint). The prompt's own text in the
     recording is an older version, so its end is found by alignment, not by length."""
-    for marker in TAIL_MARKERS:
-        at = recorded.find(marker)
-        if at > 0:
-            return recorded[at:]
+    found = [at for marker in TAIL_MARKERS if (at := recorded.find(marker)) > 0]
+    if found:
+        return recorded[min(found) :]
     sm = SequenceMatcher(None, prompt_text, recorded, autojunk=False)
     end = 0
     for a, b, size in sm.get_matching_blocks():

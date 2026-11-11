@@ -36,6 +36,18 @@ def test_a_recorded_prompt_is_recognised_after_a_rewrite_and_keeps_its_tail():
     assert registry.identify("You are a pirate. Say arr.")[0] == ""
 
 
+def test_the_worker_replay_keeps_its_constitution_and_outline():
+    """The Worker appends the constitution and the repository outline before its story block; a
+    replay that cut at the story dropped them (audit of 11/11)."""
+    worker = registry.get("worker.SYSTEM")
+    recorded = (
+        worker.render()
+        + "\n## Constitution (excerpt)\nrules\n\n## Repository outline\nsrc/\n\n## Story S-1 — x\n"
+    )
+    tail = registry.tail_after(worker.render(), recorded)
+    assert tail.startswith("\n## Constitution (excerpt)") and "## Story S-1" in tail
+
+
 def test_checks_catch_what_reached_the_founder_in_sp009():
     p = registry.get("master.SPRINT_REPORT_SYSTEM")
     nested = json.dumps({"summary": json.dumps({"summary": "O sprint entregou 4 histórias."})})
