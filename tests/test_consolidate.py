@@ -94,6 +94,8 @@ def test_the_last_task_hears_the_story_s_copies_and_may_write_the_shared_helpers
     asked = worker._story_copies(state, wt, aci, "diff", [own])
     assert len(asked) == 1 and asked[0].startswith("Story copies: tests/b.test.js: lines 1-8")
     assert "leave it" not in asked[0].split(". Move")[0] and "Move the shared part" in asked[0]
+    # the allowed paths in the prompt do not list the helpers: the note says they may be written
+    assert "even where the allowed paths do not list them" in asked[0]
     assert set(SHARED_TEST_PATHS) <= set(aci.allowed_paths)
     monkeypatch.setattr(worker_mod, "duplication_issues", lambda root, diff: [])
     fenceless = SimpleNamespace(allowed_paths=None)
