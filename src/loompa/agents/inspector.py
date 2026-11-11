@@ -42,6 +42,7 @@ from loompa.hygiene import (
     render,
     run_residue,
     scan_diff,
+    trim_limits,
     weak_tests,
     weakened_tests,
 )
@@ -644,7 +645,10 @@ class InspectorAgent(LoompaAgent):
                 if suite_slower
                 else []
             )
-            weak = self._page_text_repeats(state, weak_tests(full_diff))
+            ratio, absolute = trim_limits(wt.path)
+            weak = self._page_text_repeats(
+                state, weak_tests(full_diff, ratio=ratio, absolute=absolute)
+            )
             findings = _numbered([*weak, *design.findings, *slow])
         if ok and judge and state.acceptance and not self.ctx.dry_run:
             judge = await self._judge(state, wt, "\n".join(parts), full_diff)

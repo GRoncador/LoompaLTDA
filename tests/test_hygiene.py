@@ -321,8 +321,18 @@ def test_tests_that_outweigh_the_change_many_times_are_a_low_finding():
     assert any("409 lines of tests for 53" in f["text"] for f in weak_tests(css))
     fair = _added("src/a.js", 60, new=False) + _added("tests/a.test.js", 200)
     small = _added("src/a.js", 2, new=False) + _added("tests/a.test.js", 120)
-    for diff in (fair, small):
+    # the trim's limit, not a stricter one of its own: 220 lines for 40 is within "the larger of
+    # 300 and 6x", which the Worker was told, so the review does not flag it (it used to, at 5x)
+    told_fine = _added("src/a.js", 40, new=False) + _added("tests/a.test.js", 220)
+    for diff in (fair, small, told_fine):
         assert not [f for f in weak_tests(diff) if "lines of tests" in f["text"]]
+    assert "past the story's limit of under 300" in found[0]["text"]
+    # a library's larger limit reaches the review too
+    lib = _added("src/lib.js", 60, new=False) + _added("tests/lib.test.js", 500)
+    assert [f for f in weak_tests(lib) if "lines of tests" in f["text"]]
+    assert not [
+        f for f in weak_tests(lib, ratio=10, absolute=1500) if "lines of tests" in f["text"]
+    ]
 
 
 def test_a_story_with_tests_many_times_its_product_is_told_to_trim():

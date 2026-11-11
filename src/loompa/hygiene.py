@@ -512,9 +512,24 @@ _TAUTOLOGY = re.compile(
 )
 
 
-def weak_tests(diff: str) -> list[dict[str, str]]:
+# Past this, the Worker trims before the task's commit (12.1: tamagotchi S-060 delivered 864 test
+# lines for ~70 of product, and its legacy pixel-count tests then blocked S-061).
+TEST_TRIM_RATIO = 6
+TEST_TRIM_MIN_LINES = 300
+# Past this many new test lines a story trims whatever its product size: tamagotchi SF-008
+# (14/10) added ~1,300 test lines for a nickname field, 3x its product, under every ratio.
+TEST_TRIM_ABSOLUTE = 800
+# A library is all contract, so its tests may run longer before a trim (plan 28.4).
+LIBRARY_TRIM_RATIO = 10
+LIBRARY_TRIM_ABSOLUTE = 1500
+
+
+def weak_tests(
+    diff: str, *, ratio: int = TEST_TRIM_RATIO, absolute: int = TEST_TRIM_ABSOLUTE
+) -> list[dict[str, str]]:
     """Inspector findings (TEST-) that need no model: a tautological assertion, new tests that
-    assert nothing, and production code changed with no test in the diff (Fase 7, 7.2)."""
+    assert nothing, and production code changed with no test in the diff (Fase 7, 7.2). `ratio`
+    and `absolute` are the story's test-size limit (`trim_limits`)."""
     findings: list[dict[str, str]] = []
     files = [f for f in _files(diff) if not f.deleted]
     tests = [f for f in files if is_test_path(f.path) and f.path.endswith(CODE_SUFFIXES)]
@@ -560,8 +575,8 @@ def weak_tests(diff: str) -> list[dict[str, str]]:
                 "exercises it",
             }
         )
-    if ratio := test_ratio(files):
-        findings.append(ratio)
+    if heavy := test_ratio(files, ratio=ratio, absolute=absolute):
+        findings.append(heavy)
     from loompa.plan_check import _HELPER
 
     fresh = [f.path for f in tests if f.new and not _HELPER.search(f.path)]
@@ -627,20 +642,8 @@ PAGE_TEXT_EVENT = "inspector.page_text_tests"
 # What a product change can be written in besides code: a page and its styles are the whole
 # change of many web stories (tamagotchi S-055/S-056 changed only CSS and HTML).
 PRODUCT_SUFFIXES = (*CODE_SUFFIXES, ".css", ".scss", ".sass", ".less", ".html", ".vue", ".svelte")
-TEST_RATIO_MAX = 5
-TEST_RATIO_MIN_LINES = 150  # below this, a few careful tests are not worth a remark
 
 
-# Past this, the Worker trims before the task's commit (12.1: tamagotchi S-060 delivered 864 test
-# lines for ~70 of product, and its legacy pixel-count tests then blocked S-061).
-TEST_TRIM_RATIO = 6
-TEST_TRIM_MIN_LINES = 300
-# Past this many new test lines a story trims whatever its product size: tamagotchi SF-008
-# (14/10) added ~1,300 test lines for a nickname field, 3x its product, under every ratio.
-TEST_TRIM_ABSOLUTE = 800
-# A library is all contract, so its tests may run longer before a trim (plan 28.4).
-LIBRARY_TRIM_RATIO = 10
-LIBRARY_TRIM_ABSOLUTE = 1500
 
 
 def trim_limits(root: Path) -> tuple[int, int]:
@@ -879,21 +882,26 @@ def cited_criteria(diff: str) -> set[int]:
     return found
 
 
-def test_ratio(files: list[_FileDiff]) -> dict[str, str] | None:
-    """A low-severity finding when the tests added outweigh the product change several times
-    over (ADR-0030). Tamagotchi SP-008 wrote ~3,100 test lines for ~430 of product: the Worker's
-    time went into them, they parsed the stylesheet instead of looking at the page, and every
-    story appended them to the same files. Low: the delivery is fine, the number is a signal."""
+def test_ratio(
+    files: list[_FileDiff], *, ratio: int = TEST_TRIM_RATIO, absolute: int = TEST_TRIM_ABSOLUTE
+) -> dict[str, str] | None:
+    """A low-severity finding when the tests added are past the story's test-size limit, the
+    same one the plan, the task and the trim state (ADR-0030). Tamagotchi SP-008 wrote ~3,100
+    test lines for ~430 of product: the Worker's time went into them, they parsed the stylesheet
+    instead of looking at the page, and every story appended them to the same files. Its own
+    5x/150-line rule flagged stories the Worker had been told were within the limit (6x, 300
+    floor), so it now uses that limit. Low: the delivery is fine, the number is a signal."""
     tests, product = _sizes(files)
-    if tests < TEST_RATIO_MIN_LINES or tests <= TEST_RATIO_MAX * max(product, 1):
+    target = trim_target(product, ratio=ratio, absolute=absolute)
+    if tests < target:
         return None
     where = max((f for f in files if is_test_path(f.path)), key=lambda f: len(f.added or [])).path
     return {
         "severity": "low",
         "file": where,
-        "text": f"{tests} lines of tests for {product} lines of product change (over "
-        f"{TEST_RATIO_MAX}x): test the behaviour and its limits, not the same path again or "
-        "details of the implementation",
+        "text": f"{tests} lines of tests for {product} lines of product change, past the "
+        f"story's limit of under {target} ({limit_rule(ratio, absolute)}): test the behaviour "
+        "and its limits, not the same path again or details of the implementation",
     }
 
 
