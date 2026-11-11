@@ -43,6 +43,9 @@ PATH_IN_TEXT = re.compile(r"[\w./-]+\.(?:py|js|mjs|cjs|ts|tsx|jsx|go|rs|css|html
 OUTLINE_HEADING = "## Repository outline"
 CONFIG_HEADING = "## Project configuration (whole files, current)"
 HELPERS_HEADING = "## Test helpers (whole files, current)"
+HELPERS_LISTED_HEADING = (
+    "## Test helpers (shared by the tests; read one with `read_file` when the plan needs it)"
+)
 TASK_FILES_HEADING = "## Files this task names (current)"
 
 
@@ -88,10 +91,15 @@ def _whole(guard: LoopGuard, paths: list[str], heading: str, budget: int) -> str
     return f"\n{heading}\n" + "\n\n".join(blocks) + "\n" if blocks else ""
 
 
-def repository_context(role: str, system: str, guard: LoopGuard) -> str:
+def repository_context(
+    role: str, system: str, guard: LoopGuard, *, helpers_whole: bool = True
+) -> str:
     """What to append to a tool loop's system block: the outline when the prompt has none, the
     project's configuration files, and for the roles that write or plan tests the shared test
-    helpers. Empty when the loop has no repository."""
+    helpers, whole, or only named with `helpers_whole=False`. The SIMPLE plan names them: on the
+    bench of 11/11 (prompt audit, decision 4) its plans were no worse with them named, and its
+    calls read a fifth less; the Worker that writes the tests still gets them whole. Empty when
+    the loop has no repository."""
     if guard.aci is None:
         return ""
     from loompa.agents.base import repo_outline
@@ -105,8 +113,16 @@ def repository_context(role: str, system: str, guard: LoopGuard) -> str:
     if CONFIG_HEADING not in system:
         configs = [n for n in CONFIG_FILES if (root / n).is_file()]
         out += _whole(guard, configs, CONFIG_HEADING, CONFIG_MAX_CHARS * len(CONFIG_FILES))
-    if role in HELPER_ROLES and HELPERS_HEADING not in system:
-        out += _whole(guard, helper_paths(root), HELPERS_HEADING, HELPERS_BUDGET_CHARS)
+    if (
+        role in HELPER_ROLES
+        and HELPERS_HEADING not in system
+        and HELPERS_LISTED_HEADING not in system
+    ):
+        paths = helper_paths(root)
+        if helpers_whole:
+            out += _whole(guard, paths, HELPERS_HEADING, HELPERS_BUDGET_CHARS)
+        elif paths:
+            out += f"\n{HELPERS_LISTED_HEADING}\n" + "".join(f"- {p}\n" for p in paths)
     return out
 
 

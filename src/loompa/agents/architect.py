@@ -1064,12 +1064,14 @@ class ArchitectAgent(LoompaAgent):
         system = (
             SIMPLE_SYSTEM if lean else prompt_for(self.ctx, state, "architect.SYSTEM", SYSTEM)[0]
         )
+        tools = self.explore_tools(at)
+        tools.helpers_whole = not lean  # the short plan names the test helpers (decision 4, 11/11)
         data = await self.ask_json_with_tools(
             system.format(language=self.language)
             + size_rule("plan", self.ctx.config.schedule.plan_max_chars)
             + EXPLORE_HINT,
             user,
-            self.explore_tools(at),
+            tools,
             story=state,
             task="architect.plan",
             # the re-plan of an escalated story is part of its tier-1 attempt (ADR-0016 §5)

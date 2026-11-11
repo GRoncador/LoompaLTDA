@@ -203,6 +203,9 @@ class Toolbox:
         if ctx is None:
             self.allowed -= {ASK_TOOL}
         self.story: StoryState | None = None  # set by the tool loop: `ask_analyst` counts per story
+        # the shared test helpers go into the loop's prompt whole; False names them instead (the
+        # SIMPLE plan: prompt audit of 11/11, decision 4)
+        self.helpers_whole = True
         # each `ask_analyst` answered in this run: (web sources, came from the cache)
         self.asked: list[tuple[list[str], bool]] = []
         self.mcp = mcp

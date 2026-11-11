@@ -519,7 +519,9 @@ class LoompaAgent:
             # the outline, the config and the test helpers: rounds every loop opened with
             from loompa.agents.preload import repository_context
 
-            extra = repository_context(self.role, messages[0].content, guard)
+            extra = repository_context(
+                self.role, messages[0].content, guard, helpers_whole=toolbox.helpers_whole
+            )
             if extra and extra not in messages[0].content:  # a continued round has it already
                 first = messages[0]
                 messages[0] = Message("system", first.content + extra, cache=first.cache)
