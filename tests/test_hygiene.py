@@ -478,6 +478,51 @@ async def test_a_trim_goes_on_in_the_task_conversation_and_packing_is_sent_back(
     await ctx.aclose()
 
 
+def test_a_comment_edit_is_not_production_code_that_needs_a_test():
+    from loompa.hygiene import weak_tests
+
+    def untested(diff: str) -> bool:
+        return any("production code changed" in w["text"] for w in weak_tests(diff))
+
+    assert not untested(_diff("src/a.js", ["// o guia mostra a ordem fixa", ""], new=False))
+    assert untested(_diff("src/a.js", ["// o guia", "export const ordem = [];"], new=False))
+
+
+async def test_the_last_task_hears_the_review_s_code_only_findings_before_delivery(
+    factory: Factory,  # noqa: F811
+):
+    """Two new test files is a medium finding the Inspector graded from the diff alone, and it
+    came back as a Worker round after the review. The last task now hears it in its own
+    conversation, before the delivery."""
+    asked: list[str] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) != "worker" or not tools:
+            return dry_run_script(model, messages, tools)
+        task = [m.content for m in messages if m.role == "user"][-1]
+        if tool_results(messages):
+            return [ToolCall(f"d{len(messages)}", "done", {"summary": "ok"})]
+        if "Test hygiene: the story adds 2 new test files" in task:
+            asked.append(task)
+            return [ToolCall("x", "delete_file", {"path": "tests/test_b.py"})]
+        if "What the task's checks found" in task:
+            return [ToolCall(f"d{len(messages)}", "done", {"summary": "ok"})]
+        return [
+            ToolCall("p", "write_file", {"path": "loompa_dryrun/a.py", "content": "X = 1\n"}),
+            *(
+                ToolCall(n, "write_file", {"path": f"tests/test_{n}.py", "content": f"def test_{n}():\n    assert 1 + 1 == 2\n"})
+                for n in ("a", "b")
+            ),
+        ]
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Dois arquivos")
+    await Scheduler(ctx).run()
+    assert len(asked) == 1 and "What the task's checks found" in asked[0]
+    assert "test_b.py" not in ctx.worktrees.diff(ctx.worktrees.get(sid))
+    await ctx.aclose()
+
+
 def test_the_criteria_the_tests_name_are_read_from_the_diff():
     from loompa.hygiene import cited_criteria
 

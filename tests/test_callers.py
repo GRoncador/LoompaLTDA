@@ -184,7 +184,8 @@ async def test_a_refused_file_goes_to_the_architect_before_the_founder(factory: 
     await Scheduler(ctx).run()
     state = load_state(ctx, sid)
     assert len(amends) == 1 and "app/ui.py" in amends[0]
-    assert "app/ui.py" in state.allowed_paths and len(runs) == 2
+    # the third run: the last task hears the review's "no test" finding before delivery
+    assert "app/ui.py" in state.allowed_paths and len(runs) == 3
     assert state.blocked_reason == "delivery", state.failure_history
     assert (Path(state.worktree) / "app" / "ui.py").read_text() == "X = 2\n"
     events = [

@@ -301,6 +301,8 @@ async def test_a_task_that_loops_climbs_alone_and_keeps_the_work_done(factory: F
             task = "T2" if "# Task T2" in text else "T1"
             if not any(m.role == "tool" for m in messages):
                 runs.append(f"{task}:{model}")
+            if "Test hygiene: " in messages[-1].content:  # the review's finding, left as it is
+                return [ToolCall("d0", "done", {"summary": "sem teste novo"})]
             if task == "T2" and sum(r.startswith("T2") for r in runs) <= 2:  # tier 2, twice
                 return [ToolCall(f"c{len(messages)}", "read_file", {"path": "app/calc.py"})]
             if not any(m.role == "tool" and "wrote" in m.content.lower() for m in messages):
@@ -330,7 +332,9 @@ async def test_a_task_that_loops_climbs_alone_and_keeps_the_work_done(factory: F
     state = load_state(ctx, sid)
     seen = types(ctx, sid)
     assert "story.escalated" in seen and "story.replanned" not in seen
-    assert [r.split(":")[0] for r in runs] == ["T1", "T2", "T2", "T2"]  # T1 ran once
+    # T1 ran once; the last T2 is the last task hearing the review's "no test" finding, in a
+    # new conversation since the pass before it did not end on `done`
+    assert [r.split(":")[0] for r in runs] == ["T1", "T2", "T2", "T2", "T2"]
     assert 1 in state.tasks_done and 2 in state.tasks_done
     assert state.stage == Stage.AWAITING_FOUNDER and state.blocked_reason.value == "delivery"
     await ctx.aclose()

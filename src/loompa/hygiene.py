@@ -518,8 +518,14 @@ def weak_tests(diff: str) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
     files = [f for f in _files(diff) if not f.deleted]
     tests = [f for f in files if is_test_path(f.path) and f.path.endswith(CODE_SUFFIXES)]
+    # a change that runs: a comment's edit needs no test (the plan traces it to `review:`), and
+    # the Worker now hears this finding before the review, so it must not ask for one
     code = [
-        f for f in files if f.path.endswith(CODE_SUFFIXES) and not is_test_path(f.path) and f.added
+        f
+        for f in files
+        if f.path.endswith(CODE_SUFFIXES)
+        and not is_test_path(f.path)
+        and any(not _COMMENT_LINE.match(a) for a in f.added or [])
     ]
     for f in tests:
         added = f.added or []

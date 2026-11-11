@@ -598,6 +598,11 @@ def trim_sizes(extra: dict[str, Any]) -> list[int]:
     return asked if isinstance(asked, list) else [10**9] if asked else []
 
 
+def last_open(tasks_md: str, number: int) -> bool:
+    """Whether task `number` is the story's last open one: every other task is done."""
+    return not any(t.number != number and not t.done for t in tasks_from_markdown(tasks_md))
+
+
 def trim_due(tasks_md: str, number: int, extra: dict[str, Any], lines: int | None = None) -> bool:
     """Whether task `number` asks to cut the story's tests down. At the story's last open task:
     checked on every task, each task that added its own tests paid an 18-minute trim and the next
@@ -606,7 +611,7 @@ def trim_due(tasks_md: str, number: int, extra: dict[str, Any], lines: int | Non
     loop with nothing cut, and was never asked again while later tasks took the tests from 1,042
     to 1,582 lines. A second ask only when the first did not shrink them; with `lines` None, only
     whether it may be due (the story's diff is read only then)."""
-    if any(t.number != number and not t.done for t in tasks_from_markdown(tasks_md)):
+    if not last_open(tasks_md, number):
         return False
     sizes = trim_sizes(extra)
     if len(sizes) >= TRIM_ASKS:
@@ -1151,11 +1156,20 @@ class WorkerAgent(LoompaAgent):
             trimmed_from = test_code_size(story_diff)
         # a test that checks a page's text over and over, by the rule the review fails it with:
         # SF-061 (SP-039) wrote 24 such checks and only the Inspector caught them, a fix round later
-        missing += [
-            f"Test hygiene: {w['text']}"
-            for w in weak_tests(task_diff)
-            if int(w.get("page_text_checks") or 0) > SOURCE_CHECKS_BLOCK
-        ][:2]
+        review = [
+            w for w in weak_tests(task_diff) if int(w.get("page_text_checks") or 0) > SOURCE_CHECKS_BLOCK
+        ]
+        if not reproducer and last_open(tasks_md, number):
+            # at the story's last task, every finding the review grades from the code alone
+            # (`weak_tests`, on the same whole-story diff), here in the task's conversation: each
+            # medium one came back after the Inspector as a Worker round of its own and a second
+            # review (tamagotchi since 25/10: 102 TEST findings in 59 verdicts)
+            review = [
+                w
+                for w in weak_tests(story_diff or self._story_diff(wt))
+                if w.get("severity") in ("medium", "high")
+            ]
+        missing += [f"Test hygiene: {w['text']}" for w in review][:3]
         # the plan's traceability, checked in code: a criterion's planned test in a file this task
         # writes is there by its end, not found missing by the judge on tier 1 (SP-025)
         if not reproducer and not self.ctx.dry_run:  # the simulation writes no planned test

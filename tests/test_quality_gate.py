@@ -137,6 +137,9 @@ async def test_a_tautological_test_gets_one_worker_round_before_the_founder(fact
         task = next(m.content for m in messages if m.role == "user")
         if tool_results(messages):
             return [ToolCall("d", "done", {"summary": "ok"})]
+        if "Test hygiene: " in messages[-1].content:  # heard at the last task, left as it is
+            rounds.append("ignored")
+            return [ToolCall("d0", "done", {"summary": "ok"})]
         if "Inspector found (high severity)" in task:
             rounds.append("heal")
             real = "def test_n():\n    assert sum([1, 2]) == 3\n"
@@ -161,7 +164,9 @@ async def test_a_tautological_test_gets_one_worker_round_before_the_founder(fact
     sid = seed_story(ctx, "Teste de verdade")
     await Scheduler(ctx).run()
     state = load_state(ctx, sid)
-    assert rounds == ["work", "heal"]
+    # the Worker hears the finding before the review; ignored there, the review still gives it
+    # its one round
+    assert rounds == ["work", "ignored", "heal"]
     assert state.blocked_reason == "delivery" and state.qa_verdict == "PASS"
     types = [e["type"] for e in ctx.store.events_since(0, limit=10_000)]
     assert types.count("story.self_healing") == 1
