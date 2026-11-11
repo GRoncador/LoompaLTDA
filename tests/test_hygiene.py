@@ -102,7 +102,8 @@ async def test_the_worker_cleans_what_it_left_before_the_task_is_committed(facto
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         if role_of(messages) != "worker":
             return dry_run_script(model, messages, tools)
-        task = next(m.content for m in messages if m.role == "user")
+        # the last user turn: a follow-up goes on in the same conversation
+        task = [m.content for m in messages if m.role == "user"][-1]
         if tool_results(messages):
             return [ToolCall("d", "done", {"summary": "ok"})]
         if "Diff hygiene" in task:
@@ -246,7 +247,8 @@ async def test_the_worker_fixes_a_test_that_wrote_into_the_repository(factory: F
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         if role_of(messages) != "worker" or not tools:
             return dry_run_script(model, messages, tools)
-        task = next(m.content for m in messages if m.role == "user")
+        # the last user turn: a follow-up goes on in the same conversation
+        task = [m.content for m in messages if m.role == "user"][-1]
         results = tool_results(messages)
         if "a test run created it" in task:
             if results:
@@ -367,6 +369,115 @@ def test_the_trim_note_states_the_limit_it_holds_the_story_to():
         assert tests_to_trim(diff("src/p.js", product) + diff("tests/p.test.js", target)) != ""
 
 
+def _py_tests(n: int, *, packed: bool = False, start: int = 0) -> list[str]:
+    """`n` tests of five assertions each, as a formatter writes them or packed onto one line."""
+    out: list[str] = []
+    for i in range(start, start + n):
+        checks = [f"assert soma({i}, {k}) == {i + k}" for k in range(5)]
+        if packed:
+            out.append(f"def test_soma_{i}(): " + "; ".join(checks))
+        else:
+            out += [f"def test_soma_{i}():", *(f"    {c}" for c in checks), "", ""]
+    return out
+
+
+def test_a_task_that_writes_tests_reads_the_story_limit_as_a_number():
+    """Said as "6x" before the tests were written, the rule read as 24 lines for a 4-line change
+    and was ignored: 11 of tamagotchi's 25 stories of November paid a trim at their end."""
+    from loompa.hygiene import test_budget
+
+    story = _diff("guia.html", [f"<li>{i}</li>" for i in range(4)]) + _diff(
+        "tests/guia.test.js", [f"linha {i}" for i in range(120)]
+    )
+    note = test_budget(story)
+    assert "adds 120 lines of tests for 4 lines of product so far" in note
+    assert "under 300 lines" in note and "the larger of 300 lines and 6 lines per line" in note
+    assert "under 1001 lines" in test_budget(
+        _diff("src/lib.py", [f"x{i} = {i}" for i in range(100)]), ratio=10, absolute=1500
+    )
+
+
+def test_a_trim_that_packs_lines_is_told_apart_from_one_that_removes_tests():
+    """The limit counts lines, so packing them meets it with the same tests, harder to read.
+    Removing whole tests takes code and lines out together; packing leaves the code."""
+    from loompa.hygiene import packed_tests, test_code_size, tests_to_trim
+
+    def story(lines: list[str]) -> str:
+        return _diff("src/soma.py", ["def soma(a, b):", "    return a + b"]) + _diff(
+            "tests/test_soma.py", lines
+        )
+
+    before = test_code_size(story(_py_tests(50)))
+    assert before[0] == 400
+    removed = test_code_size(story(_py_tests(30)))  # 20 whole tests out
+    packed = test_code_size(story(_py_tests(50, packed=True)))  # the same 50, one line each
+    assert packed[0] < removed[0] and packed[1] > removed[1]
+    assert packed_tests(before, removed) == ""
+    note = packed_tests(before, packed)
+    assert "from 400 to 50 lines" in note and "lines were packed, not tests removed" in note
+    assert "removing whole tests" in note
+    # a few lines tidied away is not a pattern
+    assert packed_tests(before, test_code_size(story(_py_tests(50)[:-30]))) == ""
+    assert packed_tests((0, 0), packed) == ""
+    trim = tests_to_trim(story(_py_tests(50)))
+    assert "Do not pack the tests that stay" in trim and "removing whole tests" in trim
+
+
+async def test_a_trim_goes_on_in_the_task_conversation_and_packing_is_sent_back(
+    factory: Factory,  # noqa: F811
+):
+    """The trim used to open a new conversation that read every file again; it now goes on in
+    the one that wrote the tests. A trim that only packed lines is told so, once, there too."""
+    passes: list[str] = []
+    follow_ups: list[list[Message]] = []
+    opened: list[str] = []
+    product = "def soma(a, b):\n    return a + b\n"
+
+    def tests(lines: list[str]) -> dict[str, str]:
+        return {"path": "tests/test_soma.py", "content": "from loompa_dryrun.soma import soma\n\n\n" + "\n".join(lines) + "\n"}
+
+    def gone(call_id: str) -> ToolCall:  # a whole file shorter goes through a delete
+        return ToolCall(call_id, "delete_file", {"path": "tests/test_soma.py"})
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) != "worker" or not tools:
+            return dry_run_script(model, messages, tools)
+        task = [m.content for m in messages if m.role == "user"][-1]
+        if tool_results(messages):
+            return [ToolCall(f"d{len(messages)}", "done", {"summary": "ok"})]
+        if "lines were packed" in task:
+            passes.append("unpack")
+            follow_ups.append(messages)
+            return [gone("u0"), ToolCall("u", "write_file", tests(_py_tests(30)))]
+        if "Test size:" in task:
+            passes.append("pack")
+            follow_ups.append(messages)
+            return [gone("k0"), ToolCall("k", "write_file", tests(_py_tests(50, packed=True)))]
+        if "What the task's checks found" in task:
+            return [ToolCall(f"d{len(messages)}", "done", {"summary": "ok"})]
+        passes.append("work")
+        opened.append(task)
+        return [
+            ToolCall("p", "write_file", {"path": "loompa_dryrun/soma.py", "content": product}),
+            ToolCall("t", "write_file", tests(_py_tests(50))),
+        ]
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Somar")
+    await Scheduler(ctx).run()
+    assert passes == ["work", "pack", "unpack"]
+    # the task that writes the tests read the limit, as a number, before writing them
+    assert "## Test size so far" in opened[0] and "under 300 lines" in opened[0]
+    for messages in follow_ups:  # what the task wrote is still above: no new conversation
+        assert any(c.name == "write_file" for m in messages for c in m.tool_calls)
+        assert sum(m.role == "system" for m in messages) == 1
+    events = ctx.store.story_events(sid, ("worker.tests_packed", "worker.task"))
+    assert [e["type"] for e in events].count("worker.tests_packed") == 1
+    warm = [e["payload"] for e in events if e["type"] == "worker.task" and e["payload"].get("warm")]
+    assert len(warm) == 2
+    await ctx.aclose()
+
+
 def test_the_criteria_the_tests_name_are_read_from_the_diff():
     from loompa.hygiene import cited_criteria
 
@@ -472,7 +583,8 @@ async def test_the_worker_hears_of_a_test_that_checks_the_page_text_before_the_r
     def script(model: str, messages: list[Message], tools: Any) -> Any:
         if role_of(messages) != "worker" or not tools:
             return dry_run_script(model, messages, tools)
-        task = next(m.content for m in messages if m.role == "user")
+        # the last user turn: a follow-up goes on in the same conversation
+        task = [m.content for m in messages if m.role == "user"][-1]
         results = tool_results(messages)
         if "Test hygiene:" in task:
             if results:
@@ -500,12 +612,14 @@ def test_the_plan_prompts_budget_tests_by_both_limits_the_worker_is_cut_by():
     """Cost analysis of November, C7: SF-059 planned 1,042 test lines for 523 of product, a ratio
     of 2, and was cut by the absolute limit the prompt did not name (verification of 04/11)."""
     from loompa.agents.architect import SIMPLE_SYSTEM, SYSTEM
-    from loompa.hygiene import TEST_TRIM_ABSOLUTE, TEST_TRIM_RATIO
+    from loompa.hygiene import TEST_TRIM_ABSOLUTE, TEST_TRIM_MIN_LINES, TEST_TRIM_RATIO
 
     for prompt in (SYSTEM, SIMPLE_SYSTEM):
         budget = prompt[prompt.index("Budget the tests") :][:500]
-        assert f"{TEST_TRIM_RATIO} lines of test" in budget
-        assert f"{TEST_TRIM_ABSOLUTE} new lines of test in the whole story" in budget
+        # the floor too, and worked numbers: "6x" alone of a 4-line change read as 24 (SF-066)
+        assert f"{TEST_TRIM_MIN_LINES} lines and {TEST_TRIM_RATIO} lines per line" in budget
+        assert f"{TEST_TRIM_ABSOLUTE} at most" in budget
+        assert "a 4-line change: under 300; 100 lines: under 601" in budget
 
 
 def test_a_library_trims_its_tests_later(tmp_path):

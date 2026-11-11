@@ -51,6 +51,24 @@ def test_a_carried_read_counts_only_while_the_file_is_as_it_was_read(tmp_path: P
     assert LoopGuard(aci).adopt(history) == 0
 
 
+def test_a_file_the_conversation_wrote_whole_may_be_edited_while_it_is_still_that_text(
+    tmp_path: Path,
+):
+    """A task's follow-up goes on in its conversation: the test file it wrote there is in the
+    history whole, so it is not read again before it is cut, unless it changed since."""
+    aci = ACI(tmp_path)
+    history = [Message("system", "s"), Message("user", "u")]
+    for cid, name, text in (("w1", "a.test.js", "it('a', () => {});\n"), ("w2", "b.test.js", "x\n")):
+        (tmp_path / name).write_text(text)
+        call = ToolCall(cid, "write_file", {"path": name, "content": text})
+        history += [Message("assistant", "", tool_calls=[call]),
+                    Message("tool", f"created: {name}", tool_call_id=cid, name="write_file")]
+    (tmp_path / "b.test.js").write_text("y\n")  # changed after it was written
+    aci.begin_task()
+    assert LoopGuard(aci).adopt(history) == 0  # no read adopted, only what was written
+    assert "a.test.js" in aci._known and "b.test.js" not in aci._known
+
+
 def test_the_handoff_brings_the_files_the_story_changed_whole_and_once(tmp_path: Path):
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "jogo.js").write_text("export function jogar() {}\n")
@@ -102,10 +120,12 @@ async def test_in_the_chain_arm_the_next_task_goes_on_from_the_last_one(factory:
     events = [e for e in ctx.store.events_since(0, limit=5000) if e["story_id"] == sid]
     contexts = [e["payload"] for e in events if e["type"] == "worker.context"]
     assert contexts and {c["arm"] for c in contexts} == {"chain"}
-    assert not contexts[0]["chained"] and any(c["chained"] for c in contexts[1:])
+    # the task's own self-check goes on in its conversation whatever the arm (TASK_PASS_KEY)
+    assert not contexts[0]["chained"] and any(c["chained"] or c["warm"] for c in contexts[1:])
     # the second task's call carries the first task's conversation, and its read of the same
     # unchanged file is answered from it
-    chained = [p for p in prompts if any("Next task of this story" in m.content for m in p)]
+    went_on = ("Next task of this story", "What the task's checks found")
+    chained = [p for p in prompts if any(w in m.content for m in p for w in went_on)]
     assert chained and any("# Task T1" in m.content for m in chained[0])
     assert any(m.role == "tool" and m.content.startswith(REPEAT_PREFIX) for m in chained[-1])
     tasks = [e["payload"] for e in events if e["type"] == "worker.task"]

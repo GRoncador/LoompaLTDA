@@ -76,3 +76,15 @@ comparison sprint, so the before/after comparison of the same two stories is not
 - Ten settled stories per arm before the report says anything; a sprint has 2 to 5 stories.
 - The decided variant enters the code and the other leaves, recorded here with its commit
   (memory: no unused code).
+
+## Addendum (11/11): a task's own follow-up always goes on in its conversation
+
+Outside the experiment, and whatever the arm: a follow-up pass of the **same task** (what its
+checks still found missing, the trim of the story's tests, a criterion's lost test, a trim that
+packed lines) goes on in the conversation of the task's last pass that ended on `done`
+(`TASK_PASS_KEY`), under the same room rule as `chain` (75% of the compaction budget, the same
+system block), and opens a new one otherwise. This is the common ground above (one coherent
+piece of work, one conversation), not the open question across tasks, so it needs no A/B. A file
+the carried conversation wrote whole and that still has that text counts as read
+(`LoopGuard.adopt`). Measured by `warm` on `worker.task` and `worker.context`. Before, 11 of
+tamagotchi's 25 stories of November paid a cold trim pass that read every file again.

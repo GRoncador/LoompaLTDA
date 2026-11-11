@@ -256,12 +256,27 @@ class LoopGuard:
     def adopt(self, messages: list[Message]) -> int:
         """A conversation carried on from an earlier task (ADR-0085, `chain`): its reads that are
         still whole in the history and match the file as it is now count as read here, so a
-        repeat is answered from the history and the file may be edited without a read. A read
-        of a file that changed since, or that a compaction pruned, does not. Returns how many."""
+        repeat is answered from the history and the file may be edited without a read; a file it
+        wrote whole and that still has that text may be edited too. A read of a file that changed
+        since, or that a compaction pruned, does not. Returns how many reads it adopted."""
         if self.aci is None:
             return 0
         calls = {c.id: c for m in messages for c in m.tool_calls}
         adopted = 0
+        # a file the conversation wrote whole and that is still that text is known as well: a
+        # task's follow-up that goes on in its conversation re-read the test file it had just
+        # written before it could cut it (the read-before-write rule)
+        for call in calls.values():
+            args = call.arguments if isinstance(call.arguments, dict) else {}
+            if call.name != "write_file" or not isinstance(args.get("content"), str):
+                continue
+            fp = self.aci.fingerprint(str(args.get("path") or ""))
+            try:
+                same = fp is not None and (self.aci.root / fp[0]).read_text(encoding="utf-8") == args["content"]
+            except (OSError, UnicodeDecodeError):
+                same = False
+            if same:
+                self.aci.mark_read(fp[0])
         for m in messages:
             call = calls.get(m.tool_call_id or "") if m.role == "tool" else None
             if call is None or call.name != "read_file" or m.content.startswith(PRUNED):

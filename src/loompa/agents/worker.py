@@ -54,15 +54,18 @@ from loompa.engine.state import Autonomy, StoryKind, StoryState
 from loompa.finance.story_cap import over_cap, story_spent
 from loompa.hygiene import (
     SOURCE_CHECKS_BLOCK,
-    TEST_TRIM_ABSOLUTE,
-    TEST_TRIM_RATIO,
     cited_criteria,
     closed_list_tests,
     covered,
     criteria_in,
+    is_test_path,
+    limit_rule,
     new_files,
+    packed_tests,
     planned_removals,
     scan_diff,
+    test_budget,
+    test_code_size,
     test_lines,
     tests_to_trim,
     trim_limits,
@@ -118,13 +121,11 @@ How to work:
    symptom.
    Test behaviour, by risk, in the test file the task names (a new one when it says so): what the
    task's criteria ask, plus the limits and error paths of the code you changed (empty, zero, the
-   maximum and one past it, invalid input). Keep the whole story's tests within about """
-    + str(TEST_TRIM_RATIO)
-    + """ lines
-   of test for each line of product it changes and """
-    + str(TEST_TRIM_ABSOLUTE)
-    + """ new lines in all, whatever its size:
-   past either the factory has you cut them at the end of the story, a whole extra pass. """
+   maximum and one past it, invalid input). Keep the whole story's tests under the limit the
+   task gives under "Test size so far" ("""
+    + limit_rule()
+    + """): past it the factory has you
+   cut them at the end of the story, a whole extra pass. """
     + USER_PATH_RULE
     + """
    Test through the interface the user or the calling code uses, mocking only what the
@@ -291,6 +292,21 @@ in this same conversation. Finish the task: write what is left, run its tests, a
 (or `blocked` if only a person can decide). Do not read again what is above unless you need one
 exact line."""
 PAUSED_KEY = "paused-T{number}"
+# A task's follow-up pass (what its checks still found missing, the trim of the story's tests, a
+# criterion's lost test) goes on in the conversation that wrote the task, when it ended on `done`
+# and fits: a new conversation read again every file the task had just read, 11 of tamagotchi's
+# 25 stories of November paid that on the test trim alone. One coherent piece of work, one
+# conversation (ADR-0085's common ground); the same room rule as ADR-0085's `chain`.
+TASK_PASS_KEY = "task-T{number}"
+FOLLOW_UP = """## What the task's checks found (the same conversation)
+You called `done`; the factory's checks of this task found what is below still to do. What you
+read and changed above is current: a file you read there that has not changed since does not need
+to be read again. {changed}Do each item here, run the tests the change touches, and call `done`
+again (or `blocked` if only a person can decide).
+
+{note}"""
+# a path a task names, any extension: whether it writes tests is read from these
+_NAMED_PATH = re.compile(r"[\w./-]+\.[A-Za-z]\w*")
 # ADR-0085, `chain`: the conversation the story's next task goes on from, per attempt (a retry
 # on another tier starts over: it should not carry the approach that failed)
 CHAIN_KEY = "chain-{attempt}"
@@ -1056,6 +1072,13 @@ class WorkerAgent(LoompaAgent):
         # passing, so it is the story's own regression (review of 27/10, P5)
         base = state.extra.get("baseline") or {}
         task_aci.base_failing = set(base.get("failing") or []) if "failing" in base else None
+        ratio, absolute = trim_limits(wt.path)
+        # the story's test lines and limit as numbers, before a task that writes tests writes them
+        size_note = (
+            test_budget(self._story_diff(wt), ratio=ratio, absolute=absolute)
+            if any(is_test_path(m.group(0).strip("./")) for m in _NAMED_PATH.finditer(text))
+            else ""
+        )
         result = await self._run_task(
             state,
             task_aci,
@@ -1069,7 +1092,7 @@ class WorkerAgent(LoompaAgent):
             red_tests_ok=reproducer,
             tier=tier,
             task_item=task_item,
-            leftover=leftover,
+            leftover=leftover + size_note,
         )
         if unfinished(result) and not reproducer:
             result = await self._salvage(state, wt, task_aci, number, text, result, tasks_md)
@@ -1114,7 +1137,7 @@ class WorkerAgent(LoompaAgent):
             for p in residue[:3]
         ]
         story_diff = self._story_diff(wt) if trim_due(tasks_md, number, state.extra) else ""
-        ratio, absolute = trim_limits(wt.path)
+        trimmed_from: tuple[int, int] | None = None
         if (
             story_diff
             and (trim := tests_to_trim(story_diff, ratio=ratio, absolute=absolute))
@@ -1125,6 +1148,7 @@ class WorkerAgent(LoompaAgent):
                 "worker.tests_trim", story_id=state.story_id, agent=self.name, task=number
             )
             missing.append(trim)
+            trimmed_from = test_code_size(story_diff)
         # a test that checks a page's text over and over, by the rule the review fails it with:
         # SF-061 (SP-039) wrote 24 such checks and only the Inspector caught them, a fix round later
         missing += [
@@ -1151,13 +1175,12 @@ class WorkerAgent(LoompaAgent):
                 task=number,
                 missing=missing[:5],
             )
+            items = "\n".join(f"- {m}" for m in missing[:8])
             followup = await self._run_task(
                 state,
                 aci,
                 number,
-                text
-                + "\n\nSelf-check found these still missing; finish them:\n"
-                + "\n".join(f"- {m}" for m in missing[:8]),
+                text + "\n\nSelf-check found these still missing; finish them:\n" + items,
                 spec,
                 plan,
                 tasks_md,
@@ -1166,12 +1189,37 @@ class WorkerAgent(LoompaAgent):
                 label="self_check",
                 tier=tier,
                 task_item=task_item,
+                follow_up=items,
             )
             if followup.blocked_reason or unfinished(followup):
                 if unfinished(followup):  # what the code still asked for: a structural cause
                     followup.data = {**(followup.data or {}), STRUCTURAL_KEY: missing[:5]}
                 return followup
             result.summary = f"{result.summary} / {followup.summary}"
+            # a trim that packed lines instead of removing tests: said once, in the same
+            # conversation, since the line count it was held to cannot tell the two apart
+            packed = packed_tests(trimmed_from, test_code_size(self._story_diff(wt))) if trimmed_from else ""
+            if packed:
+                self.ctx.emit(
+                    "worker.tests_packed", story_id=state.story_id, agent=self.name, task=number
+                )
+                again = await self._run_task(
+                    state,
+                    aci,
+                    number,
+                    text + "\n\nSelf-check found this still missing; finish it:\n- " + packed,
+                    spec,
+                    plan,
+                    tasks_md,
+                    outline=outline,
+                    changed=self.ctx.worktrees.diff_stat(wt),
+                    label="self_check",
+                    tier=tier,
+                    task_item=task_item,
+                    follow_up="- " + packed,
+                )
+                if again.blocked_reason or unfinished(again):
+                    return again
         # a rewrite or a trim must not leave a criterion with no test (12.1, S-060's cache)
         if lost := sorted(cited_before - cited_criteria(self._story_diff(wt))):
             self.ctx.emit(
@@ -1181,15 +1229,17 @@ class WorkerAgent(LoompaAgent):
                 task=number,
                 criteria=lost,
             )
+            gone = (
+                "The tests of acceptance criteria "
+                + ", ".join(str(n) for n in lost)
+                + " were removed and no other test covers them now. Add back one focused test "
+                "for each (the behaviour the criterion states, not its pixels), named after it."
+            )
             restore = await self._run_task(
                 state,
                 aci,
                 number,
-                text
-                + "\n\nThe tests of acceptance criteria "
-                + ", ".join(str(n) for n in lost)
-                + " were removed and no other test covers them now. Add back one focused test "
-                "for each (the behaviour the criterion states, not its pixels), named after it.",
+                text + "\n\n" + gone,
                 spec,
                 plan,
                 tasks_md,
@@ -1198,6 +1248,7 @@ class WorkerAgent(LoompaAgent):
                 label="self_check",
                 tier=tier,
                 task_item=task_item,
+                follow_up="- " + gone,
             )
             if restore.blocked_reason or unfinished(restore):
                 return restore
@@ -1625,7 +1676,11 @@ class WorkerAgent(LoompaAgent):
         tier: str | None = None,
         task_item: TaskItem | None = None,
         leftover: str = "",
+        follow_up: str = "",
     ) -> AgentResult:
+        """One pass of a task. With `follow_up` (what the task's checks still found), the pass
+        goes on in the conversation of the task's last finished pass when there is one and it
+        fits; otherwise `text` (which carries the same items) opens a new one."""
         started = time.monotonic()
         aci.task_started = started  # the test tool says how long the task has been running
         # each pass of a task (the first, a self-check, a fix) numbers its rounds from 1 in the
@@ -1774,11 +1829,23 @@ class WorkerAgent(LoompaAgent):
                 step=FIX_ROUND,
                 round=int(saved.get("rounds") or 0) + 1,
             )
+        task_key = TASK_PASS_KEY.format(number=number)
+        warm = (
+            self._go_on(state, task_key, stable, guard, messages, number, label, follow_up, FOLLOW_UP)
+            if follow_up and paused is None and saved is None
+            else 0
+        )
         chained = 0
-        if context_arm == "chain" and paused is None and saved is None and label in CHAIN_LABELS:
-            chained = self._chain(state, chain_key, stable, guard, messages, number, label,
+        if (
+            context_arm == "chain"
+            and not warm
+            and paused is None
+            and saved is None
+            and label in CHAIN_LABELS
+        ):
+            chained = self._go_on(state, chain_key, stable, guard, messages, number, label,
                                   f"# Task T{number}\n\n**{text}**\n{retry_ctx}{notes}{leftover}"
-                                  f"{base_red}\n## Checklist\n{checklist}\n")
+                                  f"{base_red}\n## Checklist\n{checklist}\n", CHAIN_NEXT)
         if context_arm:
             self.ctx.emit(
                 "worker.context",
@@ -1788,6 +1855,7 @@ class WorkerAgent(LoompaAgent):
                 label=label,
                 arm=context_arm,
                 chained=bool(chained),
+                warm=bool(warm),
                 handed=handed.count("\n### "),
             )
         opened = len(messages)  # this pass's own calls start here (the reads it made)
@@ -1849,6 +1917,18 @@ class WorkerAgent(LoompaAgent):
             )
             raise
         revision_mod.forget(self.ctx.root, state.story_id, paused_key)
+        if loop.ended_by == "done" and label in ("main", "self_check"):
+            # the conversation a follow-up of this task goes on from
+            revision_mod.save(
+                self.ctx.root,
+                state.story_id,
+                task_key,
+                revision_mod.close_calls(messages),
+                rounds=0,
+                files_root=aci.root,
+            )
+        else:
+            revision_mod.forget(self.ctx.root, state.story_id, task_key)
         if context_arm == "chain":
             if loop.ended_by == "done" and label in CHAIN_LABELS:
                 revision_mod.save(
@@ -1897,6 +1977,7 @@ class WorkerAgent(LoompaAgent):
             prompt_ab=prompt_arm or None,  # the prompt experiment's arm (ADR-0035)
             context_ab=context_arm or None,  # ADR-0085
             chained=bool(chained) or None,
+            warm=bool(warm) or None,  # a follow-up that went on in the task's conversation
             reads=sum(
                 1 for m in messages[opened:] for c in m.tool_calls if c.name == "read_file"
             ),
@@ -1950,7 +2031,7 @@ class WorkerAgent(LoompaAgent):
             data={"unfinished": number, "ended_by": loop.ended_by, "writes": guard.writes},
         )
 
-    def _chain(
+    def _go_on(
         self,
         state: StoryState,
         key: str,
@@ -1960,11 +2041,13 @@ class WorkerAgent(LoompaAgent):
         number: int,
         label: str,
         note: str,
+        template: str,
     ) -> int:
-        """ADR-0085 `chain`: go on from the conversation of the story's last finished pass, in
-        place of `messages`, when the system block is the same (a plan amended since starts
-        over) and the carried history leaves room before the compaction. Returns how many reads
-        it carried (0: a new conversation, `messages` untouched)."""
+        """Go on from the conversation saved under `key` (ADR-0085 `chain`: the story's last
+        finished pass; `TASK_PASS_KEY`: this task's), in place of `messages`, when the system
+        block is the same (a plan amended since starts over) and the carried history leaves room
+        before the compaction. Returns how many reads it carried, at least 1 when it went on
+        (0: a new conversation, `messages` untouched)."""
         prev = revision_mod.resumable(self.ctx.root, state.story_id, key, stable)
         if prev is None:
             return 0
@@ -1978,11 +2061,12 @@ class WorkerAgent(LoompaAgent):
                 agent=self.name,
                 task=number,
                 label=label,
+                key=key,
                 chars=size,
                 budget=budget,
             )
             return 0
-        messages[:] = revision_mod.continue_with(prev, note, CHAIN_NEXT)
+        messages[:] = revision_mod.continue_with(prev, note, template)
         return max(guard.adopt(messages), 1)
 
     async def _dod_check(

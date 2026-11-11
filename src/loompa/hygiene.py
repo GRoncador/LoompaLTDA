@@ -751,13 +751,85 @@ def tests_to_trim(
     target = trim_target(product, ratio=ratio, absolute=absolute)
     return (
         f"Test size: this story adds {tests} lines of tests for {product} lines of product. "
-        f"The limit is under {target} lines of tests for this story (the larger of "
-        f"{TEST_TRIM_MIN_LINES} lines and {ratio}x its product, {absolute} at most): cut them to "
-        f"under {target}, then stop trimming. Cut the tests this story added down to the "
-        "behaviour, its limits and its error paths: merge tests that walk the same path with "
-        "other values, and drop the ones that pin implementation details (exact pixels, counts "
-        "of drawn points, the text of a stylesheet or of a comment). Keep every acceptance "
-        "criterion covered."
+        f"The limit is under {target} lines of tests for this story ({limit_rule(ratio, absolute)}): "
+        f"cut them to under {target}, then stop trimming. " + TRIM_HOW
+    )
+
+
+# How to cut, said with the trim note and again when a trim packed lines instead: the limit is
+# counted in lines, and packing lines (several statements on one, blank lines and names dropped)
+# meets it with the same tests, harder to read; the criterion is less test code to read and keep
+TRIM_HOW = (
+    "Cut by removing whole tests of this story, in this order: tests that walk a path another "
+    "test already walks with other values (keep one, or turn them into one table-driven test), "
+    "tests that pin implementation details (exact pixels, counts of drawn points, the text of a "
+    "stylesheet or of a comment), and, on a page, checks the factory's screen check already "
+    "makes (sideways scrolling, overflow at desktop and phone width). Keep one test per acceptance "
+    "criterion, its limits and its error paths. Do not pack the tests that stay to save lines "
+    "(several statements or assertions on one line, longer lines, shorter names, blank lines "
+    "removed): it is the same test code, only harder to read, and the factory compares the "
+    "code's size too."
+)
+# A trim packed lines when they fell by at least this share and the test code (its characters
+# without spaces) by less than half as much: removing whole tests takes code and lines out
+# together, packing takes out lines and leaves the code
+PACKED_MIN_DROP = 0.15
+
+
+def limit_rule(ratio: int = TEST_TRIM_RATIO, absolute: int = TEST_TRIM_ABSOLUTE) -> str:
+    """The test-size rule in words, the same wherever a model reads it (plan, task, trim)."""
+    return (
+        f"the larger of {TEST_TRIM_MIN_LINES} lines and {ratio} lines per line of product the "
+        f"story changes, {absolute} at most"
+    )
+
+
+def test_budget(diff: str, *, ratio: int = TEST_TRIM_RATIO, absolute: int = TEST_TRIM_ABSOLUTE) -> str:
+    """What a task that writes tests reads before it writes them: the story's test lines and
+    its limit as numbers, measured on the story so far. Said only as a ratio, the rule was out of
+    reach for a small change (6x of 4 lines is 24) and was ignored: 11 of tamagotchi's 25 stories
+    of November then paid a trim pass at their end."""
+    tests, product = _sizes([f for f in _files(diff) if not f.deleted])
+    target = trim_target(product, ratio=ratio, absolute=absolute)
+    return (
+        f"\n## Test size so far\nThis story adds {tests} lines of tests for {product} lines of "
+        f"product so far. At the end of its last task its tests must be under {target} lines "
+        f"({limit_rule(ratio, absolute)}; more product raises it). Write the tests this task needs "
+        "within that: one focused test per acceptance criterion it covers, plus the limits and "
+        "error paths of the code it changes. Past it, the factory makes you cut them at the end, "
+        "a whole extra pass.\n"
+    )
+
+
+def test_code_size(diff: str) -> tuple[int, int]:
+    """(test lines, test characters without whitespace) the story adds, net of the ones it
+    removes: the second does not change when lines are packed."""
+    files = [f for f in _files(diff) if not f.deleted and is_test_path(f.path)]
+
+    def chars(lines: list[str] | None) -> int:
+        return sum(len("".join(x.split())) for x in lines or [])
+
+    added = sum(chars(f.added) for f in files)
+    removed = sum(chars(f.removed) for f in files)
+    return test_lines(diff), max(added - removed, 0)
+
+
+def packed_tests(before: tuple[int, int], after: tuple[int, int]) -> str:
+    """What the Worker hears when a trim took lines out of the tests but not code: "" when the
+    code fell with the lines (whole tests removed) or the lines barely fell."""
+    (lines0, chars0), (lines1, chars1) = before, after
+    if not lines0 or not chars0:
+        return ""
+    line_drop = 1 - lines1 / lines0
+    char_drop = 1 - chars1 / chars0
+    if line_drop < PACKED_MIN_DROP or char_drop >= line_drop / 2:
+        return ""
+    return (
+        f"Test size: the trim took the tests from {lines0} to {lines1} lines "
+        f"({round(line_drop * 100)}% fewer), but their code only from {chars0} to {chars1} "
+        f"characters ({round(char_drop * 100)}% less): lines were packed, not tests removed. "
+        "Write the packed lines back the way the project's formatter writes them, then reach the "
+        "limit by removing whole tests. " + TRIM_HOW
     )
 
 

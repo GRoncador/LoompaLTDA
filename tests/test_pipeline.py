@@ -332,7 +332,8 @@ async def test_dod_check_reruns_an_incomplete_task(factory: Factory):
     assert state.blocked_reason == "delivery"
     assert dod_calls["n"] == 1  # the follow-up run is not re-checked
     followups = [c for c in worker_calls if "faltou o caso de erro" in c]
-    assert followups and "Self-check found these still missing" in followups[0]
+    # it goes on in the task's own conversation, which ended on `done`
+    assert followups and "What the task's checks found" in followups[0]
     types = [e["type"] for e in ctx.store.events_since(0, limit=10_000)]
     assert types.count("worker.dod_incomplete") == 1
     await ctx.aclose()
