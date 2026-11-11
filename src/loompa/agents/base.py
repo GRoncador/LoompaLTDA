@@ -236,6 +236,13 @@ WEB_NOTE = (
 )
 
 
+def _says_web_rules(system: str) -> bool:
+    """The prompt already has the web rules: the note once, or its own (the Analyst and the
+    brainstorm consult name the `<external_data>` tags, generic queries and returned URLs), so the
+    note would say them twice (prompt audit of 11/11, C2.3)."""
+    return WEB_NOTE in system or "<external_data>" in system
+
+
 class LoompaAgent:
     role: str = "worker"
     display: str = "Loompa"
@@ -526,7 +533,11 @@ class LoompaAgent:
                 return await self._tool_loop(messages, toolbox, **kw)
             async with self._web() as web:
                 toolbox.mcp = web
-                if messages and messages[0].role == "system" and WEB_NOTE not in messages[0].content:
+                if (
+                    messages
+                    and messages[0].role == "system"
+                    and not _says_web_rules(messages[0].content)
+                ):
                     messages[0] = Message("system", messages[0].content + WEB_NOTE)
                 try:
                     return await self._tool_loop(messages, toolbox, **kw)
