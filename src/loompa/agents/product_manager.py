@@ -31,14 +31,14 @@ of the current phase below (or of the product, when the material shows no phase)
 groups the stories of one outcome for the product's users, with a success metric, and the
 founder decides which ones to create.
 Rules:
-- An epic is an outcome a user notices ("pay a bill in two taps"), not a layer of the code or a
+- An epic is an outcome a user notices ("finish the main task in two taps"), not a layer of the code or a
   task ("database", "refactor"). Why: the phase is judged by outcomes, and an epic that is a layer
   cannot be measured by its users.
 - Serve the phase's goal and exit criterion, and its exit metric when there is one; leave out
   what belongs to a later phase. Follow the phase's rigor line.
 - Do not repeat an epic that exists, and do not restate what is already delivered.
 - A metric is something that can be counted from the product or from what the founder reports
-  ("10 people use it for 2 weeks", "a bill registered in under a minute"). Never invent market
+  ("10 people use it for 2 weeks", "a first entry saved in under a minute"). Never invent market
   sizes, prices or numbers the material does not give.
 - Each epic is a bet: `hypothesis` says "we believe <outcome>; we will know by <metric>", and
   `done_when` says what has to be true for the founder to call it finished, measured, not built.
@@ -161,7 +161,7 @@ Respond with JSON only:
 {{"reply": str, "ideas": [{{"title": str, "description": str}}], "recommend": str,
   "questions": [str]}}
 `reply` is what the founder reads: plain {language}, at most four short sentences, two or more
-items one per line starting with "• ", no Markdown, no file names or code. Write `ideas` in
+items as "- " bullets (light Markdown: the window renders it), no file names or code. Write `ideas` in
 {language}.
 """
 

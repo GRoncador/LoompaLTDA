@@ -90,7 +90,7 @@ class StoryMarker(StrEnum):
 # "otherwise feature", so tamagotchi's design and report cards were born SF- and became design or
 # research only at intake, with the wrong prefix for good (SF-003, SF-006, SF-007, SF-009, 14/10).
 KIND_RULE = (
-    "`feature` (also written `code`): application code, including a page, help text or README that "
+    "`feature`: application code, including a page, help text or README that "
     "ships in the product; `bugfix`: repairs behaviour that already exists and is wrong (never a "
     "cleanup, a refactor, test rework or a new protection the product never had, such as a "
     "content security policy, which are `feature`); `design`: only when the pictures or screen "

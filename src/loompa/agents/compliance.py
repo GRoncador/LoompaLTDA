@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
-from loompa.spec_rules import FACT_RULE, REGRESSION_RULE
+from loompa.spec_rules import FACT_RULE
 from loompa.speckit import story_dir
 
 if TYPE_CHECKING:
@@ -33,8 +33,8 @@ Rules:
 - First decide whether the spec handles personal data at all: data that identifies a person or can
   be linked to one. Application state kept only on the user's device with no identity attached and
   nothing sent anywhere (progress, counters, preferences) is not personal data for these duties;
-  then `personal_data` is empty. Why: asking a legal basis for anonymous local counters made a spec
-  grow six criteria the Product Owner then refused, and the story lost both review rounds.
+  then `personal_data` is empty. Why: a legal basis asked where none is needed adds criteria the
+  Product Owner refuses, and the story loses its review rounds.
 - A story that only deletes or stops collecting data needs no legal basis for that: check only that
   the deletion is complete and said to the user truthfully.
 - Judge the written spec only. You have no repository tools: do not claim what the code does.
@@ -50,7 +50,6 @@ Rules:
 - When a contract or a precedent says something specific, quote its title in the text. When unsure
   whether a rule applies, put it in `concerns`, not `required`.
 """ + FACT_RULE + """
-""" + REGRESSION_RULE + """
 Respond with JSON only:
 {{"personal_data": [str], "required": [str], "concerns": [str], "summary": str}}
 Write the text values in {language}.

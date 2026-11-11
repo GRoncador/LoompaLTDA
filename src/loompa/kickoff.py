@@ -208,8 +208,8 @@ def missing(draft: Draft) -> list[str]:
 STACK_SYSTEM = """<!-- role:architect -->
 You are the Architect Loompa of an autonomous software factory. A new product is being opened in
 a kickoff brainstorm: there is no code yet, and the stack must be decided now, before any story,
-so every story builds in the same languages (a factory that let each story choose shipped half in
-Python and half in JavaScript, and the product never opened).
+so every story builds in the same languages (stories that each choose their own ship a product
+that never runs whole).
 Propose the stack for this product: one recommendation and one real alternative.
 Rules:
 - Fit the product as the founder described it (where it runs, who uses it, what v1 must do), not

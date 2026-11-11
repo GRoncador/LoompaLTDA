@@ -755,7 +755,7 @@ itself checks the work (how screens are photographed, the review, the gates, the
 run contract) is no one's to change from a story: when the Worker says a check judges the product
 in the wrong state, decide that it keeps the product as the criteria ask, proves it with a test
 on the user's path, and finishes; never tell it to change or configure the check. Why: a Worker
-told to change how its screens were photographed invented a setting nobody read and stopped
+told to change a check it cannot reach invents a setting nobody reads and stops
 again.
 Steps: read the question; read the code it names when that settles it; when it says material is
 missing, look for it in the material below first; then either
