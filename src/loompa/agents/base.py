@@ -47,6 +47,7 @@ from loompa.engine.state import Stage, StoryState
 from loompa.lessons import touch_precedents
 from loompa.llm import ContextOverflow, EnginePaused, LLMError, LLMResponse, Message
 from loompa.llm.providers import ToolCall, extract_json, llm_session
+from loompa.quality import LESSONS_HEADING, without_quality_section
 from loompa.reuse import signature_map
 from loompa.worktrees import WorktreeManager
 
@@ -252,17 +253,21 @@ class LoompaAgent:
         """Git access as this agent's role: merge, push and PRs work only for the Deployer."""
         return self.ctx.worktrees.as_role(self.role)
 
-    def constitution(self, max_chars: int = 6000) -> str:
+    def constitution(self, max_chars: int = 6000, *, quality: bool = True) -> str:
         """The constitution: its rules always whole, then the newest lessons within `max_chars`.
         A plain cut kept the oldest lessons and dropped every new one: tamagotchi's Worker read
         3000 characters of a 5900-character file, one lesson and a half (ADR-0036 §9). Then the
         rules alone grew past the room of six roles (3.9k for 1.5-3k, audit of 09/11) and were cut
         mid-sentence with no lesson at all: rules are never cut now, and what is left out of the
-        lessons is marked with the whole text readable."""
+        lessons is marked with the whole text readable. `quality=False` leaves out the Code
+        quality section, for a role whose prompt quotes those rules already (prompt audit of
+        11/11, C2.1: the Worker read them twice in every call)."""
         text = self.ctx.factory.constitution_text()
+        if not quality:
+            text = without_quality_section(text)
         if len(text) <= max_chars:
             return text
-        head, sep, tail = text.partition("## 7. Lições incorporadas")
+        head, sep, tail = text.partition(LESSONS_HEADING)
         lines = tail.splitlines(keepends=True)
         title, lessons = (lines[0], lines[1:]) if lines else ("", [])
         lessons = [x for x in lessons if x.startswith("- [")]
@@ -294,9 +299,17 @@ class LoompaAgent:
         """Only `read_document`: for a one-shot call whose brief carries a cut text."""
         return Toolbox(self.ctx.aci_for(self.ctx.root), READ_ONLY, offered=())
 
-    def grounding(self, max_chars: int = 6000) -> str:
+    def constitution_rules(self) -> str:
+        """The constitution's rules, whole, without the lessons and the Code quality section: what
+        a reviewer checks a change against when its prompt already quotes the quality rules
+        (prompt audit of 11/11, C3.2: the Inspector's ARCH rule asked for a constitution it
+        never received)."""
+        text = self.ctx.factory.constitution_text().split(LESSONS_HEADING, 1)[0]
+        return without_quality_section(text).strip()
+
+    def grounding(self, max_chars: int = 6000, *, quality: bool = True) -> str:
         """The constitution excerpt, then the company documents this role reads whole (13.2)."""
-        block = f"## Constitution (excerpt)\n{self.constitution(max_chars)}"
+        block = f"## Constitution (excerpt)\n{self.constitution(max_chars, quality=quality)}"
         company = company_block(self.ctx.factory.paths.loompa, self.role)
         return f"{block}\n\n{company}" if company else block
 

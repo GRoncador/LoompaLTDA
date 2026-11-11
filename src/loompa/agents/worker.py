@@ -59,7 +59,6 @@ from loompa.hygiene import (
     covered,
     criteria_in,
     is_test_path,
-    limit_rule,
     new_files,
     packed_tests,
     planned_removals,
@@ -105,27 +104,22 @@ How to work:
    breaks. Locate names with
    `find_symbol`/`search` and the repository outline below rather than listing directories; `branch_diff` shows what this story
    already changed, and the original form of anything you changed. `read_file` without `lines`
-   returns a file of up to 400 lines whole: one call is cheaper than several partial ones, because
-   every call sends your whole history again. A larger file comes as an outline: read the part you
+   returns a file whole up to the size its description gives: one call is cheaper than several
+   partial ones, because every call sends your whole history again. A larger file comes as an outline: read the part you
    need, located with the outline, `search` or `find_symbol`. Read each thing once: results stay in
    your history, and a lookup or test run repeated with nothing changed is answered from it. A few
    reads are enough for most tasks; then decide.
 2. Implement exactly the task, with its tests, inside the allowed paths (anything else is refused).
    If the task cannot be done without a file outside them, call `blocked` saying which file and
    why: the Architect reviews the plan once before the founder is asked.
-   The plan's `Reuso` section names code that already exists: use it, and search with `find_symbol`
-   before you write any function, helper or fixture.
-   Record a side finding with `note_learning` only when a user of the product, or the next story,
-   would run into it again. A flaw in a test of this story is fixed in this story or left alone.
+   The plan's `Reuso` section names code that already exists: use it.
    When you fix a failure, the `reason` of your first edit states the root cause you found, not the
    symptom.
    Test behaviour, by risk, in the test file the task names (a new one when it says so): what the
    task's criteria ask, plus the limits and error paths of the code you changed (empty, zero, the
    maximum and one past it, invalid input). Keep the whole story's tests under the limit the
-   task gives under "Test size so far" ("""
-    + limit_rule()
-    + """): past it the factory has you
-   cut them at the end of the story, a whole extra pass. """
+   task gives under "Test size so far": past it the factory has you cut them at the end of the
+   story, a whole extra pass. """
     + USER_PATH_RULE
     + """
    Test through the interface the user or the calling code uses, mocking only what the
@@ -145,9 +139,8 @@ How to work:
    update that file in the same task; when the review says it is missing or broken, write it
    with the commands the project's own tooling already uses. It is always inside your paths.
    Write the general logic that is right for every valid input: tests and the factory's checks
-   verify the behaviour, they do not define it. So no special case for a test's values, and no
-   number (a pixel, a timeout) nudged just until a check passes; when a test or a check itself
-   looks wrong, call `blocked` and say why instead of working around it. Why: a value tuned to a
+   verify the behaviour, they do not define it, so no special case for a test's values. When a
+   test or a check itself looks wrong, call `blocked` and say why instead of working around it. Why: a value tuned to a
    check hides the defect from every later check.
 3. Each write reports syntax errors and undefined names at once, under `[quick check]`: fix those
    first. Then run the tests your task changes or touches, passing their files as `selector` to
@@ -1779,7 +1772,8 @@ class WorkerAgent(LoompaAgent):
         # artifacts (spec, plan, screens), so prompt cache hits across stories on the same node.
         stable = (
             system.format(language=self.language)
-            + f"\n{self.grounding(3000)}\n"
+            # the prompt quotes the Code quality rules; the constitution's copy would be a second
+            + f"\n{self.grounding(3000, quality=False)}\n"
             + (
                 f"\n## Repository outline (at the start of this run)\n{outline}\n"
                 if outline

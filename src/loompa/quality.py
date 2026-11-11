@@ -45,6 +45,10 @@ CODE_QUALITY_PROMPT = (
     + "\n"
 )
 
+# The same rules as the Inspector reads them: the bar the Worker was given, not a note to the author
+# (prompt audit of 11/11, C3.1: the reviewer read "Follow them while you write it").
+CODE_QUALITY_REVIEW = CODE_QUALITY_HEADING + "\n" + "\n".join(CODE_QUALITY_RULES) + "\n"
+
 # The visual half of the same bar (plan 20.10): an approved screen is checked by comparison, and the
 # comparison cannot tell a fixed layout from a moved one. The rule goes to the Worker of a story that
 # has approved screens, in the words the comparison's reviewer uses.
@@ -58,7 +62,14 @@ VISUAL_RULE = (
 
 # Matches the section from its heading to the next level-two heading (or the end of the file).
 _SECTION = re.compile(rf"^{re.escape(CODE_QUALITY_HEADING)}\s*$.*?(?=^## |\Z)", re.M | re.S)
-_LESSONS = "## 7. Lições incorporadas"
+LESSONS_HEADING = "## 7. Lições incorporadas"
+
+
+def without_quality_section(text: str) -> str:
+    """A constitution without its Code quality section, for a reader whose prompt already quotes
+    the rules: the same six rules twice in one call is attention spent on finding a difference
+    (prompt audit of 11/11, C2.1)."""
+    return _SECTION.sub("", text, count=1)
 
 
 def quality_section() -> str:
@@ -80,9 +91,9 @@ def ensure_quality_section(constitution: Path) -> bool:
     section = quality_section()
     if _SECTION.search(text):
         updated = _SECTION.sub(section + "\n", text, count=1)
-    elif _LESSONS in text:
-        head, _, tail = text.partition(_LESSONS)
-        updated = f"{head.rstrip()}\n\n{section}\n{_LESSONS}{tail}"
+    elif LESSONS_HEADING in text:
+        head, _, tail = text.partition(LESSONS_HEADING)
+        updated = f"{head.rstrip()}\n\n{section}\n{LESSONS_HEADING}{tail}"
     else:
         updated = text.rstrip() + "\n\n" + section
     if updated == text:

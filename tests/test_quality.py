@@ -8,6 +8,7 @@ from loompa.agents.worker import SYSTEM
 from loompa.quality import (
     CODE_QUALITY_HEADING,
     CODE_QUALITY_PROMPT,
+    CODE_QUALITY_REVIEW,
     CODE_QUALITY_RULES,
     ensure_quality_section,
     quality_section,
@@ -26,7 +27,8 @@ def test_worker_and_inspector_quote_the_same_rules():
         assert rule in SYSTEM
         assert rule in JUDGE_SYSTEM
     assert CODE_QUALITY_PROMPT in SYSTEM
-    assert CODE_QUALITY_PROMPT in JUDGE_SYSTEM
+    # the reviewer reads the same rules as a bar, not the note to the author (audit of 11/11)
+    assert CODE_QUALITY_REVIEW in JUDGE_SYSTEM and "Follow them while you write" not in JUDGE_SYSTEM
 
 
 def test_the_block_survives_the_prompts_format_call():
