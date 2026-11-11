@@ -42,7 +42,8 @@ O pedido: achar o que sobra nos prompts, à luz da tendência atual de prompts m
   - Estimativa: os 9 maiores prompts saem de ~69 mil para ~58 mil caracteres (−15%), sem tirar
     nenhuma regra que nasceu de um defeito medido. O Worker deixa de ler 1,7 mil caracteres
     repetidos em toda chamada (C2.1).
-  - Bancada: ~35 comparações, ~US$ 6 ao preço da 14.3.
+  - Bancada: ~US$ 5,10 em 36 comparações como está escrito; ~US$ 3,40 com quatro mudanças de
+    método; perto de US$ 0 em dinheiro pela assinatura OpenCode Go (seção 6, "Custo da bancada").
 
 ## 1. O que as fontes atuais dizem, e o que vale para os nossos modelos
 
@@ -254,6 +255,16 @@ Mudam conteúdo. Por isso cada um entra só com bancada e **ganha ou não piora 
   - 28 de 77 prompts têm casos; 10 têm 30 ou mais.
   - Os 7 do UX, o Compliance e quase todo o PM têm zero.
   - Os casos atuais vêm de colheitas antigas, de antes do SP-044.
+- **C7.4 — Os casos têm cinco semanas.**
+  - Os 1.284 casos são de 01 a 06/10. A mensagem de sistema gravada do Worker tem ~14 mil
+    caracteres; hoje tem ~73 mil.
+  - 137 casos são do `master.CLASSIFY_SYSTEM`, prompt que não existe mais (a classificação passou
+    ao PO na ADR-0076, `5f9d09f`). Por isso o CLASSIFY do PO aparece sem casos.
+  - Uma comparação hoje mede os prompts contra o material de outubro: sem as regras de qualidade na
+    constituição, sem os helpers anexados, com specs e planos no formato antigo.
+  - **Proposta:** colher de novo antes de qualquer medida (onda 0, sem custo). Casos novos só
+    existem na tamagotchi (até 10/11; a contas parou em 20/10), então a regra de duas fábricas do
+    item 28.5 espera as fábricas da Fase 27.
 
 ## 4. Fora do texto do prompt: registrar, não mexer agora
 
@@ -301,15 +312,54 @@ retomar" (`docs/PLANO-2026-11.md`).
 
 | Onda | Itens | Prova | Custo |
 | --- | --- | --- | --- |
-| **0 — Preparar a medida** (sem mudar prompt) | Colher casos das traces recentes (`loompa prompts harvest`); pôr no registro os textos da C7.1; um teste que falha com id de história, data ou `ADR-\d{4}` no texto de um prompt (como o `test_cuts.py` faz com o corte) | Suíte | — |
-| **1 — Contradições, fatos velhos e erros de texto** | C1.1 a C1.5 (a C1.6 já foi) | não piora: `worker.SYSTEM` (160 casos); UX ao vivo | ~4 comparações |
-| **2 — Duplicação e papel errado** | C2.1 (código), C2.2, C2.3, C2.4, C3.1, C3.3, C3.4; C3.2 depois da decisão 2 | não piora: Worker 160, Inspector 114, PO REVIEW 97; Compliance pelos testes e ao vivo | ~8 |
-| **3 — Agnóstico** | C4.1 e C4.2 de uma vez; C4.3 um prompt por commit, os fragmentos de `spec_rules.py` primeiro | não piora onde há casos (≥ 30); os demais pelos testes | ~10 |
-| **4 — Compressão** | C5.1 (Architect), C5.3 (Inspector), C5.4 (Spec), C5.5 (kind); C5.2 e C5.6 ao vivo | ganha, ou não piora com texto menor, mais confirmação | ~13 |
-| **5 — Consolidação** | C6.1, C6.2, C6.3 | os testes; bancada no `ALIGN` (16 casos) | — |
+| **0 — Preparar a medida** (sem mudar prompt) | Colher casos das traces recentes (`loompa prompts harvest`), obrigatório pela C7.4; pôr no registro os textos da C7.1; um teste que falha com id de história, data ou `ADR-\d{4}` no texto de um prompt (como o `test_cuts.py` faz com o corte) | Suíte | — |
+| **1 — Contradições, fatos velhos e erros de texto** | C1.1 a C1.5 (a C1.6 já foi) | não piora: `worker.SYSTEM` (160 casos); UX ao vivo | 5 comparações, US$ 0,31 |
+| **2 — Duplicação e papel errado** | C2.1 (código), C2.2, C2.3, C2.4, C3.1, C3.3, C3.4; C3.2 depois da decisão 2 | não piora: Worker 160, Inspector 114, PO REVIEW 97; Compliance pelos testes e ao vivo | 7, US$ 0,84 |
+| **3 — Agnóstico** | C4.1 e C4.2 de uma vez; C4.3 um prompt por commit, os fragmentos de `spec_rules.py` primeiro | não piora onde há casos (≥ 30); os demais pelos testes | 11, US$ 1,82 |
+| **4 — Compressão** | C5.1 (Architect), C5.3 (Inspector), C5.4 (Spec), C5.5 (kind); C5.2 e C5.6 ao vivo | ganha, ou não piora com texto menor, mais confirmação | 12 com a confirmação, US$ 2,10 |
+| **5 — Consolidação** | C6.1, C6.2, C6.3 | os testes; bancada no `ALIGN` (16 casos) | 1, US$ 0,04 |
 
-Total estimado: ~35 comparações, ~US$ 6 ao preço da 14.3 (45 comparações por US$ 7,31). Os 9 maiores
-prompts saem de ~69 mil para ~58 mil caracteres.
+Total como está escrito: 36 comparações, ~US$ 5,10. Os 9 maiores prompts saem de ~69 mil para ~58 mil
+caracteres.
+
+### Custo da bancada
+
+A primeira estimativa (US$ 6) usou o custo médio por comparação da 14.3. Refeita com o custo real por
+caso de cada prompt, nas 75 rodadas gravadas em `~/.loompa/bench/runs` (n = 30 casos por comparação,
+ou todos quando há menos), sai em US$ 5,10.
+
+Para onde foram os US$ 9,22 das 75 rodadas:
+- prompt atual (A) 37%, candidato (B) 41%, juiz 23%;
+- `product.SYSTEM` e `architect.SYSTEM` levaram 61%: leem 16 a 22 mil tokens e raciocinam ~5 mil
+  por caso (US$ 0,009 a 0,010 por caso, contra US$ 0,001 do Worker na primeira chamada);
+- entrada ~60% do custo e saída ~40%; só 18% da entrada veio do cache, que na MiMo Flash custa ~2%
+  do preço normal.
+
+As alavancas, que dão a mesma prova por menos:
+
+| Alavanca | O que muda | Economia | Condição ou risco | Código |
+| --- | --- | ---: | --- | --- |
+| 1. Agrupar a higiene por prompt | As mudanças que entram com "não piora" (ondas 1 a 3) vão juntas numa comparação por prompt; só um grupo que piora é dividido ao meio até achar a mudança | −US$ 1,30 | A regra "uma ideia por vez" serve para atribuir ganho, o que a higiene não precisa. Cada divisão custa ~US$ 0,20; duas estão reservadas | não |
+| 2. Reaproveitar o A | O candidato aprovado vira o A da comparação seguinte, nos mesmos casos e com a mesma semente; as respostas ficam guardadas por texto do prompt, caso, modelo e semente | −US$ 0,40 | Vale em toda bancada futura. A confirmação usa casos novos e roda tudo (lição 4 da 14.3) | sim, `bench/compare.py` |
+| 3. Juiz só onde a decisão mudou | Nos prompts com decisão estruturada (Inspector, revisão da spec, triagem, ALIGN), comparar as decisões; o juiz lê só os casos diferentes | −US$ 0,20 | Para "não piora", a concordância das decisões (McNemar) é a medida certa. Nos prompts de texto o juiz fica em todo caso | sim, `bench/compare.py` |
+| 4. Sem bancada para o mecânico | Vírgula, apelido de enum, parêntese de referência: testes de contrato e `prompts versions` no sprint seguinte | −US$ 0,15 | Risco quase nulo | não |
+| 5. Rodar pela assinatura | `--model-a`, `--model-b` e `--judge-model` no `opencode_go` (MiMo v2.6 Flash e GLM 5.3 Flash estão no plano Go) | ~US$ 0 em dinheiro | ~US$ 3,40 de tabela são ~6% do pool de US$ 60 do mês e ~28% de uma janela de 5 horas; divide a cota com os sprints (a tamagotchi usou 40% em 7 dias). Rodar sem sprint ligado, de olho nas barras do plano; conferir o nome do provedor no parâmetro. A medida fica até mais fiel: é o upstream que a fábrica usa primeiro no tier 2 | não |
+
+Com as alavancas 1 a 4: 26 comparações, ~US$ 3,40 (−33%). Com a 5, perto de zero em dinheiro.
+
+O que não baratear:
+- modelo mais barato que o da produção: mede outro modelo;
+- esforço de raciocínio menor: muda o comportamento medido, e os rótulos de esforço não são uma
+  escala;
+- menos casos: com n ≈ 30 uma rodada já engana;
+- juiz numa ordem só: o viés de posição volta (`7b47664`);
+- resposta gravada como A: os prompts mudam rápido (o Architect tem mais de 40 versões gravadas), e
+  quase nenhum caso foi gravado com o texto de hoje;
+- contar com o cache do material: A e B diferem no começo da mensagem, então o cache de prefixo não
+  alcança o material.
+
+A conta usa o custo por caso de outubro. Os casos novos (C7.4) têm mais material, então os valores
+podem subir; as alavancas cortam a mesma fração.
 
 Ordem: as ondas 1 e 2 são as de mais efeito pelo menor risco, porque contradição e regra dupla custam
 raciocínio em toda chamada. A onda 4 é a única que muda o que o modelo sabe, e por isso vem por último
@@ -317,7 +367,11 @@ entre as de texto.
 
 ## 7. Decisões que esperam o Gustavo
 
-1. **Orçamento da bancada:** ~US$ 6 para as ondas 1 a 4, à parte dos US$ 5/semana dos sprints.
+1. **Como rodar a bancada.**
+   - **A (recomendo):** alavancas 1 a 4 e a assinatura OpenCode Go, sem sprint ligado: ~US$ 0 em
+     dinheiro, ~6% da cota do mês.
+   - **B:** alavancas 1 a 4 pela OpenRouter: ~US$ 3,40.
+   - **C:** como está escrito: ~US$ 5,10.
 2. **C3.2, o Inspector e a constituição.**
    - **A (recomendo):** o `JUDGE` passa a receber as seções de regras da constituição (stack,
      bibliotecas, regras invioláveis), sem as lições: uns 1 a 3 mil caracteres numa chamada que não
