@@ -320,6 +320,7 @@ async def test_an_answer_already_paid_is_read_back_and_a_fresh_round_pays_again(
     again = await run(fresh=False)
     assert len(calls) == 2 and all(r.reused for r in again.runs)
     assert again.summary()["A"]["reused"] == 1 and again.runs[0].checked["json_ok"]
+    assert again.summary()["A"]["allowance_usd"] == 0  # paid in the first comparison
     await run(fresh=True)
     assert len(calls) == 4
 

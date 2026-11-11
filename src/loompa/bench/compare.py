@@ -73,6 +73,13 @@ RUBRICS: dict[str, str] = {
         "The founder reads this to know how the sprint went. Best: plain Portuguese, every number "
         "true to the report, says what was delivered against the goal and what cost most and why."
     ),
+    "ux.QUESTIONS_SYSTEM": (
+        "The founder answers these in a few minutes, before the screens are drawn, and takes the "
+        "recommended answer to anything cosmetic. Best: asks only a business rule the material "
+        "leaves open that changes what the screens do, nothing about wording, titles, styling, "
+        "position or components, nothing the material already answers, and writes every other "
+        "choice in assumptions."
+    ),
     "master.EXEC_SYSTEM": (
         "The founder must choose one option from the inbox. Best: they understand what happened "
         "and what each option means, nothing false or reassuring that the material does not back."
@@ -175,7 +182,8 @@ class Report:
                 if scored
                 else None,
                 "cost_usd": round(sum(r.cost_usd for r in runs), 5),
-                "allowance_usd": round(sum(r.allowance_usd for r in runs), 5),
+                # what this run took from a flat plan: an answer read back was paid before
+                "allowance_usd": round(sum(r.allowance_usd for r in runs if not r.reused), 5),
                 "reused": sum(r.reused for r in runs),
                 "avg_in": int(sum(r.input_tokens for r in ok) / max(len(ok), 1)),
                 "avg_out": int(sum(r.output_tokens for r in ok) / max(len(ok), 1)),
