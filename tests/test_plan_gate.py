@@ -565,3 +565,22 @@ def test_a_record_named_as_the_source_of_values_is_not_written():
     )
     assert factory_records_in_tasks([task]) == []
     assert factory_records_in_tasks(["Atualizar .loompa/design/tokens.json com a cor nova"])
+
+
+def test_the_plan_is_told_the_closed_lists_before_it_writes(tmp_path):
+    """SP-048: almost every STANDARD plan of November lost its first round to a list that names
+    a folder's files one by one (SF-070: sw.js and five tests). The same reading, given up front."""
+    import subprocess
+
+    from loompa.plan_check import closed_lists_block
+
+    (tmp_path / "src").mkdir()
+    for name in ("a", "b", "c"):
+        (tmp_path / "src" / f"{name}.js").write_text(f"export const {name} = 1;\n")
+    (tmp_path / "sw.js").write_text("const ARQUIVOS = ['./src/a.js', './src/b.js', './src/c.js'];\n")
+    (tmp_path / "README.md").write_text("src/a.js src/b.js src/c.js\n")  # a document is no registry
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    block = closed_lists_block(tmp_path)
+    assert "- src/*.js: sw.js (3)" in block and "README" not in block
+    assert closed_lists_block(tmp_path / "src") == ""  # not a repository of its own: nothing

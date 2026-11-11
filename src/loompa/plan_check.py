@@ -668,6 +668,82 @@ def registries_left_out(root: Path, tasks: list[str], files: list[str]) -> list[
     return list(dict.fromkeys(out))
 
 
+CLOSED_LISTS_FOLDERS = 8  # the folders a plan is told about, the most listed first
+CLOSED_LISTS_PER_FOLDER = 8
+
+
+def closed_lists(root: Path) -> list[tuple[str, list[tuple[str, int]]]]:
+    """The repository's closed lists before a plan is written: for each folder whose files of
+    one kind some other file names one by one, those other files and how many they name. The
+    same reading as `registries_left_out`, which refuses a plan that forgets one; told up front,
+    the plan lists them in its first round (SP-048: almost every STANDARD plan of November lost
+    its first round to them, SF-070 to six at once)."""
+    import subprocess
+
+    try:
+        tracked = subprocess.run(
+            ["git", "ls-files"], cwd=root, capture_output=True, text=True, timeout=20
+        ).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+    groups: dict[tuple[str, str], list[str]] = {}
+    for t in tracked:
+        p = Path(t)
+        if p.suffix in _LISTED and not is_test_path(t) and not t.startswith((".loompa/", "node_modules/")):
+            groups.setdefault((str(p.parent), p.suffix), []).append(t)
+    groups = {k: v for k, v in groups.items() if len(v) >= REGISTRY_MIN_SIBLINGS}
+    if not groups:
+        return []
+    texts: dict[str, str] = {}
+    for path in tracked:
+        if path.startswith((".loompa/", "node_modules/")) or path.endswith((".md", ".txt")):
+            continue
+        if _STORY_SEGMENT.search(path) or Path(path).suffix not in (*_LISTED, ".yaml", ".yml", ".toml"):
+            continue
+        f = root / path
+        try:
+            texts[path] = (
+                _IMPORT_LINE.sub("", f.read_text(encoding="utf-8", errors="ignore"))
+                if f.stat().st_size < 400_000
+                else ""
+            )
+        except OSError:
+            continue
+    out = []
+    for (folder, suffix), siblings in groups.items():
+        listers = []
+        for path, text in texts.items():
+            if path in siblings or not text:
+                continue
+            listed = sum(1 for sib in siblings if _quoted_path(sib).search(text))
+            if listed >= REGISTRY_MIN_SIBLINGS:
+                listers.append((path, listed))
+        if listers:
+            listers.sort(key=lambda x: -x[1])
+            label = f"{folder}/*{suffix}" if folder != "." else f"*{suffix} at the root"
+            out.append((label, listers[:CLOSED_LISTS_PER_FOLDER]))
+    out.sort(key=lambda g: -sum(n for _, n in g[1]))
+    return out[:CLOSED_LISTS_FOLDERS]
+
+
+def closed_lists_block(root: Path) -> str:
+    """`closed_lists` as the plan reads it."""
+    groups = closed_lists(root)
+    if not groups:
+        return ""
+    lines = [
+        f"- {label}: " + ", ".join(f"{path} ({n})" for path, n in listers)
+        for label, listers in groups
+    ]
+    return (
+        "## Closed lists (files that name their siblings one by one)\n"
+        "A new file in one of these folders goes into each of these lists too: put them in "
+        "`files` and plan the new file into them. The number is how many siblings each names.\n"
+        + "\n".join(lines)
+        + "\n\n"
+    )
+
+
 _QUOTED = re.compile(r"""(?:id=["']|['"`])([A-Za-z][\w-]{2,60})["'`]""")
 _LIST = re.compile(r"\[([^\[\]]{10,4000})\]")
 _ITEM = re.compile(r"""['"]([^'"\n]{2,80})['"]""")

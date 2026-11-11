@@ -1017,6 +1017,8 @@ class ArchitectAgent(LoompaAgent):
                 else ""
             )
         )
+        from loompa.plan_check import closed_lists_block  # plan_check imports this module
+
         user = (
             f"# Story {state.story_id}: {state.title}\n\n## Spec\n{fit_sections(spec, spec_room(self.ctx.config.schedule), SPEC_FOR_REVIEW)}\n\n"
             + approved_html(self.ctx.root, state.story_id, PLAN_SCREENS_ROOM)
@@ -1028,7 +1030,9 @@ class ArchitectAgent(LoompaAgent):
                 else ""
             )
             + bug_note
-            + f"## Repository outline\n{outline}\n\n{self.grounding(4000)}\n\n{precedents}\n\n"
+            + f"## Repository outline\n{outline}\n\n"
+            + closed_lists_block(at or self.ctx.root)
+            + f"{self.grounding(4000)}\n\n{precedents}\n\n"
             + changing
         )
         # a plan sent back by its checks, its review or a wait on shared files continues the round
