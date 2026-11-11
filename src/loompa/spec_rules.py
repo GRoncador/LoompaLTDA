@@ -28,8 +28,8 @@ REGRESSION_RULE = (
     "\"the cache stays 'v2'\" fails if another story moved it to v3).\n"
     "- A criterion never asks for a file under `.loompa/` nor cites a decision record by number: "
     "the factory writes and numbers its own records, which the builder cannot touch. State the "
-    "decision's content instead. Why: a story asked for \"ADR 0008\"; the factory "
-    "wrote 0009 and the story failed for a number."
+    "decision's content instead. Why: the number is given when the record is written, so a "
+    "criterion that names one fails for the number, not for the work."
 )
 SIZE_RULE = (
     "- Size: the spec is ONE story, a few hours of one engineer. A spec that bundles several "
@@ -39,9 +39,8 @@ SIZE_RULE = (
 OBSERVABLE_RULE = (
     "- Observable criteria: each criterion is something the product does or shows, or a value a "
     "test can read from running code. Never a criterion about code comments, commit messages, "
-    "test titles or how a test file is written. Why: a story had criteria on code comments or "
-    "test titles; the plan had to add a test that inspects raw source text, which breaks on "
-    "normal refactorings."
+    "test titles or how a test file is written. Why: such a criterion can only be tested by "
+    "reading source text, which breaks on any refactoring."
 )
 NFR_RULE = (
     "- Non-functional requirements: when the story handles user input, money, personal data or "
@@ -54,8 +53,8 @@ FACT_RULE = (
     "- Technical facts: a sentence the product will show about how the platform works (who can "
     "read data kept in the browser, what leaves the device, what a browser isolates) states how "
     "it really works, as the code and the platform's documentation say; when unsure, say less. "
-    "Why: a privacy text stated that other browser profiles could read local storage data, a "
-    "criterion required it, and it had to be corrected repeatedly."
+    "Why: a criterion fixes the sentence, so a wrong fact is built, tested and shown to every "
+    "user."
 )
 
 PREREQUISITE_RULE = (
@@ -63,9 +62,8 @@ PREREQUISITE_RULE = (
     "already do (a value it keeps, a state it reaches, a result it computes, a screen) rests on "
     "code you found. When the code does not have it and no story this one builds on adds it, the "
     "spec does not assume it: list it under `deferred` as its own card (the prerequisite), and "
-    "the review counts a criterion resting on it as missing. Why: a story was specified twice, "
-    "with screens drawn, on results the product did not compute yet; the part that computed them "
-    "had been left out of an earlier spec and never became a card."
+    "the review counts a criterion resting on it as missing. Why: a prerequisite no spec lists "
+    "never becomes a card, and every story built on it fails."
 )
 
 USER_PATH_RULE = (

@@ -110,8 +110,8 @@ Respond with JSON only:
 need. `request_gaps` lists only the parts of the founder's request (the card's title and
 description, the founder's notes and answers) the spec does not cover, each quoting the request;
 a question about where a decision came from, a split, a criterion's wording or anything the request
-did not ask goes in `missing` or `notes`, never here. Why: a request gap stops the story and asks
-the founder, and three such stops in one sprint were about things the request never asked.
+did not ask goes in `missing` or `notes`, never here. Why: a request gap stops the story to ask
+the founder, so one about something the request never asked stops it for nothing.
 Approve when nothing is unsupported and nothing critical is missing: a minor gap is a note,
 not a rejection. Write the text values in {language}.
 """

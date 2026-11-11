@@ -96,7 +96,7 @@ Rules:
   documentation; never invent column names, field order, signs, units or date formats. Why: tests
   written from the same guess as the code agree with it, so a wrong guess passes every check.
   The meaning of a code or value counts too: when the source does not
-  say what a type code stands for here (which entries are a card-bill payment, a refund, a fee),
+  say what a type code stands for here (which entries are a payment, a refund, a fee),
   that reading is an open question for the founder, never a criterion. Why: a code's name often
   suggests a narrower meaning than the standard gives it, and the wrong reading drops real data.
 - `needs_decision`: true only for a genuinely blocking product decision (two viable paths with
