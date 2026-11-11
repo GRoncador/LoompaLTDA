@@ -88,3 +88,17 @@ piece of work, one conversation), not the open question across tasks, so it need
 the carried conversation wrote whole and that still has that text counts as read
 (`LoopGuard.adopt`). Measured by `warm` on `worker.task` and `worker.context`. Before, 11 of
 tamagotchi's 25 stories of November paid a cold trim pass that read every file again.
+
+## Addendum (11/11): the experiment waits, run only if the cold fixes persist
+
+Never turned on (no `worker.context` events in any factory). Founder's decision (Gustavo, 11/11):
+leave it off. Since `8cefcaf`, `a3615e3` and `08969c4` a task's follow-ups go on in its
+conversation and the last task hears the review's code-only test findings and the story's copies
+before delivery, so what `chain` could still save is the rereading across tasks (US$ 0.09 of
+SP-043's US$ 1.10) and the first fix after the Inspector, whose causes moved before delivery. A
+story-level bench (paired replays of settled stories, about US$ 10-20 and two days) was weighed
+and not built: the cost is certain and the gain is cents per story.
+
+Next: watch the first fixes after the Inspector (count and cost) on the next sprints. If they
+stay frequent, the first fix goes on in the last task's conversation (same attempt), without an
+A/B. If they fall, `chain` and `handoff` leave the code, recorded here with the commit.
