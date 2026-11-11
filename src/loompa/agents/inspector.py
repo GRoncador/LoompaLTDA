@@ -28,7 +28,7 @@ from loompa.callers import callers_of_diff
 from loompa.config.secrets import hub_home
 from loompa.design import approved_manifest, load_tokens
 from loompa.design.check import DesignCheck, check_design
-from loompa.duplication import duplication_issues
+from loompa.duplication import duplication_issues, reachable
 from loompa.engine.state import StoryState
 from loompa.env_repair import EnvCause, environment_cause, repair
 from loompa.hygiene import (
@@ -114,7 +114,9 @@ cannot tell.
    - medium: a real defect risk to fix soon: an error path of a criterion left unhandled, a stated
      edge case untested, logic duplicated from an existing function. The automated checks list
      the copied blocks and the helpers defined again: a listed copy the diff keeps is a medium
-     finding, unless it is data a test needs for its own case.
+     finding, unless it is data a test needs for its own case. A copy they leave for a later
+     story (its other file is outside the paths the plan allows) is not a finding: the story
+     cannot merge it.
    Style, naming, formatting, message wording, tests that "could be more explicit" and anything
    outside the diff (other than a stale use as above) are not findings: each finding becomes work for someone. At most 3, most severe
    first; an empty list is the normal case for a clean change. Changes inside the paths the plan
@@ -592,7 +594,15 @@ class InspectorAgent(LoompaAgent):
         first = [] if design.screens else state.extra.get(SHOTS_KEY) or []
         state.extra[SHOTS_KEY] = [*first, *design.screens, *design.shots]
         issues = scan_diff(full_diff, state.allowed_paths or None)
-        issues += duplication_issues(wt.path, full_diff)  # the list the Worker was given (20.3)
+        # the list the Worker was given (20.3), without the copies whose other file the story may
+        # not write: said apart, as left for a later story, so the review does not send the story
+        # back to merge them (SF-069 and SF-070, SP-048: a fix round each)
+        changed = re.findall(r"^\+\+\+ b/(.+)$", full_diff, re.M)
+        copies, left = reachable(
+            duplication_issues(wt.path, full_diff),
+            [*state.allowed_paths, *changed] if state.allowed_paths else None,
+        )
+        issues += copies
         # a test the story left weaker (20.6); a removal the plan or the criteria ask for is not
         tasks_md = story_dir(self.ctx.root, state.story_id).tasks
         issues += weakened_tests(
@@ -631,6 +641,11 @@ class InspectorAgent(LoompaAgent):
                 agent=self.name,
                 blocking=[i.line() for i in stop[:8]],
                 warnings=len(issues) - len(stop),
+            )
+        if left:
+            parts.append(
+                "[hygiene] copies left for a later story (their other file is outside the paths "
+                "the plan allows; not a finding)\n" + render(left)
             )
         tooling_ok = ok
         criteria_ok = True

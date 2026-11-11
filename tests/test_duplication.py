@@ -183,3 +183,19 @@ def test_product_code_is_not_a_helper_check(tmp_path):
     assert (
         helpers_defined_again(tmp_path, _diff("src/c.py", ["def util(x):", "    return x"])) == []
     )
+
+
+def test_a_copy_whose_other_file_the_story_may_not_write_is_left_for_later():
+    """SP-048: SF-069 and SF-070 each paid a fix round for a copy of a file outside their paths,
+    which the hygiene had said to leave. The split is the same for the Worker and the review."""
+    from loompa.agents.inspector import JUDGE_SYSTEM
+    from loompa.duplication import reachable
+    from loompa.hygiene import HygieneIssue
+
+    out = HygieneIssue("tests/b.test.js", "copied_from_test", False, "x", others=("tests/old.test.js",))
+    helper = HygieneIssue("tests/b.test.js", "copied_from_test", False, "y", others=("tests/helpers/f.js",))
+    plain = HygieneIssue("src/b.js", "copied_block", False, "z")
+    mergeable, left = reachable([out, helper, plain], ["src/b.js", "tests/b.test.js"])
+    assert mergeable == [helper, plain] and left == [out]
+    assert reachable([out], None) == ([out], [])  # no fence: everything is the story's
+    assert "leave for a later story" in " ".join(JUDGE_SYSTEM.split())

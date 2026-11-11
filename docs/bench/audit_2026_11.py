@@ -652,7 +652,8 @@ def main() -> None:
 # `0683a12` (fewer than 30 cases, or a mechanical change) entered with their `h`.
 ADOPTED: dict[str, str] = {
     "worker.SYSTEM": "h",
-    "inspector.JUDGE_SYSTEM": "h",
+    # inspector.JUDGE_SYSTEM entered with "h" (244902f); a fix of SP-048 added the rule on copies
+    # left for a later story (SP-048), so the code no longer equals the candidate
     "inspector.COMPARE_SYSTEM": "h",
     "architect.SYSTEM": "c",
     "architect.SIMPLE_SYSTEM": "c",

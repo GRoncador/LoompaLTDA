@@ -49,7 +49,13 @@ from loompa.agents.toolbox import (  # noqa: F401 (re-exported)
     prune_tool_history,
 )
 from loompa.design import approved_html
-from loompa.duplication import ADVISORY, SHARED_OR_LEAVE, duplication_issues
+from loompa.duplication import (
+    ADVISORY,
+    SHARED_OR_LEAVE,
+    SHARED_TEST_PATHS,
+    duplication_issues,
+    reachable,
+)
 from loompa.engine.state import Autonomy, StoryKind, StoryState
 from loompa.finance.story_cap import over_cap, story_spent
 from loompa.hygiene import (
@@ -613,15 +619,6 @@ def trim_due(tasks_md: str, number: int, extra: dict[str, Any], lines: int | Non
         return False
     return lines is None or lines >= (sizes[-1] if sizes else 0)
 CONSOLIDATED_KEY = "consolidated"  # the story's closing consolidation ran (plan 20.5)
-# Where shared test setup lives (plan 20.4): the consolidation pass may write there even when the
-# plan's files do not name it, since a copy with no module to import it from is why it runs
-SHARED_TEST_PATHS = (
-    "tests/helpers/",
-    "test/helpers/",
-    "tests/support/",
-    "conftest.py",
-    "tests/conftest.py",
-)
 CONSOLIDATE_TASK = """Consolidate the story's copies (refactor only, no behaviour change).
 The code check found the repeated code below in what this story added. For each item: move the
 shared part into one place (a function in the module that owns it, or the project's shared test
@@ -963,11 +960,7 @@ class WorkerAgent(LoompaAgent):
         asked to make every copy call one function, SF-069 moved its half into a new helper, the
         closing pass sat blocked for 20 minutes on the other half, and the review then failed the
         helper for repeating the untouched file (SP-048)."""
-        fence = self._fence(state, wt)
-        if fence is None:
-            return copies
-        writable = [*fence, *SHARED_TEST_PATHS]
-        return [c for c in copies if all(covered(o, writable) for o in c.others)]
+        return reachable(copies, self._fence(state, wt))[0]
 
     def _story_copies(
         self, state: StoryState, wt: Worktree, aci: ACI, story_diff: str, told: list

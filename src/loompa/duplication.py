@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from loompa.hygiene import CODE_SUFFIXES, HygieneIssue, is_test_path
+from loompa.hygiene import CODE_SUFFIXES, HygieneIssue, covered, is_test_path
 from loompa.memory.lexical import file_symbols
 
 MIN_LINES = 6  # code lines (after skipping blanks and comments) in one copied block
@@ -301,6 +301,34 @@ def helpers_defined_again(root: Path, diff: str, min_other_files: int = 2) -> li
                     )
                 )
     return issues
+
+
+# Where shared test setup lives (plan 20.4): a story may write there to merge a copy even when the
+# plan's paths do not name it, since a copy with no module to import it from is why it merges
+SHARED_TEST_PATHS = (
+    "tests/helpers/",
+    "test/helpers/",
+    "tests/support/",
+    "conftest.py",
+    "tests/conftest.py",
+)
+
+
+def reachable(
+    issues: list[HygieneIssue], allowed: list[str] | None
+) -> tuple[list[HygieneIssue], list[HygieneIssue]]:
+    """The copies a story can merge, and those it cannot: a copy whose other file is outside the
+    paths it may write (`allowed`, plus the shared test helpers) stays recorded for a later story.
+    Asked to merge one anyway, SF-069 (SP-048) moved its half into a new helper, the closing pass
+    sat blocked, and the review then failed the helper for repeating the untouched file; the
+    review failed SF-070's copy of a file outside its paths the same way. No fence: all of them."""
+    if allowed is None:
+        return list(issues), []
+    writable = [*allowed, *SHARED_TEST_PATHS]
+    mergeable, left = [], []
+    for issue in issues:
+        (mergeable if all(covered(o, writable) for o in issue.others) else left).append(issue)
+    return mergeable, left
 
 
 def duplication_issues(root: Path, diff: str) -> list[HygieneIssue]:
