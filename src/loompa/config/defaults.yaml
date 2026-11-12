@@ -333,6 +333,7 @@ providers:
     # pool (`allowance_usd`), so the windows are the pool's, not one model's.
     plans:
       go:
+        label: OpenCode Go
         price_usd: 10
         # one pool for every model: a call's `opencode.allowance` is its list price x 60 / the
         # model's limit (MiMo Pro 3.924x, DeepSeek V4.1 Flash 0.6x; tamagotchi 06-08/11, whose
@@ -369,6 +370,7 @@ providers:
           claude-haiku-5-5: 15
           gemini-4-argon: 30
       go_plus:
+        label: OpenCode Go Plus
         price_usd: 40
         limits_usd:
           glm-5.3-flash: 180

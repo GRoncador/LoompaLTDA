@@ -236,10 +236,14 @@ def cost_report(store: Store, factory: str, days: int = 7) -> dict[str, Any]:
         if e["type"] == "llm.fallthrough" and (e.get("payload") or {}).get("reason") == "free_tier"
     )
     by_story = _group([r for r in rows if r["story_id"]], lambda r: r["story_id"])[:10]
+    from loompa.finance.split import split
+
     for s in by_story:
         row = store.get_story(s["key"]) or {}
         s["title"] = row.get("title", "")
         s["stage"] = str(row.get("stage") or "")
+        # per call through an API, apart from each plan's share of its month (ADR-0088)
+        s["cost_split"] = split([r for r in rows if r["story_id"] == s["key"]])
     from loompa.store import ORIGIN_LABELS, classify_origin
 
     return {
@@ -249,10 +253,12 @@ def cost_report(store: Store, factory: str, days: int = 7) -> dict[str, Any]:
         "subscription": {
             "calls": sum(1 for r in rows if r.get("cost_source") == "subscription"),
             "list_cost_usd": round(sum(float(r.get("list_cost_usd") or 0) for r in rows), 6),
-            "plan_cost_usd": round(sum(float(r.get("plan_cost_usd") or 0) for r in rows), 6),
+            # the quota share at the plan's price (ADR-0088), not the share recorded before 08/11
+            "plan_cost_usd": split(rows)["plan_cost_usd"],
             "allowance_usd": round(sum(float(r.get("allowance_usd") or 0) for r in rows), 6),
         },
         "cost_usd": round(sum(float(r["cost_usd"] or 0) for r in rows), 6),
+        "split": split(rows),
         "by_origin": _group(rows, lambda r: ORIGIN_LABELS.get(classify_origin(r), classify_origin(r))),
         "by_role": _group(rows, lambda r: r["role"]),
         "by_tier": _group(rows, lambda r: r["tier"]),

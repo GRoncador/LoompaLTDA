@@ -800,12 +800,23 @@ def costs(
     groups("Por papel", r["by_role"], "papel")
     groups("Por papel e tier", r["by_role_tier"], "papel · tier")
     groups("Por modelo", r["by_model"], "modelo")
+    from loompa.finance.split import pct
+
     stories = Table(title="Histórias mais caras")
-    for col in ("história", "estágio", "US$", "chamadas"):
+    for col in ("história", "estágio", "US$ via API", "planos (cota do mês)", "chamadas"):
         stories.add_column(col)
     for s in r["by_story"]:
+        split = s.get("cost_split") or {}
         stories.add_row(
-            f"{s['key']} {s['title'][:40]}", s["stage"], f"{s['cost_usd']:.3f}", str(s["calls"])
+            f"{s['key']} {s['title'][:40]}",
+            s["stage"],
+            f"{split.get('api_usd', s['cost_usd']):.3f}",
+            ", ".join(
+                f"{pct(p['quota_fraction'])} {p['label']} (API US$ {p['list_cost_usd']:.2f})"
+                for p in split.get("plans") or []
+            )
+            or "—",
+            str(s["calls"]),
         )
     console.print(stories)
 

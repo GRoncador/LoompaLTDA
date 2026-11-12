@@ -4,7 +4,8 @@ import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 import { ROLE_COLOR } from "./LoompaFigure";
 import { loompaName, ROLE_NAME } from "../names";
-import type { DaySlice, DayUsage, HostingCosts, OriginRow } from "../types";
+import type { CostSplit, DaySlice, DayUsage, HostingCosts, OriginRow } from "../types";
+import { pct } from "../costSplit";
 
 type Row = { key: string; cost_usd: number; calls: number; input_tokens?: number; output_tokens?: number };
 type Finance = {
@@ -13,6 +14,7 @@ type Finance = {
   by_tool: { agent: string; tool: string; calls: number; tokens: number }[];
   suggestions: string[];
   hosting?: HostingCosts; // a published product's server bill (ADR-0044 §7)
+  split?: CostSplit; // the period per call through an API, apart from each plan (ADR-0088)
 };
 
 const BAR = "#f59e0b"; // brand amber
@@ -442,6 +444,35 @@ function OriginIndicator({ origins, period }: { origins: OriginRow[]; period: st
   );
 }
 
+/** API against subscription (ADR-0088): what the calls paid per call cost in dollars, and what
+ * each flat plan's calls took of its monthly quota, that share of its price, and what the same
+ * calls would have cost through an API. */
+function PaidHow({ split, period }: { split: CostSplit; period: string }) {
+  return (
+    <section>
+      <h4 className="mb-1 text-sm font-semibold text-slate-200">Via API × planos de assinatura · {period}</h4>
+      <p className="mb-2 text-[11px] text-slate-500">Um plano é pago por mês: o custo dele é a fatia da cota mensal que as consultas usaram, e essa fatia do preço. Os valores acima contam só o que foi pago por chamada.</p>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="rounded-md border border-line bg-ink/60 p-2">
+          <div className="text-[11px] text-slate-400">Via API (pago por chamada)</div>
+          <div className="text-lg font-semibold text-slate-100">{usd(split.api_usd)}</div>
+          <div className="text-[11px] text-slate-400">{split.api_calls} consultas</div>
+        </div>
+        {split.plans.map((p) => (
+          <div key={p.key} className="rounded-md border border-line bg-ink/60 p-2">
+            <div className="text-[11px] text-slate-400">Plano {p.label}</div>
+            <div className="text-lg font-semibold text-slate-100">{pct(p.quota_fraction)} <span className="text-xs font-normal text-slate-400">da cota do mês</span></div>
+            <div className="text-[11px] text-slate-400">
+              {p.price_usd ? `≈ ${usd(p.plan_cost_usd)} dos US$ ${p.price_usd.toFixed(0)}/mês · ` : ""}{p.calls} consultas · via API custaria {usd(p.list_cost_usd)}
+              {p.extra_usd ? ` · ${usd(p.extra_usd)} cobrados além da cota` : ""}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default function FinanceModal({ slug, onClose }: { slug: string; onClose: () => void }) {
   const [data, setData] = useState<Finance | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -470,6 +501,7 @@ export default function FinanceModal({ slug, onClose }: { slug: string; onClose:
               <DailyChart days={days} />
             )}
           </section>
+          {data.split && data.split.plans.length > 0 && <PaidHow split={data.split} period={period} />}
           {data.period.by_origin && data.period.by_origin.length > 0 && (
             <OriginIndicator origins={data.period.by_origin} period={period} />
           )}

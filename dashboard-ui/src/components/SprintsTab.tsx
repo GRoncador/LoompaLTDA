@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { pct, planLine, shortPlan, splitTip } from "../costSplit";
 import type { SprintListItem, SprintReport, SprintStoryReport, SprintTotals } from "../types";
 
 // One series, one hue (as in Custos); the burn-up's three series take the validated dark
@@ -169,11 +170,16 @@ function Detail({ report, list, tab, setTab, asTable, setAsTable, onOpenStory, o
 
 function Tiles({ t, prev, prevId }: { t: SprintTotals; prev: SprintTotals | null; prevId: string | null }) {
   // lower is better for all of these but deliveries: the arrow says which way, the word says if good
-  const tiles: { label: string; value: string; now: number | null; before: number | null | undefined; fmt: (v: number) => string; better: "up" | "down" }[] = [
+  const tiles: { label: string; value: string; now: number | null; before: number | null | undefined; fmt: (v: number) => string; better: "up" | "down"; title?: string }[] = [
     { label: "Entregues", value: `${t.delivered} de ${t.stories}`, now: t.delivered, before: prev?.delivered, fmt: (v) => String(v), better: "up" },
     { label: "Duração", value: dur(t.duration_s), now: t.duration_s, before: prev?.duration_s, fmt: dur, better: "down" },
-    { label: t.review_usd ? `Custo das histórias (pareceres ${usd(t.review_usd)})` : "Custo das histórias", value: usd(t.cost_usd), now: t.cost_usd, before: prev?.cost_usd, fmt: usd, better: "down" },
+    { label: `${t.cost_split?.plans.length ? "Custo via API" : "Custo das histórias"}${t.review_usd ? ` (pareceres ${usd(t.review_usd)})` : ""}`, value: usd(t.cost_usd), now: t.cost_usd, before: prev?.cost_usd, fmt: usd, better: "down" },
     { label: "Custo por entrega", value: t.delivered ? usd(t.cost_per_delivered_usd) : "—", now: t.cost_per_delivered_usd, before: prev?.cost_per_delivered_usd, fmt: usd, better: "down" },
+    // a flat plan's part: the share of its month the stories took, compared like the dollars (ADR-0088)
+    ...(t.cost_split?.plans ?? []).map((p) => {
+      const before = prev?.cost_split?.plans.find((q) => q.key === p.key)?.quota_fraction ?? (prev ? 0 : undefined);
+      return { label: `Cota do ${p.label} (via API ${usd(p.list_cost_usd)})`, value: pct(p.quota_fraction), now: p.quota_fraction, before, fmt: pct, better: "down" as const, title: planLine(p) };
+    }),
     { label: "Retrabalho", value: String(t.rework), now: t.rework, before: prev?.rework, fmt: (v) => String(v), better: "down" },
     { label: "Esperando você (somado)", value: dur(t.founder_wait_s), now: t.founder_wait_s, before: prev?.founder_wait_s, fmt: dur, better: "down" },
   ];
@@ -185,7 +191,7 @@ function Tiles({ t, prev, prevId }: { t: SprintTotals; prev: SprintTotals | null
           const diff = has ? (x.now as number) - (x.before as number) : 0;
           const good = diff === 0 ? null : (diff > 0) === (x.better === "up");
           return (
-            <div key={x.label} className="rounded-md border border-line bg-ink/60 p-2">
+            <div key={x.label} className="rounded-md border border-line bg-ink/60 p-2" title={x.title}>
               <div className="text-[11px] text-slate-400">{x.label}</div>
               <div className="text-lg font-semibold text-slate-100">{x.value}</div>
               {has && (
@@ -434,7 +440,7 @@ function StoriesTable({ stories, traced, onOpenStory }: { stories: SprintStoryRe
                 <td className="whitespace-nowrap pr-3">{dur(s.model_s)}</td>
                 <td className="pr-3">{s.calls}</td>
                 <td className="whitespace-nowrap pr-3">{((s.input_tokens + s.output_tokens) / 1000).toFixed(0)} mil</td>
-                <td className="whitespace-nowrap pr-3" title={s.review_usd ? `inclui ${usd(s.review_usd)} de pareceres da fábrica` : undefined}>{usd(s.cost_usd)}{s.review_usd ? <span className="text-orange-300"> ({usd(s.review_usd)} parecer)</span> : null}</td>
+                <td className="whitespace-nowrap pr-3" title={[s.review_usd ? `inclui ${usd(s.review_usd)} de pareceres da fábrica` : "", splitTip(s.cost_split)].filter(Boolean).join("\n") || undefined}>{usd(s.cost_usd)}{s.review_usd ? <span className="text-orange-300"> ({usd(s.review_usd)} parecer)</span> : null}{(s.cost_split?.plans ?? []).map((p) => <span key={p.key} className="text-slate-400"> + {pct(p.quota_fraction)} {shortPlan(p)}</span>)}</td>
                 <td className="whitespace-nowrap pr-3">{s.retries + s.restarts}{s.escalations ? ` (+${s.escalations} subida)` : ""}</td>
                 <td className="pr-3">{blocks}</td>
                 <td className="pr-3">{s.founder_answers}</td>

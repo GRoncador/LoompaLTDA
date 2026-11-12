@@ -13,7 +13,17 @@ export interface Agent {
   updated_at: string;
 }
 
+/** finance/split.py (ADR-0088): one flat plan's part of a cost */
+export interface PlanShare {
+  key: string; provider: string; label: string; calls: number;
+  quota_fraction: number; allowance_usd: number; pool_usd: number; price_usd: number;
+  plan_cost_usd: number; list_cost_usd: number; extra_usd: number;
+}
+/** a cost by how it was paid: per call through an API, and each plan's share of its month */
+export interface CostSplit { api_usd: number; api_calls: number; paid_usd: number; plan_cost_usd: number; list_cost_usd: number; plans: PlanShare[] }
+
 export interface StoryCard {
+  cost_split?: CostSplit | null;
   /** every way it went back (rework and the loops that are not), and the time a model or a tool ran */
   loops?: StoryLoops | null;
   busy_ms?: number | null;
@@ -582,7 +592,7 @@ export interface ProbeResult { name: string; ok: boolean; detail: string; model:
 export interface SprintTotals {
   stories: number; planned: number; joined: number; delivered: number; cancelled: number; withdrawn: number; waiting: number; working: number;
   duration_s: number; wall_s: number; model_s: number; founder_wait_s: number;
-  calls: number; input_tokens: number; output_tokens: number; cost_usd: number; factory_cost_usd: number; cost_per_delivered_usd: number | null; review_usd?: number;
+  calls: number; input_tokens: number; output_tokens: number; cost_usd: number; factory_cost_usd: number; cost_per_delivered_usd: number | null; review_usd?: number; cost_split?: CostSplit;
   retries: number; escalations: number; replans: number; restarts: number; recoveries: number; stalls: number; blocks: number;
   founder_answers: number; deliveries: number; changes_asked: number; review_rounds: number; rework: number;
   tasks_done: number | null; cuts: number | null; // null: the sprint ran before the trace ("não medido")
@@ -592,7 +602,7 @@ export interface SprintStoryReport {
   id: string; title: string; origin: string; kind: string; complexity: string; planned: boolean; joined_how: string | null;
   stage: string; result: "delivered" | "cancelled" | "withdrawn" | "waiting" | "working";
   started_at: string | null; finished_at: string | null; wall_s: number; model_s: number; stage_s: Record<string, number>; founder_wait_s: number;
-  calls: number; input_tokens: number; output_tokens: number; cost_usd: number; review_usd?: number;
+  calls: number; input_tokens: number; output_tokens: number; cost_usd: number; review_usd?: number; cost_split?: CostSplit;
   retries: number; escalations: number; replans: number; restarts: number; recoveries: number; stalls: number;
   blocks: Record<string, number>; founder_answers: number; deliveries: number; changes_asked: number; review_rounds: number; verdicts: string[]; spec_rejections: number;
   tasks: { done: number; runs: number; unfinished: number; seconds: number | null; by_origin: Record<string, number> | null } | null;

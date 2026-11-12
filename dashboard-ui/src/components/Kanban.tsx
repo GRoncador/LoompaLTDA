@@ -5,6 +5,7 @@ import { Icon, type IconName } from "./Icon";
 import { MarkerBadge } from "./MarkerBadge";
 import { loompaName } from "../names";
 import { kindOfCard } from "../kinds";
+import { pct, shortPlan, splitTip } from "../costSplit";
 import { PASS_NAME, busyNow, currentRound, hm, loopsTip, nowState } from "../live";
 
 // One colour story for the whole panel (Founder, 08/11): blue plans, purple builds, amber asks the
@@ -446,13 +447,21 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
   ) : epicsOn && (s.epic_fit === "outside" || !!s.sprint_id) ? (
     <span className="cursor-default rounded bg-fuchsia-950/70 px-1 text-fuchsia-300/90" title="Fora de épico">avulso</span>
   ) : null;
-  const costTime = (s.cost_usd > 0 || busyTime > 0) ? (
+  // what a flat plan served costs a share of its month, not dollars: beside the dollars, per plan
+  // (ADR-0088). The hover of both says the whole split
+  const plans = (s.cost_split?.plans ?? []).filter((p) => p.quota_fraction > 0 || p.calls > 0);
+  const costTime = (s.cost_usd > 0 || plans.length > 0 || busyTime > 0) ? (
     <>
       {s.cost_usd > 0 && (
-        <span className={`tabular-nums ${costTone(s, overCap)}`} title={costTip(s, overCap, limit)}>
+        <span className={`tabular-nums ${costTone(s, overCap)}`} title={costTip(s, overCap, limit) + (plans.length ? `\n${splitTip(s.cost_split)}` : "")}>
           ${s.cost_usd.toFixed(2)}
         </span>
       )}
+      {plans.map((p) => (
+        <span key={p.key} className="cursor-default tabular-nums text-slate-500" title={splitTip(s.cost_split)}>
+          {shortPlan(p)} {pct(p.quota_fraction)}
+        </span>
+      ))}
       {busyTime > 0 && (
         <span className={`tabular-nums ${timeTone(busyTime, s, running)}`} title={timeTip(busyTime, s, running)}>
           {hm(busyTime)}

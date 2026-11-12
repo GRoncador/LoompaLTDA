@@ -8,7 +8,8 @@ import AgentTrace from "./AgentTrace";
 import { Icon } from "./Icon";
 import { openPreview, previewError, PreviewLink } from "./TestMenu";
 import { released } from "./Kanban";
-import type { StoryActivity, StoryCard, StoryLoops } from "../types";
+import type { PlanShare, StoryActivity, StoryCard, StoryLoops } from "../types";
+import { planLine } from "../costSplit";
 import { busyNow, hm } from "../live";
 
 type Tab = "details" | "spec" | "plan" | "tasks" | "research" | "diff" | "log" | "agent";
@@ -103,6 +104,12 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
                 {cap > 0 ? ` · para e pergunta acima de US$ ${cap.toFixed(2)}${overCap ? " (atingido)" : ""}` : ""}
               </span>
             } />
+            {(s.cost_split?.plans ?? []).length > 0 && <Row k="Custo por forma de pagamento" v={
+              <span className="flex flex-col gap-0.5 text-slate-300">
+                <span>Via API (pago por chamada): US$ {s.cost_split!.api_usd.toFixed(4)} em {s.cost_split!.api_calls} consultas</span>
+                {s.cost_split!.plans.map((p: PlanShare) => <span key={p.key}>Plano {planLine(p)}</span>)}
+              </span>
+            } />}
             {data.busy_ms > 0 && <Row k="Tempo rodando" v={<span title="Modelo e ferramentas trabalhando nesta história, desde o começo, sem pausas, esperas, perguntas a você ou o computador dormindo">{hm(busyNow(data.busy_ms, act, Date.now(), !!act?.live || !!act?.tool_running))} de modelo e ferramentas</span>} />}
             <Row k="Retrabalho" v={<Loops loops={data.loops} tier={s.current_tier} />} />
             {act?.model && <Row k="Modelo atual" v={<code className="text-xs">{act.model}</code>} />}

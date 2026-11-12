@@ -24,6 +24,7 @@ from typing import Any
 
 from loompa.comms.executive import pt_money
 from loompa.engine.state import KANBAN_COLUMNS, kanban_column
+from loompa.finance import split as cost_split
 from loompa.sprints import Sprint, SprintBoard, SprintStatus
 from loompa.store import Store, now_iso
 from loompa.story_loops import rework_in
@@ -314,6 +315,8 @@ def _story(
         "output_tokens": sum(int(u["output_tokens"] or 0) for u in usage),
         "cost_usd": round(cost, 6),
         "review_usd": round(review, 6),
+        # per call through an API, apart from each plan's share of its month (ADR-0088)
+        "cost_split": cost_split.split(usage),
         "retries": len(retries),
         "escalations": len(by_type.get("story.escalated", [])),
         "replans": len(by_type.get("story.replanned", [])),
@@ -576,6 +579,7 @@ def _totals(
         "output_tokens": sum(s["output_tokens"] for s in stories),
         "cost_usd": round(story_cost, 6),
         "review_usd": round(sum(s.get("review_usd", 0.0) for s in stories), 6),
+        "cost_split": cost_split.merge([s["cost_split"] for s in stories if s.get("cost_split")]),
         # meetings, triage, Kaizen and every other call of the factory in the same window
         "factory_cost_usd": round(sum(float(u["cost_usd"] or 0) for u in usage), 6),
         "cost_per_delivered_usd": round(story_cost / delivered, 6) if delivered else None,
@@ -747,6 +751,51 @@ def duration(seconds: float | None) -> str:
     return f"{s // 86_400}d {(s % 86_400) // 3600}h"
 
 
+def _weight(story: dict[str, Any]) -> float:
+    split = story.get("cost_split") or {}
+    return float(story.get("cost_usd") or 0) + float(split.get("plan_cost_usd") or 0)
+
+
+def _split_rows(split: dict[str, Any] | None) -> list[tuple[str, str, str]]:
+    """The cost of the stories by how it was paid, once a plan served any of it (ADR-0088): per
+    call through an API, and each plan's share of its monthly quota and price."""
+    if not split or not split.get("plans"):
+        return []
+    rows = [("  via API (pago por chamada)", usd(split["api_usd"]), "")]
+    for p in split["plans"]:
+        price = (
+            f" ≈ {usd(p['plan_cost_usd'])} dos US$ {p['price_usd']:.0f}/mês" if p["price_usd"] else ""
+        )
+        rows.append(
+            (
+                f"  plano {p['label']}",
+                f"{cost_split.pct(p['quota_fraction'])} da cota do mês{price} · via API custaria "
+                f"{usd(p['list_cost_usd'])}"
+                + (f" · {usd(p['extra_usd'])} cobrados além da cota" if p["extra_usd"] else ""),
+                "",
+            )
+        )
+    return rows
+
+
+def _plan_cell(split: dict[str, Any] | None) -> str:
+    """A story's plan share beside its cost in the table: "+ 1,2% Go"."""
+    return "".join(
+        f" + {cost_split.pct(p['quota_fraction'])} {p['label']}"
+        for p in (split or {}).get("plans") or []
+    )
+
+
+def _plan_english(split: dict[str, Any] | None) -> str:
+    """The same for the summary's model, in English."""
+    return "".join(
+        f", plus {100 * p['quota_fraction']:.2f}% of the {p['label']} monthly quota "
+        f"(about {usd(p['plan_cost_usd'])} of its US$ {p['price_usd']:.0f}/month; "
+        f"{usd(p['list_cost_usd'])} at API list price)"
+        for p in (split or {}).get("plans") or []
+    )
+
+
 def usd(v: float | None) -> str:
     if v is None:
         return NOT_MEASURED
@@ -866,6 +915,7 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
             if t.get("review_usd")
             else []
         ),
+        *_split_rows(t.get("cost_split")),
         (
             "Custo por história entregue",
             usd(t["cost_per_delivered_usd"]) if t["delivered"] else "—",
@@ -958,6 +1008,7 @@ def render_markdown(report: dict[str, Any], summary: str = "") -> str:
             f"{duration(s.get('active_s', s['wall_s']))} | {duration(s['model_s'])} | {s['calls']} | "
             f"{usd(s['cost_usd'])}"
             + (f" (parecer {usd(s['review_usd'])})" if s.get("review_usd") else "")
+            + _plan_cell(s.get("cost_split"))
             + f" | {tries}"
             + (f" (+{s['escalations']} subida)" if s["escalations"] else "")
             + f" | {sum(s['blocks'].values())} | {task_text} |"
@@ -1142,7 +1193,8 @@ def summary_facts(report: dict[str, Any]) -> str:
             if t.get("paused_s")
             else ""
         )
-        + f". Cost of the stories: {usd(t['cost_usd'])}"
+        + f". Cost of the stories: {usd(t['cost_usd'])} paid per call"
+        + _plan_english(t.get("cost_split"))
         + (f" ({usd(t['cost_per_delivered_usd'])} per delivered story)" if t["delivered"] else "")
         # "Founder waiting time" read as the time the founder waited, and summaries said so
         # ("você esperou 1 minuto por nossas respostas", 14.3)
@@ -1197,16 +1249,20 @@ def summary_facts(report: dict[str, Any]) -> str:
             f"working time {duration(s.get('active_s', s['wall_s']))}"
             + "".join(f", {w}" for w in waits if w)
             + ", "
-            f"{usd(s['cost_usd'])}, retries {s['retries']}, blocks {sum(s['blocks'].values())}"
+            f"{usd(s['cost_usd'])}{_plan_english(s.get('cost_split'))}, retries {s['retries']}, "
+            f"blocks {sum(s['blocks'].values())}"
             + ("" if s["planned"] else f", joined mid-sprint ({s['joined_how']})")
         )
     if report["stories"]:
         # measured here, so the summary does not pick them: SP-021's said the costliest was a
         # US$ 0.57 story "restarted as" another, while SF-021 cost US$ 1.21 (ADR-0063 §10)
-        top = max(report["stories"], key=lambda s: s["cost_usd"])
+        # paid per call plus each plan's share of its price: a sprint run on a plan costs US$ 0
+        # per call, and its dearest story is the one that took most of the month (ADR-0088)
+        top = max(report["stories"], key=_weight)
         long = max(report["stories"], key=lambda s: s.get("active_s", s["wall_s"]))
         lines.append(
-            f'Most expensive story: {top["id"]} ({usd(top["cost_usd"])}). Longest working time: '
+            f'Most expensive story: {top["id"]} ({usd(top["cost_usd"])}'
+            f'{_plan_english(top.get("cost_split"))}). Longest working time: '
             f'{long["id"]} ({duration(long.get("active_s", long["wall_s"]))}). A title that cites '
             "another story's id does not make one a restart of the other: restarts are only the "
             "ones counted under rework."

@@ -692,6 +692,7 @@ class PlanConfig(BaseModel):
     it and the week 50% (opencode.ai/docs/go, read 2026-11-06)."""
 
     price_usd: float = 0.0
+    label: str = ""  # the plan's name for the founder ("OpenCode Go"); "" = provider and plan
     limits_usd: dict[str, float] = Field(default_factory=dict)  # own model id -> US$ per month
     # The monthly pool `opencode.allowance` counts in, shared by every model: each call reports
     # its list price times pool / the model's limit (US$ 60 on Go, measured 08/11). 0 = read it

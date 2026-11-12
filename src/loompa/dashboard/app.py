@@ -55,6 +55,7 @@ from loompa.engine.lock import DryRunOnLiveFactory, EngineBusy, EngineLock
 from loompa.engine.merge_queue import merge_queue
 from loompa.factory import Factory
 from loompa.finance import period_start_iso, today_start_iso
+from loompa.finance import split as cost_split
 from loompa.finance.tracker import conversation_scope
 from loompa.previews import Previews
 from loompa.publishing import Publisher
@@ -757,12 +758,15 @@ def create_app(
         running = {f["story"] for f in hub.in_flight(slug)}
         done = [s for s in stories if s["stage"] == "DONE"]
         reviews = ctx.store.review_costs(slug)
+        # how each story's calls were paid: per call, or a share of a plan's month (ADR-0088)
+        splits = cost_split.by_story(ctx.store, slug, ctx.config)
         # the time each delivered story really ran: the forecast of the time a similar one takes
         busy_done = {s["id"]: busy_ms(trace_dir(ctx.factory.root) / f"{s['id']}.jsonl") for s in done}
         for s in stories:
             card = _story_card(s)
             b = ctx.config.budget
             _cost_forecast(card, s, done, b.story_cap_usd, b.story_percentile, reviews)
+            card["cost_split"] = splits.get(s["id"])
             _time_forecast(card, s, done, busy_done, b.story_percentile)
             card["sprint_id"] = sprint_of.get(s["id"])
             card["merge_queue"] = _queue_place(queue, s["id"])
@@ -906,6 +910,9 @@ def create_app(
             ctx.config.budget.story_cap_usd,
             ctx.config.budget.story_percentile,
             ctx.store.review_costs(slug),
+        )
+        card["cost_split"] = cost_split.by_story(ctx.store, slug, ctx.config, story_id).get(
+            story_id
         )
         card["merge_queue"] = _queue_place(merge_queue(all_rows), story_id)
         if (row.get("state") or {}).get("extra", {}).get(WAIT_KEY):  # computed now (ADR-0021)
@@ -2343,6 +2350,12 @@ def create_app(
                 "by_agent": ctx.store.usage_by("agent", slug, _period_start(ctx)),
                 "by_role": ctx.store.usage_by("role", slug, _period_start(ctx)),
             },
+            # what the period cost per call through an API, apart from each plan's share of its
+            # month (ADR-0088)
+            "split": cost_split.split(
+                ctx.store.usage_window(slug, _period_start(ctx), datetime.now(UTC).isoformat()),
+                ctx.config,
+            ),
             "by_tool": ctx.store.tool_output_by(slug, _period_start(ctx))[:10],
             "by_day": ctx.store.usage_by_day(
                 slug, (datetime.now(UTC) - timedelta(days=29)).strftime("%Y-%m-%d")

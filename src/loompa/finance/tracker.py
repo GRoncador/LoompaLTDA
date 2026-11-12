@@ -135,6 +135,11 @@ class UsageRecord:
     list_cost_usd: float = 0.0  # a flat plan's call at the list price (plan 25.8)
     allowance_usd: float | None = None  # what the call took from the plan's allowance
     plan_cost_usd: float = 0.0  # that, as a share of the plan's price (an estimate)
+    # ADR-0088: the plan ("<provider>:<plan>"), its name, monthly pool and price at the call
+    plan: str = ""
+    plan_label: str = ""
+    plan_pool_usd: float = 0.0
+    plan_price_usd: float = 0.0
 
 
 @dataclass
@@ -169,6 +174,12 @@ class CostTracker:
         self.store = store
         self.config = config
         self.factory = factory
+        try:  # plan calls from before ADR-0088 get the plan their provider is on now
+            from loompa.finance.split import backfill
+
+            backfill(store, config)
+        except Exception:  # noqa: BLE001 - an old database never keeps the factory from opening
+            pass
 
     @property
     def _warned_key(self) -> str:
@@ -245,8 +256,12 @@ class CostTracker:
                 rec.allowance_usd if rec.allowance_usd is not None else rec.list_cost_usd, 6
             )
             from loompa.finance.plans import plan_share
+            from loompa.finance.split import plan_facts
 
             rec.plan_cost_usd = plan_share(plan, rec.model, rec.allowance_usd)
+            rec.plan, rec.plan_label, rec.plan_pool_usd, rec.plan_price_usd = plan_facts(
+                rec.provider, plan
+            )
         elif rec.reported_cost is not None:
             rec.cost_usd, rec.cost_source = round(rec.reported_cost, 6), "reported"
         elif rec.cost_source == "estimate":
@@ -281,6 +296,10 @@ class CostTracker:
             list_cost_usd=rec.list_cost_usd,
             allowance_usd=rec.allowance_usd or 0.0,
             plan_cost_usd=rec.plan_cost_usd,
+            plan=rec.plan,
+            plan_label=rec.plan_label,
+            plan_pool_usd=rec.plan_pool_usd,
+            plan_price_usd=rec.plan_price_usd,
         )
         if rec.story_id:
             story = self.store.get_story(rec.story_id)

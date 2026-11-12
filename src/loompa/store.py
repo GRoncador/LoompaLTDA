@@ -100,7 +100,11 @@ CREATE TABLE IF NOT EXISTS usage (
     cache_loss TEXT NOT NULL DEFAULT '',
     list_cost_usd REAL NOT NULL DEFAULT 0,
     allowance_usd REAL NOT NULL DEFAULT 0,
-    plan_cost_usd REAL NOT NULL DEFAULT 0
+    plan_cost_usd REAL NOT NULL DEFAULT 0,
+    plan TEXT NOT NULL DEFAULT '',
+    plan_label TEXT NOT NULL DEFAULT '',
+    plan_pool_usd REAL NOT NULL DEFAULT 0,
+    plan_price_usd REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_usage_created ON usage(created_at);
 CREATE TABLE IF NOT EXISTS agents (
@@ -386,6 +390,13 @@ class Store:
             # the plan's price (an estimate: the plan is paid by the month, not by the call)
             ("allowance_usd", "REAL NOT NULL DEFAULT 0"),
             ("plan_cost_usd", "REAL NOT NULL DEFAULT 0"),
+            # ADR-0088: which plan served the call ("<provider>:<plan>"), its name, its monthly
+            # pool and its price when the call was made: a call's share of the month stays what
+            # it was after the config changes (the audit of a story's cost)
+            ("plan", "TEXT NOT NULL DEFAULT ''"),
+            ("plan_label", "TEXT NOT NULL DEFAULT ''"),
+            ("plan_pool_usd", "REAL NOT NULL DEFAULT 0"),
+            ("plan_price_usd", "REAL NOT NULL DEFAULT 0"),
         ),
     }
 
@@ -867,9 +878,10 @@ class Store:
     def usage_between(self, factory: str, start: str, end: str) -> list[dict[str, Any]]:
         """Every model call of a factory in [start, end]: a sprint's window (8.2)."""
         return self._q(
-            "SELECT story_id, role, model, tier, input_tokens, output_tokens, cost_usd, duration_ms, "
-            "finish_reason, cost_source, span_id, created_at, source FROM usage "
-            "WHERE factory = ? AND created_at >= ? AND created_at <= ? ORDER BY id",
+            "SELECT story_id, role, provider, model, tier, input_tokens, output_tokens, cost_usd, "
+            "duration_ms, finish_reason, cost_source, span_id, created_at, source, list_cost_usd, "
+            "allowance_usd, plan_cost_usd, plan, plan_label, plan_pool_usd, plan_price_usd "
+            "FROM usage WHERE factory = ? AND created_at >= ? AND created_at <= ? ORDER BY id",
             (factory, start, end),
         )
 
@@ -1043,6 +1055,40 @@ class Store:
             (factory, story_id) if story_id else (factory,),
         )
         return {r["story_id"]: round(float(r["c"] or 0), 6) for r in rows}
+
+    def cost_split_rows(
+        self, factory: str, story_id: str | None = None, since: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Each story's calls grouped the way `finance.split` separates them (ADR-0088): pay per
+        call apart from each flat plan, at the pool and price the calls were made at."""
+        where, params = ["factory = ?", "story_id IS NOT NULL"], [factory]
+        if story_id:
+            where.append("story_id = ?")
+            params.append(story_id)
+        if since:
+            where.append("created_at >= ?")
+            params.append(since)
+        return self._q(
+            "SELECT story_id, provider, cost_source, plan, plan_label, plan_pool_usd, "
+            "plan_price_usd, COUNT(*) AS calls, SUM(cost_usd) AS cost_usd, "
+            "SUM(list_cost_usd) AS list_cost_usd, SUM(allowance_usd) AS allowance_usd, "
+            "SUM(plan_cost_usd) AS plan_cost_usd FROM usage WHERE "
+            + " AND ".join(where)
+            + " GROUP BY story_id, provider, cost_source = 'subscription', plan, plan_label, "
+            "plan_pool_usd, plan_price_usd",
+            tuple(params),
+        )
+
+    def fill_plan_columns(
+        self, provider: str, plan: str, label: str, pool: float, price: float
+    ) -> None:
+        """The plan calls recorded before ADR-0088 kept no plan, pool or price: they get the
+        provider's plan as it is configured now, once. Later calls carry their own."""
+        self._x(
+            "UPDATE usage SET plan = ?, plan_label = ?, plan_pool_usd = ?, plan_price_usd = ? "
+            "WHERE provider = ? AND cost_source = 'subscription' AND plan = ''",
+            (plan, label, pool, price, provider),
+        )
 
     def review_cost_since(self, factory: str, story_id: str, since: str) -> float:
         """What the `review` calls on one story spent from `since` (an ISO time) on: one Wonka
