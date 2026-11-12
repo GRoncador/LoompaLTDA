@@ -487,38 +487,52 @@ def _ask(word: str) -> FounderMessage:
 
 
 def test_context_is_measured_against_the_compaction_budget(tmp_path: Path):
-    """Plan 8.6.4: the history grows whole up to `context_compact_chars` on purpose (cache), so
-    7k -> 61k tokens is expected; a prompt past the budget is not."""
+    """Plan 8.6.4: the history grows whole up to the compaction budget on purpose (cache), so
+    7k -> 61k tokens is expected; a history past the budget is not. What the loop sent is
+    compared with the budget it applied, both from the round: the tokens billed carry the
+    provider's own copy of the reasoning (SF-070 T3, SP-048: 58k sent under a 64k budget, 126k
+    billed), and the budget is the loop's ratio, not 4 characters a token (Wonka, SP-048)."""
     traces = tmp_path / ".loompa" / "traces"
     traces.mkdir(parents=True)
 
-    def task(prompts: list[int]) -> None:
+    def task(rounds: list[tuple[int, int, int | None]]) -> None:
+        """Each round: tokens billed, tokens sent, the budget the loop applied."""
         spans = [
             {"t": "span", "id": "t1", "parent": None, "story": "S-031", "kind": "task",
              "name": "T5", "start": T0, "attrs": {"task": 5}},
-            *(
-                {"t": "span", "id": f"l{i}", "parent": "t1", "story": "S-031", "kind": "llm",
-                 "name": "call", "start": T0, "attrs": {"input_tokens": n}}
-                for i, n in enumerate(prompts)
-            ),
-        ]  # fmt: skip
+        ]
+        for i, (billed, sent, budget) in enumerate(rounds):
+            spans += [
+                {"t": "span", "id": f"r{i}", "parent": "t1", "story": "S-031", "kind": "round",
+                 "name": str(i + 1), "start": T0,
+                 "attrs": {"sent_tokens": sent, "provider_tokens": billed - sent,
+                           **({"budget_tokens": budget} if budget else {})}},
+                {"t": "span", "id": f"l{i}", "parent": f"r{i}", "story": "S-031", "kind": "llm",
+                 "name": "call", "start": T0, "attrs": {"input_tokens": billed}},
+            ]
         (traces / "S-031.jsonl").write_text("\n".join(json.dumps(s) for s in spans))
 
     events = [ev(1, "worker.task", "S-031", repeats=0)]
-    task([7_000, 30_000, 61_000])  # grew 8x, inside the 200k-char budget (~50k tokens + slack)
+    # SF-070 T3: billed 126k, of which 68k the provider's reasoning; sent 58k under 64k
+    task([(30_000, 30_000, 64_000), (96_000, 47_000, 64_000), (126_000, 58_000, 64_000)])
     assert "trace.context_growth" not in by_signal(detect(window(tmp_path, events)))
-    task([7_000, 40_000, 70_000])
+    # SF-070 T5: sent 86k past 1.25 x 64k: the compaction did not hold
+    task([(40_000, 40_000, 64_000), (140_000, 86_000, 64_000)])
     found = by_signal(detect(window(tmp_path, events)))["trace.context_growth"]
-    assert "Orçamento: 200k caracteres" in found.detail and "70k" in found.detail
-    w = window(tmp_path, events, limits={"context_compact_chars": 400_000})
-    assert "trace.context_growth" not in by_signal(detect(w))
-    # the loop's rule: the smaller of the two budgets (Wonka, SP-037). 400k characters alone
-    # would allow 125k tokens; a 40k-token budget allows 50k
+    assert "S-031 T5: 40k → 86k tokens enviados (orçamento 64k)" in found.detail
+    assert found.evidence[0]["sent"] == 86_000 and found.evidence[0]["budget"] == 64_000
+    # at ~4 characters a token the characters budget is the smaller (200k / 4 = 50k): the round
+    # says so, and 66k is past it
+    task([(40_000, 40_000, 50_000), (66_000, 66_000, 50_000)])
+    assert "orçamento 50k" in by_signal(detect(window(tmp_path, events)))["trace.context_growth"].detail
+    # a round written before it said its budget: the loop's rule at its first ratio
+    task([(40_000, 40_000, None), (70_000, 70_000, None)])
     w = window(
-        tmp_path, events, limits={"context_compact_chars": 400_000, "context_compact_tokens": 40_000}
+        tmp_path, events, limits={"context_compact_chars": 200_000, "context_compact_tokens": 64_000}
     )
-    found = by_signal(detect(w))["trace.context_growth"]
-    assert "ou 40k tokens, o menor dos dois" in found.detail
+    assert "trace.context_growth" not in by_signal(detect(w))  # 70k under 1.25 x 64k
+    w.limits["context_compact_tokens"] = 40_000
+    assert "orçamento 40k" in by_signal(detect(w))["trace.context_growth"].detail
 
 
 def test_tool_call_storms_are_found_by_the_upstream_that_wrote_them(tmp_path: Path):

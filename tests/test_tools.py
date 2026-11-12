@@ -506,6 +506,35 @@ def test_the_hard_cap_counts_the_budget_the_compaction_applies():
     assert compaction_chars(SimpleNamespace(context_compact_chars=0, context_compact_tokens=0), 3) == 0
 
 
+async def test_each_round_records_what_it_sent_against_the_budget_it_was_held_to(factory: Factory):
+    """The factory's context alarm compares what the loop sent with the budget the compaction
+    applied, both from the round (Wonka, SP-048): the provider's own copy of the reasoning, billed
+    as input, made 27 of 33 alarms in tamagotchi SP-044..048 while the loop sent under its budget."""
+    from loompa.agents.base import compaction_tokens
+    from loompa.llm import LLMResponse
+    from loompa.trace import read_trace
+
+    def turn(i: int, tokens: int) -> LLMResponse:
+        return LLMResponse(content="", tool_calls=[ToolCall(f"c{i}", "list_dir", {"path": "app"})],
+                           model="m", provider="mock", input_tokens=tokens, output_tokens=10)
+
+    script, _ = scripted_loop([turn(1, 2_000), turn(2, 9_000), "ok"])
+    ctx = make_ctx(factory, script)
+    agent = Prober(ctx)
+    messages = [Message("system", "s" * 5_000), Message("user", "u")]
+    await agent.tool_loop(messages, agent.explore_tools(), story=StoryState(story_id="S-1", title="t"))
+    rounds = [
+        s for s in read_trace(factory.paths.traces / "S-1.jsonl").spans if s["kind"] == "round"
+    ]
+    first, second = rounds[0]["attrs"], rounds[1]["attrs"]
+    # at the first call's ~2.5 characters a token, the best ratio after it too
+    assert abs(first["budget_tokens"] - compaction_tokens(ctx.config.schedule, 2.5)) <= 1
+    assert second["budget_tokens"] == first["budget_tokens"]
+    # what the provider added beyond what was sent is apart: it is no part of the budget
+    assert second["sent_tokens"] < 9_000 and second["provider_tokens"] > 0
+    await ctx.aclose()
+
+
 async def test_a_context_that_grows_three_times_from_its_start_is_traced_once(factory: Factory):
     """Fase 21.1: the trace says which tool and file made a task's context grow, long before
     the cap; SF-036's grew for a day before the cost cap stopped it near US$ 8."""

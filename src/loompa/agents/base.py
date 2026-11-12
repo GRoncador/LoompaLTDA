@@ -662,7 +662,9 @@ class LoompaAgent:
                 # what the provider put in front of the model beyond what the loop sent (its own
                 # copy of earlier reasoning), measured on every round for the limit's ROI
                 extra = max(0, int(resp.input_tokens or 0) - held)
-                round_span.set(sent_tokens=held, provider_tokens=extra)
+                # and the budget the compaction holds it to, at this loop's ratio: the factory's
+                # context alarm compares the same two (Wonka, SP-048)
+                round_span.set(sent_tokens=held, provider_tokens=extra, budget_tokens=ct or None)
                 key = (routed.candidate.provider, routed.candidate.model)
                 if key not in windows:
                     windows[key] = context_window(self.ctx.config, *key)

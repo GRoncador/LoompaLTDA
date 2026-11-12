@@ -65,11 +65,12 @@ SLOW_MODEL_RATIO = 3.0  # …and this many times the fastest model in the same r
 SLOW_MIN_CALLS = 3
 # provisional: read from the trace, no Sprint 1 data (calibrate with Sprint 2)
 REREADS = 3  # the same read or search, same arguments, in one task
-# The history grows whole up to `schedule.context_compact_chars` on purpose (8676c96, the
-# prompt cache), so 7k -> 61k tokens is expected; the signal is a prompt past that budget, i.e.
-# the compaction did not hold (plan 8.6.4). Chars over tokens, and the slack for the system
-# prompt and the tool list the compaction does not count.
-CHARS_PER_TOKEN = 4
+# The history grows whole up to the compaction budget on purpose (8676c96, the prompt cache), so
+# 7k -> 61k tokens is expected; the signal is a history past that budget, i.e. the compaction did
+# not hold (plan 8.6.4). Both come from the loop's round: what it sent and the budget it applied
+# at its own characters-a-token ratio. The tokens billed are not it: a reasoning model's upstream
+# puts its own thinking back as input (SF-070 T3, SP-048: 58k sent under 64k, 126k billed), and 27
+# of 33 alarms in SP-044..048 were that (Wonka). The slack is for the tool list it does not count.
 CONTEXT_OVER_BUDGET = 1.25
 DEFAULT_COMPACT_CHARS = 200_000
 
@@ -1003,16 +1004,18 @@ def trace_signals(w: Window) -> list[Finding]:
     """What only the trace shows (provisional thresholds, see the module docstring): the same
     read repeated in one task, a LoopGuard warning followed by the same call, a context that
     grows round after round, and a model answering for another."""
+    from types import SimpleNamespace
+
+    from loompa.agents.base import DEFAULT_CHARS_PER_TOKEN, compaction_tokens
     from loompa.trace import read_trace, trace_dir
 
     rereads, ignored, growth, swapped = [], [], [], []
-    budget = w.limits.get("context_compact_chars") or DEFAULT_COMPACT_CHARS
-    # the same rule as the loop's compaction: the smaller of its characters and tokens budgets
-    # (Wonka, SP-037: the signal read the characters one only)
-    in_tokens = budget / CHARS_PER_TOKEN
-    if tokens := w.limits.get("context_compact_tokens"):
-        in_tokens = min(in_tokens, tokens)
-    ceiling = CONTEXT_OVER_BUDGET * in_tokens
+    # a round written before it said its budget (09/11): the loop's rule at its first ratio
+    sched = SimpleNamespace(
+        context_compact_chars=w.limits.get("context_compact_chars") or DEFAULT_COMPACT_CHARS,
+        context_compact_tokens=w.limits.get("context_compact_tokens") or 0,
+    )
+    default_budget = compaction_tokens(sched, DEFAULT_CHARS_PER_TOKEN)
     for sid in sorted({e["story_id"] for e in w.events if e["story_id"]}):
         trace = read_trace(trace_dir(w.root) / f"{sid}.jsonl")
         for root in trace.tree():
@@ -1029,8 +1032,16 @@ def trace_signals(w: Window) -> list[Finding]:
                 task = node.attrs.get("task")
                 calls: Counter[str] = Counter()
                 warned: set[str] = set()
-                prompts: list[int] = []
+                held: list[tuple[int, int]] = []  # (tokens sent, the budget applied), round by round
+                billed: list[int] = []  # a trace from before the rounds said what they sent
                 for sub in node.walk():
+                    if sub.kind == "round" and sub.attrs.get("sent_tokens"):
+                        held.append(
+                            (
+                                int(sub.attrs["sent_tokens"]),
+                                int(sub.attrs.get("budget_tokens") or default_budget),
+                            )
+                        )
                     if sub.kind == "tool":
                         sig = f"{sub.span.get('name')}:{json.dumps(sub.attrs.get('args') or {}, sort_keys=True)}"
                         if sub.span.get("name") in (
@@ -1045,12 +1056,14 @@ def trace_signals(w: Window) -> list[Finding]:
                         if sub.attrs.get("note"):
                             warned.add(sig)
                     elif sub.kind == "llm" and sub.attrs.get("input_tokens"):
-                        prompts.append(int(sub.attrs["input_tokens"]))
+                        billed.append(int(sub.attrs["input_tokens"]))
                 worst = max(calls.values(), default=0)
                 if worst >= REREADS:
                     rereads.append((sid, task, worst))
-                if prompts and max(prompts) > ceiling:
-                    growth.append((sid, task, prompts[0], max(prompts)))
+                held = held or [(n, default_budget) for n in billed]
+                if over := [(n, b) for n, b in held if b and n > CONTEXT_OVER_BUDGET * b]:
+                    sent, budget = max(over)
+                    growth.append((sid, task, held[0][0], sent, budget))
     out = []
     if rereads:
         out.append(
@@ -1095,17 +1108,26 @@ def trace_signals(w: Window) -> list[Finding]:
                 key="context",
                 title="Contexto passou do orçamento de compactação na mesma tarefa",
                 detail=(
-                    f"Orçamento: {budget // 1000}k caracteres ou {int(in_tokens) // 1000}k tokens, "
-                    "o menor dos dois. "
+                    "Conta o que a fábrica enviou ao modelo (o raciocínio que o provedor guarda e "
+                    "cobra fica de fora), contra o orçamento que a compactação aplicou. "
                     + "; ".join(
-                        f"{s} T{t}: {a // 1000}k → {b // 1000}k tokens" for s, t, a, b in growth[:4]
+                        f"{s} T{t}: {a // 1000}k → {b // 1000}k tokens enviados "
+                        f"(orçamento {c // 1000}k)"
+                        for s, t, a, b, c in growth[:4]
                     )
                 ),
                 area="worker",
                 severity="low",
                 evidence=[
-                    {"story": s, "task": t, "first": a, "last": b, "command": _trace_cmd(s, t)}
-                    for s, t, a, b in growth[:8]
+                    {
+                        "story": s,
+                        "task": t,
+                        "first": a,
+                        "sent": b,
+                        "budget": c,
+                        "command": _trace_cmd(s, t),
+                    }
+                    for s, t, a, b, c in growth[:8]
                 ],
                 stories=sorted({s for s, *_ in growth}),
                 provisional=True,
