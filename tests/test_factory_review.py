@@ -82,7 +82,8 @@ async def test_a_symptom_three_sprints_in_a_row_is_read_and_its_cause_reaches_ev
     # fixed with a commit, it takes its symptom; seen again at the same rate, both open again
     assert hub_book().resolve(cause["signature"], "abc1234")
     assert hub_book().get(SIG)["status"] == "resolved"
-    later = _scan(ctx, tmp_path, "SP-4", after_now=True)
+    six = [ev(i, "llm.cut", f"S-00{i}", model="m1", role="worker") for i in range(1, 7)]
+    later = _scan(ctx, tmp_path, "SP-4", six, after_now=True)
     assert later["back"] == [SIG]
     assert hub_book().get(cause["signature"])["status"] == "open"
     await ctx.aclose()
@@ -156,15 +157,15 @@ async def test_the_queue_runs_by_itself_once_the_budget_renews(factory, tmp_path
 
 
 async def test_a_fix_that_brought_the_rate_down_stays_resolved(factory, tmp_path):  # noqa: F811
-    """ADR-0075 §2: seen after the fix, but in a quarter of the stories instead of all of them."""
+    """ADR-0075 §2: seen after the fix, but in a sixth of the stories instead of all of them."""
     ctx = make_ctx(factory)
     _scan(ctx, tmp_path, "SP-1")
     assert hub_book().resolve(SIG, "abc1234")
-    others = [ev(10 + i, "worker.task", f"S-00{i}", repeats=0) for i in range(2, 5)]
+    others = [ev(10 + i, "worker.task", f"S-00{i}", repeats=0) for i in range(2, 7)]
     after = _scan(ctx, tmp_path, "SP-2", [*CUT, *others], after_now=True)
     assert after["reduced"] == [SIG] and not after["back"]
     row = hub_book().get(SIG)
-    assert row["status"] == "resolved" and row["effect"] == "1.00>0.25"
+    assert row["status"] == "resolved" and row["effect"] == "1.00>0.17"
     await ctx.aclose()
 
 

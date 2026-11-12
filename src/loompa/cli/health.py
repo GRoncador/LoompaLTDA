@@ -144,6 +144,12 @@ def health_scan(
     for fnd in result.findings:
         mark = " [green]novo[/green]" if fnd.signature in result.new else ""
         mark += " [red]voltou[/red]" if fnd.signature in result.back else ""
+        # seen after its fix, in too few stories yet to say whether the fix worked
+        mark += (
+            " [yellow]visto após a correção, poucas histórias ainda[/yellow]"
+            if (fnd.signature in result.pending)
+            else ""
+        )
         console.print(f"  [{fnd.severity}] {fnd.signature}: {fnd.title}{mark}")
 
 

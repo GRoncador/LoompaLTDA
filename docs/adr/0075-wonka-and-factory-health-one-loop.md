@@ -54,6 +54,16 @@ The founder (29/10):
      it was linked to.
    - Below, it stays resolved and the trend shows the drop.
    - Absent from the scans after the fix, it is confirmed as before.
+   - Amended 12/11 (tamagotchi SP-044..048, two fixes reopened that had worked):
+     - **Before** is the factory's windows that ended before the fixing commit was made (its
+       time from git), not before the day it was marked: 7c65261 was marked a week after its
+       commit, and the already-fixed sprints of that week were read as "before".
+     - **After** is the windows that began after the mark; one that began earlier ran partly on
+       the old code and is not judged.
+     - Both are pooled, newest first, until they hold 6 stories (`FIX_MIN_STORIES`), counting 0
+       for a window where the symptom was absent. With 2 to 4 stories a sprint, one story moved
+       a sprint's rate from 0.33 to 0.67. Until then the scan lists the symptom as `pending`
+       and it stays resolved.
 3. **One budget for Wonka, for the hub.**
    - `HubRegistry.wonka_budget`: US$ 2 a week by default, weekly or monthly, set once with
      `loompa wonka budget`, shared by every factory.

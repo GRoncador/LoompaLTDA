@@ -1293,9 +1293,17 @@ MIGRATIONS = {
     ("findings", "judged_at"): "TEXT NOT NULL DEFAULT ''",
     ("findings", "effect"): "TEXT NOT NULL DEFAULT ''",
     ("findings", "judged_why"): "TEXT NOT NULL DEFAULT ''",
+    # when the fixing commit was made: the rate before a fix is read from windows that ended
+    # before it, not before the day it was marked (7c65261 was marked a week after its commit,
+    # and the sprints of that week, already fixed, were read as "before")
+    ("findings", "fixed_at"): "TEXT NOT NULL DEFAULT ''",
 }
 VANISH_AFTER = 2  # scans of the same factory in a row without the finding (plan 8.6.9)
 FIX_KEPT = 0.8  # seen after its fix at this share of its rate before or more: the fix did not work
+# The stories a rate is read over, before and after a fix: tamagotchi's sprints have 2 to 4, and
+# one story more or less moved a sprint's rate from 0.33 to 0.67, which reopened two fixes that
+# had worked (SP-044..048). Windows are pooled until they hold this many.
+FIX_MIN_STORIES = 6
 
 
 def rate_of(f: Finding, worked: set[str]) -> float:
@@ -1307,18 +1315,58 @@ def rate_of(f: Finding, worked: set[str]) -> float:
     return min(1.0, len(stories) / len(worked))
 
 
-def _rate_before(conn: sqlite3.Connection, signature: str, fixed_at: str) -> float:
-    """A symptom's mean rate over its last three sightings before its fix (an old sighting with
-    no rate counts 1, as presence did)."""
-    rates = [
-        1.0 if r["rate"] is None else float(r["rate"])
-        for r in conn.execute(
-            "SELECT rate FROM sightings WHERE signature = ? AND seen_at <= ? ORDER BY id DESC "
-            "LIMIT 3",
-            (signature, fixed_at),
-        )
+def _windows(
+    conn: sqlite3.Connection, signature: str, factory: str, where: str, params: tuple
+) -> list[tuple[int, float]]:
+    """(stories, rate) of each window of one factory that `where` picks, newest first, read
+    from its latest scan (a sprint scanned twice counts once); 0 where the symptom was not seen,
+    and 1 for a sighting from before rates were kept, as presence did."""
+    rows = conn.execute(
+        "SELECT sc.stories AS stories, si.id AS seen, si.rate AS rate FROM scans sc "
+        "LEFT JOIN sightings si ON si.scan_id = sc.id AND si.signature = ? "
+        "WHERE sc.id IN (SELECT MAX(id) FROM scans WHERE factory = ? AND "
+        f"{where} GROUP BY window_start, window_end) ORDER BY sc.window_end DESC",
+        (signature, factory, *params),
+    ).fetchall()
+    return [
+        (int(r["stories"] or 0), 0.0 if r["seen"] is None else 1.0 if r["rate"] is None else r["rate"])
+        for r in rows
     ]
-    return sum(rates) / len(rates) if rates else 1.0
+
+
+def _pooled(windows: Iterable[tuple[int, float]]) -> tuple[float, int]:
+    """The share of the stories of `windows` a symptom touched, and how many stories they had."""
+    stories = sum(n for n, _ in windows)
+    touched = sum(n * rate for n, rate in windows)
+    return (touched / stories if stories else 0.0), stories
+
+
+def _rate_before(conn: sqlite3.Connection, signature: str, factory: str, fixed_at: str) -> float:
+    """A symptom's rate in the windows of `factory` that ended before its fix, the newest ones
+    until they hold `FIX_MIN_STORIES` stories (1 with none, as presence did)."""
+    taken: list[tuple[int, float]] = []
+    for n, rate in _windows(conn, signature, factory, "window_end <= ?", (fixed_at,)):
+        taken.append((n, rate))
+        if sum(k for k, _ in taken) >= FIX_MIN_STORIES:
+            break
+    rate, stories = _pooled(taken)
+    return rate if stories else 1.0
+
+
+def commit_time(commit: str) -> str:
+    """When a commit of Loompa was made, as the hub writes times; '' when git does not know it."""
+    repo = Path(__file__).resolve().parents[2]
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "show", "-s", "--format=%cI", commit.strip()],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        when = datetime.fromisoformat(out.stdout.strip()) if out.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        when = None
+    return when.astimezone(UTC).isoformat(timespec="milliseconds") if when else ""
 
 
 class HealthBook:
@@ -1364,6 +1412,7 @@ class HealthBook:
             "changed": [],
             "vanished": [],
             "reduced": [],
+            "pending": [],
         }
         with self._lock, self._conn() as conn:
             scan_id = conn.execute(
@@ -1374,7 +1423,8 @@ class HealthBook:
             for f in findings:
                 rate = rate_of(f, worked)
                 row = conn.execute(
-                    "SELECT status, resolved_at, detail, cause FROM findings WHERE signature = ?",
+                    "SELECT status, resolved_at, fixed_at, detail, cause FROM findings "
+                    "WHERE signature = ?",
                     (f.signature,),
                 ).fetchone()
                 if row is None:
@@ -1397,24 +1447,49 @@ class HealthBook:
                     status = "open"
                 else:
                     status = row["status"]
-                    if status == "resolved" and w.until > row["resolved_at"]:
-                        # seen after its fix: the rate says whether the fix worked (ADR-0075 §2)
-                        before = _rate_before(conn, f.signature, row["resolved_at"])
-                        if rate >= FIX_KEPT * before:
+                    if status == "resolved" and w.since >= row["resolved_at"]:
+                        # seen in a window begun after its fix was marked: the rate over enough
+                        # stories says whether the fix worked (ADR-0075 §2); a window that began
+                        # before ran partly on the old code and says nothing
+                        before = _rate_before(
+                            conn, f.signature, slug, row["fixed_at"] or row["resolved_at"]
+                        )
+                        after, stories = _pooled(
+                            [
+                                *(
+                                    (n, r)
+                                    for n, r in _windows(
+                                        conn,
+                                        f.signature,
+                                        slug,
+                                        "window_start >= ? AND NOT (window_start = ? AND "
+                                        "window_end = ?)",
+                                        (row["resolved_at"], w.since, w.until),
+                                    )
+                                ),
+                                (len(worked), rate),
+                            ]
+                        )
+                        after = after if stories else rate
+                        effect = f"{before:.2f}>{after:.2f}"
+                        if stories < FIX_MIN_STORIES:
+                            out["pending"].append(f.signature)  # too few stories to tell yet
+                        elif after >= FIX_KEPT * before:
                             out["back"].append(f.signature)
                             status = "open"
                             if row["cause"]:  # the cause's fix did not work either
                                 conn.execute(
                                     "UPDATE findings SET status = 'open', effect = ? WHERE "
                                     "signature = ? AND status = 'resolved'",
-                                    (f"{before:.2f}>{rate:.2f}", row["cause"]),
+                                    (effect, row["cause"]),
                                 )
                         else:
                             out["reduced"].append(f.signature)
-                        conn.execute(
-                            "UPDATE findings SET effect = ? WHERE signature = ?",
-                            (f"{before:.2f}>{rate:.2f}", f.signature),
-                        )
+                        if stories >= FIX_MIN_STORIES:
+                            conn.execute(
+                                "UPDATE findings SET effect = ? WHERE signature = ?",
+                                (effect, f.signature),
+                            )
                     elif status == "vanished":
                         out["back"].append(f.signature)  # it came back like any other
                         status = "open"
@@ -1581,17 +1656,20 @@ class HealthBook:
 
     def resolve(self, signature: str, commit: str) -> bool:
         """Fixed in `commit`. A cause takes its open symptoms with it: their rate after the fix
-        says whether it worked (ADR-0075 §2)."""
+        says whether it worked (ADR-0075 §2), against the windows that ended before the commit
+        was made (its time from git; now when git does not know it)."""
+        now = now_iso()
+        fixed_at = min(commit_time(commit) or now, now)
         with self._lock, self._conn() as conn:
             cur = conn.execute(
                 "UPDATE findings SET status = 'resolved', resolved_commit = ?, resolved_at = ?, "
-                "effect = '' WHERE signature = ?",
-                (commit.strip()[:40], now_iso(), signature),
+                "fixed_at = ?, effect = '' WHERE signature = ?",
+                (commit.strip()[:40], now, fixed_at, signature),
             )
             conn.execute(
                 "UPDATE findings SET status = 'resolved', resolved_commit = ?, resolved_at = ?, "
-                "effect = '' WHERE cause = ? AND status = 'open'",
-                (commit.strip()[:40], now_iso(), signature),
+                "fixed_at = ?, effect = '' WHERE cause = ? AND status = 'open'",
+                (commit.strip()[:40], now, fixed_at, signature),
             )
             return cur.rowcount > 0
 
@@ -2035,6 +2113,7 @@ class ScanResult:
     changed: list[str] = field(default_factory=list)
     vanished: list[str] = field(default_factory=list)
     reduced: list[str] = field(default_factory=list)
+    pending: list[str] = field(default_factory=list)  # seen after a fix, too few stories yet
 
 
 def hub_book() -> HealthBook:

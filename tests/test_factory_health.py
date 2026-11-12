@@ -171,8 +171,10 @@ def test_the_hub_keeps_the_trend_and_confirms_a_fix(tmp_path: Path):
     later = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     w2 = Window(slug="f", root=tmp_path, since=later, until=later, sprint_id="SP-002")
     assert book.record("contas", w2, detect(w2))["confirmed"] == ["llm.cuts:m1/worker"]
+    # back in all six stories of a window: the fix did not work (six, enough to tell)
+    six = [ev(i, "llm.cut", f"S-00{i}", model="m1", role="worker") for i in range(1, 7)]
     w3 = Window(
-        slug="f", root=tmp_path, since=later, until=later + "Z", sprint_id="SP-003", events=cut
+        slug="f", root=tmp_path, since=later, until=later + "Z", sprint_id="SP-003", events=six
     )
     assert book.record("contas", w3, detect(w3))["back"] == ["llm.cuts:m1/worker"]
     (row,) = book.findings(status="open")
@@ -308,6 +310,53 @@ def test_a_salvaged_task_is_not_counted_as_cut(tmp_path: Path):
     found = by_signal(detect(window(tmp_path, mixed)))["worker.task_limit"]
     assert [(e["story"], e["calls"]) for e in found.evidence] == [("S-045", 55), ("S-041", 40)]
     assert "1 pararam no limite já prontas" in found.detail
+
+
+def test_a_fix_is_judged_over_enough_stories_against_windows_before_its_commit(
+    tmp_path: Path, monkeypatch
+):
+    """tamagotchi SP-044..048: 7c65261 was committed on 02/11 and marked a week later, so the
+    sprints of that week, already fixed, were read as "before"; and with 2 to 4 stories a
+    sprint, one story moved the rate from 0.33 to 0.67 and reopened fixes that had worked."""
+    import loompa.factory_health as fh
+
+    book = HealthBook(tmp_path)
+    sig = "llm.cuts:m1/worker"
+    monkeypatch.setattr(fh, "commit_time", lambda commit: "2026-10-10T00:00:00.000+00:00")
+
+    def scan(since: str, until: str, touched: int, stories: int):
+        events = [
+            *(ev(100 * k + i, "llm.cut", f"S-{since[5:10]}-{k}", model="m1", role="worker")
+              for k in range(touched) for i in range(3)),
+            *(ev(9000 + k, "worker.task", f"S-{since[5:10]}-o{k}") for k in range(stories - touched)),
+        ]  # fmt: skip
+        w = Window(slug="f", root=tmp_path, since=since, until=until, events=events)
+        return book.record("tamagotchi", w, detect(w))
+
+    scan("2026-10-01T00:00:00+00:00", "2026-10-02T00:00:00+00:00", 1, 3)
+    scan("2026-10-03T00:00:00+00:00", "2026-10-04T00:00:00+00:00", 1, 3)
+    # the week between the commit and the mark: neither before nor after
+    scan("2026-10-11T00:00:00+00:00", "2026-10-12T00:00:00+00:00", 2, 3)
+    assert book.resolve(sig, "7c65261")
+    assert book.get(sig)["fixed_at"] == "2026-10-10T00:00:00.000+00:00"
+    after = datetime.now(UTC) + timedelta(days=1)
+
+    def at(hours: int) -> str:
+        return (after + timedelta(hours=hours)).isoformat()
+
+    # one story of two: 0.5 against 0.33 before, but two stories say nothing yet
+    assert scan(at(0), at(1), 1, 2)["pending"] == [sig]
+    row = book.get(sig)
+    assert row["status"] == "resolved" and row["effect"] == ""
+    scan(at(2), at(3), 0, 4)  # absent from a sprint of four
+    # one of two again: 2 of 8 stories after the fix against 2 of 6 before
+    changes = scan(at(4), at(5), 1, 2)
+    assert changes["reduced"] == [sig] and not changes["back"]
+    row = book.get(sig)
+    assert row["status"] == "resolved" and row["effect"] == "0.33>0.25"
+    # a fix that did not work still reopens, over enough stories
+    changes = scan(at(6), at(7), 6, 6)
+    assert changes["back"] == [sig] and book.get(sig)["status"] == "open"
 
 
 def test_a_finding_absent_from_two_scans_vanishes_and_comes_back(tmp_path: Path):
