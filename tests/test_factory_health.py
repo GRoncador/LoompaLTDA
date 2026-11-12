@@ -530,3 +530,48 @@ def test_tool_call_storms_are_found_by_the_upstream_that_wrote_them(tmp_path: Pa
     found = by_signal(detect(window(tmp_path, events)))
     assert found["llm.storm"].key == "Makora" and found["llm.storm"].impact["calls"] == 2
     assert "Makora" in found["llm.storm"].title
+
+
+def test_hygiene_counts_what_was_left_once_per_story_and_warnings_apart(tmp_path: Path):
+    """tamagotchi SP-048 (Wonka): "6 limpezas" were six warnings about copied test lines and
+    non-blocking Inspector notes; nothing had been left behind. Only the files removed, the issues
+    that block a delivery (each once per story) and the Worker rounds the cleanup alone asked for
+    count; warnings are said apart."""
+    copy = "tests/a.test.js: lines 1–9 repeat `tests/b.test.js` lines 3–11, a test file"
+    sp048 = [
+        ev(1, "worker.hygiene", "SF-069", task=1, issues=[copy], blocking=[], warnings=1),
+        ev(2, "inspector.hygiene", "SF-069", blocking=[], warnings=1),
+        ev(3, "worker.hygiene", "SF-070", task=1, issues=[copy], blocking=[], warnings=1),
+        ev(4, "worker.hygiene", "SF-070", task=4, issues=[copy, copy], blocking=[], warnings=2),
+        ev(5, "inspector.hygiene", "SF-070", blocking=[], warnings=3),
+        # a round asked by the copies and by the hygiene check together: it would run anyway
+        ev(6, "worker.dod_incomplete", "SF-069", task=1, missing=["Diff hygiene: x", "Story copies: y"]),
+    ]  # fmt: skip
+    assert "hygiene.leftovers" not in by_signal(detect(window(tmp_path, sp048)))
+
+    runs = "tests/s.test.js: a test starts the project's test runner"
+    left = [
+        *sp048,
+        # the same two files removed after three tasks (S-077) are two items
+        *(
+            ev(10 + i, "worker.residue_dropped", "S-077", task=i, files=["i/a.png", "i/b.png"])
+            for i in range(3)
+        ),
+        # flagged by the Worker, then dropped by it: one item
+        ev(20, "worker.hygiene", "S-080", task=2, issues=["o.json: created by a test run"],
+           blocking=["o.json: created by a test run"], warnings=0),
+        ev(21, "worker.residue_dropped", "S-080", task=2, files=["o.json"]),
+        # the same blocking issue in two review rounds (S-106, SB-018): one item
+        ev(22, "inspector.hygiene", "SB-018", blocking=[runs], warnings=0),
+        ev(23, "inspector.hygiene", "SB-018", blocking=[runs], warnings=0),
+        # a model round asked by the cleanup alone (a whitespace-only change to revert)
+        ev(24, "worker.dod_incomplete", "S-081", task=3, missing=["Diff hygiene: w"], only_hygiene=True),
+    ]  # fmt: skip
+    found = by_signal(detect(window(tmp_path, left)))["hygiene.leftovers"]
+    assert found.stories == ["S-077", "S-080", "S-081", "SB-018"]
+    assert "3 arquivo(s) deixado(s)" in found.detail
+    assert "1 item(ns) que travavam a entrega" in found.detail
+    assert "1 rodada(s) extra(s) do Worker" in found.detail
+    assert "8 aviso(s)" in found.detail and found.impact == {"rounds": 1}
+    assert {e["story"] for e in found.evidence} == set(found.stories)
+    assert any(e.get("command") == "loompa trace S-081 --task 3" for e in found.evidence)

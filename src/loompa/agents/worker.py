@@ -648,6 +648,7 @@ _REPORT_TASK = re.compile(
     re.I,
 )
 HEARD_KEY = "hygiene_heard"  # "path|rule" of warnings the Worker was already told about
+HYGIENE_ITEM = "Diff hygiene: "  # what the self-check's hygiene items start with
 
 
 def actionable_issues(state: StoryState, issues: list) -> list:
@@ -1205,14 +1206,19 @@ class WorkerAgent(LoompaAgent):
                 task=number,
                 issues=[i.line() for i in dirty[:8]]
                 + [f"{p}: created by a test run" for p in residue[:5]],
+                # as the Inspector's event: the factory's health counted every warning as a file
+                # left behind (tamagotchi SP-048, "6 limpezas" that were six notes about copies)
+                blocking=[i.line() for i in dirty if i.blocking][:8]
+                + [f"{p}: created by a test run" for p in residue[:5]],
+                warnings=sum(1 for i in dirty if not i.blocking),
             )
         # What the task can act on: a copy with no module to import it from is recorded, not
         # demanded (it asked the impossible, S-103), and a warning the Worker already answered in
         # an earlier task is not asked again (the same "assertions removed" came back in every
         # task of S-103 and SB-001, 24 incomplete checks in one sprint). Blocking issues always count.
         actionable = actionable_issues(state, dirty)
-        missing = [f"Diff hygiene: {i.line()}" for i in actionable[:5]] + [
-            f"Diff hygiene: {p}: a test run created it; make the test write to a temporary "
+        missing = [f"{HYGIENE_ITEM}{i.line()}" for i in actionable[:5]] + [
+            f"{HYGIENE_ITEM}{p}: a test run created it; make the test write to a temporary "
             "directory (tmp_path) and delete the file"
             for p in residue[:3]
         ]
@@ -1265,6 +1271,8 @@ class WorkerAgent(LoompaAgent):
                 agent=self.name,
                 task=number,
                 missing=missing[:5],
+                # a model round the cleanup alone asked for: what hygiene costs beyond the code
+                only_hygiene=all(m.startswith(HYGIENE_ITEM) for m in missing) or None,
             )
             items = "\n".join(f"- {m}" for m in missing[:8])
             followup = await self._run_task(

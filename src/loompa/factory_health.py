@@ -784,23 +784,64 @@ def _slug(text: str) -> str:
 
 
 def hygiene(w: Window) -> list[Finding]:
-    evs = w.of(
-        "deployer.debris_dropped", "worker.residue_dropped", "worker.hygiene", "inspector.hygiene"
-    )
-    if not evs:
+    """What the factory really had to clean: the files it removed, the issues that block a
+    delivery, each file once per story, and the Worker rounds the cleanup alone asked for. Every
+    hygiene event summed read "6 limpezas" in tamagotchi SP-048 when all six were warnings
+    (copied test lines, Inspector notes) and nothing had been left behind (Wonka, 11/11); the
+    warnings are said apart. A Worker event from before its `blocking` field counts as warnings."""
+    items: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}  # (story, file) -> kind, event
+    for e in w.of("deployer.debris_dropped", "worker.residue_dropped"):
+        for rel in e["payload"].get("files") or []:
+            items.setdefault((e["story_id"] or "", str(rel)), ("removed", e))
+    warnings = 0
+    for e in w.of("worker.hygiene", "inspector.hygiene"):
+        p = e["payload"]
+        if "blocking" not in p:
+            warnings += len(p.get("issues") or [])
+            continue
+        warnings += int(p.get("warnings") or 0)
+        for line in p.get("blocking") or []:
+            # `path: detail`, the HygieneIssue line; the same file in the next round is no news
+            items.setdefault((e["story_id"] or "", str(line).split(": ", 1)[0]), ("blocked", e))
+    rounds = [e for e in w.of("worker.dod_incomplete") if e["payload"].get("only_hygiene")]
+    if not items and not rounds:
         return []
+    removed = sum(1 for kind, _ in items.values() if kind == "removed")
+    parts = [
+        f"{removed} arquivo(s) deixado(s) por testes e removido(s) pela fábrica" if removed else "",
+        f"{len(items) - removed} item(ns) que travavam a entrega (resto de teste, depurador, "
+        "caminho da máquina, teste que roda a suíte)"
+        if len(items) > removed
+        else "",
+        f"{len(rounds)} rodada(s) extra(s) do Worker pedida(s) só pela limpeza" if rounds else "",
+    ]
+    detail = "; ".join(p for p in parts if p) + ", cada arquivo contado uma vez por história."
+    if warnings:
+        detail += f" À parte, {warnings} aviso(s) que não travam a entrega."
+    evidence = [
+        {"story": e["story_id"], "event": e["id"], "type": e["type"], "file": rel}
+        for (_, rel), (_, e) in list(items.items())[:6]
+    ] + [
+        {
+            "story": e["story_id"],
+            "task": e["payload"].get("task"),
+            "command": _trace_cmd(e["story_id"], e["payload"].get("task")),
+        }
+        for e in rounds[:4]
+    ]
     return [
         Finding(
             signal="hygiene.leftovers",
             key="leftovers",
-            title="Arquivos deixados por testes ou mudanças só de espaço",
-            detail=f"{len(evs)} limpezas foram necessárias antes de entregar.",
+            title="Arquivos deixados por testes ou sujeira que precisou de limpeza",
+            detail=detail,
             area="hygiene",
             severity="low",
-            evidence=[
-                {"story": e["story_id"], "event": e["id"], "type": e["type"]} for e in evs[:8]
-            ],
-            stories=sorted({e["story_id"] for e in evs if e["story_id"]}),
+            impact={"rounds": len(rounds)} if rounds else {},
+            evidence=evidence,
+            stories=sorted(
+                {s for s, _ in items if s} | {str(e["story_id"]) for e in rounds if e["story_id"]}
+            ),
         )
     ]
 

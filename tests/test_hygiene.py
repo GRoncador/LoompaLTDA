@@ -130,6 +130,14 @@ async def test_the_worker_cleans_what_it_left_before_the_task_is_committed(facto
     assert "debug.txt" not in ctx.worktrees.diff(ctx.worktrees.get(sid))
     events = [e for e in ctx.store.events_since(0, limit=10_000) if e["type"] == "worker.hygiene"]
     assert len(events) == 1 and "tests/debug.txt" in json.dumps(events[0]["payload"])
+    # blocking issues apart from warnings, as the Inspector's event has them: the factory's health
+    # counted every warning as a leftover (SP-048); and the round the cleanup alone asked for
+    assert [i.split(": ")[0] for i in events[0]["payload"]["blocking"]] == ["tests/debug.txt"]
+    assert events[0]["payload"]["warnings"] == 1  # its machine path: in a test it may be data
+    rounds = [
+        e for e in ctx.store.events_since(0, limit=10_000) if e["type"] == "worker.dod_incomplete"
+    ]
+    assert [e["payload"].get("only_hygiene") for e in rounds] == [True]
     await ctx.aclose()
 
 
