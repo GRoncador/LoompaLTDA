@@ -56,6 +56,7 @@ from loompa.engine.merge_queue import merge_queue
 from loompa.factory import Factory
 from loompa.finance import period_start_iso, today_start_iso
 from loompa.finance import split as cost_split
+from loompa.finance.story_cap import cap_amounts
 from loompa.finance.tracker import conversation_scope
 from loompa.previews import Previews
 from loompa.publishing import Publisher
@@ -758,6 +759,8 @@ def create_app(
         running = {f["story"] for f in hub.in_flight(slug)}
         done = [s for s in stories if s["stage"] == "DONE"]
         reviews = ctx.store.review_costs(slug)
+        spend = ctx.store.story_spend(slug)  # what each counts against its cap (ADR-0088)
+        amounts = cap_amounts(ctx.store, slug)
         # how each story's calls were paid: per call, or a share of a plan's month (ADR-0088)
         splits = cost_split.by_story(ctx.store, slug, ctx.config)
         # the time each delivered story really ran: the forecast of the time a similar one takes
@@ -765,7 +768,9 @@ def create_app(
         for s in stories:
             card = _story_card(s)
             b = ctx.config.budget
-            _cost_forecast(card, s, done, b.story_cap_usd, b.story_percentile, reviews)
+            _cost_forecast(
+                card, s, done, b.story_cap_usd, b.story_percentile, reviews, amounts, spend
+            )
             card["cost_split"] = splits.get(s["id"])
             _time_forecast(card, s, done, busy_done, b.story_percentile)
             card["sprint_id"] = sprint_of.get(s["id"])
@@ -910,6 +915,8 @@ def create_app(
             ctx.config.budget.story_cap_usd,
             ctx.config.budget.story_percentile,
             ctx.store.review_costs(slug),
+            cap_amounts(ctx.store, slug),
+            ctx.store.story_spend(slug, story_id),
         )
         card["cost_split"] = cost_split.by_story(ctx.store, slug, ctx.config, story_id).get(
             story_id
@@ -2659,12 +2666,20 @@ def _cost_forecast(
     cap: float,
     q: float,
     reviews: dict[str, float] | None = None,
+    amounts: dict[str, float] | None = None,
+    spend: dict[str, float] | None = None,
 ) -> None:
     """What the story should cost and where it would pause (finance/story_cap.py), from the
     factory's deliveries: the card's cost turns amber past `cost_limit`, counted from where the
     founder last let it go on. The card's cost is the whole spend; what was spent judging the
-    story (`cost_review_usd`, ADR-0074 §6) is shown inside it and moves the limit by as much."""
+    story (`cost_review_usd`, ADR-0074 §6) is shown inside it and moves the limit by as much.
+    `cost_counted_usd` is what the limit compares: the dollars paid plus each plan call's share of
+    its plan's price (ADR-0088), `amounts` the same for every story less its reviews."""
     from loompa.finance.story_cap import CAP_BASE_KEY, CAP_GRANTS_KEY, predict
+
+    card["cost_counted_usd"] = round(
+        (spend or {}).get(row["id"], float(row.get("cost_usd") or 0)), 4
+    )
 
     st = row.get("state") or {}
     reviews = reviews or {}
@@ -2676,6 +2691,7 @@ def _cost_forecast(
         row["id"],
         q,
         reviews,
+        spent=amounts,
     )
     base = float((st.get("extra") or {}).get(CAP_BASE_KEY) or 0.0)
     review = reviews.get(row["id"], 0.0)

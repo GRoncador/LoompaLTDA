@@ -15,6 +15,10 @@ complex code story); one deviation would have paused one story in five, and the 
 plus MAD rose where the blocks split. A percentile moves little for one extreme delivery. The
 typical cost shown is the geometric mean. With too few deliveries, the founder's fixed
 `budget.story_cap_usd` stands. Continuing grants the same room again from where it stopped.
+
+Since 12/11 (ADR-0088, Founder) the cap counts what a call a flat plan served cost too: its share of
+the plan's monthly quota at the plan's price (`Store.story_spend`). A story run on OpenCode Go paid
+US$ 0 per call and never paused, whatever share of the month it took.
 """
 
 from __future__ import annotations
@@ -38,6 +42,8 @@ CAP_GRANTS_KEY = "cost_cap_grants"
 def cap_limit(limit: float, state: StoryState) -> float:
     """The limit for the story's next stretch: the forecast's, times the grants so far plus one."""
     return limit * (1 + int(state.extra.get(CAP_GRANTS_KEY) or 0))
+
+
 WINDOW = 30  # the delivered stories the forecast reads, newest first (a moving window)
 MIN_STORIES = 10  # fewer similar deliveries than this: a broader group, then the fixed cap
 
@@ -60,8 +66,17 @@ class Forecast:
 
 
 def story_spent(ctx: EngineContext, story_id: str) -> float:
-    row = ctx.store.get_story(story_id) or {}
-    return float(row.get("cost_usd") or 0.0)
+    """What the story's calls count: the dollars paid plus each plan call's share of its plan's
+    price (ADR-0088)."""
+    return ctx.store.story_spend(ctx.slug, story_id).get(story_id, 0.0)
+
+
+def cap_amounts(store: Any, factory: str) -> dict[str, float]:
+    """`cap_spent` of every story at once (the board and the forecast read them together)."""
+    reviews = store.review_costs(factory)
+    return {
+        sid: max(0.0, v - reviews.get(sid, 0.0)) for sid, v in store.story_spend(factory).items()
+    }
 
 
 def cap_spent(ctx: EngineContext, story_id: str) -> float:
@@ -95,7 +110,7 @@ def forecast(ctx: EngineContext, state: StoryState) -> Forecast:
         b.story_cap_usd,
         state.story_id,
         b.story_percentile,
-        ctx.store.review_costs(ctx.slug),
+        spent=cap_amounts(ctx.store, ctx.slug),
     )
 
 
@@ -107,11 +122,14 @@ def predict(
     skip: str = "",
     q: float = 0.9,
     reviews: dict[str, float] | None = None,
+    spent: dict[str, float] | None = None,
 ) -> Forecast:
     """`forecast` from already-read delivered rows (the board reads them once for every card).
-    `reviews`: what was spent judging each story, left out like the cap leaves it out."""
-    reviews = reviews or {}
-    spent = {r["id"]: float(r.get("cost_usd") or 0) - reviews.get(r["id"], 0.0) for r in done}
+    `spent`: what each story counts against the cap (`cap_amounts`); without it, the rows'
+    dollars less `reviews`, what was spent judging each story."""
+    if spent is None:
+        reviews = reviews or {}
+        spent = {r["id"]: float(r.get("cost_usd") or 0) - reviews.get(r["id"], 0.0) for r in done}
     return _predict(done, spent, kind, complexity, Forecast(cap, cap, 0, "cap"), skip, q)
 
 

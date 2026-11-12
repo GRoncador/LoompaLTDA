@@ -21,6 +21,14 @@ from typing import Any
 
 from loompa.comms import FounderAnswer, FounderMessage, MessageStatus
 
+# What a call counts against a story's cap (ADR-0088): the dollars it was charged, plus, for a call
+# a flat plan served, its share of the plan's monthly quota at the plan's price, both as they were
+# when it was made.
+SPEND_SQL = (
+    "cost_usd + CASE WHEN cost_source = 'subscription' AND plan_pool_usd > 0 "
+    "THEN allowance_usd * plan_price_usd / plan_pool_usd ELSE 0 END"
+)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS stories (
     id TEXT PRIMARY KEY,
@@ -1046,10 +1054,22 @@ class Store:
         )
         return rows[0]
 
-    def review_costs(self, factory: str, story_id: str | None = None) -> dict[str, float]:
-        """What was spent judging each story (source `review`, ADR-0074 §6), by story id."""
+    def story_spend(self, factory: str, story_id: str | None = None) -> dict[str, float]:
+        """What each story's calls count against its cap, by story id (ADR-0088): the dollars
+        paid plus each plan call's share of its plan's price."""
         rows = self._q(
-            "SELECT story_id, SUM(cost_usd) AS c FROM usage WHERE factory = ? AND source = 'review' "
+            f"SELECT story_id, SUM({SPEND_SQL}) AS c FROM usage WHERE factory = ? "
+            "AND story_id IS NOT NULL" + (" AND story_id = ?" if story_id else "")
+            + " GROUP BY story_id",
+            (factory, story_id) if story_id else (factory,),
+        )
+        return {r["story_id"]: round(float(r["c"] or 0), 6) for r in rows}
+
+    def review_costs(self, factory: str, story_id: str | None = None) -> dict[str, float]:
+        """What was spent judging each story (source `review`, ADR-0074 §6), by story id, counted
+        like the cap counts it (`SPEND_SQL`)."""
+        rows = self._q(
+            f"SELECT story_id, SUM({SPEND_SQL}) AS c FROM usage WHERE factory = ? AND source = 'review' "
             "AND story_id IS NOT NULL" + (" AND story_id = ?" if story_id else "")
             + " GROUP BY story_id",
             (factory, story_id) if story_id else (factory,),
@@ -1094,8 +1114,8 @@ class Store:
         """What the `review` calls on one story spent from `since` (an ISO time) on: one Wonka
         reading, live, for the panel's bar."""
         rows = self._q(
-            "SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage WHERE factory = ? AND source = 'review' "
-            "AND story_id = ? AND created_at >= ?",
+            f"SELECT COALESCE(SUM({SPEND_SQL}), 0) AS c FROM usage WHERE factory = ? "
+            "AND source = 'review' AND story_id = ? AND created_at >= ?",
             (factory, story_id, since),
         )
         return round(float(rows[0]["c"] or 0), 6)

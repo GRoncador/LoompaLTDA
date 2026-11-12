@@ -24,6 +24,7 @@ export interface CostSplit { api_usd: number; api_calls: number; paid_usd: numbe
 
 export interface StoryCard {
   cost_split?: CostSplit | null;
+  cost_counted_usd?: number; // what the cost limit compares: paid plus plan shares (ADR-0088)
   /** every way it went back (rework and the loops that are not), and the time a model or a tool ran */
   loops?: StoryLoops | null;
   busy_ms?: number | null;

@@ -43,9 +43,16 @@ Amends plan 25.8/25.8c (`finance/plans.py`, the plan windows) and ADR-0066 (cost
      plan share (a sprint all on a plan costs US$ 0 per call).
    - Costs panel (Finance Loompa): a "Via API × planos de assinatura" section for the period.
    - `loompa costs`: the costliest stories table has "US$ via API" and "planos (cota do mês)".
-4. **Not changed.** The budget cap, the per-story cap and the forecast still count the dollars
-   paid (`cost_usd`): a plan's share is an estimate of a flat monthly price, not a charge, and
-   the route order is the founder's (see the route rule of 08/11).
+4. **The cap counts the plan's share too** (Founder, 12/11, the same day). What a story counts
+   against its cap is the dollars paid plus each plan call's share of its plan's price, at the
+   pool and price of the call (`store.SPEND_SQL`, `Store.story_spend`, `story_cap.story_spent`).
+   The same amount feeds the forecast of similar deliveries (`story_cap.cap_amounts`: the stories
+   delivered on Go, US$ 0 per call, were left out of it), the opinions left outside the cap
+   (`review_costs`), the cost per finished task, the PM's typical story, and the card's colour
+   (`cost_counted_usd`). The card's dollars stay what was paid; the cost note to the founder says
+   how much of the amount was paid via API and how much is the plan's share. The weekly budget
+   still counts only the dollars paid: the plan is paid by the month, outside it, and the route
+   order is the founder's (route rule of 08/11).
 
 ## Consequences
 
@@ -54,5 +61,5 @@ Amends plan 25.8/25.8c (`finance/plans.py`, the plan windows) and ADR-0066 (cost
   copy that can drift.
 - Real data (tamagotchi copy, 12/11): SF-069 0.2% of Go (≈ US$ 0.02; API US$ 0.13), SF-070 1.6%
   (≈ US$ 0.16; API US$ 0.57), SF-060B US$ 0.01 API + 15.0% of Go (≈ US$ 1.50; API US$ 5.18).
-- Open: the per-story cap does not see plan shares; a story could take a large part of the month
-  without pausing. Decide whether the cap should count `plan_cost_usd` too.
+- On the tamagotchi copy the forecast of complex stories now reads SF-070 (US$ 0.16 of Go): its
+  typical cost went from US$ 1.17 to US$ 1.33, the limit (US$ 4.17) did not move.

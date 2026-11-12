@@ -36,7 +36,8 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
   const triage = st.extra?.po_triage ?? null;
   const act = data.activity ?? null;
   const cap = Number(s.cost_limit ?? data.story_cap_usd ?? 0); // the forecast's limit (story_cap.py)
-  const overCap = cap > 0 && Number(data.usage?.cost_usd ?? 0) >= cap;
+  // the limit counts the dollars paid and each plan's share of its price (ADR-0088)
+  const overCap = cap > 0 && Number(data.story?.cost_counted_usd ?? data.usage?.cost_usd ?? 0) >= cap;
   // same rule as the card: what holds it is anything not delivered or test-approved, plus what the gate reports
   const open = !["DONE", "CANCELLED"].includes(s.stage);
   const unreleased = open ? (s.depends_on ?? []).filter((d: string) => !released(stories?.get(d))) : [];
@@ -99,6 +100,7 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
             <Row k="Custo" v={
               <span className={overCap ? "text-amber-400" : ""}>
                 US$ {Number(data.usage?.cost_usd ?? 0).toFixed(4)} · {data.usage?.calls ?? 0} consultas
+                {(s.cost_counted_usd ?? 0) > Number(data.usage?.cost_usd ?? 0) + 0.00005 ? ` · US$ ${Number(s.cost_counted_usd).toFixed(4)} contados no limite, com a parte do preço do plano` : ""}
                 {s.cost_review_usd ? ` · inclui US$ ${s.cost_review_usd.toFixed(4)} de pareceres da fábrica (fora do limite)` : ""}
                 {s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 ? ` · parecidas custam em geral US$ ${s.cost_typical.toFixed(2)}` : ""}
                 {cap > 0 ? ` · para e pergunta acima de US$ ${cap.toFixed(2)}${overCap ? " (atingido)" : ""}` : ""}

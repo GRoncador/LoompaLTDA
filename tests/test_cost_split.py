@@ -14,6 +14,7 @@ from loompa.finance import split as cost_split
 from loompa.finance.cost_report import cost_report
 from loompa.store import Store
 from test_dashboard import client  # noqa: F401
+from test_engine import factory  # noqa: F401
 
 BASE = "/api/factories/demo-hq"
 
@@ -201,3 +202,40 @@ async def test_the_sprint_report_shows_the_plan_line(client):  # noqa: F811
     md = sprint_report.render_markdown(report)
     assert "plano OpenCode Go | 5,0% da cota do mês" in md
     assert "+ 5,0% OpenCode Go" in md
+
+
+async def test_the_cap_counts_each_plan_calls_share_of_the_plan_price(factory):  # noqa: F811
+    """Founder, 12/11: a story run on OpenCode Go paid US$ 0 per call and never paused."""
+    from loompa.engine import load_state
+    from loompa.finance.story_cap import cap_amounts, cap_spent, over_cap, predict, story_spent
+    from test_engine import make_ctx, seed_story
+
+    ctx = make_ctx(factory)
+    ctx.config.budget.story_cap_usd = 1.0
+    sid = seed_story(ctx, "Sprites")
+    ctx.tracker.record(_api_call(sid, 0.2))
+    ctx.tracker.record(_plan_call(sid, 3.0))  # 5% of the US$ 60 pool = US$ 0.50 of US$ 10
+    assert round(story_spent(ctx, sid), 4) == 0.7
+    assert ctx.store.get_story(sid)["cost_usd"] == 0.2  # the card's dollars stay what was paid
+    state = load_state(ctx, sid)
+    assert over_cap(ctx, state) is None
+    ctx.tracker.record(_plan_call(sid, 3.0))
+    assert round(over_cap(ctx, state), 4) == 1.2  # past US$ 1 only with the plan's share
+    assert round(cap_spent(ctx, sid), 4) == 1.2 and cap_amounts(ctx.store, ctx.slug)[sid] == 1.2
+    # the forecast reads deliveries made on the plan, which cost US$ 0 per call
+    done = [
+        {"id": f"D-{i}", "state": {"kind": "feature", "complexity": "SIMPLE"}} for i in range(10)
+    ]
+    f = predict(done, "feature", "SIMPLE", 9.0, spent={d["id"]: 0.5 for d in done})
+    assert (f.limit, f.stories) == (0.5, 10)
+    await ctx.aclose()
+
+
+def test_the_card_compares_its_limit_with_the_plan_share(client):  # noqa: F811
+    ctx = client.app.state.hub.get("demo-hq").ctx
+    sid = ProductOwnerAgent(ctx).add_item("Login").story_id
+    ctx.tracker.record(_plan_call(sid, 3.0))
+    cards = [c for col in client.get(f"{BASE}/overview").json()["columns"] for c in col["stories"]]
+    card = next(c for c in cards if c["id"] == sid)
+    assert card["cost_usd"] == 0 and card["cost_counted_usd"] == 0.5
+    assert client.get(f"{BASE}/stories/{sid}").json()["story"]["cost_counted_usd"] == 0.5

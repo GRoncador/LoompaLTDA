@@ -337,11 +337,19 @@ const COMPLEXITY: Record<string, { text: string; cls: string; title: string }> =
 };
 
 
+/** What the cost limit compares: dollars paid plus each plan call's share of its price (ADR-0088). */
+function counted_(s: StoryCard): number {
+  return s.cost_counted_usd ?? s.cost_usd;
+}
+
 /** The cost's hover: what was spent, what stories like this usually cost, where it would pause. */
 function costTip(s: StoryCard, over: boolean, limit: number): string {
   // what was spent judging the story is part of its cost, outside its limit (ADR-0074 §6)
   const review = s.cost_review_usd ? ` (inclui US$ ${s.cost_review_usd.toFixed(2)} de pareceres da fábrica, fora do limite)` : "";
-  const spent = `US$ ${s.cost_usd.toFixed(2)} gastos${review}`;
+  // the limit counts the dollars paid and each plan's share of its price (ADR-0088)
+  const counted = counted_(s);
+  const plan = counted > s.cost_usd + 0.005 ? `: US$ ${s.cost_usd.toFixed(2)} pagos via API e US$ ${(counted - s.cost_usd).toFixed(2)} como parte do preço do plano` : "";
+  const spent = `US$ ${counted.toFixed(2)} gastos${plan}${review}`;
   if (!limit) return `${spent} nesta história`;
   const typical = s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 ? `; histórias parecidas custam em geral US$ ${s.cost_typical.toFixed(2)}` : "";
   const was = s.cost_capped && !over ? ". Já passou do limite uma vez (vermelho mesmo com mais orçamento)" : "";
@@ -352,7 +360,7 @@ function costTip(s: StoryCard, over: boolean, limit: number): string {
  * once past the limit, and it stays red after the founder gives more budget. */
 function costTone(s: StoryCard, over: boolean): string {
   if (over || s.cost_capped) return "font-semibold text-red-400";
-  if (s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 && s.cost_usd > s.cost_typical) return "text-amber-400";
+  if (s.cost_typical != null && (s.cost_basis?.stories ?? 0) > 0 && counted_(s) > s.cost_typical) return "text-amber-400";
   return "text-slate-500";
 }
 
@@ -415,7 +423,7 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
   // past the per-story cap the card stops and waits for the founder: the number says so first
   // the forecast for this kind of story (finance/story_cap.py); the fixed cap when none
   const limit = s.cost_limit ?? cap;
-  const overCap = limit > 0 && s.cost_usd >= limit;
+  const overCap = limit > 0 && counted_(s) >= limit;
   const stalled = !!activity?.stalled;
   // what the card hangs on, in two tones. Closed padlock, solid: something really holds it (a
   // dependency missing, or its own delivery waiting behind another). Open padlock, outlined: it
@@ -458,7 +466,7 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
         </span>
       )}
       {plans.map((p) => (
-        <span key={p.key} className="cursor-default tabular-nums text-slate-500" title={splitTip(s.cost_split)}>
+        <span key={p.key} className={`cursor-default tabular-nums ${costTone(s, overCap)}`} title={`${costTip(s, overCap, limit)}\n${splitTip(s.cost_split)}`}>
           {shortPlan(p)} {pct(p.quota_fraction)}
         </span>
       ))}

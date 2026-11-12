@@ -322,7 +322,7 @@ class ProductManagerAgent(LoompaAgent):
     async def review_portfolio(self) -> dict[str, Any]:
         """The PM scores the open epics; code turns the scores into a RICE-like order and names
         the stalled epics; the founder decides both in the inbox (ADR-0067 §5, §7)."""
-        from loompa.finance.story_cap import predict
+        from loompa.finance.story_cap import cap_amounts, predict
 
         lc = Lifecycle(self.ctx)
         epics = lc.epics(open_only=True)
@@ -347,7 +347,16 @@ class ProductManagerAgent(LoompaAgent):
         finally:
             self.set_state("IDLE")
         done = self.ctx.store.list_stories(self.ctx.slug, stage="DONE")
-        typical = predict(done, "", "", self.ctx.config.budget.story_cap_usd or 1.0).typical or 1.0
+        typical = (
+            predict(
+                done,
+                "",
+                "",
+                self.ctx.config.budget.story_cap_usd or 1.0,
+                spent=cap_amounts(self.ctx.store, self.ctx.slug),
+            ).typical
+            or 1.0
+        )
         given = {
             str(r.get("id") or "").strip(): r
             for r in data.get("epics") or []

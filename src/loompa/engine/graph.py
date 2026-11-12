@@ -131,6 +131,7 @@ from loompa.finance.story_cap import (
     cap_limit,
     cap_spent,
     over_cap,
+    story_spent,
 )
 from loompa.finance.story_cap import forecast as cap_forecast
 from loompa.finance.tracker import REVIEW_SOURCE, cost_source_scope
@@ -2117,11 +2118,16 @@ def _cost_facts(
     usd = lambda v: f"US$ {v:.2f}".replace(".", ",")  # noqa: E731
     sid = state.story_id
     review = ctx.store.review_costs(ctx.slug, sid).get(sid, 0.0)
-    roles = ctx.store._q(  # noqa: SLF001 - one story's spend by role
-        "SELECT role, SUM(cost_usd) AS c FROM usage WHERE factory = ? AND story_id = ? "
+    from loompa.store import SPEND_SQL
+
+    roles = ctx.store._q(  # noqa: SLF001 - one story's spend by role, as the cap counts it
+        f"SELECT role, SUM({SPEND_SQL}) AS c FROM usage WHERE factory = ? AND story_id = ? "
         "GROUP BY role ORDER BY c DESC",
         (ctx.slug, sid),
     )
+    # the part a flat plan served: its share of the plan's price, inside `spent` (ADR-0088)
+    paid = float((ctx.store.get_story(sid) or {}).get("cost_usd") or 0.0)
+    plan_part = max(0.0, story_spent(ctx, sid) - paid)
     top = [(str(r["role"]), float(r["c"] or 0)) for r in roles if float(r["c"] or 0) > 0][:3]
     finished = [
         float(e["payload"].get("cost_usd") or 0)
@@ -2132,7 +2138,13 @@ def _cost_facts(
     done_tasks = len(set(state.tasks_done))
     left = max(0, int(state.tasks_total or 0) - done_tasks)
     facts = [
-        f"spent US$ {spent:.2f} in all (US$ {review:.2f} of it on opinions, outside the cap)",
+        f"spent US$ {spent:.2f} in all (US$ {review:.2f} of it on opinions, outside the cap)"
+        + (
+            f"; US$ {plan_part:.2f} of it is the share of flat monthly plans' price its calls "
+            "took (paid by the month, not per call)"
+            if plan_part
+            else ""
+        ),
         "by role: " + (", ".join(f"{r} US$ {c:.2f}" for r, c in top) or "(none recorded)"),
         f"tasks: {done_tasks} done of {state.tasks_total}; {left} left",
     ]
@@ -2141,6 +2153,11 @@ def _cost_facts(
         f"• Gasto até agora: {usd(spent)}"
         + (f" (dos quais {usd(review)} de pareceres da fábrica, fora do limite)" if review else ""),
     ]
+    if plan_part:
+        lines.append(
+            f"• Forma de pagamento: {usd(paid)} pagos via API e {usd(plan_part)} como parte do "
+            "preço do plano de assinatura (a fatia da cota do mês que as consultas usaram)"
+        )
     if top:
         lines.append(
             "• Onde foi o gasto: " + ", ".join(f"{ROLE_WORK.get(r, r)} {usd(c)}" for r, c in top)
