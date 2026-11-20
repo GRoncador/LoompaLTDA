@@ -619,8 +619,22 @@ class MasterAgent(LoompaAgent):
 
             conv.draft.ready = conv.draft.ready and not missing(conv.draft)
         board.save(conv)
+        consulted = False
         for role, question in consult_requests(turn.extra.get("consult")):
             await consult(self.ctx, board, conv, role, question)
+            consulted = True
+        if consulted and conv.draft.questions:
+            # live 20/11: the opinion came after the host's questions and ended the turn; the
+            # founder saw no question and did not know what to do next
+            conv.turns.append(
+                Turn(
+                    who="agent",
+                    name=self.name,
+                    text="O parecer está acima. Para seguir, me responda:\n"
+                    + "\n".join(f"• {q}" for q in conv.draft.questions),
+                )
+            )
+            board.save(conv)
         if (
             kickoff is not None
             and kickoff.commercial

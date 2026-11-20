@@ -44,7 +44,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_CONSULTS_PER_TURN = 2
-OPINION_CHARS = 4000
+# what the founder reads in the chat; live 20/11 the Analyst's market count was cut at 4000
+# characters with its sources, the part the founder needs to trust it
+OPINION_CHARS = 12000
 
 BRAINSTORM_SYSTEM = """<!-- role:product_manager -->
 You are the Product Manager Loompa of an autonomous software factory, hosting a

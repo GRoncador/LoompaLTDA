@@ -521,3 +521,24 @@ def test_an_opening_saved_before_new_steps_shows_them_when_read(commercial: Fact
     ctx.store.put_conversation(row)
     assert "viability" in [s.key for s in chats.board.require(conv.id).draft.kickoff.steps]
     ctx.close()
+
+
+async def test_a_turn_that_consults_ends_with_the_hosts_open_questions(empty: Factory):
+    """Live 20/11: the Analyst's opinion ended the turn and the founder saw no question."""
+    ctx = make_ctx(
+        empty,
+        master(
+            {
+                "reply": "Vou perguntar ao Analista. Quantos grupos você conhece?",
+                "consult": [{"role": "analyst", "question": "Quantos grupos existem?"}],
+                "questions": ["Quantos grupos você conhece?"],
+            }
+        ),
+    )
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    await chats.say(conv.id, "Um app para grupos de percussão.")
+    turns = chats.board.require(conv.id).turns
+    assert turns[-2].name.startswith("Analyst")
+    assert turns[-1].text.endswith("• Quantos grupos você conhece?")
+    await ctx.aclose()
