@@ -409,6 +409,27 @@ def apply_stack(ctx: EngineContext, kickoff: Kickoff, vision: str) -> str:
     return path
 
 
+def allow_stack_libraries(text: str, libraries: list[str]) -> str:
+    """The constitution's allowed libraries gain what the founder approved in the stack. Left as
+    "(nenhum)", the spec review of app-batucada's first card asked whether Vitest could be used
+    at all (20/11). Idempotent: a library already listed is not added twice."""
+    libs = list(dict.fromkeys(lib for lib in libraries if lib.strip()))
+    if not libs:
+        return text
+    current = _section(text, "3. Bibliotecas permitidas")
+    listed = [ln for ln in current.splitlines() if ln.startswith("- ")]
+    have = {ln[2:].split(" ")[0].strip("`").lower() for ln in listed}
+    added = [f"- {lib} (stack aprovada no brainstorm de abertura)" for lib in libs if lib.lower() not in have]
+    if not added:
+        return text
+    notes = [
+        ln for ln in current.splitlines()
+        if ln.strip() and not ln.startswith("- ") and "(nenhum" not in ln
+    ]
+    body = "\n".join([*listed, *added]) + ("\n\n" + "\n".join(notes) if notes else "")
+    return _replace_section(text, "3. Bibliotecas permitidas", body + "\n")
+
+
 def _constitution(ctx: EngineContext, opt: StackOption, vision: str) -> None:
     path = ctx.factory.paths.constitution
     text = path.read_text(encoding="utf-8") if path.is_file() else "# Constitution\n"
@@ -416,11 +437,14 @@ def _constitution(ctx: EngineContext, opt: StackOption, vision: str) -> None:
         f"- {', '.join(opt.languages)}"
         + (f" com {', '.join(opt.frameworks)}" if opt.frameworks else "")
         + f" (decisão do Founder no brainstorm de abertura, {date.today().isoformat()}).\n"
-        + f"- Testes: `{opt.test_command}`"
+        + "- Testes: "
+        + (f"{', '.join(opt.test_frameworks)}, comando " if opt.test_frameworks else "")
+        + f"`{opt.test_command}`"
         + (f"; lint: `{opt.lint_command}`" if opt.lint_command else "")
         + ".\n- Nenhum código de produto fora desta stack sem um ADR novo.\n"
     )
     text = _replace_section(text, "2. Stack oficial", stack)
+    text = allow_stack_libraries(text, [*opt.frameworks, *opt.test_frameworks])
     if vision.strip():
         current = _section(text, "1. Missão do produto")
         if not current.strip() or "a definir" in current.lower():

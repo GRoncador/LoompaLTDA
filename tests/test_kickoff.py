@@ -95,7 +95,17 @@ async def test_the_kickoff_decides_vision_v1_and_stack_before_any_card(empty: Fa
     await chats.approve(conv.id)  # first OK: the stack becomes the factory's
     assert ctx.config.stack.languages == ["Python"]
     assert ctx.config.quality.test_command == "uv run pytest -q"
-    assert "Python" in ctx.factory.paths.constitution.read_text(encoding="utf-8")
+    constitution = ctx.factory.paths.constitution.read_text(encoding="utf-8")
+    assert "Python" in constitution
+    # the approved stack's test framework is named and allowed: "(nenhum)" made the first spec
+    # review of app-batucada ask whether Vitest could be used (20/11)
+    from loompa.kickoff import _section
+
+    allowed = _section(constitution, "3. Bibliotecas permitidas")
+    for lib in [*ctx.config.stack.frameworks, *ctx.config.stack.test_frameworks]:
+        assert f"- {lib}" in allowed
+    assert ctx.config.stack.test_frameworks and "(nenhum" not in allowed
+    assert allowed.index("- ") < allowed.index("> Nenhum Loompa")
     assert any("stack-do-produto" in p.name for p in ctx.factory.paths.decisions.glob("*.md"))
     split = chats.board.require(conv.id).draft.split
     assert split[0].title == SKELETON_TITLE
