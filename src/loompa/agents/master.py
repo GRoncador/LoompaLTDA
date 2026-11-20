@@ -642,25 +642,23 @@ class MasterAgent(LoompaAgent):
 
     async def kickoff_discovery(self, conv: Conversation) -> None:
         """ADR-0089: the market discovery the founder accepted at the opening's value step,
-        once per opening; its result is a decision in the inbox, as from the panel's button."""
-        from loompa.discovery import DiscoveryError, run_discovery
+        once per opening, in the background (it takes minutes): the conversation goes on, and
+        the result joins it and the inbox when done."""
+        from loompa.discovery import DiscoveryError, start_discovery
 
         board = ConversationBoard(self.ctx.store, self.ctx.slug)
         kickoff = conv.draft.kickoff
         assert kickoff is not None
-        kickoff.discovered = True
-        board.save(conv)
         try:
-            await run_discovery(self.ctx, board, conv)
+            start_discovery(self.ctx, board, conv)
         except DiscoveryError as exc:
-            kickoff.discovered = False
-            text = f"A descoberta de mercado não rodou agora: {exc}."
+            text = f"A pesquisa de mercado não começou agora: {exc}."
         else:
+            kickoff.discovered = True
             text = (
-                "A descoberta de mercado está na Caixa de Entrada: concorrentes com fontes, "
-                "Lean Canvas e hipóteses, para você gravar ou descartar. Seguimos o plano aqui."
+                "Pedi a pesquisa de mercado ao Analista: leva alguns minutos, e o resultado "
+                "aparece aqui e na Caixa de Entrada. Enquanto isso, seguimos o plano."
             )
-        conv = board.require(conv.id)
         conv.turns.append(Turn(who="agent", name=self.name, text=text))
         board.save(conv)
 

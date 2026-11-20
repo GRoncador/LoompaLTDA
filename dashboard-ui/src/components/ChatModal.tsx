@@ -244,6 +244,17 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
     const t = setInterval(poll, busy || remote ? 2000 : 6000);
     return () => clearInterval(t);
   }, [costed, slug, conv?.id, busy, remote]);
+  // a background step (the market discovery, live 20/11) joins the conversation later: an open
+  // window picks up turns it has not seen while nobody is typing or waiting
+  useEffect(() => {
+    if (!conv || conv.status !== "open" || busy || remote) return;
+    const t = setInterval(() => {
+      api.conversation(slug, conv.id).then((r) => {
+        setConv((cur) => (cur && r.conversation.turns.length > cur.turns.length ? r.conversation : cur));
+      }).catch(() => {});
+    }, 8000);
+    return () => clearInterval(t);
+  }, [slug, conv?.id, conv?.status, busy, remote]);
   const propose = async () => {
     if (!conv) return;
     proposing.current = true;
@@ -295,7 +306,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
   };
   const reopen = () => conv && run(() => api.reopen(slug, conv.id));
   // plan 16.2: the Analyst's cited competitors, then the PM's Lean Canvas and hypotheses
-  const discover = () => conv && run(() => api.discover(slug, conv.id) as never, "O Analista de Negócio pesquisa concorrentes e o Gerente de Produto escreve a descoberta");
+  const discover = () => conv && run(() => api.discover(slug, conv.id) as never, "Pedindo a pesquisa ao Analista");
   const editSplit = (ops: Record<string, unknown>[]) => conv && run(() => api.editDraft(slug, conv.id, ops, true));
   const toBrainstorm = async () => {
     if (!conv) return;

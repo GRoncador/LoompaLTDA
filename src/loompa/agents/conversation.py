@@ -767,28 +767,28 @@ class Conversations:
 
     async def discover(self, conversation_id: str) -> TurnResult:
         """Discovery in a commercial product's brainstorm (plan 16.2): the Analyst's cited
-        competitors, then the product manager's Lean Canvas and hypotheses, to the inbox."""
-        from loompa.discovery import DiscoveryError, run_discovery
+        competitors, then the product manager's Lean Canvas and hypotheses, to the inbox. It
+        runs in the background (live 20/11: ten minutes with the chat held); the result joins
+        the conversation when done (`discovery.wait`)."""
+        from loompa.discovery import DiscoveryError, start_discovery
 
         conv = self._brainstorm(conversation_id)
         self._reopen(conv)
         conv.turns.append(Turn(who="founder", text="Descoberta do produto"))
-        if conv.draft.kickoff is not None:  # the opening's host does not offer it again
-            conv.draft.kickoff.discovered = True
-        self.board.save(conv)
         try:
-            msg = await run_discovery(self.ctx, self.board, conv)
+            start_discovery(self.ctx, self.board, conv)
         except DiscoveryError as exc:
             raise ConversationError(str(exc)) from None
-        conv = self.board.require(conversation_id)
+        if conv.draft.kickoff is not None:  # the opening's host does not offer it again
+            conv.draft.kickoff.discovered = True
         reply = (
-            "O Product Manager escreveu o Lean Canvas, os concorrentes e as hipóteses. Estão na "
-            "Caixa de Entrada para você revisar: só entram nos documentos da empresa se você mandar "
-            "gravar."
+            "Pedi a pesquisa ao Analista: leva alguns minutos. O parecer aparece aqui e o Lean "
+            "Canvas, os concorrentes e as hipóteses chegam à Caixa de Entrada; só entram nos "
+            "documentos da empresa se você mandar gravar. Pode seguir conversando."
         )
         conv.turns.append(Turn(who="agent", name="Product Manager Loompa", text=reply))
         self.board.save(conv)
-        return TurnResult(reply, extra={"message_id": msg.id})
+        return TurnResult(reply)
 
     async def approve(self, conversation_id: str, *, force: bool = False) -> TurnResult:
         """The founder's first OK: the direction stands, and the Product Owner proposes how it

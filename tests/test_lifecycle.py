@@ -81,8 +81,11 @@ async def test_discovery_is_for_commercial_products_and_saved_only_with_the_ok(f
     with pytest.raises(ConversationError, match="comerciais"):
         await chats.discover(conv.id)
     ctx.config.factory.kind = "commercial"
-    turn = await chats.discover(conv.id)
-    msg = ctx.store.get_message(turn.extra["message_id"])
+    await chats.discover(conv.id)  # in the background: the chat answers at once
+    from loompa.discovery import wait
+
+    msg = await wait(conv.id)
+    assert chats.board.require(conv.id).turns[-1].text.startswith("A pesquisa de mercado ficou")
     assert "Lean Canvas" in msg.title and not msg.executive_audit()
     loompa = factory.paths.loompa
     assert not filled(loompa, "hypotheses")
