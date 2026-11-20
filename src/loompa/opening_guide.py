@@ -39,9 +39,8 @@ CANVAS: dict[str, tuple[str, str]] = {
     "alternatives": ("Como resolvem hoje", "what those people do or use today instead"),
     "early_adopters": (
         "Primeiros clientes",
-        "the narrow group that feels the problem most and would try a simple, unfinished first
-        version, and "
-        "where the founder can find the first ten of them",
+        "the narrow group that feels the problem most and would try a simple, unfinished first "
+        "version, and where the founder can find the first ten of them",
     ),
     "value": ("Proposta de valor", "one sentence: why this product is different and worth it"),
     "advantage": ("Vantagem difícil de copiar", "what is not easily copied or bought; may be none yet"),
