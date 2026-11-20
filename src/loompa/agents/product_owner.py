@@ -202,6 +202,12 @@ it filed.
   that reason. Nor is organising the work a card: an idea that only names an epic, groups cards
   or asks for a plan, map or document of epics and priorities is held with that reason. Why:
   epics are created by the founder in the portfolio, not built by the factory.
+- How the product looks is not a card of its own nor a question for the founder: a card that
+  changes what a person sees passes the factory's design gate before any code (screens drawn
+  for the founder to approve), and the first such card in a product with no visual base also
+  gets the base there and, when the product has a brand, its logo drafts for the founder to
+  pick. So the visual identity, the logo and the screens' design go with the card that first
+  shows them. Why: a separate design card repeats the gate and holds the code for nothing.
 - When a card waiting in the backlog already covers part of the direction, do not duplicate it:
   put that part `into` that card (its id), with a `description` that says only what this brainstorm
   adds to it. Only waiting cards can receive an addition; work in progress cannot.
