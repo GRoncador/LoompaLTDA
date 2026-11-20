@@ -1060,3 +1060,23 @@ def test_the_logo_waits_for_the_validation_and_no_logo_holds_for_one_phase(web: 
     life.move_to("growth")
     assert design_gate.wants_logo(ctx) and not design_gate.has_logo(ctx)
     ctx.close()
+
+
+def test_a_bare_number_in_a_length_token_gets_its_unit():
+    """app-batucada (20/11): `{"space": [4, 8]}` gave `--space-1: 4;`, an invalid padding, and
+    both visual bases reached the founder with every padding and gap at zero."""
+    from loompa.design import tokens_css
+
+    css = tokens_css(
+        {
+            "space": [4, 8, 0],
+            "radius": {"sm": "6px"},
+            "font": {"size-sm": 14, "weight-bold": 700, "line-height": 1.4},
+            "motion": {"fast": 120},
+            "color": {"primary": "#F2651B"},
+        }
+    )
+    assert "--space-1: 4px;" in css and "--space-2: 8px;" in css and "--space-3: 0;" in css
+    assert "--radius-sm: 6px;" in css and "--font-size-sm: 14px;" in css
+    assert "--font-weight-bold: 700;" in css and "--font-line-height: 1.4;" in css
+    assert "--motion-fast: 120ms;" in css and "--color-primary: #F2651B;" in css

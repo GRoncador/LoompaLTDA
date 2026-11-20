@@ -132,11 +132,28 @@ def _flat(prefix: str, value: Any) -> list[tuple[str, str]]:
     return [(prefix, str(value))]
 
 
+_BARE_NUMBER = re.compile(r"-?\d+(\.\d+)?")
+# a bare number stays bare in these: a weight, a line height, an opacity or a ratio has no unit
+_UNITLESS = ("weight", "line", "leading", "opacity", "z-index", "zindex", "ratio", "scale", "order", "flex")
+
+
+def _css_value(name: str, value: str) -> str:
+    """A bare number in a length gets its unit. `{"space": [4, 8]}` gave `--space-1: 4;`, and
+    `padding: var(--space-1)` is then invalid, so every padding and gap of app-batucada's two
+    visual bases was zero (20/11). A duration gets `ms`."""
+    value = value.strip()
+    if not _BARE_NUMBER.fullmatch(value) or float(value) == 0 or any(u in name for u in _UNITLESS):
+        return value
+    return f"{value}ms" if ("motion" in name or "duration" in name) else f"{value}px"
+
+
 def tokens_css(tokens: dict[str, Any]) -> str:
     """The tokens as CSS custom properties: `{"color": {"primary": "#123"}}` gives
     `--color-primary: #123`. Written by code, so a screen can never carry a value the tokens
     file does not have."""
-    lines = [f"  --{name}: {value};" for name, value in _flat("", tokens) if name and value]
+    lines = [
+        f"  --{name}: {_css_value(name, value)};" for name, value in _flat("", tokens) if name and value
+    ]
     return ":root {\n" + "\n".join(lines) + "\n}\n"
 
 
