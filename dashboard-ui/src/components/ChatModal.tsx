@@ -678,6 +678,7 @@ function Viability({ k }: { k: Kickoff }) {
       {cost != null && <div className="ml-2">• para manter no ar: {usd(cost)} por mês</div>}
       {v.build_cost_usd != null && <div className="ml-2">• para construir: {usd(v.build_cost_usd)}</div>}
       {price != null && <div className="ml-2">• preço a testar: {usd(price)}{v.price_unit ? ` ${v.price_unit}` : ""}</div>}
+      {price == null && v.price_open && <div className="ml-2">• preço a testar: em aberto, definido na Validação</div>}
       {even != null && <div className="ml-2 text-emerald-300">• ponto de equilíbrio: {even} {even === 1 ? "pagante" : "pagantes"}</div>}
       {v.note && <div className="ml-2 text-slate-400">• {v.note}</div>}
     </div>

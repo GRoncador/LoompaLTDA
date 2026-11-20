@@ -702,7 +702,7 @@ export interface Kickoff {
   commercial?: boolean; canvas?: Record<string, string>; hypotheses?: string[];
   phase_plan?: Record<string, { goal?: string; exit_criterion?: string; metric?: string; unit?: string; target?: number; deadline?: string; budget_usd?: number }>;
   skipped?: string[]; discovered?: boolean; steps?: GuideStep[];
-  viability?: { monthly_cost_usd?: number; build_cost_usd?: number; price_usd?: number; price_unit?: string; note?: string };
+  viability?: { monthly_cost_usd?: number; build_cost_usd?: number; price_usd?: number; price_unit?: string; note?: string; price_open?: boolean };
 }
 /** ADR-0089: one step of the guided opening, derived by the server from the draft */
 export interface GuideStep { key: string; title: string; done: boolean; skipped: boolean; optional: boolean; current: boolean }

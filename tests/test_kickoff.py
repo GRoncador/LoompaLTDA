@@ -600,3 +600,20 @@ async def test_a_question_asked_again_keeps_its_options(empty: Factory):
     await chats.say(conv.id, "Sim.")
     assert chats.board.require(conv.id).draft.choices == []
     await ctx.aclose()
+
+
+def test_a_price_left_for_the_validation_closes_the_viability_step():
+    """Live 20/11: the founder had no price yet and the first OK stayed locked for good."""
+    from loompa.conversations import Draft, Kickoff, StackOption
+    from loompa.opening_guide import missing_fields, read_answer, step_done, viability_text
+
+    k = Kickoff(commercial=True, vision="v", chosen=1)
+    k.stacks = [StackOption(languages=["TS"], test_command="npm test", monthly_cost_usd=0)]
+    draft = Draft(kickoff=k)
+    assert not step_done("viability", draft)
+    assert "price_open" in " ".join(missing_fields("viability", draft))
+    read_answer(k, {"viability": {"price_open": True}}, ())
+    assert step_done("viability", draft) and missing_fields("viability", draft) == []
+    assert "em aberto" in viability_text(k)
+    read_answer(k, {"viability": {"price_usd": 5}}, ())
+    assert "price_open" not in k.viability and step_done("viability", draft)

@@ -263,7 +263,11 @@ def step_done(key: str, draft: Draft) -> bool:
     if key == "brand":
         return _has(k, "name", "visual")
     if key == "viability":
-        return break_even(k) is not None
+        # live 20/11: the founder had no price yet and the step could never close; a price
+        # left for the Validation (the MVP is free, ADR-0090) is an answer too
+        return break_even(k) is not None or (
+            monthly_cost(k) is not None and bool(k.viability.get("price_open"))
+        )
     if key == "stack":
         return k.stack() is not None
     return False
@@ -328,8 +332,13 @@ def missing_fields(key: str, draft: Draft) -> list[str]:
     if key == "viability":
         if monthly_cost(k) is None:
             out.append("`viability.monthly_cost_usd`")
-        if not isinstance(k.viability.get("price_usd"), (int, float)):
-            out.append("`viability.price_usd`")
+        if not isinstance(k.viability.get("price_usd"), (int, float)) and not k.viability.get(
+            "price_open"
+        ):
+            out.append(
+                "`viability.price_usd` (or `viability.price_open: true` when the founder "
+                "leaves the price for the Validation)"
+            )
     return out
 
 
@@ -535,6 +544,10 @@ def read_answer(k: Kickoff, extra: dict[str, Any], phases: tuple[str, ...]) -> N
                 continue
             if number >= 0:
                 k.viability[field] = number
+                if field == "price_usd":
+                    k.viability.pop("price_open", None)
+        if viab.get("price_open") is True and "price_usd" not in k.viability:
+            k.viability["price_open"] = True
         for field in ("price_unit", "note"):
             if str(viab.get(field) or "").strip():
                 k.viability[field] = founder_text(str(viab[field]).strip(), 200)
@@ -643,6 +656,8 @@ def viability_text(k: Kickoff) -> str:
     if "price_usd" in v:
         unit = f" {v['price_unit']}" if v.get("price_unit") else ""
         lines.append(f"- Preço a testar: {_usd(v['price_usd'])}{unit}")
+    elif v.get("price_open"):
+        lines.append("- Preço a testar: em aberto, definido na Validação")
     if even is not None:
         lines.append(f"- Ponto de equilíbrio: {even} pagante(s) cobrem o custo mensal")
     if v.get("note"):

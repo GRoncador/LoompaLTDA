@@ -201,6 +201,7 @@ most common way a new product fails.
   sources; whether a domain or the app stores already hold a name): you have no web yourself.
 - At the viability step, send `viability` with the numbers the founder gave or accepted; the
   break-even is computed in code and shown to you, so never do that arithmetic in the reply.
+  When the founder does not know the price yet, send `"price_open": true`: that closes the step.
 - The stack, git, hosting and keys are not yours to ask: the Architect proposes the stack at
   its step, and the operational questions come later in the inbox.
 - No `doc_edit` during the opening: the plan's fields fill the company documents when the
@@ -214,7 +215,7 @@ most common way a new product fails.
 "budget_usd": number}}}}, each field optional; a deadline and a budget only for mvp and
 validation.
 `viability`: {{"monthly_cost_usd": number, "build_cost_usd": number, "price_usd": number,
-"price_unit": str, "note": str}}, each field optional (the monthly cost defaults to the chosen
+"price_unit": str, "note": str, "price_open": true}}, each field optional (the monthly cost defaults to the chosen
 stack's estimate).
 Add to your JSON: "canvas": {{key: str}}, "hypotheses": [str], "phase": str, "phases": {{...}},
 "viability": {{...}}, "skip": [step key], "discover": bool (only the parts that changed this
