@@ -586,6 +586,17 @@ class ACI:
             raise ToolError(f"{path} is a folder, not a file: list it with list_dir")
         if not p.is_file():
             raise ToolError(f"no such file: {path}")
+        rel_parts = Path(self._rel(p)).parts
+        if p.name in {*LOCKFILES, ".package-lock.json"} and any(
+            d in rel_parts for d in ("node_modules", ".venv", "vendor")
+        ):
+            # app-batucada SF-004 (20/11): twelve reads of node_modules/.package-lock.json, 19k
+            # characters each, to copy it into a lockfile the install writes by itself
+            raise ToolError(
+                f"refused: {path} is the package manager's internal record of what is installed, "
+                "not project code. The project's lockfile is written by the install when run_tests "
+                "runs; read an installed package's own package.json to learn its version."
+            )
         self._known.add(self._rel(p))
         return self._render_read(p, path, start, lines)[0]
 

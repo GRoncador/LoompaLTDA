@@ -149,3 +149,37 @@ def test_a_lockfile_is_never_written_by_hand(tmp_path: Path):
     aci = ACI(tmp_path)
     with pytest.raises(ToolError, match="written by the dependency install"):
         aci.tool_write_file("package-lock.json", "{}")
+
+
+async def test_a_written_manifest_with_no_lockfile_installs_once_more(tmp_path: Path, hub):
+    """SF-004 (20/11): the install had already run (its lockfile deleted), the stamp said
+    "installed", so no install wrote the lockfile the plan asked for."""
+    git("init", "-q", cwd=tmp_path)
+    (tmp_path / "package.json").write_text('{"name": "novo"}')
+    count = tmp_path / "count.txt"
+    bump = "import pathlib; p = pathlib.Path('count.txt'); p.write_text(str(int(p.read_text()) + 1) if p.exists() else '1')"
+    no_lock = RunContract(start=["x"], install=[sys.executable, "-c", bump])
+    from loompa.run_contract import _fingerprint, _stamp_path
+
+    assert await install(tmp_path, no_lock) == ""
+    assert await install(tmp_path, no_lock) == ""  # writes none: not asked again
+    assert count.read_text() == "1"
+    _stamp_path(tmp_path).write_text(_fingerprint(tmp_path, no_lock))  # as before the fix
+    assert await install(tmp_path, no_lock) == ""
+    assert count.read_text() == "2"  # the old stamp installs once more
+    writes = RunContract(start=["x"], install=[sys.executable, "-c", bump + "; pathlib.Path('package-lock.json').write_text('{}')"])
+    assert await install(tmp_path, writes) == ""
+    assert (tmp_path / "package-lock.json").exists()
+
+
+def test_the_installed_packages_record_is_not_read(tmp_path: Path):
+    from loompa.aci.tools import ACI, ToolError
+
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / ".package-lock.json").write_text("{}")
+    (tmp_path / "node_modules" / "vitest").mkdir()
+    (tmp_path / "node_modules" / "vitest" / "package.json").write_text('{"version": "2.1.0"}')
+    aci = ACI(tmp_path)
+    with pytest.raises(ToolError, match="internal record"):
+        aci.tool_read_file("node_modules/.package-lock.json")
+    assert "2.1.0" in aci.tool_read_file("node_modules/vitest/package.json")

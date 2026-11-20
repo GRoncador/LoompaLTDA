@@ -293,7 +293,10 @@ async def install(root: Path, contract: RunContract) -> str:
     stamp = _stamp_path(root)
     mark = _fingerprint(root, contract)
     with contextlib.suppress(OSError):
-        if stamp.read_text() == mark:
+        done = stamp.read_text()
+        # a manifest this tree wrote with no lockfile yet installs once more: the install that
+        # ran before the lockfile was kept left none, and SF-004's plan waited for it (20/11)
+        if done == mark + NO_LOCK or (done == mark and not _lock_missing(root)):
             return ""
     before = _root_untracked(root)
     try:
@@ -313,6 +316,10 @@ async def install(root: Path, contract: RunContract) -> str:
                 continue
             with contextlib.suppress(OSError):
                 (Path(root) / rel).unlink()
+        if _lock_missing(root) and stamp.is_file():
+            # this install writes no lockfile (a flag, another tool): not asked again
+            with contextlib.suppress(OSError):
+                stamp.write_text(mark + NO_LOCK)
 
 
 async def ensure_installed(root: Path) -> str:
@@ -352,6 +359,18 @@ def _manifests_changed(root: Path) -> set[str]:
     except (OSError, subprocess.SubprocessError):
         return set()
     return {line[3:].strip() for line in out.splitlines() if line[3:].strip() in names}
+
+
+NO_LOCK = "|no-lock"
+
+
+def _lock_missing(root: Path) -> bool:
+    """A manifest this tree created or changed has no lockfile of its tool beside it."""
+    for manifest in _manifests_changed(root):
+        locks = [lock for lock, m in LOCK_MANIFEST.items() if m == manifest]
+        if not any((Path(root) / lock).is_file() for lock in locks):
+            return True
+    return False
 
 
 def _root_untracked(root: Path) -> set[str]:
