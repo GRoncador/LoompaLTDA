@@ -1217,7 +1217,19 @@ def wants_logo(ctx: EngineContext) -> bool:
     setting = ctx.config.design.images.logo
     if setting == "off" or not pictures_allowed(ctx):
         return False
-    return setting == "on" or profile(ctx.config).growth
+    if setting == "on":
+        return True
+    from loompa.lifecycle import Lifecycle
+
+    # `auto`: a commercial product, from the phase that shows it outside the founder's circle
+    return profile(ctx.config).growth and Lifecycle(ctx).rigor().get("logo", True)
+
+
+def _phase_key(ctx: EngineContext) -> str:
+    from loompa.lifecycle import Lifecycle
+
+    cur = Lifecycle(ctx).current()
+    return str(cur["key"]) if cur else ""
 
 
 def _brand(ctx: EngineContext) -> Path:
@@ -1225,9 +1237,16 @@ def _brand(ctx: EngineContext) -> Path:
 
 
 def has_logo(ctx: EngineContext) -> bool:
-    """A logo exists, or the founder said the product goes without one."""
+    """A logo exists, or the founder said the product goes without one in this phase."""
     b = _brand(ctx)
-    return (b / "logo-512.png").is_file() or (b / "skipped").is_file()
+    if (b / "logo-512.png").is_file():
+        return True
+    skipped = b / "skipped"
+    if not skipped.is_file():
+        return False
+    # "no logo" holds for the phase it was said in: the next phase asks again (founder, 20/11)
+    said = re.search(r"^phase: (\S+)", skipped.read_text(encoding="utf-8"), re.M)
+    return said is None or said.group(1) == (_phase_key(ctx) or "-")
 
 
 async def _logo_step(ctx: EngineContext, state: StoryState) -> StoryState:
@@ -1312,7 +1331,9 @@ def apply_logo_answer(ctx: EngineContext, d: dict[str, Any], key: str, text: str
         d["logo_pick"] = by_key[key]["file"]
     elif key == "no_logo":
         _brand(ctx).mkdir(parents=True, exist_ok=True)
-        (_brand(ctx) / "skipped").write_text("the founder chose no logo\n", encoding="utf-8")
+        (_brand(ctx) / "skipped").write_text(
+            f"the founder chose no logo\nphase: {_phase_key(ctx) or '-'}\n", encoding="utf-8"
+        )
     elif key == "adjust" and drafts:
         import re
 

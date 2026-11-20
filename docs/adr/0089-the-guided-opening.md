@@ -82,7 +82,12 @@ ADR-0079 (the brainstorm's questions).
    - *Marca* (optional, before the epics; in a brownfield only when `brand.md` is still the
      template): three names checked by the Analyst against domains and app stores, the voice, the
      visual direction; written to `brand.md`, which the UX and the designer already read. The
-     logo is drawn later;
+     logo is drawn later, in the design gate of the first visual card once the product is in
+     Validation (`PHASE_RIGOR["mvp"]["logo"] = False`): the MVP is tested in the founder's
+     circle and shows the name in the brand's type and colours. A "no logo" holds for the
+     phase it was said in, and the next phase asks again. The Product Owner never makes a
+     design card or asks how to design: the look goes with the card that first shows it
+     (founder, 20/11);
    - *Viabilidade* (required, after the stack): the Architect's stack options carry
      `monthly_cost_usd`; the founder gives the price to test; the break-even in paying units is
      computed in code (`opening_guide.break_even`), never by the model, and written with the rest

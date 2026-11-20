@@ -58,12 +58,16 @@ BOUNDED_PHASES = ("mvp", "validation")
 # ADR-0090: the phases folded into another, old key -> new key (factories opened before)
 FOLDED_PHASES = {"discovery": "mvp"}
 # ADR-0069 §3: the rigor of each phase. `design_gate` and `mutation` change the factory's checks
-# (on a commercial product whose design gate is `auto`); `epic_share` overrides the founder's
+# (on a commercial product whose design gate is `auto`); `logo: False` keeps the logo's drafts
+# out of the design gate (under `design.images.logo: auto`); `epic_share` overrides the founder's
 # share of epic work; `note` goes to the models that plan and split the work. Model-facing.
 PHASE_RIGOR: dict[str, dict[str, Any]] = {
     "mvp": {
         "design_gate": "light",
         "mutation": False,
+        # the logo waits for the Validation, when the product meets people outside the founder's
+        # circle; the MVP shows the name in the brand's type and colours (founder, 20/11)
+        "logo": False,
         "note": "MVP: build the smallest thing that tests the riskiest open belief, one MVP after "
         "another (a prototype, a fake door, a manual step behind a screen are fine). Speed first; "
         "quality only where a user touches the product; no polish, nothing for scale or for "

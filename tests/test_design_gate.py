@@ -593,9 +593,12 @@ def test_the_gate_and_the_vision_models_are_set_in_the_settings(web: Factory):
 
 async def test_a_commercial_product_gets_a_logo_traced_in_code(web: Factory):
     """15.14: flat drafts, the founder picks one, it is traced into a vector and exported."""
+    from loompa.lifecycle import Lifecycle
+
     web.config.factory.kind = "commercial"
     web.save()
     ctx = make_ctx(Factory.open(web.root), dry_run=True)
+    Lifecycle(ctx).move_to("validation")  # the MVP shows the name only (founder, 20/11)
     master = MasterAgent(ctx)
     await master.meeting("Tela inicial")
     master.start_sprint()
@@ -1037,3 +1040,23 @@ def test_a_cut_screen_says_how_to_get_it_whole(git_repo: Path, hub):
     # read it whole with `read_document`; no stop, and nothing asked of the founder or the team
     assert 'read_document("cut-' in short and "`blocked`" not in short
     assert "the team sends it" not in short
+
+
+def test_the_logo_waits_for_the_validation_and_no_logo_holds_for_one_phase(web: Factory):
+    """Founder, 20/11: the MVP is tested in the founder's circle, so its first visual card
+    draws no logo; a "no logo" said in one phase is asked again in the next."""
+    from loompa.engine import design_gate
+    from loompa.lifecycle import Lifecycle
+
+    web.config.factory.kind = "commercial"
+    web.save()
+    ctx = make_ctx(Factory.open(web.root), dry_run=True)
+    life = Lifecycle(ctx)
+    assert life.current()["key"] == "mvp" and not design_gate.wants_logo(ctx)
+    life.move_to("validation")
+    assert design_gate.wants_logo(ctx) and not design_gate.has_logo(ctx)
+    design_gate.apply_logo_answer(ctx, {}, "no_logo", "")
+    assert design_gate.has_logo(ctx)
+    life.move_to("growth")
+    assert design_gate.wants_logo(ctx) and not design_gate.has_logo(ctx)
+    ctx.close()
