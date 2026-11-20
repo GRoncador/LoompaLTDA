@@ -763,6 +763,12 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
   // ADR-0079: an OK over questions still open asks first, then goes on with `force`
   const [confirming, setConfirming] = useState<"" | "approve" | "commit">("");
   const openQuestions = draft?.questions ?? [];
+  // ADR-0089: the opening's first OK waits for its required steps (the server refuses it too);
+  // the discovery is offered from the value step on, once
+  const kick = draft?.kickoff ?? null;
+  const lacking = (kick?.steps ?? []).filter((st) => !st.done && !st.skipped && !st.optional);
+  const steps = kick?.steps ?? [];
+  const atValue = !kick || steps.some((st) => st.key === "value" && (st.current || st.done)) || steps.findIndex((st) => st.current) > steps.findIndex((st) => st.key === "value");
   const proposals = (draft?.grooming ?? []).filter((g) => g.accepted === null && g.action === "retire");
   const preview = conv?.preview ?? [];
   const ok = (step: "approve" | "commit", go: (force?: boolean) => void) => () => {
@@ -861,12 +867,12 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
               <button className={`${question ? "btn-ghost" : "btn-primary"} flex-1`} disabled={busy || split.length === 0} title="2º OK: o Product Owner grava os cards no backlog" onClick={ok("commit", onCommit)}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{confirming === "commit" ? "Gravar assim mesmo" : "Gravar no backlog"}</button>
             </div>
           ) : (
-            (ideas.length > 0 || !!draft?.direction) && <button className={`w-full ${draft?.ready && !question ? "btn-primary" : "btn-ghost"}`} disabled={busy || !conv}
-              title={ideas.length === 0 && epicIdeas.length > 0 ? "1º OK: os épicos do rumo são criados e os cards listados entram neles" : "1º OK: o rumo fica aprovado e o Product Owner propõe os cards"} onClick={looksLikeEpic ? () => setAsking(true) : ok("approve", onApprove)}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{confirming === "approve" ? "Aprovar assim mesmo" : ideas.length === 0 && epicIdeas.length > 0 ? `Criar ${epicIdeas.length === 1 ? "o épico" : `os ${epicIdeas.length} épicos`}` : draft?.kickoff ? "Aprovar o plano" : "Aprovar o rumo"}</button>
+            (ideas.length > 0 || !!draft?.direction) && <button className={`w-full ${draft?.ready && !question && lacking.length === 0 ? "btn-primary" : "btn-ghost"}`} disabled={busy || !conv || lacking.length > 0}
+              title={lacking.length > 0 ? `Falta no plano: ${lacking.map((st) => st.title).join(", ")}` : kick ? "1º OK: grava a stack e a fase de partida; o Product Owner propõe os cards" : ideas.length === 0 && epicIdeas.length > 0 ? "1º OK: os épicos do rumo são criados e os cards listados entram neles" : "1º OK: o rumo fica aprovado e o Product Owner propõe os cards"} onClick={looksLikeEpic ? () => setAsking(true) : ok("approve", onApprove)}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{confirming === "approve" ? "Aprovar assim mesmo" : ideas.length === 0 && epicIdeas.length > 0 ? `Criar ${epicIdeas.length === 1 ? "o épico" : `os ${epicIdeas.length} épicos`}` : draft?.kickoff ? "Aprovar o plano" : "Aprovar o rumo"}</button>
           )}
-          {onDiscover && !split && (ideas.length > 0 || !!draft?.direction) && (
-            <button className="btn-ghost w-full text-xs" disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}
-              title="Produto comercial: concorrentes com fontes, Lean Canvas e hipóteses, para você revisar na Caixa de Entrada" onClick={onDiscover}><Icon name="search" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Descoberta</button>
+          {onDiscover && !split && (ideas.length > 0 || !!draft?.direction) && atValue && (
+            <button className="btn-ghost w-full text-xs" disabled={busy || !conv || !!kick?.discovered}
+              title={kick?.discovered ? "A descoberta já foi pedida nesta abertura: o resultado está na Caixa de Entrada" : "Produto comercial: concorrentes com fontes, Lean Canvas e hipóteses, para você revisar na Caixa de Entrada"} onClick={onDiscover}><Icon name="search" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{kick?.discovered ? "Descoberta pedida · veja a Caixa de Entrada" : "Descoberta de mercado"}</button>
           )}
         </div>
       )}
