@@ -485,6 +485,9 @@ def render_plan(k: Kickoff) -> list[str]:
 PHASE_FIELDS = ("goal", "exit_criterion", "metric", "unit", "target", "deadline", "budget_usd")
 
 
+CANVAS_CHARS = 2400
+
+
 def read_answer(k: Kickoff, extra: dict[str, Any], phases: tuple[str, ...]) -> None:
     """Merge the plan fields of one host turn into the kickoff. A field the answer leaves out
     or sends empty keeps what it had: the host repeats only what it knows."""
@@ -494,10 +497,12 @@ def read_answer(k: Kickoff, extra: dict[str, Any], phases: tuple[str, ...]) -> N
     if isinstance(canvas, dict):
         for key, value in canvas.items():
             if key in CANVAS and str(value or "").strip():
-                k.canvas[key] = founder_text(str(value).strip(), 600)
+                # live 20/11: 600 cut the alternatives mid-list in business.md; the plan keeps
+                # the founder's words, the cap only stops a runaway answer
+                k.canvas[key] = founder_text(str(value).strip(), CANVAS_CHARS)
     hyps = extra.get("hypotheses")
     if isinstance(hyps, list):
-        clean = [founder_text(str(h).strip(), 300) for h in hyps if str(h or "").strip()]
+        clean = [founder_text(str(h).strip(), 600) for h in hyps if str(h or "").strip()]
         if clean:
             k.hypotheses = clean[:8]
     from loompa.lifecycle import FOLDED_PHASES

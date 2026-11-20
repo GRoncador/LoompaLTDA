@@ -617,3 +617,15 @@ def test_a_price_left_for_the_validation_closes_the_viability_step():
     assert "em aberto" in viability_text(k)
     read_answer(k, {"viability": {"price_usd": 5}}, ())
     assert "price_open" not in k.viability and step_done("viability", draft)
+
+
+def test_a_long_plan_field_is_kept_whole():
+    """Live 20/11: the alternatives were cut at 600 characters in business.md."""
+    from loompa.conversations import Kickoff
+    from loompa.opening_guide import read_answer
+
+    k = Kickoff(commercial=True)
+    text = " ".join(f"alternativa{i} faz algo parecido." for i in range(40))
+    assert 600 < len(text) < 2400
+    read_answer(k, {"canvas": {"alternatives": text}}, ())
+    assert k.canvas["alternatives"] == text
