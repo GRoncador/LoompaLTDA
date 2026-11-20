@@ -607,7 +607,7 @@ const ROLE_LABEL: Record<string, string> = { analyst: ROLE_NAME.analyst, archite
 
 /** Plan 10.10: what the opening of a new factory must settle besides the direction and the ideas
  *  (the v1 features): the vision, what stays out of v1 and the stack the founder picks. */
-const PHASE_PT: Record<string, string> = { discovery: "Descoberta", mvp: "MVP", validation: "Validação", growth: "Crescimento", maturity: "Maturidade" };
+const PHASE_PT: Record<string, string> = { mvp: "MVP", validation: "Validação", growth: "Crescimento", maturity: "Maturidade" };
 
 /** ADR-0089: answers to click for the host's questions; typing in the box stays possible. One
  *  single-choice question sends on the click; several (or a multiple choice) send together. */

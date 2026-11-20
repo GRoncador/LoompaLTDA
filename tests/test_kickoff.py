@@ -565,3 +565,17 @@ async def test_the_discovery_inside_an_opening_feeds_the_plan_not_the_inbox(comm
     assert "competitors.md" in write_documents(ctx, k, "", conv.draft.consults)
     assert "Simulação" in (ctx.factory.paths.loompa / "company" / "competitors.md").read_text()
     await ctx.aclose()
+
+
+def test_an_opening_that_named_the_old_discovery_phase_starts_in_the_mvp():
+    """ADR-0090: an opening saved with `discovery` keeps its goals under the MVP."""
+    from loompa.conversations import Draft, Kickoff
+
+    k = Kickoff(commercial=True, phase="discovery",
+                phase_plan={"discovery": {"exit_criterion": "5 alunos", "metric": "alunos"}})  # fmt: skip
+    draft = Draft(kickoff=k)
+    from loompa.opening_guide import refresh
+
+    refresh(draft)
+    assert k.phase == "mvp" and k.phase_plan == {"mvp": {"exit_criterion": "5 alunos", "metric": "alunos"}}
+    assert {s.key: s for s in k.steps}["phases"].done

@@ -149,10 +149,11 @@ STEPS: dict[str, Step] = {
         Step(
             "phases",
             "Fases e metas",
-            "where the product starts (discovery while the problem is not confirmed with real "
-            "people, MVP once it is) and how that phase ends: its goal, an exit criterion the "
+            "where the product starts and how that phase ends: its goal, an exit criterion the "
             "founder can check, the metric with a target number, and optionally a deadline and "
-            "a budget. The later phases are validation (people would be very disappointed "
+            "a budget. A new product starts in the MVP phase: one MVP after another, each "
+            "testing the riskiest open belief with real users, since building is fast and cheap "
+            "here. The later phases are validation (people pay and would be very disappointed "
             "without it, retention holds), growth (acquisition, activation, retention, revenue, "
             "referral) and maturity",
         ),
@@ -333,10 +334,19 @@ def missing_fields(key: str, draft: Draft) -> list[str]:
 
 
 def refresh(draft: Draft) -> None:
-    """Derive the steps from the draft; the first open one is current."""
+    """Derive the steps from the draft; the first open one is current. An opening saved with a
+    phase folded since (ADR-0090) carries its phase and goals over to the phase that took it."""
     k = draft.kickoff
     if k is None:
         return
+    from loompa.lifecycle import FOLDED_PHASES
+
+    for old, new in FOLDED_PHASES.items():
+        if k.phase == old:
+            k.phase = new
+        if old in k.phase_plan:
+            moved = k.phase_plan.pop(old)
+            k.phase_plan[new] = {**moved, **k.phase_plan.get(new, {})}
     steps, current = [], False
     for key in path_for(k):
         s = STEPS[key]
@@ -476,13 +486,17 @@ def read_answer(k: Kickoff, extra: dict[str, Any], phases: tuple[str, ...]) -> N
         clean = [founder_text(str(h).strip(), 300) for h in hyps if str(h or "").strip()]
         if clean:
             k.hypotheses = clean[:8]
+    from loompa.lifecycle import FOLDED_PHASES
+
     phase = str(extra.get("phase") or "").strip().lower()
+    phase = FOLDED_PHASES.get(phase, phase)  # a model that still says "discovery" (ADR-0090)
     if phase in phases:
         k.phase = phase
     plans = extra.get("phases")
     if isinstance(plans, dict):
         for key, plan in plans.items():
             key = str(key).strip().lower()
+            key = FOLDED_PHASES.get(key, key)
             if key not in phases or not isinstance(plan, dict):
                 continue
             mine = k.phase_plan.setdefault(key, {})

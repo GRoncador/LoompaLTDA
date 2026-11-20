@@ -303,7 +303,7 @@ function EpicForm({ slug, e, view, busy, run }: { slug: string; e: ProductEpic; 
           </select>
         </label>
       </div>
-      <p className="text-[11px] text-slate-500">O alcance é seu: o PM nunca o estima. Teto e prazo de um épico ficam dentro dos da fase (Descoberta, MVP e Validação).</p>
+      <p className="text-[11px] text-slate-500">O alcance é seu: o PM nunca o estima. Teto e prazo de um épico ficam dentro dos da fase (MVP e Validação).</p>
       <div className="text-right">
         <button className="btn-primary" disabled={busy || !f.name.trim()} onClick={() => run(async () => {
           await api.editEpic(slug, e.id, { ...f, budget_usd: Number(f.budget_usd.replace(",", ".")) || 0 });

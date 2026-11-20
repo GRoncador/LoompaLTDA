@@ -163,13 +163,13 @@ STAGE_OPTIONS = [
 
 def opening_choices(ctx: EngineContext) -> list[Choice]:
     """The fixed first question's clickable answers (ADR-0089): where a new commercial idea
-    stands decides the phase it starts in."""
+    stands shapes the MVP phase's exit (ADR-0090)."""
     if ctx.config.factory.kind != "commercial":
         return []
     if existing_product(ctx):
         from loompa.lifecycle import PHASE_NAMES
 
-        names = [PHASE_NAMES[k] for k in ("discovery", "mvp", "validation", "growth", "maturity")]
+        names = [PHASE_NAMES[k] for k in ("mvp", "validation", "growth", "maturity")]
         return [Choice(text="Em que fase o produto está hoje?", options=names, send=False)]
     return [Choice(text=STAGE_QUESTION, options=list(STAGE_OPTIONS), send=False)]
 
@@ -195,7 +195,7 @@ def opening_question(ctx: EngineContext) -> str:
     )
     if profile(ctx.config).phases:
         question += (
-            " E em que fase ele está hoje: descoberta, MVP, validação, crescimento ou maturidade?"
+            " E em que fase ele está hoje: MVP, validação, crescimento ou maturidade?"
             " Depois eu conduzo o resto do plano, uma etapa por vez, com o andamento ao lado da"
             " conversa; a pesquisa de concorrentes eu ofereço na etapa da proposta de valor."
         )

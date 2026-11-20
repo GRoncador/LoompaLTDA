@@ -3,7 +3,8 @@
 Lean, not a classic business plan: the value is in making the founder's decisions explicit and
 in checking them against facts, never in a model's invented market size.
 
-* **Phases.** A commercial product goes Discovery → MVP → Validation → Growth → Maturity; a
+* **Phases.** A commercial product goes MVP → Validation → Growth → Maturity (ADR-0090: the
+  discovery is the MVP phase, one MVP after another, in a factory that builds fast); a
   personal one has a single phase, "in use" (16.1, `factory_kind`). Each phase has a goal and an
   exit criterion the founder writes ("o MVP termina quando 10 pessoas usarem por 2 semanas"),
   how to measure it (the Metrics Loompa proposes), and the facts the founder brings from outside
@@ -45,7 +46,6 @@ if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
 
 PHASE_NAMES = {
-    "discovery": "Descoberta",
     "mvp": "MVP",
     "validation": "Validação",
     "growth": "Crescimento",
@@ -54,22 +54,20 @@ PHASE_NAMES = {
 }
 # ADR-0069 §5: only these phases have a deadline and a budget; after Validation the product
 # proved itself and only its epics and stories are bounded
-BOUNDED_PHASES = ("discovery", "mvp", "validation")
+BOUNDED_PHASES = ("mvp", "validation")
+# ADR-0090: the phases folded into another, old key -> new key (factories opened before)
+FOLDED_PHASES = {"discovery": "mvp"}
 # ADR-0069 §3: the rigor of each phase. `design_gate` and `mutation` change the factory's checks
 # (on a commercial product whose design gate is `auto`); `epic_share` overrides the founder's
 # share of epic work; `note` goes to the models that plan and split the work. Model-facing.
 PHASE_RIGOR: dict[str, dict[str, Any]] = {
-    "discovery": {
-        "design_gate": "light",
-        "mutation": False,
-        "note": "Discovery: build the smallest thing that tests the phase's hypothesis (a "
-        "prototype, a fake door, a manual step behind a screen); no polish, no edge cases.",
-    },
     "mvp": {
         "design_gate": "light",
         "mutation": False,
-        "note": "MVP: speed first. Quality where a user touches the product; nothing for scale "
-        "or for cases nobody meets yet.",
+        "note": "MVP: build the smallest thing that tests the riskiest open belief, one MVP after "
+        "another (a prototype, a fake door, a manual step behind a screen are fine). Speed first; "
+        "quality only where a user touches the product; no polish, nothing for scale or for "
+        "cases nobody meets yet.",
     },
     "validation": {
         "design_gate": "full",
@@ -98,8 +96,7 @@ PHASE_RIGOR: dict[str, dict[str, Any]] = {
 }
 # ADR-0069 §4: what each phase usually measures, shown to the founder as a starting point
 PHASE_METRIC_HINT = {
-    "discovery": "entrevistas que confirmam o problema (ex.: 8 de 10)",
-    "mvp": "pessoas que usaram por 2 semanas seguidas",
+    "mvp": "pessoas que usaram por 2 semanas seguidas (o que testa a crença mais arriscada)",
     "validation": "% que ficaria muito desapontado sem o produto (teste de Sean Ellis, meta 40)",
     "growth": "um número AARRR: ativação, retenção em 30 dias, receita ou indicação",
     "maturity": "a métrica norte do produto (o valor que ele entrega, por semana)",
@@ -187,6 +184,10 @@ class Lifecycle:
         if not keys:
             return []
         have = {p["key"]: p for p in self.store.list_phases(self.slug)}
+        for old, new in FOLDED_PHASES.items():
+            if old in have and old not in keys and new in keys:
+                self.store.fold_phase(self.slug, old, new, PHASE_NAMES[new])
+                have = {p["key"]: p for p in self.store.list_phases(self.slug)}
         for i, key in enumerate(keys):
             if key not in have:
                 self.store.upsert_phase(

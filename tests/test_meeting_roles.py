@@ -48,8 +48,8 @@ async def test_the_pm_opens_with_phase_epics_challenges_and_numbers(factory: Fac
     po.add_item("[Bug] algo", origin="kaizen")
     text = product_status(ctx)
     assert text.startswith("Status do produto")
-    assert "Fase: Descoberta" in text and "• Objetivo: Achar o problema" in text
-    assert "• Critério de saída: 10 entrevistas" in text and "• Próxima fase: MVP" in text
+    assert "Fase: MVP" in text and "• Objetivo: Achar o problema" in text
+    assert "• Critério de saída: 10 entrevistas" in text and "• Próxima fase: Validação" in text
     assert "• Progresso: 1 de 2 cards dos épicos entregues (50%)" in text
     assert "• Primeiro uso: 1 de 2 cards entregues, 1 no backlog · métrica: 5 pessoas" in text
     assert "Desafios\n" in text and "1 achado da fábrica espera um sprint" in text

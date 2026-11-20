@@ -178,7 +178,7 @@ most common way a new product fails.
 - Record what the founder settled in the plan fields of your JSON, in their words: `vision`,
   `canvas`, `hypotheses`, `phase` and `phases`. A suggestion the founder confirms (a yes, a click
   on it) is settled: record it in that same turn. Where the idea stands (only an idea, talked to
-  people, people want it) sets `phase` as soon as the founder says it. A proposal you make in
+  people, people want it) shapes the MVP phase's goal and exit. A proposal you make in
   this turn is not recorded in this turn: it waits for the founder's yes in the next one, or the
   roadmap marks the step done while you are still asking. Send a field only when it is new or
   changed; never fill one with your own guess. A step is done when its fields are
@@ -211,7 +211,7 @@ most common way a new product fails.
 {canvas}
 `phase`: where the product starts, one of {phases}. `phases`: {{phase: {{"goal": str,
 "exit_criterion": str, "metric": str, "unit": str, "target": number, "deadline": "YYYY-MM-DD",
-"budget_usd": number}}}}, each field optional; a deadline and a budget only for discovery, mvp and
+"budget_usd": number}}}}, each field optional; a deadline and a budget only for mvp and
 validation.
 `viability`: {{"monthly_cost_usd": number, "build_cost_usd": number, "price_usd": number,
 "price_unit": str, "note": str}}, each field optional (the monthly cost defaults to the chosen
@@ -253,7 +253,7 @@ product is, what it does today and what comes next, before any card exists.
 - The ideas are what comes next: new features or fixes the founder wants, not what already exists.
 - `out_of_v1`: what the founder (or you, as a suggestion) leaves for later.
 - `phase`: for a commercial product, where it stands now, as the founder says it, one of
-  "discovery", "mvp", "validation", "growth", "maturity"; "" while unknown or for a personal one.
+  "mvp", "validation", "growth", "maturity"; "" while unknown or for a personal one.
   Ask once if the founder did not say. Never guess it from the code.
 - The stack is the code's and is not discussed. Do not propose rewriting what works.
 - The operational side (git and GitHub, how it publishes today, environments, keys, who can read
@@ -270,11 +270,11 @@ def opening_rules(commercial: bool) -> str:
     """The guided opening's rules for the host (ADR-0089), with the plan's fields named."""
     if not commercial:
         return PERSONAL_OPENING_RULES
-    from loompa.lifecycle import PHASE_NAMES
+    from loompa.factory_kind import PROFILES
     from loompa.opening_guide import CANVAS
 
     canvas = "\n".join(f"- {key}: {meaning}" for key, (_label, meaning) in CANVAS.items())
-    phases = ", ".join(f'"{k}"' for k in PHASE_NAMES if k != "sunset")
+    phases = ", ".join(f'"{k}"' for k in PROFILES["commercial"].phases if k != "sunset")
     # the contract is formatted with the language later: keep its doubled braces
     return GUIDED_OPENING_RULES.replace("{canvas}", canvas).replace("{phases}", phases)
 

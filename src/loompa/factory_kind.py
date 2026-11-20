@@ -62,7 +62,8 @@ PROFILES: dict[str, KindProfile] = {
         market_discovery=True,
         growth=True,
         # "sunset" is reached only by the founder's decision to end the product (ADR-0069 §6)
-        phases=("discovery", "mvp", "validation", "growth", "maturity", "sunset"),
+        # ADR-0090: discovery and MVP are one build-to-learn phase in a factory that builds fast
+        phases=("mvp", "validation", "growth", "maturity", "sunset"),
         design_gate="full",
     ),
 }

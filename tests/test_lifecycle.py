@@ -18,29 +18,29 @@ from loompa.lifecycle import Lifecycle
 from test_engine import factory, make_ctx  # noqa: F401
 
 
-def test_a_personal_product_has_no_phases_and_a_commercial_one_six(factory: Factory):
+def test_a_personal_product_has_no_phases_and_a_commercial_one_five(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     lc = Lifecycle(ctx)
     assert lc.phases() == [] and lc.current() is None  # no phase layer at all (ADR-0069)
     assert lc.next_phase() is None and lc.progress() is None
     ctx.config.factory.kind = "commercial"
     keys = [p["key"] for p in lc.phases()]
-    assert keys == ["discovery", "mvp", "validation", "growth", "maturity", "sunset"]
-    assert lc.current()["key"] == "discovery"
+    assert keys == ["mvp", "validation", "growth", "maturity", "sunset"]
+    assert lc.current()["key"] == "mvp"
 
 
 async def test_moving_phase_is_the_founders_decision_in_the_inbox(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     ctx.config.factory.kind = "commercial"
     lc = Lifecycle(ctx)
-    lc.set_phase("discovery", goal="entender o problema", exit_criterion="5 entrevistas")
+    lc.set_phase("mvp", goal="entender o problema", exit_criterion="5 entrevistas")
     msg = lc.propose_move("Simulação: as 5 entrevistas foram feitas.")
-    assert msg is not None and "Passar para MVP" in msg.options[0].label
+    assert msg is not None and "Passar para Validação" in msg.options[0].label
     assert lc.propose_move("de novo") is None  # asked once
-    assert lc.current()["key"] == "discovery"  # nothing moves on its own
+    assert lc.current()["key"] == "mvp"  # nothing moves on its own
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="move"))
-    assert lc.current()["key"] == "mvp"
-    assert {p["key"]: p["status"] for p in lc.phases()}["discovery"] == "done"
+    assert lc.current()["key"] == "validation"
+    assert {p["key"]: p["status"] for p in lc.phases()}["mvp"] == "done"
 
 
 async def test_epics_are_born_from_the_pm_with_the_founders_ok_and_cards_link_to_them(
@@ -104,7 +104,7 @@ def test_the_panel_shows_and_edits_the_product(factory: Factory, hub):
         view = c.get(f"/api/factories/{slug}/product").json()
         assert view["discovery"] and view["phases"][0]["status"] == "current"
         r = c.put(
-            f"/api/factories/{slug}/product/phases/discovery",
+            f"/api/factories/{slug}/product/phases/mvp",
             json={"exit_criterion": "10 pessoas usando por 2 semanas"},
         )
         phase = r.json()["phases"][0]
@@ -113,7 +113,7 @@ def test_the_panel_shows_and_edits_the_product(factory: Factory, hub):
         assert r.json()["proposed"] == 1
         assert c.post(f"/api/factories/{slug}/product/review").json()["exit_met"] == "unknown"
         overview = c.get(f"/api/factories/{slug}/overview").json()
-        assert overview["phase"]["name"] == "Descoberta"
+        assert overview["phase"]["name"] == "MVP"
 
 
 # ------------------------------------------------------------------ the portfolio (ADR-0067)
@@ -581,8 +581,8 @@ def test_a_personal_product_has_epics_and_no_phase_layer(factory: Factory):
 async def test_a_phase_move_carries_the_open_epics_and_asks_which_stay(factory: Factory):
     ctx, lc = _commercial(factory)
     a, b = _epics(lc, "A", "B")
-    msg = lc.move_to("mvp")
-    assert {e["phase"] for e in lc.epics()} == {"mvp"} and len(msg.questions) == 2
+    msg = lc.move_to("validation")
+    assert {e["phase"] for e in lc.epics()} == {"validation"} and len(msg.questions) == 2
     assert "E-001 A" in lc.brief()  # never invisible to the proposal
     await Scheduler(ctx).aanswer(
         msg.id, FounderAnswer(option_key="answer", answers={"c1": "keep", "c2": "drop"})
@@ -594,16 +594,16 @@ async def test_the_gate_can_go_hold_pivot_or_end(factory: Factory):
     from loompa.agents.product_manager import ProductManagerAgent
 
     ctx, lc = _commercial(factory)
-    lc.move_to("mvp")
+    lc.move_to("validation")
     msg = lc.propose_move("Simulação.")
     assert [o.key for o in msg.options] == ["move", "stay", "pivot", "end"]
     await Scheduler(ctx).aanswer(
         msg.id, FounderAnswer(option_key="pivot", text="Acreditamos que o problema é outro")
     )
-    assert lc.current()["key"] == "discovery"
+    assert lc.current()["key"] == "mvp"
     phases = {p["key"]: p for p in lc.phases()}
-    assert phases["mvp"]["status"] == "planned"
-    assert "outro" in json.loads(phases["mvp"]["history"])[0]["note"]
+    assert phases["validation"]["status"] == "planned"
+    assert "outro" in json.loads(phases["validation"]["history"])[0]["note"]
     lc.end_product("sem mercado")
     assert lc.current()["key"] == "sunset" and lc.next_phase() is None
     assert "no epic work" in lc.allocation() and lc.epic_share() == 0
@@ -614,7 +614,7 @@ def test_each_phase_sets_its_rigor(factory: Factory):
     ctx, lc = _commercial(factory)
     assert lc.design_gate() == "light" and not lc.mutation_on()
     assert "smallest thing" in lc.brief()
-    lc.move_to("validation")
+    lc.move_to("growth")
     assert lc.design_gate() == "full" and lc.mutation_on()
     lc.move_to("maturity")
     assert lc.epic_share() == 0.5
@@ -625,7 +625,7 @@ def test_each_phase_sets_its_rigor(factory: Factory):
 def test_only_early_phases_have_a_box_and_epics_are_carved_from_it(factory: Factory):
     ctx, lc = _commercial(factory)
     a, b = _epics(lc, "A", "B")
-    lc.set_phase("discovery", budget_usd=10, deadline="2099-12-31")
+    lc.set_phase("mvp", budget_usd=10, deadline="2099-12-31")
     with pytest.raises(ValueError, match="não tem prazo nem orçamento"):
         lc.set_phase("growth", budget_usd=50)
     lc.update_epic(a, budget_usd=6, deadline="2099-06-30")
@@ -634,13 +634,13 @@ def test_only_early_phases_have_a_box_and_epics_are_carved_from_it(factory: Fact
     with pytest.raises(ValueError, match="prazo da fase"):
         lc.update_epic(b, deadline="2100-01-10")
     with pytest.raises(ValueError, match="US\\$ 6.00"):
-        lc.set_phase("discovery", budget_usd=5)
-    assert lc.allocated("discovery") == 6
+        lc.set_phase("mvp", budget_usd=5)
+    assert lc.allocated("mvp") == 6
 
 
 async def test_a_passed_deadline_asks_the_founder_once(factory: Factory):
     ctx, lc = _commercial(factory)
-    lc.set_phase("discovery", deadline="2020-01-01")
+    lc.set_phase("mvp", deadline="2020-01-01")
     (msg,) = lc.sweep()
     assert "prazo" in msg.title and not msg.executive_audit() and lc.sweep() == []
     await Scheduler(ctx).aanswer(msg.id, FounderAnswer(option_key="extend"))
@@ -651,7 +651,7 @@ async def test_the_exit_is_measured_and_the_founder_is_asked_for_the_number(fact
     from loompa.agents.product_manager import ProductManagerAgent
 
     ctx, lc = _commercial(factory)
-    lc.set_phase("discovery", metric="entrevistas que confirmam", target=8, unit="pessoas")
+    lc.set_phase("mvp", metric="entrevistas que confirmam", target=8, unit="pessoas")
     for n in (1, 2):
         ctx.store.put_sprint(
             {
@@ -681,7 +681,7 @@ def test_the_panel_edits_the_phase_box_metric_and_gate(factory: Factory, hub):
     factory.save()
     with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as c:
         base = f"/api/factories/{factory.slug}/product"
-        r = c.put(f"{base}/phases/discovery", json={"budget_usd": 20, "metric": "x", "target": 3})
+        r = c.put(f"{base}/phases/mvp", json={"budget_usd": 20, "metric": "x", "target": 3})
         ph = r.json()["phases"][0]
         assert ph["budget_usd"] == 20 and ph["bounded"] and ph["metric_hint"]
         assert c.put(f"{base}/phases/growth", json={"deadline": "2099-01-01"}).status_code == 400
@@ -715,12 +715,12 @@ def test_the_phase_spends_only_what_its_epics_cost_while_it_was_current(factory:
     call(sid.story_id, 1.25)
     call(loose, 9.0)  # outside any epic: not the phase's
     assert lc.phase_spent() == 1.25
-    lc.move_to("mvp")  # the epic comes along; its past cost stays in Discovery
+    lc.move_to("validation")  # the epic comes along; its past cost stays in the MVP
     call(sid.story_id, 0.5)
-    assert (lc.phase_spent("discovery"), lc.phase_spent("mvp")) == (1.25, 0.5)
+    assert (lc.phase_spent("mvp"), lc.phase_spent("validation")) == (1.25, 0.5)
     lc.pivot("Acreditamos que é outro problema")  # Discovery is current again
     call(sid.story_id, 0.25)
-    assert (lc.phase_spent("discovery"), lc.phase_spent("mvp")) == (1.5, 0.5)
+    assert (lc.phase_spent("mvp"), lc.phase_spent("validation")) == (1.5, 0.5)
 
 
 def test_the_entregas_tab_shows_an_epic_and_a_phase_over_the_sprints(factory: Factory, hub):
@@ -731,7 +731,7 @@ def test_the_entregas_tab_shows_an_epic_and_a_phase_over_the_sprints(factory: Fa
     ctx = make_ctx(factory, dry_run=True)
     ctx.config.factory.kind = "commercial"
     lc = Lifecycle(ctx)
-    lc.phases()  # discovery becomes current now, before the epic and its cards
+    lc.phases()  # the MVP becomes current now, before the epic and its cards
     (a,) = _epics(lc, "Primeiro uso")
     link = {"fit": "epic", "epic_id": a, "epic_why": "reduz o abandono"}
     po = ProductOwnerAgent(ctx)
@@ -770,7 +770,7 @@ def test_the_entregas_tab_shows_an_epic_and_a_phase_over_the_sprints(factory: Fa
             "left_usd": 1.5,
         }
         assert d["score"] is None  # the PM never scored it
-        p = cl.get(f"{base}/phases/discovery").json()
+        p = cl.get(f"{base}/phases/mvp").json()
         assert [e["id"] for e in p["epics"]] == [a] and p["box"]["days_in"] == 0
         assert p["forecast"]["left"] == 1 and len(p["sprints"]) == 2
         assert cl.get(f"{base}/epics/E-404").status_code == 404
@@ -785,3 +785,22 @@ def test_an_epic_name_is_cut_between_words():
     out = short_name(long)
     assert len(out) <= 80 and out.endswith("navegador") and long.startswith(out)
     assert short_name("  E-1  curto ") == "E-1 curto"
+
+
+def test_a_product_in_the_old_discovery_phase_goes_on_in_the_mvp(factory: Factory):
+    """ADR-0090: discovery and MVP are one phase; what a factory set for discovery carries over."""
+    ctx, lc = _commercial(factory)
+    store, slug = ctx.store, ctx.slug
+    for row in store.list_phases(slug):  # as the factory was before: discovery current
+        store._x("DELETE FROM phases WHERE factory = ? AND key = ?", (slug, row["key"]))
+    store.upsert_phase(slug, "discovery", name="Descoberta", position=0, status="current",
+                       goal="testar com alunos", exit_criterion="5 alunos por 2 semanas",
+                       budget_usd=10.0, started_at="2026-11-01T00:00:00+00:00")  # fmt: skip
+    store.upsert_phase(slug, "mvp", name="MVP", position=1, status="planned")
+    eid = store.upsert_epic({"factory": slug, "name": "Treino", "phase": "discovery"})
+    cur = lc.current()
+    assert cur["key"] == "mvp" and cur["name"] == "MVP" and cur["position"] == 0
+    assert cur["exit_criterion"] == "5 alunos por 2 semanas" and cur["budget_usd"] == 10.0
+    assert cur["started_at"].startswith("2026-11-01")
+    assert next(e for e in lc.epics() if e["id"] == eid)["phase"] == "mvp"
+    assert "discovery" not in [p["key"] for p in store.list_phases(slug)]

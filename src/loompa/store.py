@@ -621,6 +621,27 @@ class Store:
                 (*fields.values(), factory, key),
             )
 
+    def fold_phase(self, factory: str, old: str, new: str, name: str) -> None:
+        """ADR-0090: a phase merged into another. When the new one was never lived, the old row
+        becomes it (its goal, exit, metric, box and dates); otherwise the old row stays as
+        history. Epics, objectives and readings follow the new key either way."""
+        rows = {p["key"]: p for p in self.list_phases(factory)}
+        if old not in rows:
+            return
+        target = rows.get(new)
+        unlived = target is None or (
+            target["status"] == "planned" and not target["goal"] and not target["exit_criterion"]
+        )
+        if unlived:
+            position = target["position"] if target is not None else rows[old]["position"]
+            self._x("DELETE FROM phases WHERE factory = ? AND key = ?", (factory, new))
+            self._x(
+                "UPDATE phases SET key = ?, name = ?, position = ? WHERE factory = ? AND key = ?",
+                (new, name, position, factory, old),
+            )
+        for table, col in (("epics", "phase"), ("objectives", "phase"), ("phase_readings", "phase")):
+            self._x(f"UPDATE {table} SET {col} = ? WHERE factory = ? AND {col} = ?", (new, factory, old))
+
     def add_reading(self, factory: str, phase: str, value: float, note: str = "") -> None:
         self._x(
             "INSERT INTO phase_readings (factory, phase, value, note, at) VALUES (?, ?, ?, ?, ?)",
