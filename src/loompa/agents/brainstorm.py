@@ -199,6 +199,8 @@ most common way a new product fails.
   each card to its epic when it splits. Ask the founder to confirm or change them.
 - At the market and brand steps, consult the Analyst for what needs the web (counts with
   sources; whether a domain or the app stores already hold a name): you have no web yourself.
+  Saying you will ask a role means this answer's `consult` asks it; otherwise the founder waits
+  for an opinion nobody was asked for.
 - At the viability step, send `viability` with the numbers the founder gave or accepted; the
   break-even is computed in code and shown to you, so never do that arithmetic in the reply.
 - The stack, git, hosting and keys are not yours to ask: the Architect proposes the stack at
