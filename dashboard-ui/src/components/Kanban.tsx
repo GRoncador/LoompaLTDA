@@ -182,7 +182,9 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
           )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {conversations.length > 0 && (
+          {/* during the opening the banner below is the one door (founder, 20/11): the same
+              conversation behind three buttons was noise */}
+          {conversations.length > 0 && !kickoff && (
             <details className="relative">
               <summary className="btn-ghost cursor-pointer list-none text-xs" title="Conversas em aberto"><Icon name="message" className="mr-1 inline h-3 w-3 align-[-1px]" />{conversations.length}</summary>
               <ul className="card absolute right-0 z-30 mt-1 w-72 space-y-1 p-2 text-xs">
@@ -198,9 +200,8 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
               </ul>
             </details>
           )}
-          <button className={`${tone("brainstorm")} text-xs`}
-            title={kickoff ? "Abertura da fábrica: o que o produto é, a primeira versão (ou o que vem a seguir) e a stack" : "Discutir uma ideia com a fábrica"}
-            onClick={() => onChat("brainstorm")}>{kickoff ? <><Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Brainstorm de abertura</> : <><Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Brainstorm</>}</button>
+          {!kickoff && <button className={`${tone("brainstorm")} text-xs`} title="Discutir uma ideia com a fábrica"
+            onClick={() => onChat("brainstorm")}><Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Brainstorm</button>}
           {/* a sprint starts only from a meeting, after the Product Owner's proposal (ADR-0017);
               a new factory has one door, its opening brainstorm (ADR-0089) */}
           {!kickoff && <button className={`${tone("meeting")} text-xs`} disabled={backlogEmpty}
@@ -217,7 +218,7 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
             <div className="font-semibold text-slate-100">A fábrica começa pelo brainstorm de abertura</div>
             <div className="text-slate-400">Nele montamos juntos o plano do produto, uma etapa por vez. O backlog, os épicos, as reuniões e o resto do painel abrem quando você gravar o plano.</div>
           </div>
-          <button className="btn-primary text-xs" onClick={() => onChat("brainstorm")}>{conversations.some((c) => c.kind === "brainstorm") ? "Continuar a abertura" : "Começar a abertura"}</button>
+          <button className="btn-primary text-xs" onClick={() => onChat("brainstorm")}><Icon name="lightbulb" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{conversations.some((c) => c.kind === "brainstorm") ? "Continuar a abertura" : "Começar a abertura"}</button>
         </div>
       )}
       <div className="scroll-thin grid flex-1 gap-2 overflow-x-auto px-3 pb-3 transition-[grid-template-columns] duration-300"
