@@ -579,3 +579,24 @@ def test_an_opening_that_named_the_old_discovery_phase_starts_in_the_mvp():
     refresh(draft)
     assert k.phase == "mvp" and k.phase_plan == {"mvp": {"exit_criterion": "5 alunos", "metric": "alunos"}}
     assert {s.key: s for s in k.steps}["phases"].done
+
+
+async def test_a_question_asked_again_keeps_its_options(empty: Factory):
+    """Live 20/11: the host repeated an open question without its options; the buttons vanished."""
+    ask = {"text": "Confirma o plano?", "options": ["Sim", "Ajustar"]}
+    ctx = make_ctx(
+        empty,
+        master(
+            {"reply": "Confirma?", "questions": [ask]},
+            {"reply": "Ainda espero.", "questions": ["Confirma o plano?"]},
+            {"reply": "Ok.", "questions": []},
+        ),
+    )
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    await chats.say(conv.id, "Uma ideia.")
+    await chats.say(conv.id, "Qual o próximo passo?")
+    assert [c.options for c in chats.board.require(conv.id).draft.choices] == [["Sim", "Ajustar"]]
+    await chats.say(conv.id, "Sim.")
+    assert chats.board.require(conv.id).draft.choices == []
+    await ctx.aclose()

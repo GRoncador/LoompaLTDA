@@ -394,7 +394,12 @@ def render_guide(draft: Draft) -> str:
     if k is None:
         return ""
     refresh(draft)
-    lines = ["## Opening roadmap (state checked in code; work through it in order)"]
+    lines = [
+        "## Opening roadmap (state checked in code; work through it in order)",
+        "In the reply, name a step by its title in «», never by its key: the key is code. "
+        "The product's phases are only MVP, Validação, Crescimento and Maturidade; a word earlier "
+        "in the conversation that names another phase is out of date.",
+    ]
     nxt = None
     for s in k.steps:
         state = (
@@ -402,7 +407,7 @@ def render_guide(draft: Draft) -> str:
             else "NEXT" if s.current else "open"
         )  # fmt: skip
         tag = " (optional)" if s.optional else ""
-        lines.append(f"- [{state}] {s.key}{tag}: {STEPS[s.key].purpose}")
+        lines.append(f"- [{state}] {s.key} «{s.title}»{tag}: {STEPS[s.key].purpose}")
         if s.current:
             nxt = s
     if nxt is None:

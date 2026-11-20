@@ -316,8 +316,14 @@ async def run_turn(
         report.changes += changed
         report.ignored += refused
     if brainstorm and not failed:  # what the host asked stays open until it asks no more
+        before = {c.text: c for c in conv.draft.choices}
         conv.draft.questions = [founder_text(q, 300) for q in questions if q.strip()][:2]
-        conv.draft.choices = choices
+        # live 20/11: the host asked the same question again without its options and the
+        # buttons vanished; a question still open keeps the options it came with
+        given = {c.text for c in choices}
+        conv.draft.choices = choices + [
+            before[q] for q in conv.draft.questions if q in before and q not in given
+        ]
     reply = founder_text(polish(reply) if polish else reply) or (
         "Atualizei o rascunho." if report.changes else "Certo. O que mais você quer ajustar?"
     )
