@@ -76,7 +76,6 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
   const [recording, setRecording] = useState(false);
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
-  const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const opening = useRef(false);
 
@@ -158,7 +157,31 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
     }
   }, [slug, resumeId, kind, kickoff, initialText]);
   useEffect(() => { setGoal(conv?.draft.goal ?? ""); }, [conv?.draft.goal]);
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [conv?.turns.length, pending]);
+  // Founder, 20/11: while a model thinks the window follows the live text down (unless the
+  // founder scrolled up); a new answer opens at its first line, not at its end.
+  const scroller = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const seenTurns = useRef<number | null>(null);
+  const toBottom = () => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; };
+  useEffect(() => {
+    const n = conv?.turns.length ?? 0;
+    const before = seenTurns.current;
+    seenTurns.current = n;
+    if (pending) { following.current = true; toBottom(); return; }
+    if (!conv || n === 0) return;
+    const firstNew = before === null ? n - 1 : before;
+    const idx = conv.turns.findIndex((t, i) => i >= firstNew && t.who === "agent");
+    const el = idx >= 0 ? scroller.current?.querySelector<HTMLElement>(`[data-turn="${idx}"]`) : null;
+    if (el && scroller.current) scroller.current.scrollTop = el.offsetTop - 8; // the scroller is the offset parent
+    else toBottom();
+  }, [conv?.turns.length, pending]);
+  useEffect(() => {
+    if (!busy) return;
+    following.current = true;
+    toBottom();
+    const t = setInterval(() => { if (following.current) toBottom(); }, 400);
+    return () => clearInterval(t);
+  }, [busy]);
 
   const apply = (r: ChatReply) => {
     setConv(r.conversation);
@@ -317,7 +340,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
     : !proposal ? "O Product Owner avalia o que entra no sprint: peça a avaliação dele"
     : `${unseen.join(", ")} entrou depois da avaliação: peça uma nova`;
   return (
-    <Modal wide title={copy.title} onClose={close}
+    <Modal full title={copy.title} onClose={close}
       actions={conv && conv.status === "open" ? <TrashButton what={isReview ? "Desistir deste pedido? Nada será gravado." : isMeeting ? "Descartar a reunião? Nada do rascunho é aplicado." : "Descartar esta conversa? Nada do rascunho será salvo."} onConfirm={discard} /> : undefined}>
       <div className="flex items-start gap-3">
         <p className="flex-1 text-xs text-slate-400">{copy.hint}</p>
@@ -331,8 +354,9 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
       </div>
       {conv?.limits.map((l, i) => <p key={i} className="mt-2 rounded-md border border-amber-700/60 bg-amber-900/30 px-2 py-1 text-xs text-amber-100">{l}</p>)}
       <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
-          <div className="scroll-thin flex-1 space-y-2 overflow-y-auto p-3 text-sm">
+        <section className="flex h-[calc(100dvh-8.25rem)] min-h-[360px] flex-col rounded-md border border-line bg-ink/40">
+          <div ref={scroller} className="scroll-thin relative flex-1 space-y-2 overflow-y-auto p-3 text-sm"
+            onScroll={(e) => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
             {!conv && !pending && !busy && (
               <div className="space-y-3">
                 <p className="text-slate-500">{copy.placeholder}</p>
@@ -363,7 +387,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                 )}
               </div>
             )}
-            {conv?.turns.map((t, i) => <Bubble key={i} who={t.who} name={loompaName(t.name || copy.agent)} text={t.text} changes={t.changes} />)}
+            {conv?.turns.map((t, i) => <div key={i} data-turn={i}><Bubble who={t.who} name={loompaName(t.name || copy.agent)} text={t.text} changes={t.changes} /></div>)}
             {(conv?.draft.doc_edits ?? []).filter((e) => e.status !== "discarded").map((e) => (
               <DocEditCard key={e.id} edit={e} busy={busy}
                 onApply={() => conv && run(() => api.applyDocEdit(slug, conv.id, e.id), "Gravando o documento e conferindo o que mais ele afeta")}
@@ -378,7 +402,6 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
             {pending && <Bubble who="founder" name="" text={pending} changes={[]} />}
             {busy && waitingFor && (conv ? <LiveThinking slug={slug} convId={conv.id} label={waitingFor} /> : <p className="text-xs text-slate-500">{waitingFor}…</p>)}
             {remote && !busy && <p className="text-xs text-slate-500">O Product Owner está montando a proposta…</p>}
-            <div ref={endRef} />
           </div>
           {notes.length > 0 && <div className="border-t border-line px-3 py-1 text-[11px] text-amber-300">{notes.map((n, i) => <div key={i}>! {n}</div>)}</div>}
           {open ? (
@@ -446,7 +469,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
         ) : isDocs ? (
           <DocsPanel conv={conv} busy={busy} open={open} onEdit={(ops) => edit(ops)} onCommit={async () => { if (await commit(false)) onClose(); }} />
         ) : choosing && running ? (
-          <section className="flex h-[52vh] flex-col justify-center gap-3 rounded-md border border-line bg-ink/40 p-4">
+          <section className="flex h-[calc(100dvh-8.25rem)] min-h-[360px] flex-col justify-center gap-3 rounded-md border border-line bg-ink/40 p-4">
             <h4 className="text-sm font-semibold">Do que trata esta reunião?</h4>
             <button className="btn-primary text-left" disabled={busy} onClick={() => choose("current")}>
               <Icon name="wrench" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Ajustar o {running.id} em andamento
@@ -458,7 +481,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
             </button>
           </section>
         ) : (
-          <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
+          <section className="flex h-[calc(100dvh-8.25rem)] min-h-[360px] flex-col rounded-md border border-line bg-ink/40">
             <div className="flex items-center justify-between border-b border-line px-3 py-2">
               <h4 className="text-sm font-semibold">
                 {isCurrent ? `${conv?.draft.sprint_id} em andamento` : isMeeting ? (running ? "Próximo sprint (fica montado)" : "Rascunho do backlog e do sprint") : "Rascunho de ideias"}
@@ -748,7 +771,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
     go(openQuestions.length > 0);
   };
   return (
-    <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
+    <section className="flex h-[calc(100dvh-8.25rem)] min-h-[360px] flex-col rounded-md border border-line bg-ink/40">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
         <h4 className="text-sm font-semibold">{split ? "Proposta de cards do Product Owner" : "Rumo da ideia"}</h4>
         {draft?.focus_epic && <span className="chip bg-violet-900/50 text-[10px] text-violet-200" title="Os cards deste brainstorm nascem neste épico">épico {draft.focus_epic}{epics.find((e) => e.id === draft.focus_epic) ? ` · ${epics.find((e) => e.id === draft.focus_epic)!.name}` : ""}</span>}
@@ -1022,7 +1045,7 @@ function ReviewPanel({ conv, review, busy, open, founderTurns, onForce, onBrains
   const item = conv?.draft.items[0];
   const filed = conv?.result.created?.[0] ?? conv?.result.existing?.[0];
   return (
-    <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
+    <section className="flex h-[calc(100dvh-8.25rem)] min-h-[360px] flex-col rounded-md border border-line bg-ink/40">
       <div className="border-b border-line px-3 py-2"><h4 className="text-sm font-semibold">O card como o Product Owner gravaria</h4></div>
       <div className="scroll-thin flex-1 space-y-2 overflow-y-auto p-3 text-xs">
         {item ? (
@@ -1069,7 +1092,7 @@ function DocsPanel({
   const items = conv?.draft.items ?? [];
   const done = conv && conv.status !== "open";
   return (
-    <section className="flex h-[52vh] flex-col rounded-md border border-line bg-ink/40">
+    <section className="flex h-[calc(100dvh-8.25rem)] min-h-[360px] flex-col rounded-md border border-line bg-ink/40">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
         <h4 className="text-sm font-semibold">Propostas de documentação</h4>
         <span className="text-[11px] text-slate-500">
@@ -1269,7 +1292,7 @@ function LiveThinking({ slug, convId, label }: { slug: string; convId: string; l
         </details>
       ))}
       {pieces.length > 0 ? (
-        <div ref={box} className="scroll-thin max-h-64 overflow-y-auto pr-1"
+        <div ref={box} className="scroll-thin max-h-[45vh] overflow-y-auto pr-1"
           onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>
           {pieces.map(([kind, text], i) => <LivePiece key={i} kind={kind} text={text} last={i === pieces.length - 1} />)}
         </div>
