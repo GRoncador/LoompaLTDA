@@ -707,7 +707,7 @@ export interface Kickoff {
 /** ADR-0089: one step of the guided opening, derived by the server from the draft */
 export interface GuideStep { key: string; title: string; done: boolean; skipped: boolean; optional: boolean; current: boolean }
 /** ADR-0089: a question the host asked with answers to click */
-export interface Choice { text: string; options: string[]; multi: boolean }
+export interface Choice { text: string; options: string[]; multi: boolean; send?: boolean }
 
 /** A key's latest sign of life (Founder, 06/11): its last test, or the factory's last call through it. */
 export interface KeySeen { kind: "test" | "use"; ok: boolean; at: string; detail: string; model?: string; latency_ms?: number; tok_s?: number | null }

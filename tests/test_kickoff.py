@@ -352,7 +352,8 @@ async def test_a_commercial_opening_walks_the_plan_and_saves_it_whole(commercial
     chats = Conversations(ctx)
     conv = chats.open(ConversationKind.BRAINSTORM)
     assert conv.turns[0].text == COMMERCIAL_KICKOFF_QUESTION
-    assert conv.draft.choices[0].text == STAGE_QUESTION and len(conv.draft.choices[0].options) == 3
+    choice = conv.draft.choices[0]
+    assert choice.text == STAGE_QUESTION and len(choice.options) == 3 and not choice.send
     assert [s.key for s in conv.draft.kickoff.steps][:2] == ["problem", "early_adopters"]
     assert chats.open(ConversationKind.BRAINSTORM).id == conv.id  # one opening, resumed
 
@@ -450,3 +451,14 @@ def test_a_new_factory_has_one_door_in_the_panel(tmp_path, hub):
         again = c.post(f"{base}/conversations", json={"kind": "brainstorm"}).json()
         assert first["conversation"]["id"] == again["conversation"]["id"]
         assert first["conversation"]["draft"]["choices"][0]["options"]
+
+
+def test_the_host_is_told_what_the_next_step_still_lacks():
+    """Live 20/11: the customer was in the reply, not in the plan; the step stayed open."""
+    from loompa.conversations import Draft, Kickoff
+    from loompa.opening_guide import render_guide
+
+    draft = Draft(kickoff=Kickoff(commercial=True, vision="v", canvas={"problem": "p"}))
+    text = render_guide(draft)
+    assert "Work on `problem` now" in text
+    assert "`canvas.customer`, `canvas.alternatives`" in text and "`vision`" not in text

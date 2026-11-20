@@ -372,7 +372,8 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                 onImpact={(pid, accept) => conv && run(async () => { const r = await api.answerDocImpact(slug, conv.id, e.id, pid, accept); if (r.done) setNotes([r.done]); return r; })} />
             ))}
             {open && !busy && !pending && (conv?.draft.choices?.length ?? 0) > 0 && conv?.turns[conv.turns.length - 1]?.who === "agent" && (
-              <ChoiceBox key={conv.turns.length} choices={conv.draft.choices!} onSend={sendText} />
+              <ChoiceBox key={conv.turns.length} choices={conv.draft.choices!} onSend={sendText}
+                onFill={(line) => { setText((t) => (t.trim() ? `${t.trim()}\n${line}` : `${line}\n`)); inputRef.current?.focus(); }} />
             )}
             {pending && <Bubble who="founder" name="" text={pending} changes={[]} />}
             {busy && waitingFor && (conv ? <LiveThinking slug={slug} convId={conv.id} label={waitingFor} /> : <p className="text-xs text-slate-500">{waitingFor}…</p>)}
@@ -576,11 +577,14 @@ const PHASE_PT: Record<string, string> = { discovery: "Descoberta", mvp: "MVP", 
 
 /** ADR-0089: answers to click for the host's questions; typing in the box stays possible. One
  *  single-choice question sends on the click; several (or a multiple choice) send together. */
-function ChoiceBox({ choices, onSend }: { choices: Choice[]; onSend: (text: string) => void }) {
+function ChoiceBox({ choices, onSend, onFill }: { choices: Choice[]; onSend: (text: string) => void; onFill: (text: string) => void }) {
   const [picked, setPicked] = useState<Record<number, string[]>>({});
-  const instant = choices.length === 1 && !choices[0].multi;
+  // a question that goes with the founder's own words: the click fills the box, they write and send
+  const withText = choices.some((c) => c.send === false);
+  const instant = choices.length === 1 && !choices[0].multi && !withText;
   const toggle = (q: number, o: string) => {
     const c = choices[q];
+    if (withText) return onFill(`${c.text} ${o}.`);
     if (instant) return onSend(o);
     setPicked((p) => {
       const now = p[q] ?? [];
@@ -609,8 +613,8 @@ function ChoiceBox({ choices, onSend }: { choices: Choice[]; onSend: (text: stri
         </div>
       ))}
       <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-        <span>Ou escreva a sua resposta abaixo.</span>
-        {!instant && <button className="btn-primary px-2 py-0.5 text-xs" disabled={answered.length === 0} onClick={send}>Responder</button>}
+        <span>{withText ? "A opção vai para a caixa abaixo: complete com as suas palavras e envie." : "Ou escreva a sua resposta abaixo."}</span>
+        {!instant && !withText && <button className="btn-primary px-2 py-0.5 text-xs" disabled={answered.length === 0} onClick={send}>Responder</button>}
       </div>
     </div>
   );

@@ -170,8 +170,8 @@ def opening_choices(ctx: EngineContext) -> list[Choice]:
         from loompa.lifecycle import PHASE_NAMES
 
         names = [PHASE_NAMES[k] for k in ("discovery", "mvp", "validation", "growth", "maturity")]
-        return [Choice(text="Em que fase o produto está hoje?", options=names)]
-    return [Choice(text=STAGE_QUESTION, options=list(STAGE_OPTIONS))]
+        return [Choice(text="Em que fase o produto está hoje?", options=names, send=False)]
+    return [Choice(text=STAGE_QUESTION, options=list(STAGE_OPTIONS), send=False)]
 
 
 def opening_question(ctx: EngineContext) -> str:

@@ -206,6 +206,9 @@ class Choice(BaseModel):
     text: str
     options: list[str] = Field(default_factory=list)
     multi: bool = False
+    # False: the answer goes with the founder's own words (the opening's first question asks for
+    # the idea and where it stands), so a click fills the text box instead of sending it alone
+    send: bool = True
 
 
 class Kickoff(BaseModel):

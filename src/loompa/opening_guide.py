@@ -220,6 +220,45 @@ def step_done(key: str, draft: Draft) -> bool:
     return False
 
 
+# what each step's check reads, so the host is told what is still missing (live 20/11: the
+# customer was in the reply but not in `canvas`, and the host kept asking about the problem)
+STEP_FIELDS: dict[str, tuple[str, ...]] = {
+    "problem": ("vision", "problem", "customer", "alternatives"),
+    "early_adopters": ("early_adopters",),
+    "value": ("value",),
+    "model": ("revenue", "channels"),
+    "success": ("key_metrics",),
+    "gtm": ("gtm",),
+}
+
+
+def missing_fields(key: str, draft: Draft) -> list[str]:
+    """The fields the step's check still lacks, as the host names them in its JSON."""
+    k = draft.kickoff
+    assert k is not None
+    out = []
+    for f in STEP_FIELDS.get(key, ()):
+        if f == "vision":
+            if not (k.vision or draft.direction).strip():
+                out.append("`vision`")
+        elif f == "alternatives" and not k.commercial:
+            continue
+        elif not k.canvas.get(f, "").strip():
+            out.append(f"`canvas.{f}`")
+    if key == "risks" and len(k.hypotheses) < 2:
+        out.append("`hypotheses` (at least two)")
+    if key == "phases":
+        plan = k.phase_plan.get(k.phase) or {}
+        if not k.phase:
+            out.append("`phase`")
+        out += [f"`phases.<phase>.{f}`" for f in ("exit_criterion", "metric") if not plan.get(f)]
+    if key in ("mvp", "next") and not draft.items:
+        out.append("ideas (`add` ops)")
+    if key == "epics" and not any(e.metric.strip() for e in draft.epics):
+        out.append("an `epic` op with a metric")
+    return out
+
+
 def refresh(draft: Draft) -> None:
     """Derive the steps from the draft; the first open one is current."""
     k = draft.kickoff
@@ -289,9 +328,16 @@ def render_guide(draft: Draft) -> str:
             "the founder the first OK is next. Set `ready`."
         )
     else:
+        lacking = missing_fields(nxt.key, draft)
         lines.append(
-            f"Work on `{nxt.key}` now. A step that is done can still be revised when the founder "
-            "brings something new."
+            f"Work on `{nxt.key}` now."
+            + (
+                f" It is done once these are filled: {', '.join(lacking)}. When the founder "
+                "already said what one holds, record it now instead of asking again."
+                if lacking
+                else ""
+            )
+            + " A step that is done can still be revised when the founder brings something new."
         )
     if k.discovered:
         lines.append("The market discovery already ran in this opening (its result is in the inbox).")
