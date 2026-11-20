@@ -141,8 +141,9 @@ when it did not change; "" only before there is one). Operations on the ideas:
 open in the panel until a later turn of yours no longer asks it. A question with a few typical
 answers goes as {{"text": str, "options": [str], "multi": bool}}: two to five short answers the
 founder clicks instead of typing (`multi` true when several may apply); they can still type their
-own. Why: a click is faster and shows the founder the usual choices. A question whose answer is
-the founder's own story (what the idea is, who they know) has no options.
+own. Why: a click is faster and shows the founder the usual choices. A yes-or-no question (an
+offer, a confirmation) always goes with its options. A question whose answer is the founder's own
+story (what the idea is, who they know) has no options.
 Write `reply`, `direction`, the ideas and each consult `question` in {language}.
 """
 

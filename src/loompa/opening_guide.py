@@ -39,7 +39,8 @@ CANVAS: dict[str, tuple[str, str]] = {
     "alternatives": ("Como resolvem hoje", "what those people do or use today instead"),
     "early_adopters": (
         "Primeiros clientes",
-        "the narrow group that feels the problem most and would try a rough first version, and "
+        "the narrow group that feels the problem most and would try a simple, unfinished first
+        version, and "
         "where the founder can find the first ten of them",
     ),
     "value": ("Proposta de valor", "one sentence: why this product is different and worth it"),
@@ -84,8 +85,8 @@ STEPS: dict[str, Step] = {
         Step(
             "early_adopters",
             "Primeiros clientes",
-            "the narrowest group that feels the problem most and would try a rough first "
-            "version, and where the founder can reach ten of them; a product for everyone "
+            "the narrowest group that feels the problem most and would try a simple, unfinished "
+            "first version, and where the founder can reach ten of them; a product for everyone "
             "reaches no one first",
             optional=True,
         ),
