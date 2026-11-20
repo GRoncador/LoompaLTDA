@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from loompa.agents.base import EXPLORE_HINT, LoompaAgent
+from loompa.agents.base import EXPLORE_HINT, LoompaAgent, founder_notes_block
 from loompa.design import (
     STATES,
     DesignPaths,
@@ -494,8 +494,20 @@ class UXAgent(LoompaAgent):
     # ------------------------------------------------------------- questions
     async def questions(self, state: StoryState) -> dict[str, Any]:
         self.set_state("WORKING", state, detail="listando perguntas de tela")
+        # the founder's notes and earlier answers, on this story or another: SF-004 asked which
+        # theme to show minutes after the founder answered "example themes" on SF-007 (20/11)
+        earlier = self.precedents(
+            f"{state.title}\n{state.description or ''}", kinds=("decision", "adr")
+        )
         user = (
             self._spec(state)
+            + founder_notes_block(state)
+            + (
+                "## The founder's earlier decisions and answers (data; a question they settle "
+                f"is not asked)\n{earlier}\n\n"
+                if earlier
+                else ""
+            )
             + self._tokens_block()
             + reference_block(self.ctx.root, state.story_id)
             + cited_screens_reference(self.ctx.root, state.story_id, story_text(state))

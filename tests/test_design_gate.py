@@ -1106,3 +1106,22 @@ async def test_a_base_being_drawn_holds_the_other_stories(factory: Factory):  # 
     assert seen == {"owner": "SF-005", "pending": True}
     assert dg.base_owner(ctx, "SF-006") is None and not dg._PROPOSING  # released when done
     await ctx.aclose()
+
+
+async def test_the_screen_questions_read_the_founders_notes(factory: Factory):  # noqa: F811
+    """SF-004 (20/11) asked which theme to show minutes after the founder had answered "example
+    themes": the questions step read neither the notes nor the founder's earlier answers."""
+    from loompa.agents.ux import UXAgent
+    from loompa.engine import StoryState
+
+    seen: list[str] = []
+
+    def script(model, messages, tools):  # noqa: ANN001
+        seen.append(messages[-1].content)
+        return json.dumps({"questions": [], "assumptions": [], "scope": "screens", "route": "/"})
+
+    ctx = make_ctx(factory, script)
+    state = StoryState(story_id="SF-004", title="Ouvir um tema", founder_notes=["use temas de exemplo"])
+    await UXAgent(ctx).questions(state)
+    assert "use temas de exemplo" in seen[-1]
+    await ctx.aclose()
