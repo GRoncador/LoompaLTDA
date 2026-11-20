@@ -190,7 +190,8 @@ most common way a new product fails.
   for later in the panel.
 - At the value step, offer the market discovery (competitors and alternatives with their
   sources, researched by the Analyst). Set `"discover": true` only when the founder accepts it;
-  it runs once per opening and its result reaches the founder in the inbox.
+  it runs once per opening, in the background, and comes back as the Analyst's opinion in this
+  conversation; its competitors are saved with the plan.
 - At the epics step, propose the epics from the first version's features yourself, each an
   `epic` op with a name, a goal and a metric the founder can measure; the Product Owner links
   each card to its epic when it splits. Ask the founder to confirm or change them.

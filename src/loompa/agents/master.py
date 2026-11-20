@@ -670,8 +670,8 @@ class MasterAgent(LoompaAgent):
         else:
             kickoff.discovered = True
             text = (
-                "Pedi a pesquisa de mercado ao Analista: leva alguns minutos, e o resultado "
-                "aparece aqui e na Caixa de Entrada. Enquanto isso, seguimos o plano."
+                "Pedi a pesquisa de mercado ao Analista: leva alguns minutos, e o parecer "
+                "aparece aqui. Enquanto isso, seguimos o plano."
             )
         conv.turns.append(Turn(who="agent", name=self.name, text=text))
         board.save(conv)

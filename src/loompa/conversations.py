@@ -242,6 +242,9 @@ class Kickoff(BaseModel):
     viability: dict[str, Any] = Field(default_factory=dict)
     brand_known: bool = False  # an existing product whose brand document is written already
     discovered: bool = False  # the market discovery already ran in this opening
+    # the discovery's competitors (the Analyst's opinion, pt-BR), saved with the plan on the
+    # second OK; inside an opening the discovery sends nothing to the inbox (founder, 20/11)
+    competitors: str = ""
     steps: list[GuideStep] = Field(default_factory=list)  # derived in code on every save
 
     def stack(self) -> StackOption | None:

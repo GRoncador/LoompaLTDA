@@ -542,3 +542,26 @@ async def test_a_turn_that_consults_ends_with_the_hosts_open_questions(empty: Fa
     assert turns[-2].name.startswith("Analyst")
     assert turns[-1].text.endswith("• Quantos grupos você conhece?")
     await ctx.aclose()
+
+
+async def test_the_discovery_inside_an_opening_feeds_the_plan_not_the_inbox(commercial: Factory):
+    """Founder, 20/11: a second canvas in the inbox competed with the opening's own plan."""
+    from loompa.discovery import wait
+    from loompa.opening_guide import write_documents
+
+    ctx = make_ctx(commercial, dry_run=True)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    await chats.say(conv.id, "Encomendas de bolo para confeiteiras.")
+    before = len(ctx.store.list_messages(ctx.slug))
+    await chats.discover(conv.id)
+    assert await wait(conv.id) is None  # nothing for the inbox
+    assert len(ctx.store.list_messages(ctx.slug)) == before
+    conv = chats.board.require(conv.id)
+    k = conv.draft.kickoff
+    assert k.discovered and k.competitors and not k.competitors.startswith("Parecer")
+    assert conv.turns[-1].text.startswith("A pesquisa de mercado ficou pronta")
+    k.competitors = ""  # an opening whose discovery ran before the plan kept them
+    assert "competitors.md" in write_documents(ctx, k, "", conv.draft.consults)
+    assert "Simulação" in (ctx.factory.paths.loompa / "company" / "competitors.md").read_text()
+    await ctx.aclose()

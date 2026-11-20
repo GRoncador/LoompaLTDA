@@ -907,7 +907,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
           )}
           {onDiscover && !split && (ideas.length > 0 || !!draft?.direction) && atValue && (
             <button className="btn-ghost w-full text-xs" disabled={busy || !conv || !!kick?.discovered}
-              title={kick?.discovered ? "A descoberta já foi pedida nesta abertura: o resultado está na Caixa de Entrada" : "Produto comercial: concorrentes com fontes, Lean Canvas e hipóteses, para você revisar na Caixa de Entrada"} onClick={onDiscover}><Icon name="search" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{kick?.discovered ? "Descoberta pedida · veja a Caixa de Entrada" : "Descoberta de mercado"}</button>
+              title={kick?.discovered ? "A descoberta já foi pedida nesta abertura: o parecer do Analista aparece na conversa" : kick ? "Concorrentes e alternativas com fontes, pesquisados pelo Analista; entram nos documentos com o plano" : "Produto comercial: concorrentes com fontes, Lean Canvas e hipóteses, para você revisar na Caixa de Entrada"} onClick={onDiscover}><Icon name="search" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{kick?.discovered ? "Descoberta pedida · o parecer vem na conversa" : "Descoberta de mercado"}</button>
           )}
         </div>
       )}

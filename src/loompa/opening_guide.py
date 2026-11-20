@@ -24,11 +24,12 @@ stack), and a product that already exists starts from what it does today instead
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
-from loompa.conversations import Draft, GuideStep, Kickoff
+from loompa.conversations import Draft, GuideStep, Kickoff, Opinion
 
 if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
@@ -412,7 +413,10 @@ def render_guide(draft: Draft) -> str:
             + " A step that is done can still be revised when the founder brings something new."
         )
     if k.discovered:
-        lines.append("The market discovery already ran in this opening (its result is in the inbox).")
+        lines.append(
+            "The market discovery already ran in this opening: the Analyst's opinion is in the "
+            "conversation, and its competitors are saved with the plan."
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -591,6 +595,10 @@ def documents(k: Kickoff, vision: str) -> dict[str, str]:
         docs["hypotheses"] = (
             "# Hipóteses\n\n" + "\n".join(f"- {h}" for h in k.hypotheses) + "\n" + stamp
         )
+    if k.competitors.strip():
+        docs["competitors"] = (
+            "# Concorrentes e alternativas\n\n" + k.competitors.strip() + "\n" + stamp
+        )
     sell = [
         f"## {title}\n{_lines(c[key])}"
         for title, key in (("Canais", "channels"), ("Como vender", "gtm"))
@@ -623,11 +631,21 @@ def viability_text(k: Kickoff) -> str:
     return "\n".join(lines)
 
 
-def write_documents(ctx: EngineContext, k: Kickoff, vision: str) -> list[str]:
-    """Fill the company documents at the first OK. A template is replaced; a document someone
+def write_documents(
+    ctx: EngineContext, k: Kickoff, vision: str, consults: Sequence[Opinion] = ()
+) -> list[str]:
+    """Fill the company documents at the second OK. A template is replaced; a document someone
     already wrote (the founder, or a saved discovery) keeps its text and gets the opening's
-    part appended under its own heading."""
+    part appended under its own heading. An opening whose discovery ran before its competitors
+    were kept in the plan takes them from the Analyst's opinion in `consults`."""
+    from loompa.agents.brainstorm import opinion_text
     from loompa.company import BY_KIND, company_dir, ensure_templates, filled
+    from loompa.discovery import COMPETITORS_QUESTION, opinion_body
+
+    if not k.competitors.strip():
+        found = [o for o in consults if o.question == COMPETITORS_QUESTION[:600] and not o.failed]
+        if found:
+            k.competitors = opinion_body(opinion_text(found[-1]))
 
     loompa = ctx.factory.paths.loompa
     ensure_templates(loompa)

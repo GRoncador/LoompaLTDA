@@ -783,11 +783,17 @@ class Conversations:
             raise ConversationError(str(exc)) from None
         if conv.draft.kickoff is not None:  # the opening's host does not offer it again
             conv.draft.kickoff.discovered = True
-        reply = (
-            "Pedi a pesquisa ao Analista: leva alguns minutos. O parecer aparece aqui e o Lean "
-            "Canvas, os concorrentes e as hipóteses chegam à Caixa de Entrada; só entram nos "
-            "documentos da empresa se você mandar gravar. Pode seguir conversando."
-        )
+            reply = (
+                "Pedi a pesquisa ao Analista: leva alguns minutos. O parecer aparece aqui, e os "
+                "concorrentes entram nos documentos da empresa quando você gravar o plano. Pode "
+                "seguir conversando."
+            )
+        else:
+            reply = (
+                "Pedi a pesquisa ao Analista: leva alguns minutos. O parecer aparece aqui e o "
+                "Lean Canvas, os concorrentes e as hipóteses chegam à Caixa de Entrada; só entram "
+                "nos documentos da empresa se você mandar gravar. Pode seguir conversando."
+            )
         conv.turns.append(Turn(who="agent", name="Product Manager Loompa", text=reply))
         self.board.save(conv)
         return TurnResult(reply)
@@ -1262,7 +1268,8 @@ class Conversations:
 
                     k = conv.draft.kickoff
                     # the plan the founder settled, read whole by every role from now (ADR-0089)
-                    if files := write_documents(self.ctx, k, k.vision or conv.draft.direction):
+                    vision = k.vision or conv.draft.direction
+                    if files := write_documents(self.ctx, k, vision, conv.draft.consults):
                         closing = closing[0], (
                             f"{closing[1]}\n\nDocumentos da empresa: " + ", ".join(files) + "."
                         )

@@ -61,6 +61,11 @@ READY_TEXT = (
     "A pesquisa de mercado ficou pronta: o parecer do Analista está acima e o Lean Canvas, os "
     "concorrentes e as hipóteses estão na Caixa de Entrada, para você gravar ou descartar."
 )
+OPENING_READY_TEXT = (
+    "A pesquisa de mercado ficou pronta: o parecer do Analista está acima. Os concorrentes que "
+    "ele achou entram nos documentos da empresa quando você gravar o plano; se algo muda um "
+    "campo do plano, eu proponho aqui."
+)
 FAILED_TEXT = (
     "A pesquisa de mercado não terminou desta vez. Você pode pedir de novo pelo botão de "
     "descoberta quando quiser."
@@ -102,13 +107,17 @@ async def _join(
 ) -> FounderMessage | None:
     turns, opinions = len(snap.turns), len(snap.draft.consults)
     msg: FounderMessage | None = None
+    ok = False
     try:
         msg = await run_discovery(ctx, _Copy(board), snap)  # type: ignore[arg-type]
+        ok = True
     except Exception:  # noqa: BLE001 - the founder gets a plain line, the log the detail
         log.exception("discovery for %s failed", snap.id)
     live = board.get(snap.id)
     if live is None or not live.open:
         return msg
+    if live.draft.kickoff is not None and snap.draft.kickoff is not None:
+        live.draft.kickoff.competitors = snap.draft.kickoff.competitors
     for o in snap.draft.consults[opinions:]:  # their keys are the live session's next ones
         o.key = f"O{live.draft.next_opinion}"
         live.draft.next_opinion += 1
@@ -116,22 +125,40 @@ async def _join(
     live.turns += snap.turns[turns:]
     if snap.limits:
         live.limits = snap.limits
-    live.turns.append(
-        Turn(who="agent", name="Product Manager Loompa", text=READY_TEXT if msg else FAILED_TEXT)
-    )
+    text = (
+        FAILED_TEXT if not ok else OPENING_READY_TEXT if live.draft.kickoff is not None
+        else READY_TEXT
+    )  # fmt: skip
+    live.turns.append(Turn(who="agent", name="Product Manager Loompa", text=text))
     board.save(live)
     return msg
 
 
+def opinion_body(text: str) -> str:
+    """An opinion's text without its "Parecer preliminar (O1)" heading, for a document."""
+    first, _, rest = text.partition("\n")
+    return rest.strip() if first.startswith("Parecer preliminar") else text.strip()
+
+
 async def run_discovery(
     ctx: EngineContext, board: ConversationBoard, conv: Conversation
-) -> FounderMessage:
+) -> FounderMessage | None:
+    """Inside an opening the discovery ends at the Analyst's opinion: the plan the founder is
+    building is the Lean Canvas, its hypotheses step the hypotheses, and its second OK writes
+    the documents, so a second canvas in the inbox only competed with the conversation (founder,
+    20/11). Returns None there; elsewhere the inbox decision as before."""
     from loompa.agents.brainstorm import consult, opinion_text, render_brainstorm
     from loompa.agents.product_manager import ProductManagerAgent
 
     check(ctx, conv)
     opinion = await consult(ctx, board, conv, "analyst", COMPETITORS_QUESTION, asked_by="founder")
     competitors = "" if opinion.failed else opinion_text(opinion)
+    if conv.draft.kickoff is not None:
+        if opinion.failed:
+            raise DiscoveryError("o Analista não conseguiu pesquisar agora")
+        conv.draft.kickoff.competitors = opinion_body(competitors)
+        ctx.emit("lifecycle.discovery", conversation_id=conv.id, message_id="")
+        return None
     drafted = await ProductManagerAgent(ctx).discovery(render_brainstorm(conv.draft), competitors)
     hypotheses = "\n".join(f"- {h}" for h in drafted["hypotheses"])
     docs = {
