@@ -21,6 +21,7 @@ from loompa.backlog import Triage
 from loompa.comms import audit_executive_text, sanitize_for_founder
 from loompa.comms.executive import clip
 from loompa.conversations import (
+    Choice,
     Conversation,
     ConversationBoard,
     ConversationError,
@@ -163,10 +164,51 @@ def parse_turn(data: dict[str, Any]) -> tuple[str, list[Any], list[str]]:
     if isinstance(stories, list):
         ops += [{"op": "add", **s} for s in stories if isinstance(s, dict)]
     raw_questions = data.get("questions") or data.get("clarifications") or []
-    if isinstance(raw_questions, str):
+    if isinstance(raw_questions, (str, dict)):
         raw_questions = [raw_questions]
-    questions = [str(q).strip() for q in raw_questions if str(q).strip()][:2]
+    questions = [t for t in (_question_text(q) for q in raw_questions) if t][:2]
     return reply, ops, questions
+
+
+def _question_text(raw: Any) -> str:
+    if isinstance(raw, dict):
+        return str(raw.get("text") or raw.get("question") or "").strip()
+    return str(raw or "").strip()
+
+
+MAX_OPTIONS = 5
+
+
+def parse_choices(data: dict[str, Any]) -> list[Choice]:
+    """The questions that came with answers to click (ADR-0089): two to five short options
+    each; a question with fewer is a plain question and stays typed."""
+    raw_questions = data.get("questions") or []
+    if isinstance(raw_questions, dict):
+        raw_questions = [raw_questions]
+    if not isinstance(raw_questions, list):
+        return []
+    out: list[Choice] = []
+    for raw in raw_questions[:2]:
+        if not isinstance(raw, dict):
+            continue
+        text = _question_text(raw)
+        options = raw.get("options")
+        if not text or not isinstance(options, list):
+            continue
+        seen: list[str] = []
+        for o in options:
+            label = founder_text(str(o or "").strip(), 120)
+            if label and label not in seen:
+                seen.append(label)
+        if len(seen) >= 2:
+            out.append(
+                Choice(
+                    text=founder_text(text, 300),
+                    options=seen[:MAX_OPTIONS],
+                    multi=raw.get("multi") is True,
+                )
+            )
+    return out
 
 
 async def run_turn(
@@ -216,6 +258,7 @@ async def run_turn(
     if rounds is None:
         rounds = min(agent.ctx.config.schedule.agent_tool_iterations, CHAT_TOOL_ROUNDS)
     ops: list[Any] = []
+    choices: list[Choice] = []  # questions with answers to click (ADR-0089)
     try:
         from loompa.finance.tracker import cost_source_scope
 
@@ -245,6 +288,7 @@ async def run_turn(
             ops = fallback_ops(text)  # keep the day moving: a deterministic split of the goals
     else:
         reply, ops, questions = parse_turn(data)
+        choices = parse_choices(data)
         failed, consult = False, data.get("consult_po") is True
         extra = {k: v for k, v in data.items() if k not in ("reply", "ops", "questions")}
         # a request the prompt puts at the top level, sent as an op instead (contas SP-004)
@@ -273,6 +317,7 @@ async def run_turn(
         report.ignored += refused
     if brainstorm and not failed:  # what the host asked stays open until it asks no more
         conv.draft.questions = [founder_text(q, 300) for q in questions if q.strip()][:2]
+        conv.draft.choices = choices
     reply = founder_text(polish(reply) if polish else reply) or (
         "Atualizei o rascunho." if report.changes else "Certo. O que mais você quer ajustar?"
     )
@@ -353,8 +398,11 @@ class Conversations:
         from loompa.kickoff import existing_product, gate_text, needs_kickoff, opening_question
 
         kickoff = needs_kickoff(self.ctx)
-        if kickoff and kind == ConversationKind.MEETING:
+        if kickoff and kind != ConversationKind.BRAINSTORM:
+            # a new factory has one door: its opening brainstorm (ADR-0089)
             raise ConversationError(gate_text(self.ctx))
+        if kickoff and (opened := self._open_kickoff()) is not None:
+            return opened  # the opening goes on where the founder left it
         if kind == ConversationKind.MEETING:
             # the first sprint waits for the opening's required answers (plan 27.3.10)
             from loompa.opening import pending_required
@@ -372,15 +420,19 @@ class Conversations:
         if kickoff and kind == ConversationKind.BRAINSTORM:
             # plan 10.10: the opening of a factory with no code; the first question is fixed
             from loompa.conversations import Kickoff
-            from loompa.kickoff import preset_stack
+            from loompa.kickoff import opening_choices, preset_stack
 
-            conv.draft.kickoff = Kickoff(existing=existing_product(self.ctx))
+            conv.draft.kickoff = Kickoff(
+                existing=existing_product(self.ctx),
+                commercial=self.ctx.config.factory.kind == "commercial",
+            )
             if not conv.draft.kickoff.existing and (preset := preset_stack(self.ctx)):
                 # the preset already wrote the skeleton: its stack is chosen (plan 27.3.5)
                 conv.draft.kickoff.stacks, conv.draft.kickoff.chosen = [preset], 1
             conv.turns.append(
                 Turn(who="agent", name=self.agent_for(kind).name, text=opening_question(self.ctx))
             )
+            conv.draft.choices = opening_choices(self.ctx)
             self.board.save(conv)
             self.ctx.emit("kickoff.opened", conversation_id=conv.id)
         if (
@@ -401,6 +453,13 @@ class Conversations:
             self.board.save(conv)
         self.ctx.emit("conversation.opened", conversation_id=conv.id, kind=conv.kind.value)
         return conv
+
+    def _open_kickoff(self) -> Conversation | None:
+        """The opening brainstorm already under way, if any: there is only one per factory."""
+        for conv in self.board.list(ConversationStatus.OPEN):
+            if conv.kind == ConversationKind.BRAINSTORM and conv.draft.kickoff is not None:
+                return conv
+        return None
 
     def _plan_next(self, conv: Conversation) -> None:
         conv.mode = MeetingMode.NEXT
@@ -714,6 +773,8 @@ class Conversations:
         conv = self._brainstorm(conversation_id)
         self._reopen(conv)
         conv.turns.append(Turn(who="founder", text="Descoberta do produto"))
+        if conv.draft.kickoff is not None:  # the opening's host does not offer it again
+            conv.draft.kickoff.discovered = True
         self.board.save(conv)
         try:
             msg = await run_discovery(self.ctx, self.board, conv)
@@ -765,6 +826,11 @@ class Conversations:
                 apply_existing(self.ctx, kickoff, vision)
             else:
                 apply_stack(self.ctx, kickoff, vision)
+            from loompa.opening_guide import apply_phases
+
+            # before the split: the rumo's epics are born in the phase the product starts in
+            for note in apply_phases(self.ctx, kickoff):
+                log.info("kickoff phase field left out: %s", note)
         conv.draft.approved = Approval(
             direction=conv.draft.direction, ideas=[i.key for i in conv.draft.items]
         )
@@ -1190,7 +1256,14 @@ class Conversations:
                 )
                 if conv.draft.kickoff is not None and result.created:
                     from loompa.kickoff import DONE_KEY
+                    from loompa.opening_guide import write_documents
 
+                    k = conv.draft.kickoff
+                    # the plan the founder settled, read whole by every role from now (ADR-0089)
+                    if files := write_documents(self.ctx, k, k.vision or conv.draft.direction):
+                        closing = closing[0], (
+                            f"{closing[1]}\n\nDocumentos da empresa: " + ", ".join(files) + "."
+                        )
                     self.ctx.store.set(DONE_KEY, conv.id)  # the Sprint Meeting opens now
                     self.ctx.emit("kickoff.done", conversation_id=conv.id)
         finally:

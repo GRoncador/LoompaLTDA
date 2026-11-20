@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { ChatReply, DocEdit, LiveCall, Consultant, Conversation, ConversationKind, DraftItem, EpicIdea, Kickoff, MeetingMode, Opinion, ProductEpic, SprintContext } from "../types";
+import type { ChatReply, Choice, DocEdit, LiveCall, Consultant, Conversation, ConversationKind, DraftItem, EpicIdea, Kickoff, MeetingMode, Opinion, ProductEpic, SprintContext } from "../types";
 import { Modal } from "./Modal";
 import { Icon } from "./Icon";
 import { ChatText } from "./Markdown";
@@ -188,6 +188,13 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
     await sendText(text);
   };
   const edit = (ops: Record<string, unknown>[]) => conv && run(() => api.editDraft(slug, conv.id, ops));
+  // ADR-0089: an optional step of the opening left for later; the host then moves on
+  const skipStep = async (key: string, title: string) => {
+    if (!conv) return;
+    const resuming = conv.draft.kickoff?.skipped?.includes(key);
+    const ok = await edit([{ op: "skip_step", step: key }]);
+    if (ok && !resuming) await sendText(`Vamos deixar “${title}” para depois e seguir.`);
+  };
   // Saved quietly (no `busy`): a blur must not disable the button the founder is about to click.
   const saveGoal = () => {
     if (!open || !conv || goal === conv.draft.goal) return;
@@ -364,6 +371,9 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
                 onAdjust={open ? () => { setText(`Ajuste na edição de ${DOC_TITLE[e.doc] ?? e.doc}: `); inputRef.current?.focus(); } : undefined}
                 onImpact={(pid, accept) => conv && run(async () => { const r = await api.answerDocImpact(slug, conv.id, e.id, pid, accept); if (r.done) setNotes([r.done]); return r; })} />
             ))}
+            {open && !busy && !pending && (conv?.draft.choices?.length ?? 0) > 0 && conv?.turns[conv.turns.length - 1]?.who === "agent" && (
+              <ChoiceBox key={conv.turns.length} choices={conv.draft.choices!} onSend={sendText} />
+            )}
             {pending && <Bubble who="founder" name="" text={pending} changes={[]} />}
             {busy && waitingFor && (conv ? <LiveThinking slug={slug} convId={conv.id} label={waitingFor} /> : <p className="text-xs text-slate-500">{waitingFor}…</p>)}
             {remote && !busy && <p className="text-xs text-slate-500">O Product Owner está montando a proposta…</p>}
@@ -428,7 +438,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
         {current === "brainstorm" ? (
           <BrainstormPanel conv={conv} consultants={consultants} busy={busy} open={open} question={text.trim()} epics={openEpics}
             onConsult={consult} onEdit={(ops) => edit(ops)} onEditSplit={editSplit} onApprove={approve} onChooseEpic={chooseEpic} onReopen={reopen} onDiscover={commercial ? discover : undefined}
-            onCommit={(force) => commit(false, !!force)} />
+            onCommit={(force) => commit(false, !!force)} onSkip={skipStep} />
         ) : isReview ? (
           <ReviewPanel conv={conv} review={review} busy={busy} open={open} founderTurns={founderTurns}
             onForce={() => commit(false, true)} onBrainstorm={onBrainstorm ? toBrainstorm : undefined} />
@@ -564,14 +574,117 @@ const ROLE_LABEL: Record<string, string> = { analyst: ROLE_NAME.analyst, archite
  *  (the v1 features): the vision, what stays out of v1 and the stack the founder picks. */
 const PHASE_PT: Record<string, string> = { discovery: "Descoberta", mvp: "MVP", validation: "Validação", growth: "Crescimento", maturity: "Maturidade" };
 
-function KickoffBox({ k, editable, onEdit }: { k: Kickoff; editable: boolean; onEdit: (ops: Record<string, unknown>[]) => void }) {
+/** ADR-0089: answers to click for the host's questions; typing in the box stays possible. One
+ *  single-choice question sends on the click; several (or a multiple choice) send together. */
+function ChoiceBox({ choices, onSend }: { choices: Choice[]; onSend: (text: string) => void }) {
+  const [picked, setPicked] = useState<Record<number, string[]>>({});
+  const instant = choices.length === 1 && !choices[0].multi;
+  const toggle = (q: number, o: string) => {
+    const c = choices[q];
+    if (instant) return onSend(o);
+    setPicked((p) => {
+      const now = p[q] ?? [];
+      const next = c.multi ? (now.includes(o) ? now.filter((x) => x !== o) : [...now, o]) : now[0] === o ? [] : [o];
+      return { ...p, [q]: next };
+    });
+  };
+  const answered = choices.map((c, i) => ({ c, a: picked[i] ?? [] })).filter((x) => x.a.length > 0);
+  const send = () => onSend(answered.map(({ c, a }) => (choices.length === 1 ? a.join("; ") : `${c.text} ${a.join("; ")}`)).join("\n"));
+  return (
+    <div className="ml-6 space-y-2 rounded-md border border-sky-800/60 bg-sky-950/20 p-2 text-xs">
+      {choices.map((c, q) => (
+        <div key={q}>
+          <div className="mb-1 text-slate-300">{c.text}{c.multi && <span className="text-slate-500"> (uma ou mais)</span>}</div>
+          <div className="flex flex-wrap gap-1.5">
+            {c.options.map((o) => {
+              const on = (picked[q] ?? []).includes(o);
+              return (
+                <button key={o} type="button" onClick={() => toggle(q, o)}
+                  className={`rounded-full border px-2.5 py-1 text-left transition-colors ${on ? "border-sky-400 bg-sky-800/60 text-white" : "border-sky-800 bg-ink text-sky-100 hover:border-sky-500"}`}>
+                  {o}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+        <span>Ou escreva a sua resposta abaixo.</span>
+        {!instant && <button className="btn-primary px-2 py-0.5 text-xs" disabled={answered.length === 0} onClick={send}>Responder</button>}
+      </div>
+    </div>
+  );
+}
+
+/** ADR-0089: the plan's fields as the founder reads them. */
+const CANVAS_PT: [string, string][] = [
+  ["problem", "Problema"], ["customer", "Cliente"], ["alternatives", "Como resolvem hoje"],
+  ["early_adopters", "Primeiros clientes"], ["value", "Proposta de valor"], ["advantage", "Difícil de copiar"],
+  ["revenue", "Receita e preço"], ["channels", "Canais"], ["costs", "Custos"],
+  ["key_metrics", "Métricas-chave"], ["gtm", "Como vender"],
+];
+
+function OpeningSteps({ k, editable, onSkip }: { k: Kickoff; editable: boolean; onSkip: (key: string, title: string) => void }) {
+  const steps = k.steps ?? [];
+  if (steps.length === 0) return null;
+  const done = steps.filter((s) => s.done || s.skipped).length;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-[10px] uppercase tracking-wide text-slate-500">
+        <span>Roteiro da abertura</span><span>{done}/{steps.length}</span>
+      </div>
+      <ol className="space-y-0.5">
+        {steps.map((s, i) => (
+          <li key={s.key} className={`flex items-center justify-between gap-2 rounded px-1.5 py-0.5 ${s.current ? "bg-sky-950/50 text-sky-100" : s.done ? "text-emerald-300" : s.skipped ? "text-slate-500 line-through" : "text-slate-400"}`}>
+            <span className="flex items-center gap-1.5">
+              <span className="w-4 text-center">{s.done ? <Icon name="check" className="inline h-3 w-3" /> : s.current ? "→" : `${i + 1}`}</span>
+              {s.title}{s.optional && !s.done ? <span className="text-[10px] text-slate-500">(opcional)</span> : null}
+            </span>
+            {s.optional && !s.done && editable && (
+              <button className="text-[10px] text-slate-500 hover:text-slate-200" onClick={() => onSkip(s.key, s.title)}>{s.skipped ? "retomar" : "deixar para depois"}</button>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function PlanFields({ k }: { k: Kickoff }) {
+  const canvas = k.canvas ?? {};
+  const fields = CANVAS_PT.filter(([key]) => (canvas[key] ?? "").trim());
+  const plan = k.phase ? k.phase_plan?.[k.phase] : undefined;
+  if (fields.length === 0 && !(k.hypotheses ?? []).length && !k.phase) return null;
+  return (
+    <details className="rounded border border-line/60 p-1.5" open>
+      <summary className="cursor-pointer text-[10px] uppercase tracking-wide text-slate-500">Plano até aqui</summary>
+      <div className="mt-1 space-y-0.5">
+        {fields.map(([key, label]) => <div key={key}><span className="text-slate-500">{label}: </span>{canvas[key]}</div>)}
+        {(k.hypotheses ?? []).length > 0 && (
+          <div><span className="text-slate-500">Hipóteses:</span>{k.hypotheses!.map((h, i) => <div key={i} className="ml-2">• {h}</div>)}</div>
+        )}
+        {k.phase && (
+          <div><span className="text-slate-500">Começa na fase: </span>{PHASE_PT[k.phase] ?? k.phase}
+            {plan?.exit_criterion ? <span className="text-slate-400"> · termina quando {plan.exit_criterion}</span> : null}
+            {plan?.metric ? <span className="text-slate-400"> · métrica: {plan.metric}{plan.target != null ? ` (meta ${plan.target}${plan.unit ? ` ${plan.unit}` : ""})` : ""}</span> : null}
+            {plan?.deadline ? <span className="text-slate-400"> · prazo {plan.deadline.split("-").reverse().join("/")}</span> : null}
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function KickoffBox({ k, editable, onEdit, onSkip }: { k: Kickoff; editable: boolean; onEdit: (ops: Record<string, unknown>[]) => void; onSkip: (key: string, title: string) => void }) {
   return (
     <div className="space-y-1.5 rounded-md border border-brand/50 bg-raised p-2">
       <div className="text-[10px] uppercase tracking-wide text-brand">Abertura da fábrica{k.existing ? " · produto que já existe" : ""}</div>
+      <OpeningSteps k={k} editable={editable} onSkip={onSkip} />
       {k.existing && <div><span className="text-slate-500">O produto hoje: </span>{k.portrait || <span className="text-slate-500">o Gerente de Produto lê o repositório e escreve aqui</span>}</div>}
       <div><span className="text-slate-500">Visão: </span>{k.vision || <span className="text-slate-500">ainda não definida</span>}</div>
       {k.out_of_v1.length > 0 && <div><span className="text-slate-500">{k.existing ? "Para depois: " : "Fora da v1: "}</span>{k.out_of_v1.join("; ")}</div>}
-      {k.existing && k.phase && <div><span className="text-slate-500">Fase: </span>{PHASE_PT[k.phase] ?? k.phase}</div>}
+      {k.existing && k.phase && !k.commercial && <div><span className="text-slate-500">Fase: </span>{PHASE_PT[k.phase] ?? k.phase}</div>}
+      <PlanFields k={k} />
       {k.existing ? (
         <div className="text-slate-500">Stack: a do código que já existe.</div>
       ) : k.stacks.length === 0 ? (
@@ -600,8 +713,9 @@ function KickoffBox({ k, editable, onEdit }: { k: Kickoff; editable: boolean; on
 
 /** A brainstorm (ADR-0020): the direction and the ideas while it is a conversation, the opinions
  *  the roles gave, and, after the first OK, the Product Owner's split waiting for the second. */
-function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, onEdit, onEditSplit, onApprove, onChooseEpic, onReopen, onCommit, onDiscover, epics = [] }: {
+function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, onEdit, onEditSplit, onApprove, onChooseEpic, onReopen, onCommit, onDiscover, onSkip, epics = [] }: {
   onDiscover?: () => void; epics?: ProductEpic[]; onChooseEpic: (body: Parameters<typeof api.epicChoice>[2]) => void;
+  onSkip: (key: string, title: string) => void;
   conv: Conversation | null; consultants: Consultant[]; busy: boolean; open: boolean; question: string;
   onConsult: (c: Consultant) => void; onEdit: (ops: Record<string, unknown>[]) => void; onEditSplit: (ops: Record<string, unknown>[]) => void;
   onApprove: (force?: boolean) => void; onReopen: () => void; onCommit: (force?: boolean) => void;
@@ -668,7 +782,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
               <div className="text-[10px] uppercase tracking-wide text-slate-500">{focused ? "Rumo · o que este brainstorm acrescenta ao épico" : "Rumo"}{draft?.ready ? " · o Diretor acha que está claro" : ""}</div>
               <div className="mt-0.5 whitespace-pre-wrap text-slate-100">{draft?.direction || <span className="text-slate-500">Ainda sem rumo. Conte a ideia na conversa.</span>}</div>
             </div>
-            {draft?.kickoff && <KickoffBox k={draft.kickoff} editable={editable} onEdit={onEdit} />}
+            {draft?.kickoff && <KickoffBox k={draft.kickoff} editable={editable} onEdit={onEdit} onSkip={onSkip} />}
             {epicIdeas.length > 0 && <EpicIdeas epics={epicIdeas} editable={editable} onEdit={onEdit} />}
             <ul className="space-y-1.5">
               {ideas.length === 0 && <li className="text-slate-500">Nenhuma ideia no rascunho ainda.</li>}
@@ -721,7 +835,7 @@ function BrainstormPanel({ conv, consultants, busy, open, question, onConsult, o
             </div>
           ) : (
             (ideas.length > 0 || !!draft?.direction) && <button className={`w-full ${draft?.ready && !question ? "btn-primary" : "btn-ghost"}`} disabled={busy || !conv}
-              title={ideas.length === 0 && epicIdeas.length > 0 ? "1º OK: os épicos do rumo são criados e os cards listados entram neles" : "1º OK: o rumo fica aprovado e o Product Owner propõe os cards"} onClick={looksLikeEpic ? () => setAsking(true) : ok("approve", onApprove)}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{confirming === "approve" ? "Aprovar assim mesmo" : ideas.length === 0 && epicIdeas.length > 0 ? `Criar ${epicIdeas.length === 1 ? "o épico" : `os ${epicIdeas.length} épicos`}` : "Aprovar o rumo"}</button>
+              title={ideas.length === 0 && epicIdeas.length > 0 ? "1º OK: os épicos do rumo são criados e os cards listados entram neles" : "1º OK: o rumo fica aprovado e o Product Owner propõe os cards"} onClick={looksLikeEpic ? () => setAsking(true) : ok("approve", onApprove)}><Icon name="check" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{confirming === "approve" ? "Aprovar assim mesmo" : ideas.length === 0 && epicIdeas.length > 0 ? `Criar ${epicIdeas.length === 1 ? "o épico" : `os ${epicIdeas.length} épicos`}` : draft?.kickoff ? "Aprovar o plano" : "Aprovar o rumo"}</button>
           )}
           {onDiscover && !split && (ideas.length > 0 || !!draft?.direction) && (
             <button className="btn-ghost w-full text-xs" disabled={busy || !conv || (ideas.length === 0 && !draft?.direction)}

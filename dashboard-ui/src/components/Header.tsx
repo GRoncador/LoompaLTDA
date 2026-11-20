@@ -83,7 +83,12 @@ export default function Header(props: {
       )}
       </div>
       <div ref={mid} className={`flex items-center justify-center gap-3 ${stacked ? "order-last w-full flex-wrap" : "min-w-0 flex-1 flex-nowrap"}`}>
-        {overview && (
+        {overview?.factory.kickoff && (
+          <span className="chip bg-raised text-slate-300" title="Documentos, design, entregas, publicação e growth abrem quando o plano do brainstorm de abertura for gravado">
+            Abertura da fábrica em andamento
+          </span>
+        )}
+        {overview && !overview.factory.kickoff && (
           <>
             <button className="btn-ghost" title="Documentos: empresa, decisões, constituição, especificações, lições, design, crescimento e relatórios" onClick={props.onDocuments}><Icon name="bookOpen" className="mr-1 h-3.5 w-3.5" />Documentos</button>
             <button className="btn-ghost" title="Telas para aprovar, base visual e referências" onClick={props.onDesign}><Icon name="palette" className="mr-1 h-3.5 w-3.5" />Design{props.designPending > 0 ? ` (${props.designPending})` : ""}</button>
@@ -95,7 +100,7 @@ export default function Header(props: {
         )}
       </div>
       <div ref={right} className="ml-auto flex flex-none flex-wrap items-center justify-end gap-3">
-        {overview && <>
+        {overview && !overview.factory.kickoff && <>
             <EngineButtons state={overview.factory.engine_state ?? (overview.factory.engine ? "running" : "stopped")} inFlight={overview.factory.in_flight ?? []} onEngine={props.onEngine} />
         </>}
         <span className={`h-2 w-2 rounded-full ${connected ? "bg-emerald-400" : "bg-red-500"}`} title={connected ? "tempo real conectado" : "reconectando…"} />

@@ -138,7 +138,11 @@ when it did not change; "" only before there is one). Operations on the ideas:
    founder asks for it by name; `"drop": true` takes it back)
 """ + DOC_EDIT_OP + """`consult` names roles from "Who you can consult", or is empty when no opinion is needed.
 `questions` repeats any question you asked in the reply (at most two), or is empty: each stays
-open in the panel until a later turn of yours no longer asks it.
+open in the panel until a later turn of yours no longer asks it. A question with a few typical
+answers goes as {{"text": str, "options": [str], "multi": bool}}: two to five short answers the
+founder clicks instead of typing (`multi` true when several may apply); they can still type their
+own. Why: a click is faster and shows the founder the usual choices. A question whose answer is
+the founder's own story (what the idea is, who they know) has no options.
 Write `reply`, `direction`, the ideas and each consult `question` in {language}.
 """
 
@@ -147,24 +151,69 @@ KICKOFF_RULES = """
 The factory has no code yet: this session decides what the product is before any card exists.
 Besides the direction and the ideas (the ideas are the v1 features), keep:
 - `vision`: what the product is, for whom and what problem it solves, in one or two sentences;
-- `out_of_v1`: what the founder (or you, as a suggestion) leaves for later.
-Suggest freely here (features, what to leave out, how a useful first version looks): everything
-is a suggestion the founder accepts or drops. Ask one or two questions at a time until the vision
-and the v1 are clear. The Architect proposes the stack by itself once the vision and the v1 exist;
-do not choose it. When the founder picks one of the stack options (the recommended one is 1, the
-alternative 2), add {{"op": "choose_stack", "option": 1 or 2}}. Set `ready` only when the vision,
-the v1 ideas and a chosen stack all exist.
+- `out_of_v1`: what the founder (or you, as a suggestion they accepted) leaves for later.
+The Architect proposes the stack by itself once the vision and the v1 exist; do not choose it.
+When the founder picks one of the stack options (the recommended one is 1, the alternative 2),
+add {{"op": "choose_stack", "option": 1 or 2}}.
 Add to your JSON: "vision": str, "out_of_v1": [str] (repeat them when they did not change).
 """
 
-COMMERCIAL_KICKOFF_DOCS = """
-## Company documents (a commercial product's opening)
-The direction documents listed in the material (customer, business model, positioning, pricing
-and the rest) are still empty templates. When the founder states a fact one of them holds (who
-pays, why they buy, the price, the alternatives they use today), propose a `doc_edit` with the
-sections that fact fills, in the founder's words. Why: every later role reads these documents
-instead of asking again. Only facts the founder said; a section nobody spoke about stays as it
-is, and a guess is a question, not an edit. The founder confirms each edit.
+GUIDED_OPENING_RULES = """
+## Guided opening (ADR-0089)
+You guide the founder through the product plan, one step at a time, in the order of the opening
+roadmap in your material; the roadmap's state is checked in code. Why: every later role plans
+from this plan, a founder opening a product rarely has all of it ready, and the order goes from
+the problem to the solution because a solution chosen before the problem is understood is the
+most common way a new product fails.
+- Each turn: say in a line what the founder's answer settled, then work on the step marked NEXT.
+  Ask at most two questions, the ones whose answers change the plan most.
+- Explore before moving on. When an answer is vague, generic or describes everyone, ask one
+  follow-up that makes it concrete (who exactly, how often, what they did the last time, what it
+  cost them). Ask about what people did and paid, not what they say they would do.
+- Suggest, never decide. When the founder is unsure, offer a concrete proposal built from what
+  they said and from common practice, marked as a suggestion; record it only once they accept it.
+- Record what the founder settled in the plan fields of your JSON, in their words: `canvas`,
+  `hypotheses`, `phase` and `phases`. Send a field only when it is new or changed; never fill one
+  with your own guess. A step is done when its fields are filled; then move to the next.
+- An optional step the founder does not want now goes in `skip`; the founder can also leave it
+  for later in the panel.
+- At the value step, offer the market discovery (competitors and alternatives with their
+  sources, researched by the Analyst). Set `"discover": true` only when the founder accepts it;
+  it runs once per opening and its result reaches the founder in the inbox.
+- At the epics step, propose the epics from the first version's features yourself, each an
+  `epic` op with a name, a goal and a metric the founder can measure; the Product Owner links
+  each card to its epic when it splits. Ask the founder to confirm or change them.
+- The stack, git, hosting and keys are not yours to ask: the Architect proposes the stack at
+  its step, and the operational questions come later in the inbox.
+- No `doc_edit` during the opening: the plan's fields fill the company documents when the
+  founder saves, and an edit now would write them twice.
+- Set `ready` only when the roadmap says every step is done or left for later; then summarise
+  the plan in a few bullets and say the first OK is next.
+`canvas` keys and what each holds:
+{canvas}
+`phase`: where the product starts, one of {phases}. `phases`: {{phase: {{"goal": str,
+"exit_criterion": str, "metric": str, "unit": str, "target": number, "deadline": "YYYY-MM-DD",
+"budget_usd": number}}}}, each field optional; a deadline and a budget only for discovery, mvp and
+validation.
+Add to your JSON: "canvas": {{key: str}}, "hypotheses": [str], "phase": str, "phases": {{...}},
+"skip": [step key], "discover": bool (only the parts that changed this turn).
+"""
+
+PERSONAL_OPENING_RULES = """
+## Guided opening (ADR-0089)
+You guide the founder through a short plan, one step at a time, in the order of the opening
+roadmap in your material; its state is checked in code. Why: every later role plans from it.
+- Each turn: say in a line what the founder's answer settled, then work on the step marked NEXT,
+  with at most two questions. When an answer is vague, ask one follow-up that makes it concrete.
+- Suggest when the founder is unsure, marked as a suggestion; record it only once accepted.
+- Record what the founder settled in `canvas`, in their words: "problem" (what bothers them or
+  the people around them), "customer" (who will use it) and "key_metrics" (how they will tell
+  the first version is useful). Send a field only when it is new or changed; never a guess.
+- An optional step the founder does not want now goes in `skip`.
+- The stack, git, hosting and keys are not yours to ask: the Architect proposes the stack.
+- No `doc_edit` during the opening: the plan's fields are saved with it.
+- Set `ready` only when the roadmap says every step is done or left for later.
+Add to your JSON: "canvas": {{key: str}}, "skip": [step key] (only the parts that changed).
 """
 
 EXISTING_KICKOFF_RULES = """
@@ -190,10 +239,23 @@ product is, what it does today and what comes next, before any card exists.
   the founder brings it up, say it in the portrait in one line and leave the decision to those
   questions. Why: an answer here would change nothing in the factory's settings.
 Set `ready` only when the portrait, the vision and at least one idea exist (and the phase, for a
-commercial product).
+commercial product), and the opening roadmap says every step is done or left for later.
 Add to your JSON: "portrait": str, "vision": str, "out_of_v1": [str], "phase": str (repeat them
 when they did not change).
 """
+
+def opening_rules(commercial: bool) -> str:
+    """The guided opening's rules for the host (ADR-0089), with the plan's fields named."""
+    if not commercial:
+        return PERSONAL_OPENING_RULES
+    from loompa.lifecycle import PHASE_NAMES
+    from loompa.opening_guide import CANVAS
+
+    canvas = "\n".join(f"- {key}: {meaning}" for key, (_label, meaning) in CANVAS.items())
+    phases = ", ".join(f'"{k}"' for k in PHASE_NAMES if k != "sunset")
+    # the contract is formatted with the language later: keep its doubled braces
+    return GUIDED_OPENING_RULES.replace("{canvas}", canvas).replace("{phases}", phases)
+
 
 CONSULT_SYSTEM = """<!-- role:{role} -->
 You are the {name} of an autonomous software factory. The Product Manager Loompa, who hosts the

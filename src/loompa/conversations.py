@@ -189,6 +189,25 @@ class StackOption(BaseModel):
     reason: str = ""  # pt-BR: why this one for this product
 
 
+class GuideStep(BaseModel):
+    """One step of the guided opening (ADR-0089), derived from the draft in code."""
+
+    key: str
+    title: str  # pt-BR
+    done: bool = False
+    skipped: bool = False
+    optional: bool = False
+    current: bool = False
+
+
+class Choice(BaseModel):
+    """A question the host asked with answers to click (ADR-0089); typing stays possible."""
+
+    text: str
+    options: list[str] = Field(default_factory=list)
+    multi: bool = False
+
+
 class Kickoff(BaseModel):
     """The opening of a factory with no card yet (plan 10.10): what the brainstorm must settle
     before the first OK, on top of its direction and ideas (the v1 features, or for a product
@@ -204,6 +223,16 @@ class Kickoff(BaseModel):
     stacks: list[StackOption] = Field(default_factory=list)  # 1 = recommended, 2 = alternative
     chosen: int | None = None  # 1-based index into `stacks`, the founder's pick
     applied: bool = False  # the first OK wrote the stack into the factory
+    # the guided opening (ADR-0089): the product plan built with the founder, step by step
+    commercial: bool = False  # the factory's kind when the opening began
+    canvas: dict[str, str] = Field(default_factory=dict)  # opening_guide.CANVAS keys, pt-BR
+    hypotheses: list[str] = Field(default_factory=list)  # "acreditamos que X; saberemos por Y"
+    # the phases' goals and exits as the founder set them: {phase: {goal, exit_criterion,
+    # metric, target, deadline, budget_usd}}; `phase` above is where the product starts
+    phase_plan: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    skipped: list[str] = Field(default_factory=list)  # optional steps left for later
+    discovered: bool = False  # the market discovery already ran in this opening
+    steps: list[GuideStep] = Field(default_factory=list)  # derived in code on every save
 
     def stack(self) -> StackOption | None:
         if self.chosen is None or not 1 <= self.chosen <= len(self.stacks):
@@ -286,6 +315,7 @@ class Draft(BaseModel):
     # what the host or the Product Owner asked the founder and is still unanswered (ADR-0079):
     # an OK over them asks first; C-106 was saved over three open questions
     questions: list[str] = Field(default_factory=list)
+    choices: list[Choice] = Field(default_factory=list)  # the questions with clickable answers
     # backlog cards the founder wants gone (obsolete, unwanted): story id -> reason. The Product
     # Owner cancels them on commit (tamagotchi SP-002: "S-010 is obsolete" had no op at all)
     retire: dict[str, str] = Field(default_factory=dict)
@@ -521,6 +551,17 @@ def apply_ops(
             continue
         if op == "choose_stack":
             _choose_stack(draft, raw, report)
+            continue
+        if op == "skip_step":  # the founder leaves an optional step of the opening for later
+            if by_model or draft.kickoff is None:
+                report.ignored.append("só o Founder deixa uma etapa da abertura para depois")
+                continue
+            from loompa.opening_guide import skip
+
+            try:
+                report.changes.append(skip(draft, str(raw.get("step") or "").strip()))
+            except ValueError as exc:
+                report.ignored.append(str(exc))
             continue
         if unfold_only and op in ("publish", "adopt"):
             report.ignored.append(NEW_IDEA_NOTE)
@@ -1463,11 +1504,12 @@ def render_kickoff(k: Kickoff) -> str:
                 f"Vision: {k.vision or '(not set yet)'}",
                 "Left for later: " + ("; ".join(k.out_of_v1) if k.out_of_v1 else "(nothing said yet)"),
                 f"Phase: {k.phase or '(not said yet)'}",
+                *_plan_lines(k),
             ]
         )
     lines = [
         "KICKOFF of a new product (no code yet). Before the founder's first OK the direction needs "
-        "a vision, the v1 features (the ideas) and a chosen stack.",
+        "a vision, the v1 features (the ideas), the plan's required steps and a chosen stack.",
         f"Vision: {k.vision or '(not set yet)'}",
         "Out of v1: " + ("; ".join(k.out_of_v1) if k.out_of_v1 else "(nothing said yet)"),
     ]
@@ -1479,7 +1521,13 @@ def render_kickoff(k: Kickoff) -> str:
         )
     if not k.stacks:
         lines.append("Stack: not proposed yet (the Architect proposes it).")
-    return "\n".join(lines)
+    return "\n".join(lines + _plan_lines(k))
+
+
+def _plan_lines(k: Kickoff) -> list[str]:
+    from loompa.opening_guide import render_plan
+
+    return render_plan(k)
 
 
 def render_backlog(
@@ -1599,6 +1647,10 @@ class ConversationBoard:
         return [Conversation.model_validate(r) for r in rows]
 
     def save(self, conv: Conversation) -> Conversation:
+        if conv.draft.kickoff is not None:  # the opening's steps follow the draft (ADR-0089)
+            from loompa.opening_guide import refresh
+
+            refresh(conv.draft)
         self.store.put_conversation(conv.model_dump(mode="json"))
         return conv
 

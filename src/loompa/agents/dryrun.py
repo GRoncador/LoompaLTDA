@@ -67,20 +67,23 @@ def dry_run_script(model: str, messages: list[Message], tools: list[dict[str, An
         said = _founder_message(messages)
         # one idea per goal the founder listed (";" or a line each), as `loompa meeting` sends them
         parts = [p.strip(" -•*") for p in re.split(r"[;\n]+", said) if p.strip(" -•*")] or [said]
-        return json.dumps(
-            {
-                "reply": "Simulação: anotei a ideia no rascunho. Quando o rumo estiver bom, "
-                "aprove e o Product Owner propõe os cards.",
-                "direction": f"Explorar: {said[:200]}",
-                "ops": [
-                    {"op": "add", "title": p[:80], "description": p, "priority": 3}
-                    for p in parts
-                ],
-                "consult": [],
-                "questions": [],
-                "ready": True,
-            }
-        )
+        answer: dict[str, Any] = {
+            "reply": "Simulação: anotei a ideia no rascunho. Quando o rumo estiver bom, "
+            "aprove e o Product Owner propõe os cards.",
+            "direction": f"Explorar: {said[:200]}",
+            "ops": [
+                {"op": "add", "title": p[:80], "description": p, "priority": 3}
+                for p in parts
+            ],
+            "consult": [],
+            "questions": [],
+            "ready": True,
+        }
+        if any("Opening roadmap" in (m.content or "") for m in messages[1:]):
+            plan = _dry_plan(said)
+            answer["ops"].append(plan.pop("epic"))  # the same name updates the same epic
+            answer.update(plan)
+        return json.dumps(answer)
     if role == "master" and "second pair of eyes" in messages[0].content:
         refs = re.findall(r"^- ([A-Z]{1,3}-\d+[A-Z]?) ·", messages[-1].content, re.M)
         return json.dumps(
@@ -696,3 +699,28 @@ def _growth(messages: list[Message]) -> str:
             "notes": [],
         }
     )
+
+
+def _dry_plan(said: str) -> dict[str, Any]:
+    """The guided opening's plan in one simulated turn (ADR-0089): every field says it is a
+    simulation, so the opening can be walked to its end with no API key."""
+    from loompa.opening_guide import CANVAS
+
+    note = f"Simulação: {said[:80]}"
+    plan: dict[str, Any] = {
+        "vision": note,
+        "canvas": {key: note for key in CANVAS},
+        "hypotheses": [
+            "Simulação: acreditamos que o problema existe; saberemos por entrevistas",
+            "Simulação: acreditamos que pagariam; saberemos por pré-vendas",
+        ],
+        "phase": "mvp",
+        "phases": {"mvp": {"exit_criterion": "Simulação: critério de saída", "metric": "uso"}},
+        "epic": {
+            "op": "epic",
+            "name": "Simulação: primeira versão",
+            "goal": "Simulação: entregar a primeira versão",
+            "metric": "Simulação: pessoas usando",
+        },
+    }
+    return plan

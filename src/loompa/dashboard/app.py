@@ -135,6 +135,35 @@ class _ConversationCost:
             await self.app(scope, receive, send)
 
 
+# ADR-0089: a new factory has one door, its opening brainstorm. What else a founder may do
+# meanwhile: the brainstorm itself, the opening's fixed questions, settings, models, keys and
+# reading. Everything that writes cards, epics, phases, sprints, documents or publishes waits.
+_FACTORY_PATH = re.compile(r"^/api/factories/([^/]+)/(.+)$")
+_OPEN_DURING_KICKOFF = re.compile(
+    r"^(activate|opening|settings(/.*)?|models(/.*)?|transcribe|factory-health/scan|"
+    r"phoenix/start|engine/(pause|stop)|gates/.+|inbox/read|inbox/[^/]+/(reply|archive)|"
+    r"design/references(/.*)?|conversations|"
+    r"conversations/[^/]+/(messages|approve|commit|consult|discover|discard|detach|reopen|"
+    r"draft|epic-choice|doc_edits/.+))$"
+)
+
+
+def kickoff_refusal(hub: Any, method: str, path: str) -> str | None:
+    """The gate text when a request would act outside the opening of a new factory."""
+    if method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    m = _FACTORY_PATH.match(path)
+    if m is None or _OPEN_DURING_KICKOFF.match(m.group(2)):
+        return None
+    from loompa.kickoff import gate_text, needs_kickoff
+
+    try:
+        ctx = hub.get(m.group(1)).ctx
+        return gate_text(ctx) if needs_kickoff(ctx) else None
+    except Exception:  # noqa: BLE001 - an unknown factory is the endpoint's own 404
+        return None
+
+
 class ReplyBody(BaseModel):
     # a misspelt field was taken as an answer with no option: an approval became "adjust" and
     # redrew four screens (SP-032, finding 183)
@@ -608,6 +637,12 @@ def create_app(
     app = FastAPI(title="Loompa LTDA", version=__version__, lifespan=lifespan)
     app.add_middleware(_ConversationCost)
     app.state.hub = hub
+
+    @app.middleware("http")
+    async def opening_gate(request: Any, call_next: Any) -> Any:
+        if text := kickoff_refusal(hub, request.method, request.url.path):
+            return JSONResponse({"detail": text}, status_code=409)
+        return await call_next(request)
 
     # ------------------------------------------------------------- factories
     @app.get("/api/factories")

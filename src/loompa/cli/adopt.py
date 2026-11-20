@@ -26,6 +26,12 @@ def start(
 ) -> None:
     """Abre o épico e põe o estudo de viabilidade no backlog."""
     ctx = build_context(resolve_factory(factory))
+    from loompa.kickoff import gate_text, needs_kickoff
+
+    if needs_kickoff(ctx):  # a new factory has one door, its opening brainstorm (ADR-0089)
+        console.print(f"[yellow]{gate_text(ctx)}[/yellow]")
+        ctx.close()
+        raise typer.Exit(code=1)
     item = asyncio.run(Adopter(ctx).start(technology, area=area, why=why, where="cli"))
     console.print(f"{item['id']}: estudo de viabilidade {item['viability_story']} no backlog")
 

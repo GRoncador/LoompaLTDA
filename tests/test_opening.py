@@ -117,9 +117,10 @@ def test_doctor_names_the_tools_the_product_declares(git_repo, hub, tmp_path):
     assert "firebase" in found
 
 
-async def test_a_commercial_opening_is_told_to_fill_the_company_documents(git_repo, hub):
-    """Plan 27.3.12 (A2): the company documents stayed empty templates after the opening."""
-    from loompa.agents.brainstorm import COMMERCIAL_KICKOFF_DOCS
+async def test_a_commercial_opening_walks_the_whole_product_plan(git_repo, hub):
+    """Plan 27.3.12 (A2): the company documents stayed empty templates after the opening; since
+    ADR-0089 the commercial opening walks the product plan, whose fields fill them on save."""
+    from loompa.agents.brainstorm import GUIDED_OPENING_RULES
     from loompa.agents.dryrun import dry_run_script
 
     seen: list[str] = []
@@ -139,6 +140,7 @@ async def test_a_commercial_opening_is_told_to_fill_the_company_documents(git_re
         assert conv.draft.kickoff is not None
         seen.clear()
         await chats.say(conv.id, "Vendo bolos por encomenda para festas.")
-        heading = COMMERCIAL_KICKOFF_DOCS.strip().splitlines()[0]
-        assert any(heading in t for t in seen) is expected
+        assert any("Opening roadmap" in t for t in seen)  # both kinds are guided
+        assert any("- early_adopters: the narrow group" in t for t in seen) is expected
+        assert any(GUIDED_OPENING_RULES.splitlines()[2][:40] in t for t in seen) is expected
         await ctx.aclose()

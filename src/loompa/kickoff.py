@@ -34,7 +34,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from loompa.conversations import Draft, DraftItem, Kickoff, StackOption
+from loompa.conversations import Choice, Draft, DraftItem, Kickoff, StackOption
 
 if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
@@ -136,11 +136,53 @@ def existing_product(ctx: EngineContext) -> bool:
     return ctx.config.factory.mode == "brownfield" and bool(ctx.store.get(OWED_KEY))
 
 
+COMMERCIAL_KICKOFF_QUESTION = (
+    "Vamos abrir a fábrica montando juntos o plano do produto. Eu conduzo, uma etapa por vez:\n"
+    "• Problema e cliente\n"
+    "• Primeiros clientes\n"
+    "• Proposta de valor (com pesquisa de concorrentes, se quiser)\n"
+    "• Modelo de negócio\n"
+    "• Hipóteses de risco\n"
+    "• MVP\n"
+    "• Fases e metas\n"
+    "• Como vender\n"
+    "• Épicos\n"
+    "• Stack\n\n"
+    "O andamento fica ao lado da conversa, e as etapas opcionais podem ficar para depois.\n\n"
+    "Para começar: do que se trata o projeto, para quem é e que problema resolve? Conte com "
+    "suas palavras e marque abaixo em que ponto a ideia está."
+)
+
+STAGE_QUESTION = "Em que ponto a ideia está?"
+STAGE_OPTIONS = [
+    "Só a ideia, ainda sem conversar com possíveis clientes",
+    "Já conversei com pessoas que têm o problema",
+    "Já tenho pessoas querendo usar ou pagar",
+]
+
+
+def opening_choices(ctx: EngineContext) -> list[Choice]:
+    """The fixed first question's clickable answers (ADR-0089): where a new commercial idea
+    stands decides the phase it starts in."""
+    if ctx.config.factory.kind != "commercial":
+        return []
+    if existing_product(ctx):
+        from loompa.lifecycle import PHASE_NAMES
+
+        names = [PHASE_NAMES[k] for k in ("discovery", "mvp", "validation", "growth", "maturity")]
+        return [Choice(text="Em que fase o produto está hoje?", options=names)]
+    return [Choice(text=STAGE_QUESTION, options=list(STAGE_OPTIONS))]
+
+
 def opening_question(ctx: EngineContext) -> str:
     """The kickoff's fixed first question (no model call). For a product that already exists it
     says what the scan found and asks what nobody had asked."""
     if not existing_product(ctx):
-        return KICKOFF_QUESTION
+        return (
+            COMMERCIAL_KICKOFF_QUESTION
+            if ctx.config.factory.kind == "commercial"
+            else KICKOFF_QUESTION
+        )
     from loompa.factory_kind import profile
 
     found = _scan_line(ctx)
@@ -154,8 +196,8 @@ def opening_question(ctx: EngineContext) -> str:
     if profile(ctx.config).phases:
         question += (
             " E em que fase ele está hoje: descoberta, MVP, validação, crescimento ou maturidade?"
-            " Se quiser, peça também a descoberta (concorrentes, modelo de negócio e hipóteses)"
-            " com /descoberta."
+            " Depois eu conduzo o resto do plano, uma etapa por vez, com o andamento ao lado da"
+            " conversa; a pesquisa de concorrentes eu ofereço na etapa da proposta de valor."
         )
     return question
 
@@ -193,7 +235,7 @@ def missing(draft: Draft) -> list[str]:
             out.append("a visão do produto (o que é, para quem, que problema resolve)")
         if not draft.items:
             out.append("o que vem a seguir (as ideias para os próximos cards)")
-        return out
+        return out + _plan_missing(draft)
     if not (k.vision or draft.direction).strip():
         out.append("a visão do produto (o que é, para quem, que problema resolve)")
     if not draft.items:
@@ -202,7 +244,23 @@ def missing(draft: Draft) -> list[str]:
         out.append("a proposta de stack do Architect")
     elif k.stack() is None:
         out.append("a escolha da stack (a recomendada ou a alternativa)")
-    return out
+    return out + _plan_missing(draft)
+
+
+def _plan_missing(draft: Draft) -> list[str]:
+    """The guided opening's required steps still open (ADR-0089), apart from the ones the lines
+    above already name (what exists today, the ideas, the stack)."""
+    from loompa.opening_guide import STEPS, path_for, refresh
+
+    k = draft.kickoff
+    assert k is not None
+    refresh(draft)
+    covered = {"portrait", "mvp", "next", "stack"}
+    return [
+        f"a etapa “{s.title}” do plano"
+        for s in k.steps
+        if s.key in path_for(k) and s.key not in covered and not s.done and not STEPS[s.key].optional
+    ]
 
 
 STACK_SYSTEM = """<!-- role:architect -->

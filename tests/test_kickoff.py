@@ -54,6 +54,12 @@ async def test_the_kickoff_decides_vision_v1_and_stack_before_any_card(empty: Fa
                 "direction": "Um app de tarefas pessoal no terminal.",
                 "vision": "App de tarefas pessoal no terminal, para quem esquece compromissos.",
                 "out_of_v1": ["sincronizar com a nuvem"],
+                # the guided opening (ADR-0089): a personal product's short plan
+                "canvas": {
+                    "problem": "esqueço compromissos",
+                    "customer": "eu mesmo",
+                    "key_metrics": "uso todo dia por duas semanas",
+                },
                 "ops": [
                     {"op": "add", "title": "Registrar tarefa", "description": "com prazo"},
                     {"op": "add", "title": "Listar tarefas", "description": "por prazo"},
@@ -146,13 +152,38 @@ async def test_an_existing_product_opens_with_what_it_does_today_its_phase_and_w
                 "direction": "Melhorar o controle de gastos.",
                 "portrait": portrait,
                 "vision": "Controle de gastos para quem divide a casa.",
+                "canvas": {
+                    "problem": "ninguém sabe quanto cada um deve",
+                    "customer": "quem divide a casa",
+                    "alternatives": "planilha",
+                    "value": "a conta fecha sozinha no fim do mês",
+                },
                 "ops": [
                     {"op": "add", "title": "Registrar tarefa", "description": "x"},
                     {"op": "add", "title": "Listar tarefas", "description": "y"},
+                    {
+                        "op": "epic",
+                        "name": "Conta dividida",
+                        "goal": "dividir os gastos da casa",
+                        "metric": "casas que fecham o mês no app",
+                    },
                 ],
                 "ready": True,
             },
-            {"reply": "Anotado: crescimento.", "phase": "growth", "ready": True},
+            {
+                "reply": "Anotado: crescimento.",
+                "phase": "growth",
+                "phases": {
+                    "growth": {
+                        "goal": "mais casas",
+                        "exit_criterion": "100 casas ativas",
+                        "metric": "casas ativas por semana",
+                        "target": 100,
+                    }
+                },
+                "skip": ["early_adopters", "model", "risks", "gtm"],
+                "ready": True,
+            },
         ),
     )
     assert needs_kickoff(ctx)
@@ -161,7 +192,8 @@ async def test_an_existing_product_opens_with_what_it_does_today_its_phase_and_w
         chats.open(ConversationKind.MEETING)
     conv = chats.open(ConversationKind.BRAINSTORM)
     first = conv.turns[0].text
-    assert first == opening_question(ctx) and "/descoberta" in first and "fase" in first
+    assert first == opening_question(ctx) and "concorrentes" in first and "fase" in first
+    assert conv.draft.choices and "Crescimento" in conv.draft.choices[0].options
     await chats.say(conv.id, "É um site de gastos.")
     conv = chats.board.require(conv.id)
     assert conv.draft.kickoff.existing and conv.draft.kickoff.portrait == portrait
@@ -172,12 +204,16 @@ async def test_an_existing_product_opens_with_what_it_does_today_its_phase_and_w
     await chats.approve(conv.id)  # first OK
     constitution = ctx.factory.paths.constitution.read_text(encoding="utf-8")
     assert "## Produto hoje" in constitution and portrait in constitution
-    assert Lifecycle(ctx).current()["key"] == "growth"
+    current = Lifecycle(ctx).current()
+    assert current["key"] == "growth" and current["exit_criterion"] == "100 casas ativas"
     split = chats.board.require(conv.id).draft.split
     assert split[0].title == RUN_TITLE and "scripts do package.json: dev: vite" in split[0].description
     assert all(split[0].key in i.depends_on for i in split[1:])
     result = await chats.commit(conv.id)  # second OK
     assert len(result.created) == 3 and not needs_kickoff(ctx)
+    business = (ctx.factory.paths.loompa / "company" / "business.md").read_text(encoding="utf-8")
+    assert "quem divide a casa" in business and "planilha" in business
+    assert Lifecycle(ctx).epic_by_name("Conta dividida") is not None
     await ctx.aclose()
 
 
@@ -211,6 +247,8 @@ async def test_a_preset_skeleton_still_owes_the_opening_with_its_stack_chosen(tm
                 "reply": "Entendi.",
                 "direction": "Um app de tarefas pessoal no terminal.",
                 "vision": "App de tarefas pessoal no terminal.",
+                "canvas": {"problem": "esqueço compromissos", "customer": "eu"},
+                "skip": ["success"],
                 "ops": [
                     {"op": "add", "title": "Registrar tarefa", "description": "com prazo"},
                     {"op": "add", "title": "Listar tarefas", "description": "por prazo"},
@@ -232,3 +270,183 @@ async def test_a_preset_skeleton_still_owes_the_opening_with_its_stack_chosen(tm
     split = chats.board.require(conv.id).draft.split
     assert split and all(i.title != SKELETON_TITLE for i in split)
     await ctx.aclose()
+
+
+@pytest.fixture
+def commercial(git_repo, hub) -> Factory:
+    bootstrap_factory(git_repo, name="Bolos", store=hub, force_mode="greenfield", kind="comercial")
+    return Factory.open(git_repo)
+
+
+async def test_a_commercial_opening_walks_the_plan_and_saves_it_whole(commercial: Factory):
+    """ADR-0089: the opening of a commercial product walks the product plan step by step, with
+    answers to click, refuses the first OK while a required step is open, starts the product in
+    the phase the founder named and fills the company documents on save."""
+    from loompa.kickoff import COMMERCIAL_KICKOFF_QUESTION, STAGE_QUESTION
+    from loompa.lifecycle import Lifecycle
+
+    ctx = make_ctx(
+        commercial,
+        master(
+            {
+                "reply": "Entendi o problema. Quem sente isso mais?",
+                "direction": "Encomendas de bolo por um site.",
+                "vision": "Site de encomendas para confeiteiras que vendem pelo celular.",
+                "canvas": {
+                    "problem": "pedidos se perdem nas mensagens",
+                    "customer": "confeiteiras que vendem de casa",
+                    "alternatives": "mensagens e caderno",
+                },
+                "questions": [
+                    {
+                        "text": "Quantos pedidos por semana?",
+                        "options": ["até 10", "10 a 30", "mais de 30", "até 10"],
+                    },
+                    {"text": "Pergunta sem opção", "options": ["só uma"]},
+                ],
+            },
+            {
+                "reply": "Anotado.",
+                "canvas": {
+                    "early_adopters": "confeiteiras do bairro com mais de 20 pedidos",
+                    "value": "nenhum pedido perdido",
+                },
+            },
+            {
+                "reply": "Modelo e riscos anotados.",
+                "canvas": {"revenue": "assinatura mensal de R$ 29", "channels": "grupos locais"},
+                "hypotheses": [
+                    "acreditamos que perdem pedidos; saberemos por 8 de 10 entrevistas",
+                    "acreditamos que pagam R$ 29; saberemos por 5 assinaturas",
+                ],
+            },
+            {
+                "reply": "MVP, fases, venda e épico.",
+                "out_of_v1": ["pagamento online"],
+                "phase": "mvp",
+                "phases": {
+                    "mvp": {
+                        "goal": "primeiras usuárias",
+                        "exit_criterion": "10 confeiteiras por 2 semanas",
+                        "metric": "confeiteiras ativas",
+                        "target": "10",
+                        "deadline": "2027-02-01",
+                    }
+                },
+                "canvas": {"gtm": "visitar 20 confeiteiras do bairro"},
+                "ops": [
+                    {"op": "add", "title": "Receber pedido", "description": "formulário"},
+                    {"op": "add", "title": "Lista de pedidos", "description": "por data"},
+                    {
+                        "op": "epic",
+                        "name": "Pedidos sem perda",
+                        "goal": "nenhum pedido perdido",
+                        "metric": "pedidos registrados por semana",
+                    },
+                ],
+                "ready": True,
+            },
+            {"reply": "Fica a 1.", "ops": [{"op": "choose_stack", "option": 1}], "ready": True},
+        ),
+    )
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    assert conv.turns[0].text == COMMERCIAL_KICKOFF_QUESTION
+    assert conv.draft.choices[0].text == STAGE_QUESTION and len(conv.draft.choices[0].options) == 3
+    assert [s.key for s in conv.draft.kickoff.steps][:2] == ["problem", "early_adopters"]
+    assert chats.open(ConversationKind.BRAINSTORM).id == conv.id  # one opening, resumed
+
+    await chats.say(conv.id, "Encomendas de bolo. Já conversei com pessoas que têm o problema")
+    conv = chats.board.require(conv.id)
+    (choice,) = conv.draft.choices  # one with a single option stays a typed question
+    assert choice.options == ["até 10", "10 a 30", "mais de 30"] and not choice.multi
+    assert conv.draft.questions == ["Quantos pedidos por semana?", "Pergunta sem opção"]
+    steps = {s.key: s for s in conv.draft.kickoff.steps}
+    assert steps["problem"].done and steps["early_adopters"].current
+    with pytest.raises(ConversationError, match="Proposta de valor"):
+        await chats.approve(conv.id, force=True)  # over the open questions: the plan still lacks
+    with pytest.raises(ValueError, match="necessária"):
+        from loompa.opening_guide import skip
+
+        skip(conv.draft, "value")
+
+    for said in ("Mais de 20 pedidos.", "Assinatura.", "Pode seguir."):
+        await chats.say(conv.id, said)
+    conv = chats.board.require(conv.id)
+    assert conv.draft.kickoff.stacks  # the stack comes last, once the plan is there
+    assert all(s.done for s in conv.draft.kickoff.steps if s.key != "stack")
+    await chats.say(conv.id, "A recomendada.")
+    await chats.approve(conv.id)  # first OK: the product starts in the MVP, with its exit
+    phase = Lifecycle(ctx).current()
+    assert phase["key"] == "mvp" and phase["exit_criterion"] == "10 confeiteiras por 2 semanas"
+    assert phase["target"] == 10 and phase["deadline"] == "2027-02-01"
+
+    result = await chats.commit(conv.id)  # second OK
+    assert result.created and not needs_kickoff(ctx)
+    company = ctx.factory.paths.loompa / "company"
+    business = (company / "business.md").read_text(encoding="utf-8")
+    assert "pedidos se perdem" in business and "assinatura mensal" in business
+    assert "acreditamos que pagam" in (company / "hypotheses.md").read_text(encoding="utf-8")
+    assert "visitar 20" in (company / "marketing.md").read_text(encoding="utf-8")
+    assert "nenhum pedido perdido" in (company / "positioning.md").read_text(encoding="utf-8")
+    epic = Lifecycle(ctx).epic_by_name("Pedidos sem perda")
+    assert epic is not None and epic["phase"] == "mvp"
+    await ctx.aclose()
+
+
+def test_the_founder_leaves_an_optional_step_for_later_and_a_written_document_is_kept(
+    commercial: Factory,
+):
+    """Only the founder skips a step; the opening appends to a document already written."""
+    from loompa.conversations import Draft, Kickoff, apply_ops
+    from loompa.opening_guide import write_documents
+
+    draft = Draft(kickoff=Kickoff(commercial=True))
+    report = apply_ops(draft, [{"op": "skip_step", "step": "gtm"}], {}, brainstorm=True, by_model=True)
+    assert report.ignored and "gtm" not in draft.kickoff.skipped
+    report = apply_ops(draft, [{"op": "skip_step", "step": "gtm"}], {}, brainstorm=True)
+    assert report.changes == ["etapa “Como vender” fica para depois"]
+    assert {s.key: s for s in draft.kickoff.steps}["gtm"].skipped
+    report = apply_ops(draft, [{"op": "skip_step", "step": "mvp"}], {}, brainstorm=True)
+    assert "necessária" in report.ignored[0]
+
+    ctx = make_ctx(commercial)
+    company = ctx.factory.paths.loompa / "company"
+    company.mkdir(parents=True, exist_ok=True)
+    (company / "pricing.md").write_text("# Preço\n\nR$ 10 por mês.\n", encoding="utf-8")
+    draft.kickoff.canvas = {"revenue": "R$ 29 por mês"}
+    assert "pricing.md" in write_documents(ctx, draft.kickoff, "")
+    text = (company / "pricing.md").read_text(encoding="utf-8")
+    assert text.startswith("# Preço\n\nR$ 10 por mês.") and "## Do brainstorm de abertura" in text
+    assert "R$ 29 por mês" in text
+    ctx.close()
+
+
+def test_a_new_factory_has_one_door_in_the_panel(tmp_path, hub):
+    """ADR-0089: before the opening's cards exist the panel refuses every other door."""
+    from fastapi.testclient import TestClient
+
+    from loompa.dashboard.app import create_app
+
+    app = create_app(dry_run=True, run_engine=False, store=hub)
+    with TestClient(app) as c:
+        r = c.post("/api/factories", json={"path": str(tmp_path / "nova"), "kind": "commercial"})
+        slug = r.json()["slug"]
+        base = f"/api/factories/{slug}"
+        assert c.get(f"{base}/overview").json()["factory"]["kickoff"] is True
+        for path, body in (
+            ("stories", {"title": "Exportar PDF"}),
+            ("product/epics", {"name": "X", "metric": "y"}),
+            ("meeting", {"goals": "x"}),
+            ("vault/propose", {}),
+            ("growth/pieces", {}),
+        ):
+            refused = c.post(f"{base}/{path}", json=body)
+            assert refused.status_code == 409, path
+            assert "brainstorm de abertura" in refused.json()["detail"]
+        for kind in ("meeting", "docs"):
+            assert c.post(f"{base}/conversations", json={"kind": kind}).status_code >= 400
+        first = c.post(f"{base}/conversations", json={"kind": "brainstorm"}).json()
+        again = c.post(f"{base}/conversations", json={"kind": "brainstorm"}).json()
+        assert first["conversation"]["id"] == again["conversation"]["id"]
+        assert first["conversation"]["draft"]["choices"][0]["options"]

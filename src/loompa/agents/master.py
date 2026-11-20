@@ -527,17 +527,18 @@ class MasterAgent(LoompaAgent):
         from loompa.agents.brainstorm import (
             BRAINSTORM_CONTRACT,
             BRAINSTORM_SYSTEM,
-            COMMERCIAL_KICKOFF_DOCS,
             EXISTING_KICKOFF_RULES,
             KICKOFF_RULES,
             consult,
             consult_requests,
             known_urls,
             mentioned_epic,
+            opening_rules,
             recorded_decisions,
             render_consultants,
         )
         from loompa.lifecycle import Lifecycle
+        from loompa.opening_guide import render_guide
 
         board = ConversationBoard(self.ctx.store, self.ctx.slug)
         if not conv.draft.focus_epic and conv.draft.kickoff is None:
@@ -555,6 +556,7 @@ class MasterAgent(LoompaAgent):
                 + Lifecycle(self.ctx).brief()
                 + f"{self.grounding(2500)}\n\n"
                 + recorded_decisions(self.ctx)
+                + (render_guide(conv.draft) if conv.draft.kickoff is not None else "")
                 + self.precedents(
                     f"{conv.draft.direction}\n{text}",
                     kinds=("constitution", "adr", "learning", "spec", "doc"),
@@ -573,7 +575,8 @@ class MasterAgent(LoompaAgent):
                 toolbox=self.toolbox(offered=EXPLORE_TOOLS - {ASK_TOOL}),
                 origin="brainstorm",
                 polish=lambda reply: AnalystAgent.only_seen_urls(reply, seen),
-                max_tokens=2200,
+                # the guided opening writes the plan's fields on top of the reply (ADR-0089)
+                max_tokens=2200 if conv.draft.kickoff is None else 3200,
                 contract=BRAINSTORM_CONTRACT
                 + (
                     ""
@@ -581,8 +584,7 @@ class MasterAgent(LoompaAgent):
                     else (
                         EXISTING_KICKOFF_RULES if conv.draft.kickoff.existing else KICKOFF_RULES
                     )
-                    # a commercial factory's opening fills its company documents (27.3.12, A2)
-                    + (COMMERCIAL_KICKOFF_DOCS if self.ctx.config.factory.kind == "commercial" else "")
+                    + opening_rules(conv.draft.kickoff.commercial)
                 ),
             )
         finally:
@@ -601,14 +603,14 @@ class MasterAgent(LoompaAgent):
             if isinstance(out, list):
                 kickoff.out_of_v1 = [founder_text(str(x), 200) for x in out if str(x).strip()][:10]
             if kickoff.existing:
-                from loompa.factory_kind import profile
-
                 portrait = str(turn.extra.get("portrait") or "").strip()
                 if portrait:
                     kickoff.portrait = founder_text(portrait, 1200)
-                phase = str(turn.extra.get("phase") or "").strip().lower()
-                if phase in profile(self.ctx.config).phases:
-                    kickoff.phase = phase
+            from loompa.factory_kind import profile
+            from loompa.opening_guide import read_answer
+
+            # the plan's fields and the phase, for a new product too (ADR-0089)
+            read_answer(kickoff, turn.extra, profile(self.ctx.config).phases)
         conv.draft.ready = turn.extra.get("ready") is True and bool(
             conv.draft.items or conv.draft.direction
         )
@@ -621,13 +623,46 @@ class MasterAgent(LoompaAgent):
             await consult(self.ctx, board, conv, role, question)
         if (
             kickoff is not None
+            and kickoff.commercial
+            and not kickoff.discovered
+            and turn.extra.get("discover") is True
+        ):
+            await self.kickoff_discovery(conv)
+        if (
+            kickoff is not None
             and not kickoff.existing  # an existing product's stack is its code's
             and not kickoff.stacks
             and (kickoff.vision or conv.draft.direction)
             and conv.draft.items
+            # the guided opening reaches the stack last: the plan decides what it must carry
+            and any(st.current and st.key == "stack" for st in kickoff.steps)
         ):
             await self.kickoff_stack(conv)
         return turn
+
+    async def kickoff_discovery(self, conv: Conversation) -> None:
+        """ADR-0089: the market discovery the founder accepted at the opening's value step,
+        once per opening; its result is a decision in the inbox, as from the panel's button."""
+        from loompa.discovery import DiscoveryError, run_discovery
+
+        board = ConversationBoard(self.ctx.store, self.ctx.slug)
+        kickoff = conv.draft.kickoff
+        assert kickoff is not None
+        kickoff.discovered = True
+        board.save(conv)
+        try:
+            await run_discovery(self.ctx, board, conv)
+        except DiscoveryError as exc:
+            kickoff.discovered = False
+            text = f"A descoberta de mercado não rodou agora: {exc}."
+        else:
+            text = (
+                "A descoberta de mercado está na Caixa de Entrada: concorrentes com fontes, "
+                "Lean Canvas e hipóteses, para você gravar ou descartar. Seguimos o plano aqui."
+            )
+        conv = board.require(conv.id)
+        conv.turns.append(Turn(who="agent", name=self.name, text=text))
+        board.save(conv)
 
     async def kickoff_stack(self, conv: Conversation) -> list[Any]:
         """Plan 10.10: the Architect proposes the stack and one alternative once the kickoff has a

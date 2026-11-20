@@ -351,6 +351,8 @@ export interface Conversation {
     epic_edits?: Record<string, Record<string, string>>;
     /** ADR-0079: what the host or the Product Owner asked and is still unanswered */
     questions?: string[];
+    /** ADR-0089: the questions that came with answers to click */
+    choices?: Choice[];
     /** backlog cards that leave (cancelled) when the meeting is saved: id -> reason */
     retire?: Record<string, string>;
     /** ADR-0038: the Product Owner's grooming of the waiting backlog */
@@ -695,7 +697,17 @@ export interface StackOption {
   languages: string[]; frameworks: string[]; package_managers: string[]; test_frameworks: string[];
   test_command: string; lint_command: string; summary: string; reason: string;
 }
-export interface Kickoff { vision: string; out_of_v1: string[]; stacks: StackOption[]; chosen: number | null; applied: boolean; existing?: boolean; portrait?: string; phase?: string }
+export interface Kickoff {
+  vision: string; out_of_v1: string[]; stacks: StackOption[]; chosen: number | null; applied: boolean; existing?: boolean; portrait?: string; phase?: string;
+  /** ADR-0089: the guided opening — the plan built with the founder, step by step */
+  commercial?: boolean; canvas?: Record<string, string>; hypotheses?: string[];
+  phase_plan?: Record<string, { goal?: string; exit_criterion?: string; metric?: string; unit?: string; target?: number; deadline?: string; budget_usd?: number }>;
+  skipped?: string[]; discovered?: boolean; steps?: GuideStep[];
+}
+/** ADR-0089: one step of the guided opening, derived by the server from the draft */
+export interface GuideStep { key: string; title: string; done: boolean; skipped: boolean; optional: boolean; current: boolean }
+/** ADR-0089: a question the host asked with answers to click */
+export interface Choice { text: string; options: string[]; multi: boolean }
 
 /** A key's latest sign of life (Founder, 06/11): its last test, or the factory's last call through it. */
 export interface KeySeen { kind: "test" | "use"; ok: boolean; at: string; detail: string; model?: string; latency_ms?: number; tok_s?: number | null }
