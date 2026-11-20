@@ -534,3 +534,37 @@ def test_a_part_the_founder_placed_is_not_asked_again_in_other_words():
         [],
     )
     assert [d["status"] for d in known] == ["dropped", "proposed"]
+
+
+def _placing_script(choice: str):
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if "The spec of this story left the parts of the request below for" in messages[0].content:
+            return json.dumps({"parts": [{"part": "Finais feliz e triste", "choice": choice,
+                                          "card": "", "source": "founder note: 'os finais eu escrevo depois'"}]})
+        return deferred_script(model, messages, tools)
+
+    return script
+
+
+async def test_a_part_the_founder_already_placed_is_not_asked(factory: Factory):
+    """app-batucada SF-007 (20/11): "load the 3 real themes" was asked minutes after the founder
+    wrote they would type them in themselves through the leader's cards."""
+    ctx = make_ctx(factory, _placing_script("leave_out"))
+    story = ProductOwnerAgent(ctx).add_item("Destinos finais por cuidado").story_id
+    MasterAgent(ctx).start_sprint([story])
+    await Scheduler(ctx).run()
+    st = load_state(ctx, story)
+    assert st.blocked_reason != "deferred"
+    assert st.extra[DEFERRED_KEY][0]["status"] == "dropped"
+    assert any(e["type"] == "spec.deferred_placed" for e in ctx.store.events_of_type(ctx.slug, "spec.deferred_placed"))
+    await ctx.aclose()
+
+
+async def test_a_part_nothing_the_founder_said_decides_is_still_asked(factory: Factory):
+    ctx = make_ctx(factory, _placing_script("ask"))
+    story = ProductOwnerAgent(ctx).add_item("Destinos finais por cuidado").story_id
+    MasterAgent(ctx).start_sprint([story])
+    await Scheduler(ctx).run()
+    st = load_state(ctx, story)
+    assert st.blocked_reason == "deferred" and st.extra[DEFERRED_KEY][0]["status"] == "proposed"
+    await ctx.aclose()

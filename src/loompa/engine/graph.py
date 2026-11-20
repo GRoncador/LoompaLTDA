@@ -1410,6 +1410,12 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
         slices = [d for d in state.extra.get(DEFERRED_KEY) or [] if d.get("status") == "proposed"]
         if slices:
             _unfold_slices(ctx, state, slices)
+    read = set(state.extra.get(DEFERRED_PLACED_KEY) or [])
+    if any(str(d.get("title")) not in read for _, d in _proposed_deferred(state)):
+        # what the founder already said places a part before they are asked (SF-007, 20/11)
+        if await _place_from_notes(ctx, state):
+            state.spec_review_rounds = 1  # one review for the rewrite, as an answer gets
+            return goto(state, "spec")
     if proposed := [
         d for d in state.extra.get(DEFERRED_KEY) or [] if d.get("status") == "proposed"
     ]:
@@ -4495,6 +4501,43 @@ def deferred_message(
 
 
 DEFERRED_CHOICES = ("unfold", "inside", "leave_out")
+
+
+DEFERRED_PLACED_KEY = "deferred_placed"  # titles of the parts the founder's words were read for
+
+
+async def _place_from_notes(ctx: EngineContext, state: StoryState) -> bool:
+    """Place each part left for later that the founder's own words already decide, the way
+    `_place_deferred` applies their answer; the rest is asked as before. True when a part goes
+    back inside the story, which the spec is then written again for."""
+    read = set(state.extra.get(DEFERRED_PLACED_KEY) or [])
+    pending = [(i, d) for i, d in _proposed_deferred(state) if str(d.get("title")) not in read]
+    state.extra[DEFERRED_PLACED_KEY] = sorted(read | {str(d.get("title")) for _, d in pending})
+    placed = await ProductOwnerAgent(ctx).place_deferred(
+        state, [str(d.get("title") or "") for _, d in pending]
+    )
+    if not placed:
+        return False
+    decisions = {
+        f"deferred-{i}": p["choice"]
+        for (i, _), p in zip(pending, placed, strict=False)
+        if p["choice"] != "ask"
+    }
+    if not decisions:
+        return False
+    inside = _place_deferred(ctx, state, FounderAnswer(decisions=decisions), None)
+    ctx.emit(
+        "spec.deferred_placed",
+        story_id=state.story_id,
+        placed=sorted(decisions.values()),
+        asked=len(pending) - len(decisions),
+    )
+    if inside:
+        state.note(
+            "Faça dentro desta história o que a especificação tinha deixado para depois: "
+            + "; ".join(inside)
+        )
+    return bool(inside)
 
 
 def _proposed_deferred(state: StoryState) -> list[tuple[int, dict[str, Any]]]:
