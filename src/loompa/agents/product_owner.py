@@ -1894,6 +1894,7 @@ class ProductOwnerAgent(LoompaAgent):
             raise ConversationError("a divisão do Product Owner está vazia")
         approved = draft.approved
         result, used = CommitResult(), set[str]()
+        confirmed: list[str] = []
         self.set_state("WORKING", detail="gravando o brainstorm no backlog")
         try:
             for item in draft.split:
@@ -1936,6 +1937,12 @@ class ProductOwnerAgent(LoompaAgent):
                 item.story_id = added.story_id
                 (result.created if added.created else result.existing).append(added.story_id)
             self.save_dependencies(draft.split)
+            # app-batucada 20/11: the ranking reshuffled the order the founder had just confirmed
+            confirmed = [
+                i.story_id
+                for i in sorted(draft.split, key=lambda i: i.priority)
+                if i.story_id in result.created
+            ]
             draft.items = [i for i in draft.items if i.key not in used]
             draft.reopen()
             draft.ready = False
@@ -1945,6 +1952,12 @@ class ProductOwnerAgent(LoompaAgent):
             await self.rerank(
                 f"A brainstorm filed: {', '.join(result.created) or 'no new card'}"
                 + (f"; added to {', '.join(result.amended)}" if result.amended else "")
+                + (
+                    f". The founder confirmed its new cards in this order: {', '.join(confirmed)}"
+                    "; keep that relative order, and place them among the other cards"
+                    if len(confirmed) > 1
+                    else ""
+                )
             )
         self.ctx.emit(
             "brainstorm.filed",
