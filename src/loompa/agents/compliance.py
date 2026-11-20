@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from loompa.agents.base import AgentResult, LoompaAgent, founder_notes_block
+from loompa.engine.review_memory import previous_review
 from loompa.spec_rules import FACT_RULE
 from loompa.speckit import story_dir
 
@@ -73,6 +74,7 @@ class ComplianceAgent(LoompaAgent):
             f"# Story {state.story_id}: {state.title}\n\n## Founder's request\n"
             f"{state.description or state.title}\n\n"
             + founder_notes_block(state)
+            + previous_review(state, "compliance_review", "spec")
             + f"## Spec under review\n{spec}\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
             + f"{self.grounding(3000)}\n\n{precedents}"
         )

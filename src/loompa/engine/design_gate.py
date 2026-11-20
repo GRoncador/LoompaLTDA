@@ -471,9 +471,18 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     made = await _pieces(ctx, state, result)
     problems, shots = await _check_round(ctx, state, folder, result)
     problems += [f"piece {m['name']}: {pr}" for m in made for pr in m.get("problems") or []]
-    seen = await ux.look(state, shots, list(d.get("adjustments") or [])) if shots else None
+    seen = (
+        await ux.look(
+            state, shots, list(d.get("adjustments") or []), list(d.get("last_looked") or [])
+        )
+        if shots
+        else None
+    )
     # what the vision model says is free text: nothing to match against the page's own checks
     problems += [f"{i.get('screen')} ({i.get('state')}): {i.get('problem')}" for i in (seen or [])]
+    d["last_looked"] = [
+        f"{i.get('screen')} ({i.get('state')}): {i.get('problem')}" for i in (seen or [])
+    ][:20]
     tries = int(d.get("tries") or 0) + 1
     d["tries"] = tries
     ctx.emit(
@@ -514,6 +523,7 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
     d["feedback"] = ""
     d["tries"] = 0
     d.pop("last_problems", None)
+    d.pop("last_looked", None)  # the next round's screens are looked at fresh
     if not result["screens"]:
         raise RuntimeError("the UX Loompa drew no screen")
     return advance(state)
@@ -1126,6 +1136,7 @@ def _next_round(state: StoryState, d: dict, n: int, asked_now: str) -> None:
     )
     d["round"] = n + 1
     d["tries"] = 0
+    d.pop("last_looked", None)
     d.pop("reconfirm", None)
     d["redo_pieces"] = True  # the adjustment may be about a picture: the listed ones are redone
     goto(state, "design")

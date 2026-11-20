@@ -50,6 +50,7 @@ from loompa.design.describe import (
 )
 from loompa.design.references import list_references, reference_block, reference_pictures
 from loompa.design.theme import read_theme, theme_brief
+from loompa.engine.review_memory import RULE
 from loompa.engine.state import StoryState
 from loompa.llm import image_data_url
 from loompa.speckit import story_dir
@@ -722,12 +723,17 @@ class UXAgent(LoompaAgent):
 
     # ----------------------------------------------------------------- looking
     async def look(
-        self, state: StoryState, shots: list[tuple[str, Path]], asked: list[str] | None = None
+        self,
+        state: StoryState,
+        shots: list[tuple[str, Path]],
+        asked: list[str] | None = None,
+        before: list[str] | None = None,
     ) -> list[dict] | None:
         """Its own screens, through a vision model (15.4 §6). None: no model sees pictures.
         `asked`: the founder's requests on earlier rounds, which win over a criterion they
         change (SF-058, SP-039: the help text the founder asked for was flagged against the
-        criterion's old words, and the founder was asked about it again)."""
+        criterion's old words, and the founder was asked about it again). `before`: what this
+        look raised on the previous try of the round, checked first (review memory, 20/11)."""
         if not self.sees or not shots:
             return None
         self.set_state("WORKING", state, detail="olhando as próprias telas")
@@ -744,6 +750,13 @@ class UXAgent(LoompaAgent):
                     + "\n".join(f"- {a}" for a in asked)
                     + "\n\n"
                     if asked
+                    else ""
+                )
+                + (
+                    "## What you raised on the previous try (data, your own words)\n"
+                    + "\n".join(f"- {b}" for b in before)
+                    + f"\n\n{RULE}\n\n"
+                    if before
                     else ""
                 )
                 + (reference_block(self.ctx.root, state.story_id) if refs else "")

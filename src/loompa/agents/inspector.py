@@ -29,6 +29,8 @@ from loompa.config.secrets import hub_home
 from loompa.design import approved_manifest, load_tokens
 from loompa.design.check import DesignCheck, check_design
 from loompa.duplication import duplication_issues, reachable
+from loompa.engine import review_memory
+from loompa.engine.review_memory import previous_review
 from loompa.engine.state import StoryState
 from loompa.env_repair import EnvCause, environment_cause, repair
 from loompa.hygiene import (
@@ -697,6 +699,18 @@ class InspectorAgent(LoompaAgent):
             )
         verdict = grade(criteria_ok, findings, tooling_ok, markers=state.markers)
         ok = verdict in ("PASS", "CONCERNS")
+        if judge and state.acceptance and not self.ctx.dry_run:
+            # the next judgement after a fix checks these first (review memory, 20/11)
+            if ok:
+                review_memory.forget(state, "test")
+            elif raised := [
+                *(
+                    f"criterion failed: {cuts.cut(c.get('text', ''), 300)}: {cuts.cut(c.get('reason', ''), 400)}"
+                    for c in failed
+                ),
+                *(f"{f['id']} ({f['severity']}): {cuts.cut(f['text'], 400)}" for f in findings),
+            ]:
+                review_memory.remember(state, "test", "\n".join(f"- {r}" for r in raised))
         report = "\n".join(parts)
         state.last_test_summary = report
         self.set_state("IDLE")
@@ -1059,6 +1073,7 @@ class InspectorAgent(LoompaAgent):
             + request_block(state.extra)
             + founder_guidance(state)
             + _criteria_revision(state)
+            + (previous_review(state, "test", "change") if state.failure_history else "")
             # what the ARCH rule checks a dependency or a layer against (audit of 11/11, C3.2)
             + (
                 "## Constitution rules (the stack, the libraries and the rules this product "

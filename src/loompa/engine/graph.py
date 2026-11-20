@@ -100,6 +100,7 @@ from loompa.dependencies import (
     rows_by_id,
     sync_refs,
 )
+from loompa.engine import review_memory
 from loompa.engine.context import EngineContext
 from loompa.engine.line import forget_resolved, line_targets
 from loompa.engine.merge_queue import MergeLock, dequeue, enqueue, merge_queue, queued
@@ -1330,6 +1331,7 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
         state.spec_review_rounds += 1
     if not review.ok and state.spec_review_rounds < 2 and accepted_gaps is None:
         state.hand_off(review.summary, phase="spec_review")
+        review_memory.remember(state, "spec_review", review.summary)
         ctx.emit("spec.rejected", story_id=state.story_id, issues=review.summary[:500])
         return goto(state, "spec")
     # only the parts of the request the spec leaves out stop the story: a review's "missing" also
@@ -1352,6 +1354,9 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
             state.extra[SETTLED_KEY] = [
                 f"{cuts.cut(g['gap'], 300)} -> {cuts.cut(g['answer'], 400)} ({cuts.cut(g['source'], 200)})" for g in ours
             ]
+            # the next review gets them too: SF-004's raised the settled "no ar" again (20/11)
+            review_memory.remember(state, "spec_review", review.summary)
+            review_memory.settled(state, "spec_review", list(state.extra[SETTLED_KEY]))
             ctx.emit(
                 "spec.gaps_settled",
                 story_id=state.story_id,
@@ -1398,6 +1403,7 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
                 "detail": review.summary[:500],
             }
         )
+    review_memory.forget(state, "spec_review")
     ctx.emit("spec.approved", story_id=state.story_id, rounds=state.spec_review_rounds)
     if state.extra.get(SLICE_KEY) == "asked":
         state.extra[SLICE_KEY] = "done"
@@ -1537,6 +1543,7 @@ async def node_compliance_review(ctx: EngineContext, state: StoryState) -> Story
     state.compliance_review_rounds += 1
     if not review.ok and state.compliance_review_rounds < 2:
         state.hand_off(review.summary, phase="compliance_review")
+        review_memory.remember(state, "compliance_review", review.summary)
         ctx.emit("compliance.rejected", story_id=state.story_id, issues=review.summary[:500])
         # the rewrite Compliance asked for gets its own Product Owner review: counted as the PO's
         # second round, SF-022's rewrite hit the cap and went on with concerns (ADR-0063 §9)
@@ -1552,6 +1559,7 @@ async def node_compliance_review(ctx: EngineContext, state: StoryState) -> Story
                 "detail": review.summary[:500],
             }
         )
+    review_memory.forget(state, "compliance_review")
     ctx.emit("compliance.approved", story_id=state.story_id, rounds=state.compliance_review_rounds)
     return advance(state)
 
@@ -1879,6 +1887,7 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
     )
     if not review.ok and state.plan_review_rounds < 2:
         state.hand_off(review.summary, phase="plan_review")
+        review_memory.remember(state, "plan_review", review.summary)
         ctx.emit("plan.rejected", story_id=state.story_id, issues=review.summary[:500])
         return goto(state, "plan")
     if not review.ok:
@@ -1893,6 +1902,7 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
                 "detail": sanitize_for_founder(review.summary)[:500],
             }
         )
+    review_memory.forget(state, "plan_review")
     ctx.emit("plan.approved", story_id=state.story_id, rounds=state.plan_review_rounds)
     return advance(state)
 
@@ -3913,6 +3923,7 @@ async def node_research_review(ctx: EngineContext, state: StoryState) -> StorySt
             "summary": review.summary,
         }
         state.hand_off(_research_feedback(review), phase="research_review")
+        review_memory.remember(state, "research_review", review.summary)
         ctx.emit("research.rejected", story_id=state.story_id, issues=review.summary[:500])
         ctx.step_outcome(state, "research", "analyst", False, _analyst_calls(ctx, state))
         return goto(state, "research")
@@ -3936,6 +3947,7 @@ async def node_research_review(ctx: EngineContext, state: StoryState) -> StorySt
         state.review_notes = (state.review_notes + "\n" + review.summary).strip()
     else:
         report.pop("review_concerns", None)
+    review_memory.forget(state, "research_review")
     ctx.emit("research.approved", story_id=state.story_id, rounds=state.research_review_rounds)
     ctx.step_outcome(state, "research", "analyst", review.ok, _analyst_calls(ctx, state))
     await KaizenAgent(ctx).capture(state)  # follow-ups become cards the founder decides on
@@ -4015,6 +4027,7 @@ async def node_docs_review(ctx: EngineContext, state: StoryState) -> StoryState:
     state.docs_review_rounds += 1
     if not review.ok and state.docs_review_rounds < 2:
         state.hand_off(review.summary, phase="docs_review")
+        review_memory.remember(state, "docs_review", review.summary)
         ctx.emit("docs.rejected", story_id=state.story_id, issues=review.summary[:500])
         return goto(state, "write")
     doc = state.extra.setdefault("doc", {})
@@ -4023,6 +4036,7 @@ async def node_docs_review(ctx: EngineContext, state: StoryState) -> StoryState:
         state.review_notes = (state.review_notes + "\n" + review.summary).strip()
     else:
         doc.pop("review_concerns", None)
+    review_memory.forget(state, "docs_review")
     ctx.emit("docs.approved", story_id=state.story_id, rounds=state.docs_review_rounds)
     return advance(state)
 
@@ -4583,6 +4597,7 @@ def _back_to_spec(ctx: EngineContext, state: StoryState) -> None:
     again with their guidance, then planned and built again, from a clean branch. The amendment
     path could only add tasks to a plan written for the old criteria (tamagotchi S-094)."""
     _fresh_branch(ctx, state, f"{state.story_id}-respec-{len(state.founder_notes)}")
+    review_memory.forget(state)  # a new spec from the founder's guidance: a first review again
     state.spec_ready = False
     state.plan_ready = False
     state.spec_review_rounds = 0
@@ -4850,6 +4865,9 @@ def apply_founder_answer(
         if written and key != "accept":
             state.note(written)
         state.spec_review_rounds = 1
+        review_memory.settled(
+            state, "spec_review", settled + [f"{d} (the founder decided)" for d in decided]
+        )
         state.hand_off(
             SETTLED_HANDOFF
             + "; ".join(settled + [f"{d} (the founder decided)" for d in decided])

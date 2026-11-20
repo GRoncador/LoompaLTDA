@@ -56,6 +56,7 @@ from loompa.conversations import (
 from loompa.dependencies import delivered_brief
 from loompa.design import PLAN_SCREENS_ROOM, approved_html, approved_on_file
 from loompa.design.approved import cited_screens_brief, story_text
+from loompa.engine.review_memory import previous_review
 from loompa.engine.state import KIND_RULE, TERMINAL, Complexity, Stage, StoryKind, StoryState
 from loompa.lifecycle import EPIC_FIELDS, EPIC_RULE, Lifecycle
 from loompa.origin import REQUEST_KEY, request_block, request_record
@@ -2031,6 +2032,7 @@ class ProductOwnerAgent(LoompaAgent):
             + founder_notes_block(state)
             + delivered_brief(self.ctx.store, state.story_id)
             + cited_screens_brief(self.ctx.root, state.story_id, story_text(state))
+            + previous_review(state, "spec_review", "spec")
             + f"## Spec under review\n{spec}\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
             + f"## Declared dependencies\n{declared_dependencies(self.ctx.root) or '(none)'}\n\n"
             + f"{self.grounding(3000)}"
@@ -2060,7 +2062,9 @@ class ProductOwnerAgent(LoompaAgent):
             + "## Automatic checks\n"
             + ("\n".join(f"- {p}" for p in problems) or "- nothing measured against the plan")
             + approved_on_file(self.ctx.root, state.story_id)
-            + f"\n\n## Plan under review\n{plan}\n\n## Tasks\n{tasks}\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
+            + "\n\n"
+            + previous_review(state, "plan_review", "plan")
+            + f"## Plan under review\n{plan}\n\n## Tasks\n{tasks}\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
             + f"{self.grounding(2500)}"
         )
         return await self._verdict(
@@ -2338,7 +2342,9 @@ class ProductOwnerAgent(LoompaAgent):
             + founder_notes_block(state)
             + "## Automatic checks\n"
             + ("\n".join(f"- {p}" for p in problems) or "- all sources verified")
-            + f"\n\n## Report under review\n{text}"  # under review: whole, never cut (ADR-0086, founder 09/11)
+            + "\n\n"
+            + previous_review(state, "research_review", "report")
+            + f"## Report under review\n{text}"  # under review: whole, never cut (ADR-0086, founder 09/11)
         )
         res = await self._verdict(
             state,
@@ -2370,6 +2376,7 @@ class ProductOwnerAgent(LoompaAgent):
                 else ""
             )
             + founder_notes_block(state)
+            + previous_review(state, "docs_review", "document")
             + f"## Document written ({doc.get('path', '')})\n{content}"  # under review: whole, never cut (ADR-0086, founder 09/11)
         )
         return await self._verdict(
