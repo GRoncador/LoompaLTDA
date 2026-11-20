@@ -419,12 +419,14 @@ class Conversations:
         conv = self.board.create(kind, title)
         if kickoff and kind == ConversationKind.BRAINSTORM:
             # plan 10.10: the opening of a factory with no code; the first question is fixed
+            from loompa.company import filled
             from loompa.conversations import Kickoff
             from loompa.kickoff import opening_choices, preset_stack
 
             conv.draft.kickoff = Kickoff(
                 existing=existing_product(self.ctx),
                 commercial=self.ctx.config.factory.kind == "commercial",
+                brand_known=bool(filled(self.ctx.factory.paths.loompa, "brand")),
             )
             if not conv.draft.kickoff.existing and (preset := preset_stack(self.ctx)):
                 # the preset already wrote the skeleton: its stack is chosen (plan 27.3.5)

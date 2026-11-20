@@ -695,14 +695,14 @@ export interface AvailableDTO { providers: ProviderModels[]; byok: ByokCheck[] }
 
 export interface StackOption {
   languages: string[]; frameworks: string[]; package_managers: string[]; test_frameworks: string[];
-  test_command: string; lint_command: string; summary: string; reason: string;
-}
+  test_command: string; lint_command: string; summary: string; reason: string; monthly_cost_usd?: number | null; cost_note?: string }
 export interface Kickoff {
   vision: string; out_of_v1: string[]; stacks: StackOption[]; chosen: number | null; applied: boolean; existing?: boolean; portrait?: string; phase?: string;
   /** ADR-0089: the guided opening — the plan built with the founder, step by step */
   commercial?: boolean; canvas?: Record<string, string>; hypotheses?: string[];
   phase_plan?: Record<string, { goal?: string; exit_criterion?: string; metric?: string; unit?: string; target?: number; deadline?: string; budget_usd?: number }>;
   skipped?: string[]; discovered?: boolean; steps?: GuideStep[];
+  viability?: { monthly_cost_usd?: number; build_cost_usd?: number; price_usd?: number; price_unit?: string; note?: string };
 }
 /** ADR-0089: one step of the guided opening, derived by the server from the draft */
 export interface GuideStep { key: string; title: string; done: boolean; skipped: boolean; optional: boolean; current: boolean }

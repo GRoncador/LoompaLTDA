@@ -23,6 +23,7 @@ stack), and a product that already exists starts from what it does today instead
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -52,6 +53,18 @@ CANVAS: dict[str, tuple[str, str]] = {
         "Como vender",
         "how the first paying customers are reached and convinced: the channel tested first, "
         "the offer, the launch steps",
+    ),
+    "market_size": (
+        "Tamanho do mercado",
+        "a count from the bottom up, with the arithmetic shown: how many of the people or "
+        "groups the product serves exist where it starts and in the next places, each number "
+        "from the founder or from a source a web tool returned",
+    ),
+    "name": ("Nome", "the product's name the founder chose, or the options still open"),
+    "brand_voice": ("Voz da marca", "how the product speaks: tone, words it uses and avoids"),
+    "visual": (
+        "Identidade visual",
+        "the visual direction: colours, type, the logo's concept; the drawing itself comes later",
     ),
 }
 
@@ -87,6 +100,15 @@ STEPS: dict[str, Step] = {
             "the narrowest group that feels the problem most and would try a simple, unfinished "
             "first version, and where the founder can reach ten of them; a product for everyone "
             "reaches no one first",
+            optional=True,
+        ),
+        Step(
+            "market",
+            "Tamanho do mercado",
+            "how many of the people or groups the product serves exist, counted from the bottom "
+            "up (where it starts, then the next places), with the arithmetic shown. Each number "
+            "comes from the founder or from a source the Analyst finds on the web (consult "
+            "them); never a market size nobody can trace",
             optional=True,
         ),
         Step(
@@ -148,6 +170,15 @@ STEPS: dict[str, Step] = {
             optional=True,
         ),
         Step(
+            "brand",
+            "Marca",
+            "the product's name (offer three, and ask the Analyst to check that a web domain "
+            "and the app stores do not already hold them), how it speaks, and the visual "
+            "direction (colours, type, the logo's concept). The screens' design starts from it; "
+            "the logo itself is drawn later",
+            optional=True,
+        ),
+        Step(
             "epics",
             "Épicos",
             "the outcomes that carry the first version, each an `epic` op with a name, a goal "
@@ -159,6 +190,15 @@ STEPS: dict[str, Step] = {
             "the Architect proposes a stack and an alternative once the first version is clear; "
             "the founder picks one",
         ),
+        Step(
+            "viability",
+            "Viabilidade",
+            "whether the model closes: what running the product costs a month (the chosen "
+            "stack's estimate, or what the founder knows), what building it costs if the founder "
+            "knows, and the price per paying unit to test. The break-even in paying units is "
+            "computed in code; compare it with the market size and say plainly when it does not "
+            "close. Never invent a number: ask for the price when it is open",
+        ),
     )
 }
 
@@ -168,14 +208,15 @@ def path_for(k: Kickoff) -> list[str]:
     if k.existing:
         if k.commercial:
             return [
-                "portrait", "problem", "early_adopters", "value", "model", "risks", "next",
-                "phases", "gtm", "epics",
+                "portrait", "problem", "early_adopters", "market", "value", "model", "risks",
+                "next", "phases", "gtm", *([] if k.brand_known else ["brand"]), "epics",
+                "viability",
             ]  # fmt: skip
         return ["portrait", "problem", "next", "success"]
     if k.commercial:
         return [
-            "problem", "early_adopters", "value", "model", "risks", "mvp", "phases", "gtm",
-            "epics", "stack",
+            "problem", "early_adopters", "market", "value", "model", "risks", "mvp", "phases",
+            "gtm", "brand", "epics", "stack", "viability",
         ]  # fmt: skip
     return ["problem", "mvp", "success", "stack"]
 
@@ -215,9 +256,33 @@ def step_done(key: str, draft: Draft) -> bool:
         return _has(k, "gtm")
     if key == "epics":
         return any(e.metric.strip() for e in draft.epics)
+    if key == "market":
+        return _has(k, "market_size")
+    if key == "brand":
+        return _has(k, "name", "visual")
+    if key == "viability":
+        return break_even(k) is not None
     if key == "stack":
         return k.stack() is not None
     return False
+
+
+def monthly_cost(k: Kickoff) -> float | None:
+    """What running the product costs a month: the founder's number, else the chosen stack's."""
+    said = k.viability.get("monthly_cost_usd")
+    if isinstance(said, (int, float)):
+        return float(said)
+    opt = k.stack()
+    return opt.monthly_cost_usd if opt is not None else None
+
+
+def break_even(k: Kickoff) -> int | None:
+    """Paying units that cover the monthly cost at the price to test, computed here so the
+    plan never carries a model's arithmetic. None while the cost or the price is unknown."""
+    cost, price = monthly_cost(k), k.viability.get("price_usd")
+    if cost is None or not isinstance(price, (int, float)) or price <= 0:
+        return None
+    return max(1, math.ceil(cost / price)) if cost > 0 else 0
 
 
 # what each step's check reads, so the host is told what is still missing (live 20/11: the
@@ -229,6 +294,8 @@ STEP_FIELDS: dict[str, tuple[str, ...]] = {
     "model": ("revenue", "channels"),
     "success": ("key_metrics",),
     "gtm": ("gtm",),
+    "market": ("market_size",),
+    "brand": ("name", "visual"),
 }
 
 
@@ -256,6 +323,11 @@ def missing_fields(key: str, draft: Draft) -> list[str]:
         out.append("ideas (`add` ops)")
     if key == "epics" and not any(e.metric.strip() for e in draft.epics):
         out.append("an `epic` op with a metric")
+    if key == "viability":
+        if monthly_cost(k) is None:
+            out.append("`viability.monthly_cost_usd`")
+        if not isinstance(k.viability.get("price_usd"), (int, float)):
+            out.append("`viability.price_usd`")
     return out
 
 
@@ -359,6 +431,23 @@ def render_plan(k: Kickoff) -> list[str]:
             lines.append(f"Phase {key}: {said}")
     if k.skipped:
         lines.append("Steps left for later by the founder: " + ", ".join(k.skipped))
+    if k.viability or monthly_cost(k) is not None:
+        v, cost, even = k.viability, monthly_cost(k), break_even(k)
+        lines.append(
+            "Viability: "
+            + ", ".join(
+                part
+                for part in (
+                    f"monthly cost US$ {cost:g}" if cost is not None else "",
+                    f"build cost US$ {v['build_cost_usd']:g}" if "build_cost_usd" in v else "",
+                    f"price US$ {v['price_usd']:g} {v.get('price_unit', '')}".strip()
+                    if "price_usd" in v
+                    else "",
+                    f"break-even (computed): {even} paying units" if even is not None else "",
+                )
+                if part
+            )
+        )
     return lines
 
 
@@ -411,6 +500,21 @@ def read_answer(k: Kickoff, extra: dict[str, Any], phases: tuple[str, ...]) -> N
                     mine[field] = text
                 else:
                     mine[field] = founder_text(str(value).strip(), 400)
+    viab = extra.get("viability")
+    if isinstance(viab, dict):
+        for field in ("monthly_cost_usd", "build_cost_usd", "price_usd"):
+            value = viab.get(field)
+            if value is None or str(value).strip() == "":
+                continue
+            try:
+                number = float(str(value).replace(",", "."))
+            except ValueError:
+                continue
+            if number >= 0:
+                k.viability[field] = number
+        for field in ("price_unit", "note"):
+            if str(viab.get(field) or "").strip():
+                k.viability[field] = founder_text(str(viab[field]).strip(), 200)
     skips = extra.get("skip")
     if isinstance(skips, list):
         path = path_for(k)
@@ -446,9 +550,20 @@ def documents(k: Kickoff, vision: str) -> dict[str, str]:
         ("Métricas-chave", "key_metrics"),
         ("Vantagem injusta", "advantage"),
     )
-    if any(c.get(key) for _, key in canvas_keys):
+    if any(c.get(key) for _, key in canvas_keys) or c.get("market_size") or k.viability:
         body = [f"## {title}\n{_lines(c[key])}" for title, key in canvas_keys if c.get(key)]
+        if c.get("market_size"):
+            body.append(f"## Tamanho do mercado\n{_lines(c['market_size'])}")
+        if viability := viability_text(k):
+            body.append(f"## Viabilidade\n{viability}")
         docs["business"] = "# Modelo de negócio\n\n" + "\n\n".join(body) + "\n" + stamp
+    brand = [
+        f"## {title}\n{_lines(c[key])}"
+        for title, key in (("Nome", "name"), ("Voz", "brand_voice"), ("Identidade visual", "visual"))
+        if c.get(key)
+    ]
+    if brand:
+        docs["brand"] = "# Marca\n\n" + "\n\n".join(brand) + "\n" + stamp
     who = [
         f"## {title}\n{_lines(c[key])}"
         for title, key in (
@@ -484,6 +599,28 @@ def documents(k: Kickoff, vision: str) -> dict[str, str]:
     if sell:
         docs["marketing"] = "# Plano de marketing e aquisição\n\n" + "\n\n".join(sell) + "\n" + stamp
     return docs
+
+
+def _usd(value: float) -> str:
+    return f"US$ {value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def viability_text(k: Kickoff) -> str:
+    """The viability as the founder reads it (pt-BR), with the break-even computed here."""
+    v, cost, even = k.viability, monthly_cost(k), break_even(k)
+    lines = []
+    if cost is not None:
+        lines.append(f"- Custo para manter no ar: {_usd(cost)} por mês")
+    if "build_cost_usd" in v:
+        lines.append(f"- Custo para construir: {_usd(v['build_cost_usd'])}")
+    if "price_usd" in v:
+        unit = f" {v['price_unit']}" if v.get("price_unit") else ""
+        lines.append(f"- Preço a testar: {_usd(v['price_usd'])}{unit}")
+    if even is not None:
+        lines.append(f"- Ponto de equilíbrio: {even} pagante(s) cobrem o custo mensal")
+    if v.get("note"):
+        lines.append(f"- {v['note']}")
+    return "\n".join(lines)
 
 
 def write_documents(ctx: EngineContext, k: Kickoff, vision: str) -> list[str]:

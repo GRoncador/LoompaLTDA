@@ -187,6 +187,9 @@ class StackOption(BaseModel):
     lint_command: str = ""
     summary: str = ""  # pt-BR, one line the founder reads
     reason: str = ""  # pt-BR: why this one for this product
+    # ADR-0089: what running it costs a month at the first users' scale (None: not estimated)
+    monthly_cost_usd: float | None = None
+    cost_note: str = ""  # pt-BR: what the estimate counts
 
 
 class GuideStep(BaseModel):
@@ -234,6 +237,10 @@ class Kickoff(BaseModel):
     # metric, target, deadline, budget_usd}}; `phase` above is where the product starts
     phase_plan: dict[str, dict[str, Any]] = Field(default_factory=dict)
     skipped: list[str] = Field(default_factory=list)  # optional steps left for later
+    # the viability step: {monthly_cost_usd, build_cost_usd, price_usd, price_unit, note}; the
+    # break-even is computed in code from it (opening_guide.break_even)
+    viability: dict[str, Any] = Field(default_factory=dict)
+    brand_known: bool = False  # an existing product whose brand document is written already
     discovered: bool = False  # the market discovery already ran in this opening
     steps: list[GuideStep] = Field(default_factory=list)  # derived in code on every save
 

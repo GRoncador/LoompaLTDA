@@ -716,6 +716,7 @@ def _dry_plan(said: str) -> dict[str, Any]:
         ],
         "phase": "mvp",
         "phases": {"mvp": {"exit_criterion": "Simulação: critério de saída", "metric": "uso"}},
+        "viability": {"monthly_cost_usd": 0, "price_usd": 5, "price_unit": "por mês"},
         "epic": {
             "op": "epic",
             "name": "Simulação: primeira versão",

@@ -181,7 +181,8 @@ async def test_an_existing_product_opens_with_what_it_does_today_its_phase_and_w
                         "target": 100,
                     }
                 },
-                "skip": ["early_adopters", "model", "risks", "gtm"],
+                "skip": ["early_adopters", "market", "model", "risks", "gtm", "brand"],
+                "viability": {"monthly_cost_usd": 20, "price_usd": "4,5", "price_unit": "por casa"},
                 "ready": True,
             },
         ),
@@ -213,6 +214,7 @@ async def test_an_existing_product_opens_with_what_it_does_today_its_phase_and_w
     assert len(result.created) == 3 and not needs_kickoff(ctx)
     business = (ctx.factory.paths.loompa / "company" / "business.md").read_text(encoding="utf-8")
     assert "quem divide a casa" in business and "planilha" in business
+    assert "Ponto de equilíbrio: 5 pagante(s)" in business  # 20 / 4.5, computed in code
     assert Lifecycle(ctx).epic_by_name("Conta dividida") is not None
     await ctx.aclose()
 
@@ -333,7 +335,12 @@ async def test_a_commercial_opening_walks_the_plan_and_saves_it_whole(commercial
                         "deadline": "2027-02-01",
                     }
                 },
-                "canvas": {"gtm": "visitar 20 confeiteiras do bairro"},
+                "canvas": {
+                    "gtm": "visitar 20 confeiteiras do bairro",
+                    "market_size": "40 confeiteiras no bairro × 3 bairros = 120",
+                    "name": "Fornada",
+                    "visual": "rosa e creme, letra redonda",
+                },
                 "ops": [
                     {"op": "add", "title": "Receber pedido", "description": "formulário"},
                     {"op": "add", "title": "Lista de pedidos", "description": "por data"},
@@ -346,7 +353,16 @@ async def test_a_commercial_opening_walks_the_plan_and_saves_it_whole(commercial
                 ],
                 "ready": True,
             },
-            {"reply": "Fica a 1.", "ops": [{"op": "choose_stack", "option": 1}], "ready": True},
+            {"reply": "Fica a 1.", "ops": [{"op": "choose_stack", "option": 1}]},
+            {
+                "reply": "Fecha com 2 assinaturas.",
+                "viability": {
+                    "monthly_cost_usd": 25,
+                    "price_usd": 15,
+                    "price_unit": "por confeiteira/mês",
+                },
+                "ready": True,
+            },
         ),
     )
     chats = Conversations(ctx)
@@ -375,8 +391,17 @@ async def test_a_commercial_opening_walks_the_plan_and_saves_it_whole(commercial
         await chats.say(conv.id, said)
     conv = chats.board.require(conv.id)
     assert conv.draft.kickoff.stacks  # the stack comes last, once the plan is there
-    assert all(s.done for s in conv.draft.kickoff.steps if s.key != "stack")
+    assert all(s.done for s in conv.draft.kickoff.steps if s.key not in ("stack", "viability"))
     await chats.say(conv.id, "A recomendada.")
+    conv = chats.board.require(conv.id)
+    assert {s.key: s for s in conv.draft.kickoff.steps}["viability"].current
+    with pytest.raises(ConversationError, match="Viabilidade"):
+        await chats.approve(conv.id)
+    await chats.say(conv.id, "Cobraria 15 por mês.")
+    conv = chats.board.require(conv.id)
+    from loompa.opening_guide import break_even
+
+    assert break_even(conv.draft.kickoff) == 2  # 25 / 15, rounded up in code
     await chats.approve(conv.id)  # first OK: the product starts in the MVP, with its exit
     phase = Lifecycle(ctx).current()
     assert phase["key"] == "mvp" and phase["exit_criterion"] == "10 confeiteiras por 2 semanas"
@@ -390,6 +415,10 @@ async def test_a_commercial_opening_walks_the_plan_and_saves_it_whole(commercial
     assert "acreditamos que pagam" in (company / "hypotheses.md").read_text(encoding="utf-8")
     assert "visitar 20" in (company / "marketing.md").read_text(encoding="utf-8")
     assert "nenhum pedido perdido" in (company / "positioning.md").read_text(encoding="utf-8")
+    assert "Tamanho do mercado" in business and "× 3 bairros" in business
+    assert "Preço a testar: US$ 15,00" in business and "equilíbrio: 2 pagante(s)" in business
+    brand = (company / "brand.md").read_text(encoding="utf-8")
+    assert "Fornada" in brand and "rosa e creme" in brand
     epic = Lifecycle(ctx).epic_by_name("Pedidos sem perda")
     assert epic is not None and epic["phase"] == "mvp"
     await ctx.aclose()
@@ -462,3 +491,21 @@ def test_the_host_is_told_what_the_next_step_still_lacks():
     text = render_guide(draft)
     assert "Work on `problem` now" in text
     assert "`canvas.customer`, `canvas.alternatives`" in text and "`vision`" not in text
+
+
+def test_the_architect_estimates_what_each_stack_costs_a_month():
+    """ADR-0089: the viability step reads the chosen stack's monthly cost."""
+    from loompa.kickoff import parse_stacks, stack_text
+
+    (free, unknown) = parse_stacks(
+        {
+            "options": [
+                {"languages": ["TS"], "test_command": "npm test", "monthly_cost_usd": "0",
+                 "cost_note": "camadas grátis"},
+                {"languages": ["Py"], "test_command": "pytest", "monthly_cost_usd": "muito"},
+            ]
+        }
+    )  # fmt: skip
+    assert free.monthly_cost_usd == 0 and unknown.monthly_cost_usd is None
+    assert "cerca de US$ 0,00 por mês (camadas grátis)" in stack_text(free)
+    assert "por mês" not in stack_text(unknown)

@@ -192,6 +192,10 @@ most common way a new product fails.
 - At the epics step, propose the epics from the first version's features yourself, each an
   `epic` op with a name, a goal and a metric the founder can measure; the Product Owner links
   each card to its epic when it splits. Ask the founder to confirm or change them.
+- At the market and brand steps, consult the Analyst for what needs the web (counts with
+  sources; whether a domain or the app stores already hold a name): you have no web yourself.
+- At the viability step, send `viability` with the numbers the founder gave or accepted; the
+  break-even is computed in code and shown to you, so never do that arithmetic in the reply.
 - The stack, git, hosting and keys are not yours to ask: the Architect proposes the stack at
   its step, and the operational questions come later in the inbox.
 - No `doc_edit` during the opening: the plan's fields fill the company documents when the
@@ -204,8 +208,12 @@ most common way a new product fails.
 "exit_criterion": str, "metric": str, "unit": str, "target": number, "deadline": "YYYY-MM-DD",
 "budget_usd": number}}}}, each field optional; a deadline and a budget only for discovery, mvp and
 validation.
+`viability`: {{"monthly_cost_usd": number, "build_cost_usd": number, "price_usd": number,
+"price_unit": str, "note": str}}, each field optional (the monthly cost defaults to the chosen
+stack's estimate).
 Add to your JSON: "canvas": {{key: str}}, "hypotheses": [str], "phase": str, "phases": {{...}},
-"skip": [step key], "discover": bool (only the parts that changed this turn).
+"viability": {{...}}, "skip": [step key], "discover": bool (only the parts that changed this
+turn).
 """
 
 PERSONAL_OPENING_RULES = """

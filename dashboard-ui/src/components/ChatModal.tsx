@@ -659,8 +659,30 @@ const CANVAS_PT: [string, string][] = [
   ["problem", "Problema"], ["customer", "Cliente"], ["alternatives", "Como resolvem hoje"],
   ["early_adopters", "Primeiros clientes"], ["value", "Proposta de valor"], ["advantage", "Difícil de copiar"],
   ["revenue", "Receita e preço"], ["channels", "Canais"], ["costs", "Custos"],
-  ["key_metrics", "Métricas-chave"], ["gtm", "Como vender"],
+  ["key_metrics", "Métricas-chave"], ["market_size", "Tamanho do mercado"], ["gtm", "Como vender"],
+  ["name", "Nome"], ["brand_voice", "Voz da marca"], ["visual", "Identidade visual"],
 ];
+
+const usd = (n: number) => `US$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** ADR-0089: the viability as the server computes it (opening_guide.break_even), read again here. */
+function Viability({ k }: { k: Kickoff }) {
+  const v = k.viability ?? {};
+  const chosen = k.chosen ? k.stacks[k.chosen - 1] : undefined;
+  const cost = v.monthly_cost_usd ?? chosen?.monthly_cost_usd ?? null;
+  const price = v.price_usd;
+  if (cost == null && price == null && v.build_cost_usd == null) return null;
+  const even = cost != null && price != null && price > 0 ? (cost > 0 ? Math.max(1, Math.ceil(cost / price)) : 0) : null;
+  return (
+    <div><span className="text-slate-500">Viabilidade:</span>
+      {cost != null && <div className="ml-2">• para manter no ar: {usd(cost)} por mês</div>}
+      {v.build_cost_usd != null && <div className="ml-2">• para construir: {usd(v.build_cost_usd)}</div>}
+      {price != null && <div className="ml-2">• preço a testar: {usd(price)}{v.price_unit ? ` ${v.price_unit}` : ""}</div>}
+      {even != null && <div className="ml-2 text-emerald-300">• ponto de equilíbrio: {even} {even === 1 ? "pagante" : "pagantes"}</div>}
+      {v.note && <div className="ml-2 text-slate-400">• {v.note}</div>}
+    </div>
+  );
+}
 
 function OpeningSteps({ k, editable, onSkip }: { k: Kickoff; editable: boolean; onSkip: (key: string, title: string) => void }) {
   const steps = k.steps ?? [];
@@ -692,7 +714,7 @@ function PlanFields({ k }: { k: Kickoff }) {
   const canvas = k.canvas ?? {};
   const fields = CANVAS_PT.filter(([key]) => (canvas[key] ?? "").trim());
   const plan = k.phase ? k.phase_plan?.[k.phase] : undefined;
-  if (fields.length === 0 && !(k.hypotheses ?? []).length && !k.phase) return null;
+  if (fields.length === 0 && !(k.hypotheses ?? []).length && !k.phase && !k.viability && !k.chosen) return null;
   return (
     <details className="rounded border border-line/60 p-1.5" open>
       <summary className="cursor-pointer text-[10px] uppercase tracking-wide text-slate-500">Plano até aqui</summary>
@@ -708,6 +730,7 @@ function PlanFields({ k }: { k: Kickoff }) {
             {plan?.deadline ? <span className="text-slate-400"> · prazo {plan.deadline.split("-").reverse().join("/")}</span> : null}
           </div>
         )}
+        <Viability k={k} />
       </div>
     </details>
   );
@@ -741,6 +764,7 @@ function KickoffBox({ k, editable, onEdit, onSkip }: { k: Kickoff; editable: boo
                 )}
               </div>
               <div className="text-[11px] text-slate-400">testes: <code>{opt.test_command}</code>{opt.reason ? ` · ${opt.reason}` : ""}</div>
+              {opt.monthly_cost_usd != null && <div className="text-[11px] text-slate-400">para manter no ar: cerca de {usd(opt.monthly_cost_usd)} por mês{opt.cost_note ? ` (${opt.cost_note})` : ""}</div>}
             </div>
           ))}
         </div>

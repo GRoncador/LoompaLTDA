@@ -76,7 +76,24 @@ ADR-0079 (the brainstorm's questions).
 7. **Dry-run** fills the whole plan in one simulated turn, so an opening can be walked to the end
    with no key.
 
+8. **Market size, brand and viability** (founder, 20/11, during the first live opening):
+   - *Tamanho do mercado* (optional, after the first customers): a count from the bottom up with
+     the arithmetic shown, each number from the founder or from a source the Analyst found;
+   - *Marca* (optional, before the epics; in a brownfield only when `brand.md` is still the
+     template): three names checked by the Analyst against domains and app stores, the voice, the
+     visual direction; written to `brand.md`, which the UX and the designer already read. The
+     logo is drawn later;
+   - *Viabilidade* (required, after the stack): the Architect's stack options carry
+     `monthly_cost_usd`; the founder gives the price to test; the break-even in paying units is
+     computed in code (`opening_guide.break_even`), never by the model, and written with the rest
+     into `business.md`.
+
 ## Not done, on purpose
+
+- A full financial plan (three-year projection, P&L) and a full marketing plan: before the
+  problem and the payer are validated their numbers are fiction. They belong to the phase gates:
+  the projection and the pricing test at the move to Validation, the marketing plan at the move
+  to Growth (plan, 20/11).
 
 - No financial projection or market size: the PM invents no number (lifecycle.py, ADR-0069).
 - The step order is a guide, not a lock: the founder may answer ahead, and a done step can be
