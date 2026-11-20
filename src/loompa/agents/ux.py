@@ -109,9 +109,12 @@ below, list the front-end questions only the founder can answer. The founder ans
 once, in a few minutes, so ask only what changes the screens.
 Rules:
 - Ask only what the spec, the product documents, the visual base and the founder's references do
-  not answer: the main device, the empty and error states, the words on
-  the screen, what happens after the main action. Never ask about something already decided
+  not answer: the main device, or what the product does in an empty or error state or after the
+  main action when a business rule leaves it open. Never ask about something already decided
   there: a question the founder already answered costs a round and their trust.
+- The words are yours: a heading, a label, a hint or a notice is written from the spec and the
+  product's voice and listed in `assumptions`, never asked. Why: the founder reads every word on
+  approval and corrects one there in seconds; asked first, the screens waited for a title.
 - At most {max_questions} questions, each with 2-4 short options and the one you recommend.
   Options are concrete ("A list, newest first" rather than "Option A").
 - A question one option clearly wins for this product is not a question: choose it and write it
