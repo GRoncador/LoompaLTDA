@@ -314,6 +314,11 @@ class FactoryRuntime:
         """One turn or commit at a time per conversation (two tabs, or a double click)."""
         return self.chat_locks.setdefault(conversation_id, asyncio.Lock())
 
+    def working(self, conversation_id: str) -> bool:
+        """An agent is still on this conversation (a turn, the first OK's split, a proposal):
+        a window opened now shows it working instead of waiting on the lock."""
+        return conversation_id in self.proposing or self.chat_lock(conversation_id).locked()
+
     def broadcast(self, event: dict[str, Any]) -> None:
         for q in list(self.listeners):
             with contextlib.suppress(asyncio.QueueFull):
@@ -1636,6 +1641,11 @@ def create_app(
             conv = chats.open(body.kind)
             if body.epic_id and body.kind == ConversationKind.BRAINSTORM:
                 conv = chats.focus_epic(conv.id, body.epic_id)
+        if conv.kind != ConversationKind.MEETING and not body.text.strip():
+            # live 20/11: reopening the opening while the first OK's split ran waited on the
+            # lock and showed an empty window; nothing to say, so read it as it stands
+            rt.detached.discard(conv.id)
+            return _payload(conv, proposing=rt.working(conv.id))
         turn = None
         failed = False
         async with rt.chat_lock(conv.id):
@@ -1679,7 +1689,7 @@ def create_app(
         with _chat_errors():
             return _payload(
                 chats.board.require(conversation_id, open_only=False),
-                proposing=conversation_id in rt.proposing,
+                proposing=rt.working(conversation_id),
             )
 
     @app.post("/api/factories/{slug}/conversations/{conversation_id}/messages")

@@ -142,7 +142,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
       } else if (kickoff) {
         // a new factory's opening (plan 10.10): the fixed first question is waiting in the session
         opening.current = true;
-        api.openConversation(slug, "brainstorm", "").then((r) => { setConv(r.conversation); if (r.consultants) setConsultants(r.consultants); }).catch((e) => setErr(detail(e)));
+        api.openConversation(slug, "brainstorm", "").then((r) => { setConv(r.conversation); setRemote(!!r.proposing); if (r.consultants) setConsultants(r.consultants); }).catch((e) => setErr(detail(e)));
       }
     } else if (kind === "docs" && !opening.current) {
       opening.current = true;
@@ -412,7 +412,7 @@ export default function ChatModal({ slug, kind, resumeId, initialText, epicId, k
             )}
             {pending && <Bubble who="founder" name="" text={pending} changes={[]} />}
             {busy && waitingFor && (conv ? <LiveThinking slug={slug} convId={conv.id} label={waitingFor} /> : <p className="text-xs text-slate-500">{waitingFor}…</p>)}
-            {remote && !busy && <p className="text-xs text-slate-500">O Product Owner está montando a proposta…</p>}
+            {remote && !busy && conv && <LiveThinking slug={slug} convId={conv.id} label={kind === "meeting" || (conv.draft.approved && !conv.draft.split) ? "O Product Owner está montando a proposta" : "A fábrica está respondendo"} />}
           </div>
           {notes.length > 0 && <div className="border-t border-line px-3 py-1 text-[11px] text-amber-300">{notes.map((n, i) => <div key={i}>! {n}</div>)}</div>}
           {open ? (

@@ -369,3 +369,17 @@ def test_a_conversation_streams_its_calls_to_its_window(client: TestClient):
     assert live["call"] is None and live["done"]
     assert all(c["agent"] and "ended" in c for c in live["done"])
     assert client.get(f"{BASE}/conversations/C-999/live").json() == {"call": None, "done": []}
+
+
+def test_a_brainstorm_reopened_while_an_agent_works_opens_at_once(client: TestClient):
+    """Live 20/11: reopening during the first OK's split waited on the lock, window empty."""
+    import asyncio
+
+    conv = client.post(f"{BASE}/conversations", json={"kind": "brainstorm", "text": "Ideia"})
+    cid = conv.json()["conversation"]["id"]
+    rt = client.app.state.hub.get("demo-hq")
+    asyncio.run(rt.chat_lock(cid).acquire())  # an agent holds the conversation
+    r = client.get(f"{BASE}/conversations/{cid}")
+    assert r.json()["proposing"] is True
+    rt.chat_lock(cid).release()
+    assert client.get(f"{BASE}/conversations/{cid}").json()["proposing"] is False
