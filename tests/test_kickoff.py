@@ -509,3 +509,15 @@ def test_the_architect_estimates_what_each_stack_costs_a_month():
     assert free.monthly_cost_usd == 0 and unknown.monthly_cost_usd is None
     assert "cerca de US$ 0,00 por mês (camadas grátis)" in stack_text(free)
     assert "por mês" not in stack_text(unknown)
+
+
+def test_an_opening_saved_before_new_steps_shows_them_when_read(commercial: Factory):
+    """Live 20/11: after a restart with new steps, the panel showed the old roadmap."""
+    ctx = make_ctx(commercial)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.BRAINSTORM)
+    row = ctx.store.get_conversation(conv.id)
+    row["draft"]["kickoff"]["steps"] = row["draft"]["kickoff"]["steps"][:2]  # an older roadmap
+    ctx.store.put_conversation(row)
+    assert "viability" in [s.key for s in chats.board.require(conv.id).draft.kickoff.steps]
+    ctx.close()

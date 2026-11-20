@@ -1642,7 +1642,14 @@ class ConversationBoard:
 
     def get(self, conversation_id: str) -> Conversation | None:
         row = self.store.get_conversation(conversation_id)
-        return Conversation.model_validate(row) if row else None
+        if not row:
+            return None
+        conv = Conversation.model_validate(row)
+        if conv.draft.kickoff is not None:  # steps added since the last save show at once
+            from loompa.opening_guide import refresh
+
+            refresh(conv.draft)
+        return conv
 
     def require(self, conversation_id: str, *, open_only: bool = True) -> Conversation:
         conv = self.get(conversation_id)
