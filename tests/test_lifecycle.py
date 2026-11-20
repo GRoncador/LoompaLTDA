@@ -137,6 +137,16 @@ def test_epics_queue_in_order_and_only_the_wip_limit_runs(factory: Factory):
     assert brief.index("In progress") < brief.index("Later") and "do not plan" in brief
 
 
+def test_an_epic_sent_back_to_next_gives_its_slot_to_the_next_one(factory: Factory):
+    """app-batucada 20/11: E-001 sent to `next` came straight back to running."""
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    a, b, c = _epics(lc, "A", "B", "C")
+    status = lambda: {e["id"]: e["status"] for e in lc.epics()}  # noqa: E731
+    lc.set_epic_status(a, "next")
+    assert status() == {a: "next", b: "running", c: "running"}
+
+
 async def test_a_delivered_epic_is_measured_before_the_founder_closes_it(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     lc = Lifecycle(ctx)

@@ -742,7 +742,9 @@ class Lifecycle:
                 if s.get("epic_id") == epic_id:
                     self.store.update_story(s["id"], epic_id="", epic_fit="", epic_why="")
                     self.ctx.emit("lifecycle.card_unlinked", story_id=s["id"], epic_id=epic_id)
-        self.rebalance()
+        # an epic the founder sends back to `next` is not pulled again at once: the free slot
+        # goes to the next one waiting (app-batucada 20/11: it came straight back to running)
+        self.rebalance(skip=epic_id if status == "next" else "")
 
     def update_epic(self, epic_id: str, **fields: Any) -> None:
         """The founder's edits: the words of the bet, the budget, the objective, the reach."""
@@ -798,7 +800,7 @@ class Lifecycle:
                 self.store.upsert_epic({**known[eid], "rank": n})
         self.rebalance()
 
-    def rebalance(self) -> list[str]:
+    def rebalance(self, *, skip: str = "") -> list[str]:
         """Pull: while fewer epics run than the limit, the first one waiting in `next` starts.
         The founder may run more by hand; nothing is ever stopped here."""
         wip = self.ctx.config.product.epic_wip
@@ -807,6 +809,8 @@ class Lifecycle:
         for e in self.epics(status="next"):
             if running >= wip:
                 break
+            if e["id"] == skip:
+                continue
             self.store.upsert_epic({**e, "status": "running", "started_at": now_iso()})
             started.append(e["id"])
             running += 1
