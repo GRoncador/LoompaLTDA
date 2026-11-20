@@ -1125,3 +1125,25 @@ async def test_the_screen_questions_read_the_founders_notes(factory: Factory):  
     await UXAgent(ctx).questions(state)
     assert "use temas de exemplo" in seen[-1]
     await ctx.aclose()
+
+
+
+async def test_the_screens_follow_the_founders_choices_on_other_stories(factory: Factory):  # noqa: F811
+    """SF-007 (20/11) copied SF-006's tempo control after the founder asked SF-006 to change it."""
+    from loompa.agents.product_owner import ProductOwnerAgent
+    from loompa.agents.ux import UXAgent
+    from loompa.engine import StoryState
+    from loompa.engine.scheduler import save_state
+
+    ctx = make_ctx(factory, lambda m, msgs, t: "{}")
+    po = ProductOwnerAgent(ctx)
+    other = po.add_item("Ajustar o andamento").story_id
+    mine = po.add_item("Escolher o tema").story_id
+    st = StoryState(story_id=other, title="Ajustar o andamento")
+    st.extra["design"] = {"adjustments": ["Velocidade em porcentagem, direita mais rápido"],
+                          "answers": ["Título dos modos: Como ouvir"]}
+    save_state(ctx, st, "node_design")
+    text = UXAgent(ctx)._sibling_choices(StoryState(story_id=mine, title="Escolher o tema"))
+    assert other in text and "Velocidade em porcentagem" in text and "Como ouvir" in text
+    assert UXAgent(ctx)._sibling_choices(st) == ""  # its own choices are not a sibling's
+    await ctx.aclose()

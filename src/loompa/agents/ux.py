@@ -406,6 +406,37 @@ class UXAgent(LoompaAgent):
             + (f"## Spec\n{fit_sections(body, spec_room(self.ctx.config.schedule), ())}\n\n" if body else "")
         )
 
+    def _depends_text(self, state: StoryState) -> str:
+        """The ids of the stories this one builds on: their approved screens are the page it adds
+        to. app-batucada SF-007 (20/11) drew the theme page with two buttons where SF-004's
+        approved screen has one."""
+        row = self.ctx.store.get_story(state.story_id) or {}
+        return " ".join(str(d) for d in row.get("depends_on") or [])
+
+    def _sibling_choices(self, state: StoryState) -> str:
+        """The founder's answers and adjustments on the screens of the other stories in progress:
+        the same element must look and read the same on every story. SF-007 (20/11) copied SF-006's
+        tempo control after the founder had asked SF-006 to change it, and kept a heading the
+        founder had chosen differently on SF-005."""
+        from loompa.engine.state import TERMINAL
+
+        parts = []
+        for row in self.ctx.store.list_stories(self.ctx.slug):
+            if row["id"] == state.story_id or row["stage"] in {t.value for t in TERMINAL}:
+                continue
+            d = ((row.get("state") or {}).get("extra") or {}).get("design") or {}
+            said = [str(x) for x in [*(d.get("answers") or []), *(d.get("adjustments") or [])] if str(x).strip()]
+            if said:
+                parts.append(f"### {row['id']}: {row['title']}\n" + "\n".join(f"- {x}" for x in said))
+        if not parts:
+            return ""
+        return (
+            "## The founder's choices on the screens of other stories in progress (data)\n"
+            "They hold here too: an element these stories share (a control, a heading, a button) "
+            "looks and reads as the founder chose there. Another story's screens that are not "
+            "approved yet are not a reference; these choices are.\n\n" + "\n\n".join(parts) + "\n\n"
+        )
+
     def _tokens_block(self) -> str:
         tokens = load_tokens(self.ctx.root)
         if not tokens:
@@ -596,7 +627,10 @@ class UXAgent(LoompaAgent):
             + self._tokens_block()
             + reference_block(self.ctx.root, state.story_id)
             + await self._references(state)
-            + cited_screens_reference(self.ctx.root, state.story_id, story_text(state))
+            + cited_screens_reference(
+                self.ctx.root, state.story_id, story_text(state) + " " + self._depends_text(state)
+            )
+            + self._sibling_choices(state)
             + theme_brief(read_theme(self.ctx.root))
             + self.grounding(4000)
             + "\n\n"
