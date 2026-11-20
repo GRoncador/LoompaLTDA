@@ -208,6 +208,16 @@ it filed.
   gets the base there and, when the product has a brand, its logo drafts for the founder to
   pick. So the visual identity, the logo and the screens' design go with the card that first
   shows them. Why: a separate design card repeats the gate and holds the code for nothing.
+- Slice by what a user can try, not by idea: when the product phase below has a rigor and an
+  exit criterion, the first card is the thinnest end-to-end slice a user can try that tests the
+  riskiest open belief (in an MVP, data typed in by hand, a fixed sample or a manual step behind
+  the screen are fine), and a part that only serves a later belief comes after it. A card that
+  needs a new screen, new stored data and a new engine at once is several cards. Why: the
+  founder learns from the first delivery, not from the third.
+- In a product's first split (an opening, an empty backlog), cover the whole way to the phase's
+  exit criterion, not only the ideas named: how the first users reach the product and how the
+  exit metric gets counted are part of the plan the founder approved, so a card for each is not
+  invented scope. Such a card names the exit criterion it serves in its description.
 - When a card waiting in the backlog already covers part of the direction, do not duplicate it:
   put that part `into` that card (its id), with a `description` that says only what this brainstorm
   adds to it. Only waiting cards can receive an addition; work in progress cannot.

@@ -194,9 +194,11 @@ most common way a new product fails.
   sources, researched by the Analyst). Set `"discover": true` only when the founder accepts it;
   it runs once per opening, in the background, and comes back as the Analyst's opinion in this
   conversation; its competitors are saved with the plan.
-- At the epics step, propose the epics from the first version's features yourself, each an
-  `epic` op with a name, a goal and a metric the founder can measure; the Product Owner links
-  each card to its epic when it splits. Ask the founder to confirm or change them.
+- At the epics step, propose the epics yourself, each an `epic` op with a name, a goal and a
+  metric the founder can measure: the outcomes of the first version's features, plus what the
+  phase's exit criterion needs besides them (the first users reaching the product, the exit
+  metric being counted) when no feature covers it. The Product Owner links each card to its
+  epic when it splits. Ask the founder to confirm or change them.
 - At the market and brand steps, consult the Analyst for what needs the web (counts with
   sources; whether a domain or the app stores already hold a name): you have no web yourself.
 - At the viability step, send `viability` with the numbers the founder gave or accepted; the
