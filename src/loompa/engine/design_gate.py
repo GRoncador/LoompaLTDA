@@ -156,8 +156,17 @@ def _progress(state: StoryState) -> dict[str, Any]:
 # ------------------------------------------------------------------- the visual base
 
 
+# the stories drawing a visual base right now, as (factory, story): "asked" is saved only when the
+# proposal is done, and app-batucada's SF-004 and SF-006 each drew a base of their own during the
+# minutes SF-005's was being drawn (20/11). One engine process runs a factory's line.
+_PROPOSING: set[tuple[str, str]] = set()
+
+
 def base_owner(ctx: EngineContext, me: str) -> str | None:
-    """Another live story whose base proposal waits for the founder."""
+    """Another live story whose base proposal is being drawn or waits for the founder."""
+    for slug, sid in tuple(_PROPOSING):
+        if slug == ctx.slug and sid != me:
+            return sid
     for row in ctx.store.list_stories(ctx.slug):
         if row["id"] == me or row["stage"] in {s.value for s in TERMINAL}:
             continue
@@ -167,7 +176,10 @@ def base_owner(ctx: EngineContext, me: str) -> str | None:
 
 
 def base_pending(rows: dict[str, dict[str, Any]]) -> bool:
-    """Some live story's base proposal still waits (what a story parked on it waits for)."""
+    """Some live story's base proposal is being drawn or still waits (what a story parked on it
+    waits for)."""
+    if any((r.get("factory"), r.get("id")) in _PROPOSING for r in rows.values()):
+        return True
     return any(
         ((r.get("state") or {}).get("extra") or {}).get(BASE_KEY) == "asked"
         and r["stage"] not in {s.value for s in TERMINAL}
@@ -181,6 +193,15 @@ def _base_rounds(ctx: EngineContext) -> int:
 
 
 async def _propose_base(ctx: EngineContext, state: StoryState) -> StoryState:
+    claim = (ctx.slug, state.story_id)
+    _PROPOSING.add(claim)
+    try:
+        return await _draw_base(ctx, state)
+    finally:
+        _PROPOSING.discard(claim)
+
+
+async def _draw_base(ctx: EngineContext, state: StoryState) -> StoryState:
     from loompa.engine.graph import block
 
     d = _progress(state)

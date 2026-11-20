@@ -1080,3 +1080,29 @@ def test_a_bare_number_in_a_length_token_gets_its_unit():
     assert "--radius-sm: 6px;" in css and "--font-size-sm: 14px;" in css
     assert "--font-weight-bold: 700;" in css and "--font-line-height: 1.4;" in css
     assert "--motion-fast: 120ms;" in css and "--color-primary: #F2651B;" in css
+
+
+async def test_a_base_being_drawn_holds_the_other_stories(factory: Factory):  # noqa: F811
+    """app-batucada (20/11): SF-004 and SF-006 each drew a visual base of their own during the
+    minutes SF-005's was being drawn, since "asked" is saved only when a proposal is done."""
+    from loompa.agents.dryrun import dry_run_script
+    from loompa.engine import StoryState
+    from loompa.engine import design_gate as dg
+
+    ctx = make_ctx(factory, dry_run_script)
+    seen: dict[str, object] = {}
+
+    async def drawing(ctx_, state):  # noqa: ANN001
+        seen["owner"] = dg.base_owner(ctx_, "SF-006")
+        seen["pending"] = dg.base_pending({"SF-005": {"id": "SF-005", "factory": ctx_.slug, "stage": "DEV"}})
+        return state
+
+    real = dg._draw_base
+    dg._draw_base = drawing
+    try:
+        await dg._propose_base(ctx, StoryState(story_id="SF-005", title="Isolar instrumento"))
+    finally:
+        dg._draw_base = real
+    assert seen == {"owner": "SF-005", "pending": True}
+    assert dg.base_owner(ctx, "SF-006") is None and not dg._PROPOSING  # released when done
+    await ctx.aclose()
