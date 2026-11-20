@@ -116,6 +116,8 @@ async def test_the_install_leaves_no_file_of_its_own_at_the_root(tmp_path: Path,
     not ignore goes; a folder or another file it needs to run stays."""
     git("init", "-q", cwd=tmp_path)
     (tmp_path / "package.json").write_text("{}")
+    git("add", "package.json", cwd=tmp_path)
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base", cwd=tmp_path)
     (tmp_path / "notas.md").write_text("da história")  # untracked before: the story's own work
     script = (
         "import pathlib; pathlib.Path('package-lock.json').write_text('{}'); "
@@ -127,3 +129,23 @@ async def test_the_install_leaves_no_file_of_its_own_at_the_root(tmp_path: Path,
     assert not (tmp_path / "package-lock.json").exists()
     assert (tmp_path / "node_modules" / "x.js").exists() and (tmp_path / ".env.local").exists()
     assert (tmp_path / "notas.md").exists() and (tmp_path / "package.json").exists()
+
+
+async def test_a_lockfile_for_a_manifest_the_story_writes_stays(tmp_path: Path, hub):
+    """app-batucada SF-004 (20/11): the story creates the app and its plan asks for
+    package-lock.json; the install's copy was deleted each time and the Worker began writing it
+    by hand from node_modules."""
+    git("init", "-q", cwd=tmp_path)
+    (tmp_path / "package.json").write_text('{"name": "novo"}')  # new in this tree
+    script = "import pathlib; pathlib.Path('package-lock.json').write_text('{}')"
+    run = RunContract(start=["x"], install=[sys.executable, "-c", script])
+    assert await install(tmp_path, run) == ""
+    assert (tmp_path / "package-lock.json").exists()
+
+
+def test_a_lockfile_is_never_written_by_hand(tmp_path: Path):
+    from loompa.aci.tools import ACI, ToolError
+
+    aci = ACI(tmp_path)
+    with pytest.raises(ToolError, match="written by the dependency install"):
+        aci.tool_write_file("package-lock.json", "{}")

@@ -303,7 +303,14 @@ async def install(root: Path, contract: RunContract) -> str:
         # a project that tracks none) is not the story's work: the finalize commit shipped it in
         # 3 of 3 deliveries of tamagotchi S-017 (13/10). Generated folders stay: the run needs
         # them, and the Testar check already asks for them in .gitignore.
+        # A lockfile whose manifest this tree created or changed is the story's own: app-batucada
+        # SF-004 (20/11) creates the app, its plan asks for package-lock.json, and the install's
+        # copy was deleted each time; the Worker, with no shell, began rewriting it by hand from
+        # node_modules, 19k characters a read.
+        changed = _manifests_changed(root)
         for rel in _root_untracked(root) - before:
+            if LOCK_MANIFEST.get(rel) in changed:
+                continue
             with contextlib.suppress(OSError):
                 (Path(root) / rel).unlink()
 
@@ -321,6 +328,30 @@ async def ensure_installed(root: Path) -> str:
     if contract is None or not contract.install:
         return ""
     return await install(root, contract)
+
+
+LOCK_MANIFEST = {
+    "package-lock.json": "package.json", "npm-shrinkwrap.json": "package.json",
+    "yarn.lock": "package.json", "pnpm-lock.yaml": "package.json", "bun.lockb": "package.json",
+    "uv.lock": "pyproject.toml", "poetry.lock": "pyproject.toml", "Pipfile.lock": "Pipfile",
+    "Gemfile.lock": "Gemfile", "composer.lock": "composer.json", "Cargo.lock": "Cargo.toml",
+    "go.sum": "go.mod", "pubspec.lock": "pubspec.yaml",
+}  # fmt: skip
+
+
+def _manifests_changed(root: Path) -> set[str]:
+    """The root manifests this tree adds or changes against its last commit."""
+    import subprocess
+
+    names = sorted(set(LOCK_MANIFEST.values()))
+    try:
+        out = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=all", "--", *names],
+            cwd=root, capture_output=True, text=True, timeout=30, check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {line[3:].strip() for line in out.splitlines() if line[3:].strip() in names}
 
 
 def _root_untracked(root: Path) -> set[str]:

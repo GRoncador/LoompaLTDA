@@ -21,7 +21,7 @@ from typing import Any
 from loompa import cuts
 from loompa.aci.filters import summarize_lint, summarize_tests, summarize_typecheck
 from loompa.aci.runner import run_command
-from loompa.hygiene import RESIDUE_NOTE, covered, is_test_path, new_files, run_residue
+from loompa.hygiene import LOCKFILES, RESIDUE_NOTE, covered, is_test_path, new_files, run_residue
 from loompa.memory.lexical import CodeSearch, SymbolIndex, file_symbols
 
 OUTSIDE_NOTE = (
@@ -451,6 +451,14 @@ class ACI:
             raise ToolError(f"path outside the repository: {path}")
         if is_protected(p.relative_to(self.root)):
             raise ToolError(f"protected file (credentials or factory state): {path}")
+        if for_write and p.name in LOCKFILES:
+            # app-batucada SF-004 (20/11): the Worker read node_modules 19k characters at a time
+            # to write package-lock.json by hand; the install writes it from the manifest
+            raise ToolError(
+                f"refused: {p.name} is written by the dependency install from the manifest, never "
+                "by hand. Change the manifest (package.json, pyproject.toml...) and call run_tests: "
+                "the install runs first and its lockfile stays in the branch."
+            )
         if for_write and self.allowed_paths is not None:
             rel = str(p.relative_to(self.root))
             if not any(
