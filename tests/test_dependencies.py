@@ -838,3 +838,24 @@ async def test_a_story_that_only_waited_for_shared_files_goes_on_when_the_other_
         if m.story_id == b and m.title.startswith("Uma base")
     ]
     await ctx.aclose()
+
+
+def test_a_chain_of_waiting_cards_can_be_retired_from_its_end():
+    """app-batucada 20/11: SF-001→SF-002→SF-003 were proposed for retirement and only the last
+    one could be accepted; the others stayed held by a card already leaving."""
+    from loompa.conversations import Draft, GroomProposal, apply_ops
+
+    cards = {
+        "SF-001": card("SF-001", "a"),
+        "SF-002": card("SF-002", "b", ("SF-001",)),
+        "SF-003": card("SF-003", "c", ("SF-002",)),
+    }
+    draft = Draft(
+        grooming=[GroomProposal(ref=r, action="retire", reason="x") for r in cards]
+    )
+    ops = [{"op": "groom", "ref": r, "accept": True} for r in ("SF-003", "SF-002", "SF-001")]
+    apply_ops(draft, ops, cards, brainstorm=True)
+    assert set(draft.retire) == set(cards)
+    blocked = Draft(grooming=[GroomProposal(ref="SF-001", action="retire", reason="x")])
+    report = apply_ops(blocked, [{"op": "groom", "ref": "SF-001", "accept": True}], cards)
+    assert not blocked.retire and report.ignored  # still held while SF-002 stays

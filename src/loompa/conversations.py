@@ -982,7 +982,13 @@ def materialize(
             else f"{prop.ref} fica fora de épico"
         )
         return True
-    if any(prop.ref in c.depends_on for c in cards.values() if c.id != prop.ref):
+    # a card leaving with it does not hold it (app-batucada 20/11: SF-001→SF-002→SF-003 could
+    # never be retired, each one refused for the next one already accepted)
+    if any(
+        prop.ref in c.depends_on
+        for c in cards.values()
+        if c.id != prop.ref and c.id not in draft.retire
+    ):
         report.ignored.append(f"outro card depende de {prop.ref}: decida na conversa")
         return False
     if prop.action == "merge":
