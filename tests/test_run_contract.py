@@ -183,3 +183,15 @@ def test_the_installed_packages_record_is_not_read(tmp_path: Path):
     with pytest.raises(ToolError, match="internal record"):
         aci.tool_read_file("node_modules/.package-lock.json")
     assert "2.1.0" in aci.tool_read_file("node_modules/vitest/package.json")
+
+
+def test_a_server_on_its_own_port_is_told_how_to_take_the_given_one():
+    """app-batucada SF-004 (20/11): Vite's preview served on 4173 and the Worker read Vite's
+    source for nine minutes to learn how to pass the port."""
+    from loompa.smoke import _port_hint
+
+    out = "✓ built in 446ms\n  ➜  Local:   http://localhost:4173/\n"
+    hint = _port_hint(out, "http://127.0.0.1:56063/")
+    assert "4173" in hint and "{{port}}" in hint
+    assert _port_hint("Local: http://localhost:56063/", "http://127.0.0.1:56063/") == ""
+    assert _port_hint("crashed", "http://127.0.0.1:56063/") == ""

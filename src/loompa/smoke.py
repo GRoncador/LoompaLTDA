@@ -33,7 +33,7 @@ import socket
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlsplit
 
 import httpx
 
@@ -543,10 +543,29 @@ async def served(root: Path, command: str | list[str], ready: str = "/"):  # typ
             out.problem = (
                 f"`{shown}` did not serve the page on {probe} within {START_TIMEOUT_S:.0f}s"
                 + (f"; its output ended with: {tail.strip()[-300:]}" if tail.strip() else "")
+                + _port_hint(tail, probe)
             )
         yield out
     finally:
         await _stop(server)
+
+
+_SERVED_AT = re.compile(r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d+)")
+
+
+def _port_hint(output: str, probe: str) -> str:
+    """The way out when the server came up on a port of its own: app-batucada SF-004 (20/11)
+    served on Vite's 4173, and the Worker read Vite's source for nine minutes to learn how the
+    port is passed."""
+    wanted = urlsplit(probe).port
+    served = {int(p) for p in _SERVED_AT.findall(output or "")}
+    if not wanted or not served or wanted in served:
+        return ""
+    return (
+        f". It served on port {', '.join(map(str, sorted(served)))} instead: the run contract "
+        "(loompa.run.yaml) must pass the port it is given, written {{port}} in its `start`, "
+        'e.g. start: ["npm", "run", "preview", "--", "--port", "{{port}}", "--strictPort"]'
+    )
 
 
 async def smoke(
