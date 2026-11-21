@@ -68,6 +68,11 @@ Inspector then failed one criterion and three findings, and the fix pass on tier
    - The judge does not raise a `.gitignore` line that only ignores generated folders. SF-004's
      `dist/` was committed from the smoke check's build, and the Worker had no git to undo it.
 
+7. **A pass the guard stops for checking after green tests is a finished one**
+   (`worker.green_stop`). Its work was done; as an "unfinished" task it climbed the ladder, and a
+   second fix pass started on SF-004's finished work. This corrects 7bb8546d, which only stopped
+   the pass.
+
 ## Not done, on purpose
 
 - No change to the model routes or their order (founder's rule: the route order is his).

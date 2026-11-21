@@ -286,3 +286,29 @@ def test_ignoring_generated_folders_is_not_a_finding():
     from loompa.agents.inspector import JUDGE_SYSTEM
 
     assert "repository hygiene, not a finding" in JUDGE_SYSTEM
+
+
+async def test_a_pass_stopped_for_checking_after_green_tests_is_a_finished_one(  # noqa: F811
+    factory: Factory, monkeypatch  # noqa: F811
+):
+    """SF-004 (21/11): the fix was done and green, the guard stopped the pass after six more
+    checks, and the story climbed the ladder into a second fix pass on finished work."""
+    from loompa.agents.base import LoopResult
+    from loompa.agents.loopguard import GREEN_STOP_AT
+    from loompa.agents.worker import WorkerAgent
+
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Tela de boas-vindas")
+    state = load_state(ctx, sid)
+    wt = ctx.worktrees.create(sid, title=state.title)
+    state.failure_history = ['[findings]\n- UX-1 (medium): o texto some [in a.js] quoting: "x"']
+
+    async def checking(self, messages, toolbox, **kw):  # noqa: ANN001
+        guard = kw["guard"]
+        guard.green, guard.unchanged = True, GREEN_STOP_AT
+        return LoopResult("loop", "", tool_calls=7)
+
+    monkeypatch.setattr(WorkerAgent, "tool_loop", checking)
+    result = await WorkerAgent(ctx)._fix_pass(state, wt)
+    assert result.ok and _events(ctx, "worker.green_stop")
+    await ctx.aclose()

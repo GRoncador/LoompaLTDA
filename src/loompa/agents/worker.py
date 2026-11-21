@@ -2182,6 +2182,22 @@ class WorkerAgent(LoompaAgent):
         )
         if loop.ended_by == "done":
             return AgentResult(ok=True, summary=cuts.cut(str(loop.args.get("summary", "")), 3000))
+        if loop.ended_by == "loop" and guard.green and guard.stalled:
+            # its work was done and its tests green, and it kept checking instead of calling
+            # `done`: that is a finished task, not a failed one. As a failure it climbed the
+            # ladder and a second fix pass started on work already done (SF-004, 21/11)
+            self.ctx.emit(
+                "worker.green_stop", story_id=state.story_id, agent=self.name, task=number,
+                label=label, calls=loop.tool_calls,
+            )  # fmt: skip
+            return AgentResult(
+                ok=True,
+                summary=cuts.cut(
+                    "Its tests were green and it stopped checking without calling `done`."
+                    + pass_summary(messages, toolbox, loop.text, wrote=bool(guard.writes)),
+                    3000,
+                ),
+            )
         if loop.ended_by == "blocked":
             opts = loop.args.get("options") or []
             return AgentResult(
