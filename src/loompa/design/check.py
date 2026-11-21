@@ -82,6 +82,9 @@ class DesignCheck:
         )
 
 
+BUILD_DIRS = {"dist", "build", "out", ".next", ".nuxt", ".vite", "coverage", "node_modules"}
+
+
 def _style_files(diff: str) -> list:
     return [
         f
@@ -90,6 +93,9 @@ def _style_files(diff: str) -> list:
         and f.path.lower().endswith(STYLE_SUFFIXES)
         and not is_test_path(f.path)
         and not f.path.startswith(".loompa/")
+        # what a build wrote is not what the story styled: app-batucada SF-004 (20/11) was failed
+        # for a colour in dist/assets/index-*.css, the minified copy of a token
+        and not set(f.path.split("/")[:-1]) & BUILD_DIRS
     ]
 
 
@@ -222,6 +228,9 @@ def _component_files(diff: str) -> list:
         and f.path.lower().endswith(COMPONENT_SUFFIXES)
         and not is_test_path(f.path)
         and not f.path.startswith(".loompa/")
+        # what a build wrote is not what the story styled: app-batucada SF-004 (20/11) was failed
+        # for a colour in dist/assets/index-*.css, the minified copy of a token
+        and not set(f.path.split("/")[:-1]) & BUILD_DIRS
     ]
 
 

@@ -571,14 +571,31 @@ _RGB = re.compile(
 )
 
 
+def _num(n: str) -> str:
+    """`0.55`, `.55` and `0.550` are one number; `55%` stays a percentage."""
+    pct = n.endswith("%")
+    try:
+        v = float(n.rstrip("%"))
+    except ValueError:
+        return n
+    text = f"{v:g}"
+    return text + ("%" if pct else "")
+
+
 def normal_colour(text: str) -> str:
-    """`#ABC` and `#aabbcc` are the same colour; rgb() is kept as written, without spaces."""
+    """`#ABC` and `#aabbcc` are the same colour, and so are `rgba(0, 0, 0, 0.55)` and a minifier's
+    `rgba(0,0,0,.55)` (app-batucada SF-004, 20/11)."""
     t = text.strip().lower()
     if re.fullmatch(r"#[0-9a-f]{3}", t):
         return "#" + "".join(c * 2 for c in t[1:])
     if re.fullmatch(r"#[0-9a-f]{4}", t):
         return "#" + "".join(c * 2 for c in t[1:])
-    return re.sub(r"\s+", "", t)
+    t = re.sub(r"\s+", "", t)
+    m = re.fullmatch(r"(rgba?)\((.*)\)", t)
+    if m:
+        parts = [_num(x) for x in re.split(r"[,/]", m.group(2)) if x]
+        return f"{m.group(1)}({','.join(parts)})"
+    return t
 
 
 def colours_in(text: str) -> set[str]:

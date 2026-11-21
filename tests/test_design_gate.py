@@ -1147,3 +1147,21 @@ async def test_the_screens_follow_the_founders_choices_on_other_stories(factory:
     assert other in text and "Velocidade em porcentagem" in text and "Como ouvir" in text
     assert UXAgent(ctx)._sibling_choices(st) == ""  # its own choices are not a sibling's
     await ctx.aclose()
+
+
+def test_a_minified_token_colour_and_a_build_file_are_not_stray():
+    """app-batucada SF-004 (20/11): failed for rgba(0,0,0,.55) in dist/assets/index-*.css, the
+    minified copy of the shadow token rgba(0, 0, 0, 0.55)."""
+    from loompa.design import normal_colour
+    from loompa.design.check import stray_colours
+
+    assert normal_colour("rgba(0, 0, 0, 0.55)") == normal_colour("rgba(0,0,0,.55)")
+    assert normal_colour("rgb(10%, 0, 0)") != normal_colour("rgb(10, 0, 0)")
+    tokens = {"color": {"bg": "#16110E"}, "shadow": {"card": "0 4px 18px rgba(0, 0, 0, 0.55)"}}
+    src = (
+        "diff --git a/src/styles.css b/src/styles.css\n--- /dev/null\n+++ b/src/styles.css\n"
+        "@@ -0,0 +1 @@\n+.c { box-shadow: 0 4px 18px rgba(0,0,0,.55); color: #ff0000 }\n"
+    )
+    built = src.replace("src/styles.css", "dist/assets/index-x.css")
+    assert stray_colours(src, tokens) == [("src/styles.css", "#ff0000")]
+    assert stray_colours(built, tokens) == []
