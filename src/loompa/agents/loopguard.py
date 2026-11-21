@@ -57,6 +57,12 @@ EXPLORE_NUDGE = (
 # the tests, since every call that is not a write.
 STALL_NOTE_AT = 12
 STALL_STOP_AT = 24
+# with every test green and nothing written since, a pass that keeps looking is done looking:
+# app-batucada SF-004 (21/11) had its tests green and spent an hour more in Vite's source, each
+# call several minutes of reasoning, so 24 calls were hours
+GREEN_STOP_AT = 6
+_GREEN = re.compile(r"\bPASS\b")
+_RED = re.compile(r"\bFAIL|\berror\b", re.I)
 STALL_NOTE = (
     "[guidance] {n} calls since your last change, checking and running tests without editing. "
     "If the task is complete, call `done` now; failures left only in tests a later task writes "
@@ -155,6 +161,7 @@ class LoopGuard:
         self.reads_in_a_row = 0
         self.checked = False  # the pass ran the tests: from then on, calls without an edit count
         self.unchanged = 0  # calls since the last write, once `checked`
+        self.green = False  # the last test run passed and nothing was written since
         self.streak = 0  # lookups answered from memory since the tree last changed
         self.repeated: Counter[str] = Counter()
         self._fails: dict[str, int] = {}
@@ -405,7 +412,7 @@ class LoopGuard:
 
     @property
     def stalled(self) -> bool:
-        return self.unchanged >= STALL_STOP_AT
+        return self.unchanged >= STALL_STOP_AT or (self.green and self.unchanged >= GREEN_STOP_AT)
 
     @property
     def exploring(self) -> bool:
@@ -425,6 +432,8 @@ class LoopGuard:
                 f"it made {self.reads_in_a_row} lookups in a row without writing anything, "
                 "past the nudges to write"
             )
+        if self.stalled and self.green:
+            return f"its tests were green and it made {self.unchanged} more calls without changing a file"
         if self.stalled:
             return f"it made {self.unchanged} calls in a row without changing a file"
         return "it went in circles"
@@ -479,7 +488,13 @@ class LoopGuard:
             self.reads_in_a_row = 0
         if name in RUN_TOOLS:
             self.checked = True
+        if name == "run_tests":
+            text = result.output or ""
+            self.green = bool(result.ok and _GREEN.search(text) and not _RED.search(text))
+            if self.green:
+                self.unchanged = 0  # counted from the green run
         if name in WRITE_TOOLS and result.ok:
+            self.green = False
             self.unchanged = 0
         elif self.checked and not free:
             self.unchanged += 1

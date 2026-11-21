@@ -314,3 +314,26 @@ def test_a_pass_stopped_before_done_tells_the_next_what_it_did(tmp_path: Path):
     # with nothing written, the caller already lists what it read
     assert "Files it read" not in pass_summary(messages[:2], box, "", wrote=False)
     assert pass_summary([], box, "", wrote=False) == ""
+
+
+def test_a_pass_that_keeps_looking_after_green_tests_stops():
+    """app-batucada SF-004 (21/11): every test green, then an hour more in Vite's source; at
+    several minutes of reasoning a call, the 24-call stall limit was hours."""
+    from loompa.agents.loopguard import GREEN_STOP_AT, STALL_STOP_AT
+
+    guard = LoopGuard(None)
+    guard.after("run_tests", {}, ToolResult(True, "[jest/vitest] PASS (19 passed)"), None)
+    for i in range(GREEN_STOP_AT):
+        guard.after("search", {"pattern": f"p{i}"}, ToolResult(True, "x"), None)
+    assert guard.stuck and "tests were green" in guard.stop_reason()
+    red = LoopGuard(None)
+    red.after("run_tests", {}, ToolResult(True, "[jest/vitest] FAIL (1 failed)"), None)
+    for i in range(GREEN_STOP_AT + 2):
+        red.after("search", {"pattern": f"p{i}"}, ToolResult(True, "x"), None)
+    assert not red.stuck and GREEN_STOP_AT < STALL_STOP_AT
+    edited = LoopGuard(None)
+    edited.after("run_tests", {}, ToolResult(True, "[jest/vitest] PASS (19 passed)"), None)
+    edited.after("edit_file", {}, ToolResult(True, "ok"), None)  # a change after green: test again
+    for i in range(GREEN_STOP_AT + 2):
+        edited.after("search", {"pattern": f"p{i}"}, ToolResult(True, "x"), None)
+    assert not edited.stuck
