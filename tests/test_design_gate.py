@@ -1165,3 +1165,25 @@ def test_a_minified_token_colour_and_a_build_file_are_not_stray():
     built = src.replace("src/styles.css", "dist/assets/index-x.css")
     assert stray_colours(src, tokens) == [("src/styles.css", "#ff0000")]
     assert stray_colours(built, tokens) == []
+
+
+def test_a_plain_approval_still_takes_the_screens_choices_to_the_criteria(factory: Factory):  # noqa: F811
+    """app-batucada SF-004 (21/11): one Play/Pause button approved with no words, and the
+    criterion "with the theme stopped, the student taps Pause" stayed, impossible on that page."""
+    from loompa.agents.dryrun import dry_run_script
+    from loompa.comms import FounderMessage, MessageKind
+    from loompa.design import DesignPaths, write_json
+    from loompa.engine import StoryState
+    from loompa.engine.design_gate import ALIGN_KEY, apply_design_answer
+    from loompa.engine.state import BlockedReason
+
+    ctx = make_ctx(factory, dry_run_script)
+    rnd = DesignPaths.of(ctx.root).round("SF-004", 1)
+    rnd.mkdir(parents=True, exist_ok=True)
+    write_json(rnd / "manifest.json", {"screens": [], "assumptions": ["Um botão só: Tocar parado, Pausar tocando"]})
+    state = StoryState(story_id="SF-004", title="Ouvir")
+    state.blocked_reason = BlockedReason.DESIGN
+    state.extra[DESIGN_KEY] = {"round": 1}
+    msg = FounderMessage(factory=ctx.slug, story_id="SF-004", kind=MessageKind.DECISION, sender="x", title="t", context="c")
+    apply_design_answer(ctx, state, msg, FounderAnswer(option_key="approve"), "approve", "")
+    assert "Um botão só" in state.extra[ALIGN_KEY] and "impossible" in state.extra[ALIGN_KEY]
