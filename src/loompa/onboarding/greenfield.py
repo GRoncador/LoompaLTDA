@@ -180,7 +180,12 @@ STACK_PRESETS: dict[str, StackPreset] = {
         profile=StackProfile(),
         allowed_libraries=[],
         commands={},
-        files={".gitignore": ".env\n.loompa/worktrees/\n.loompa/*.db*\n"},
+        # the folders every stack's install or build generates: app-batucada (20/11) had none and
+        # its first task committed node_modules
+        files={
+            ".gitignore": ".env\n.loompa/worktrees/\n.loompa/*.db*\nnode_modules/\ndist/\n"
+            "coverage/\n.venv/\n__pycache__/\n"
+        },
     ),
 }
 

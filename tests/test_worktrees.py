@@ -444,3 +444,23 @@ def test_a_replan_starts_from_a_clean_branch_and_keeps_the_attempt(git_repo):
     assert wm.git("rev-parse", ref, cwd=wt.path) == attempt  # kept for analysis
     assert not (wt.path / "velho.py").exists()
     assert wm.as_role("deployer").keep_attempt_and_reset(wt, "S-001-3") == ""  # nothing new
+
+
+def test_a_task_commit_never_takes_root_node_modules_and_drops_tracked_junk(git_repo: Path):
+    """app-batucada SF-004 (20/11): `:!**/node_modules/**` missed the folder at the root and the
+    first task committed 2451 files of node_modules."""
+    wm = WorktreeManager(git_repo)
+    wt = wm.create("S-900", title="junk")
+    (wt.path / "node_modules" / "a").mkdir(parents=True)
+    (wt.path / "node_modules" / "a" / "x.js").write_text("x")
+    (wt.path / "app.ts").write_text("export {}")
+    wm.commit_all(wt, "feat: app")
+    tracked = git("ls-files", cwd=wt.path)
+    assert "app.ts" in tracked and "node_modules" not in tracked
+    # a branch that already carries it (committed before the fix) lets it go on the next commit
+    git("add", "-f", "node_modules/a/x.js", cwd=wt.path)
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "old", cwd=wt.path)
+    (wt.path / "app.ts").write_text("export const a = 1")
+    wm.commit_all(wt, "feat: more")
+    assert "node_modules" not in git("ls-files", cwd=wt.path)
+    assert (wt.path / "node_modules" / "a" / "x.js").is_file()  # the install's files stay on disk

@@ -486,23 +486,27 @@ class WorktreeManager:
         text = self.git("diff", "HEAD", "--", ".", *self.JUNK, cwd=wt.path, check=False)
         return fit_diff(text, max_chars)
 
-    JUNK = (
-        ":!**/__pycache__/**",
-        ":!*.pyc",
-        ":!**/.pytest_cache/**",
-        ":!**/.ruff_cache/**",
-        ":!**/.mypy_cache/**",
-        ":!**/node_modules/**",
-        ":!.DS_Store",
-        ":!**/.DS_Store",
-        ":!**/*.egg-info/**",
-    )
+    # glob magic: without it `**/node_modules/**` misses the folder at the root, and app-batucada
+    # SF-004's first task committed 2451 files of node_modules (20/11)
+    JUNK = tuple(
+        f":(exclude,glob){pat}"
+        for pat in (
+            "**/__pycache__/**", "**/*.pyc", "**/.pytest_cache/**", "**/.ruff_cache/**",
+            "**/.mypy_cache/**", "**/node_modules/**", "**/.DS_Store", "**/*.egg-info/**",
+            "**/.venv/**",
+        )
+    )  # fmt: skip
 
     def commit_all(self, wt: Worktree, message: str) -> CommitResult | None:
         """Commit a task's work on the story branch. Never the factory's own records under
         `.loompa/`: the Deployer commits those in the main checkout with the merge (8.6.6), and
         a branch carrying them collides with it (S-060: "untracked working tree files would be
         overwritten by merge: .loompa/specs/S-060/tasks.md")."""
+        # junk a commit took in before the exclusions matched the root leaves the branch (the
+        # files stay on disk): SF-004 carried node_modules from its first task (20/11)
+        junk = [f":(glob){j.split(')', 1)[1]}" for j in self.JUNK]
+        if self.git("ls-files", "--", *junk, cwd=wt.path, check=False).strip():
+            self.git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *junk, cwd=wt.path)
         self.git("add", "-A", "--", ".", *self.JUNK, ":!.loompa", cwd=wt.path)
         staged = [
             f
