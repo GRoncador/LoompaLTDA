@@ -143,6 +143,48 @@ READ_MAX_CHARS = 32_000
 READ_LINE_CHARS = 2000  # a longer line is cut, saying so (a minified bundle, a data blob)
 
 
+
+NEAR_MIN_RATIO = 0.6  # below this, the "closest" passage is another one, not a stale copy
+NEAR_MAX_LINES = 120  # a longer `old` is not shown back: the model should read the file
+
+
+def closest_passage(text: str, old: str) -> tuple[int, int, str] | None:
+    """The run of lines in `text` most like `old` (same number of lines), with its 1-based first
+    and last line, when it is close enough to be the passage `old` meant; else None."""
+    want = old.strip("\n").splitlines()
+    lines = text.splitlines()
+    n = len(want)
+    if not want or n > NEAR_MAX_LINES or n > len(lines):
+        return None
+    target = "\n".join(w.strip() for w in want)
+    # windows anchored on a line `old` shares with the file, where `old` would start: a stale
+    # copy keeps most of its lines, and a passage sharing none is not the one it meant
+    where: dict[str, list[int]] = {}
+    for j, line in enumerate(lines):
+        if line.strip():
+            where.setdefault(line.strip(), []).append(j)
+    starts = sorted(
+        {
+            j - k
+            for k, w in enumerate(want)
+            for j in where.get(w.strip(), [])[:50]
+            if 0 <= j - k <= len(lines) - n
+        }
+    )
+    best, at = 0.0, -1
+    matcher = difflib.SequenceMatcher(None, autojunk=False)
+    matcher.set_seq2(target)  # the side it caches
+    for i in starts:
+        matcher.set_seq1("\n".join(line.strip() for line in lines[i : i + n]))
+        if matcher.real_quick_ratio() <= best or matcher.quick_ratio() <= best:
+            continue  # upper bounds: this window cannot beat the best one
+        if (ratio := matcher.ratio()) > best:
+            best, at = ratio, i
+    if at < 0 or best < NEAR_MIN_RATIO:
+        return None
+    return at + 1, at + n, "\n".join(lines[at : at + n])
+
+
 class ToolError(Exception):
     pass
 
@@ -826,6 +868,16 @@ class ACI:
         text = p.read_text(encoding="utf-8")
         count = text.count(old)
         if count == 0:
+            near = closest_passage(text, old)
+            if near:
+                # the passage as it is now, so the next try copies it instead of re-reading the
+                # file: app-batucada SF-004 (21/11) wrote `old` from memory three times, and
+                # each miss cost a read and a 15-minute call
+                raise ToolError(
+                    "`old` not found. The closest passage in the file now "
+                    f"(lines {near[0]}-{near[1]}) is below: copy `old` from it exactly.\n"
+                    f"```\n{near[2]}\n```"
+                )
             raise ToolError("`old` not found; read the file and copy the exact snippet")
         if count > 1:
             raise ToolError(f"`old` appears {count} times; include more context so it is unique")

@@ -331,6 +331,31 @@ async def test_redoing_dev_gets_a_fresh_ladder_and_the_founders_round(factory: F
     await ctx.aclose()
 
 
+async def test_a_note_while_it_is_built_aligns_the_criteria_and_drops_the_paused_pass(
+    factory: Factory,  # noqa: F811
+):
+    """app-batucada SF-004 (21/11): a criterion the approved screen made impossible stayed while
+    the story was built, and a pass paused before the founder's word would go on as before."""
+    from loompa.agents import revision
+    from loompa.engine.graph import ALIGN_KEY
+
+    note = "com um botão só, o critério de pausar parado vira tocar e pausar antes do som"
+    ctx = instruction_ctx(factory, [{"do": "back_to", "phase": "dev", "note": note}])
+    sid, msg = blocked(ctx)
+    state = load_state(ctx, sid)
+    state.blocked_reason, state.acceptance = None, ["Parado, tocar em Pausar não soa"]
+    save_state(ctx, state, "test")
+    paused = revision.path_for(ctx.root, sid, "paused-T0")
+    paused.parent.mkdir(parents=True, exist_ok=True)
+    paused.write_text("{}")
+    ins = Instructions(ctx)
+    read = await ins.read(msg.id, note)
+    _, state = await ins.confirm(msg.id, read.instruction["proposal"])
+    assert state.phase == "dev" and state.extra[ALIGN_KEY] == note
+    assert not paused.exists()
+    await ctx.aclose()
+
+
 async def test_a_note_without_a_story_keeps_its_decision_open(factory: Factory):  # noqa: F811
     """Only a card asked on a note that decides something else: the card is filed and the note
     still waits for one of its options, said before the confirm."""

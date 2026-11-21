@@ -100,6 +100,10 @@ class ScheduleConfig(BaseModel):
     tier2_max_attempts: int = Field(2, ge=1)
     tier1_max_attempts: int = Field(2, ge=1)
     worker_max_iterations: int = Field(40, ge=1)
+    # A pass of the Worker also ends when its working time (the model's and the tools' own,
+    # kept across pauses) reaches this many minutes; 0 = no limit. The plan tasks of app-batucada
+    # SF-004 took 6-41 minutes; one fix pass ran six hours inside its 40 calls (21/11).
+    worker_pass_minutes: int = Field(90, ge=0)
     worker_keep_tool_results: int = Field(6, ge=1)
     # A tool loop's history stays whole up to this many characters, so the prompt cache hits on
     # every round; past it the old results are compacted once. 0 = compact every round, as

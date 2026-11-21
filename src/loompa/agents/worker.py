@@ -1604,6 +1604,18 @@ class WorkerAgent(LoompaAgent):
         if result.blocked_reason:
             self.set_state("BLOCKED", state, detail="aguardando decisão")
             return result
+        if unfinished(result) and (result.data or {}).get("capped"):
+            # out of time: the Inspector judges the tree as it is now, the way a finished fix is
+            # judged, and its verdict (the tests it runs, an unmeetable criterion for the Product
+            # Owner) is what the next try starts from. Another fix pass on the same findings went
+            # in circles for hours (SF-004, 21/11)
+            self.ctx.emit(
+                "worker.fix_capped",
+                story_id=state.story_id,
+                agent=self.name,
+                green=bool((result.data or {}).get("green")),
+            )
+            result = AgentResult(ok=True, summary=result.summary)
         if unfinished(result):
             task_attempts = state.extra.setdefault("task_attempts", {})
             task_attempts["0"] = task_attempts.get("0", 1) + 1
@@ -1771,6 +1783,31 @@ class WorkerAgent(LoompaAgent):
         res = await aci.call("write_file", {"path": rel, "content": "".join(out)})
         return "" if res.ok else f"write refused: {cuts.clip(res.output, 200)}"
 
+    def _paused_work_ms(self, story_id: str, number: int) -> int:
+        """The model time a pass paused before its saved round kept it (a round saved by an
+        older version): the Worker's calls on the story since the pass of task `number` began,
+        from the events. Each resume opens with a `worker.task_started` of the same task, so the
+        walk back stops only at that task's last end that was not a pause, or at another task."""
+        rows = self.ctx.store._q(
+            "SELECT type, payload_json FROM events WHERE factory = ? AND story_id = ? "
+            "AND type IN ('llm.call', 'worker.task_started', 'worker.task_finished') "
+            "ORDER BY id DESC LIMIT 2000",
+            (self.ctx.slug, story_id),
+        )
+        spent = since = 0  # `since`: calls after the last start seen, walking back
+        for row in rows:
+            p = json.loads(row["payload_json"] or "{}")
+            if row["type"] == "llm.call":
+                if p.get("role") == "worker":
+                    since += int(p.get("duration_ms") or 0)
+            elif p.get("task") != number or (
+                row["type"] == "worker.task_finished" and p.get("outcome") != "paused"
+            ):
+                break
+            elif row["type"] == "worker.task_started":
+                spent, since = spent + since, 0  # those calls were this pass's
+        return spent
+
     async def _run_task(
         self,
         state: StoryState,
@@ -1913,6 +1950,7 @@ class WorkerAgent(LoompaAgent):
             saved = None  # the last fix pass, as long: a fresh one reads the tree as it is now
         paused_key = PAUSED_KEY.format(number=number)
         resumed_rounds = 0
+        pass_from_ms = aci.work_ms  # the task's working time when this pass began
         paused = revision_mod.resumable(
             self.ctx.root, state.story_id, paused_key, system.format(language=self.language)
         )
@@ -1937,6 +1975,12 @@ class WorkerAgent(LoompaAgent):
             # (SP-044, SF-065B: the first edit after a resume was refused and the file re-read)
             guard.adopt(messages)
             resumed_rounds = sum(1 for m in messages if m.role == "assistant")
+            # the time it worked before the pause stays spent, as its calls do
+            aci.work_ms += (
+                int(paused["work_ms"])
+                if isinstance(paused.get("work_ms"), int)
+                else self._paused_work_ms(state.story_id, number)
+            )
             saved = None
             self.ctx.emit(
                 "worker.pause_resumed",
@@ -1997,6 +2041,11 @@ class WorkerAgent(LoompaAgent):
             # five restarts each gave the fix round a fresh budget, 38 calls and four hours)
             whole = budget * (1 + LIMIT_CONTINUES)
             budget = max(RESUME_MIN_CALLS, min(budget, whole - resumed_rounds))
+        cap_minutes = self.ctx.config.schedule.worker_pass_minutes
+        work_cap_ms = pass_from_ms + cap_minutes * 60_000 if cap_minutes else 0
+
+        def capped() -> bool:
+            return bool(work_cap_ms) and aci.work_ms >= work_cap_ms
 
         async def run_loop() -> LoopResult:
             return await self.tool_loop(
@@ -2014,6 +2063,7 @@ class WorkerAgent(LoompaAgent):
                 raise_on_trouble=light,
                 red_tests_ok=red_tests_ok,
                 rounds_before=resumed_rounds,
+                work_cap_ms=work_cap_ms,
             )
 
         try:
@@ -2029,6 +2079,7 @@ class WorkerAgent(LoompaAgent):
                 and went_on < LIMIT_CONTINUES
                 and guard.writes - writes_before >= (1 if not went_on else CONTINUE_WRITES)
                 and not guard.stuck
+                and not capped()  # out of time, not of calls: more calls only spend more of it
             ):
                 went_on, writes_before = went_on + 1, guard.writes
                 self.ctx.emit(
@@ -2047,6 +2098,7 @@ class WorkerAgent(LoompaAgent):
                 files_root=aci.root,
                 label=label,
                 guard=guard.counts(),
+                work_ms=aci.work_ms - pass_from_ms,
             )
             raise
         revision_mod.forget(self.ctx.root, state.story_id, paused_key)
@@ -2074,7 +2126,11 @@ class WorkerAgent(LoompaAgent):
                 )
             else:  # a pass that did not finish, or a fix, is not a conversation to go on from
                 revision_mod.forget(self.ctx.root, state.story_id, chain_key)
-        if label == "fix":
+        if label == "fix" and capped():
+            # a fix pass that used its whole time did not converge: the next fix starts from the
+            # tree and the review, not from the conversation that went in circles
+            revision_mod.forget(self.ctx.root, state.story_id, FIX_ROUND)
+        elif label == "fix":
             revision_mod.save(
                 self.ctx.root,
                 state.story_id,
@@ -2138,7 +2194,9 @@ class WorkerAgent(LoompaAgent):
         # `limit` or `loop`: the task did not get to `done`. What the next attempt needs to know
         # goes in the summary, which becomes its "last failure" (model-facing, so English).
         why = (
-            f"it made all {loop.tool_calls} tool calls a task may make"
+            f"it worked {aci.work_ms // 60_000} minutes, the time a pass may take"
+            if loop.ended_by == "limit" and capped()
+            else f"it made all {loop.tool_calls} tool calls a task may make"
             if loop.ended_by == "limit"
             else guard.stop_reason()
         )
@@ -2161,7 +2219,12 @@ class WorkerAgent(LoompaAgent):
         return AgentResult(
             ok=False,
             summary=diagnosis,
-            data={"unfinished": number, "ended_by": loop.ended_by, "writes": guard.writes},
+            data={
+                "unfinished": number,
+                "ended_by": loop.ended_by,
+                "writes": guard.writes,
+                **({"capped": True, "green": bool(guard.green)} if capped() else {}),
+            },
         )
 
     def _go_on(

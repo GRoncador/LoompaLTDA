@@ -566,6 +566,7 @@ class LoompaAgent:
         red_tests_ok: bool = False,
         task: str | None = None,
         rounds_before: int = 0,
+        work_cap_ms: int = 0,
     ) -> LoopResult:
         """Call the model, run the tools it asks for, feed the results back, until it stops.
 
@@ -575,7 +576,9 @@ class LoompaAgent:
         Repeated reads and runs go through a `LoopGuard` (one is made when none is given).
         Each round is a span of the story's trace (`label` says which pass it belongs to).
         With `raise_on_trouble`, a `low` loop goes back to the default effort for the rest of it
-        on the first sign of trouble (`trouble`; `red_tests_ok` when its tests are meant to fail)."""
+        on the first sign of trouble (`trouble`; `red_tests_ok` when its tests are meant to fail).
+        With `work_cap_ms`, the loop also ends as `limit` once the task's working time
+        (`aci.work_ms`, the model's and the tools' own time) reaches it."""
         guard = guard or LoopGuard(toolbox.aci)
         effort = reasoning_effort
         raised = ""
@@ -598,6 +601,19 @@ class LoompaAgent:
         windows: dict[tuple[str, str], int] = {}  # the context window of each model it ran on
         i = -1
         while (i := i + 1) < max_iterations + free:
+            worked = int(getattr(getattr(toolbox, "aci", None), "work_ms", 0) or 0)
+            if work_cap_ms and worked >= work_cap_ms:
+                # A budget in calls is not a budget in time: at 15-30 minutes a call one fix pass
+                # of app-batucada SF-004 (21/11) ran six hours inside its 40 calls
+                self.ctx.emit(
+                    "agent.work_capped",
+                    story_id=story_id,
+                    agent=self.name,
+                    label=label or None,
+                    minutes=worked // 60_000,
+                    calls=calls,
+                )
+                break
             with tracer.span(
                 # a pass resumed after a pause numbers its rounds on from where it stopped
                 "round",

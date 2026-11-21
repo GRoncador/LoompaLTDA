@@ -714,6 +714,10 @@ class Instructions:
         note = a.get("note") or ""
         resume = state.resume_phase or "dev"
         do = a["do"]
+        if do in ("restart", "back_to", "resolved", "later", "cancel"):
+            from loompa.agents import revision as revision_mod
+
+            revision_mod.forget_paused(self.ctx.root, state.story_id)
         if do == "restart":
             # the reason is the copy's first founder note: only what was said about this story
             fresh = await Scheduler(self.ctx).restart_story(
@@ -771,8 +775,11 @@ class Instructions:
                 # the founder's. Without it a finished story went through test and review again
                 # unchanged and came back to the founder as it was
                 state.failure_history.append(f"{FOUNDER_CHANGES}: {note}")
-                if state.blocked_reason == BlockedReason.DELIVERY and state.acceptance:
-                    state.extra[ALIGN_KEY] = note  # the criteria follow the change first
+                if state.acceptance:
+                    # the criteria follow the change first, at a delivery or while it is built:
+                    # a criterion that contradicts the founder's word is failed again by the
+                    # Inspector, whatever the Worker does (SF-004, 21/11)
+                    state.extra[ALIGN_KEY] = note
                 if "plan" in state.route:
                     state.extra[AMEND_KEY] = note  # the Architect adds the tasks it needs
                 else:

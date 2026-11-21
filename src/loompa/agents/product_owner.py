@@ -334,11 +334,13 @@ the founder's language; quote their words as they wrote them).
 
 
 JUDGED_SYSTEM = """<!-- role:product_owner -->
-You are the Product Owner Loompa, guardian of the spec. The Inspector failed the same acceptance
-criteria of this story twice in a row, with the automated tests green, and the next step is to pay
-a stronger model to try again. Before that, look at the criterion itself: it may ask for something
-the platform or the product cannot do as written (a browser feature the page cannot
-use where it runs, a framework that always draws something), or something the founder never asked for.
+You are the Product Owner Loompa, guardian of the spec. The Inspector failed acceptance criteria
+of this story with the automated tests green, either the same ones twice in a row or ones it found
+unmeetable as written, and the next step is to pay for another try. Before that, look at the
+criterion itself: it may ask for something the platform or the product cannot do as written (a
+browser feature the page cannot use where it runs, a framework that always draws something),
+something another criterion or the screens the founder approved rule out (a control in a state
+where the screen shows another one), or something the founder never asked for.
 Review each criterion below against the founder's request, the founder's notes and the Inspector's
 reasons:
 - keep: the founder asked for it and it is achievable; the work simply does not meet it yet;
@@ -2235,7 +2237,9 @@ class ProductOwnerAgent(LoompaAgent):
             out.append({**p, "choice": choice})
         return out if len(out) == len(parts[:5]) else None
 
-    async def review_judged_criteria(self, state: StoryState, failed: list[dict]) -> AgentResult:
+    async def review_judged_criteria(
+        self, state: StoryState, failed: list[dict], *, first: bool = False
+    ) -> AgentResult:
         """The Inspector failed the same criteria twice with the tests green: before a stronger
         model is paid, the criterion itself is reviewed. tamagotchi S-015: "opens as file://" is
         impossible with ES modules; the story was escalated and re-planned instead."""
@@ -2250,7 +2254,11 @@ class ProductOwnerAgent(LoompaAgent):
             f"{state.description or state.title}\n\n"
             + founder_notes_block(state)
             + f"## Acceptance criteria\n{numbered}\n\n"
-            + "## What the Inspector failed, twice, and why\n"
+            + (
+                "## What the Inspector failed and found unmeetable as written, and why\n"
+                if first
+                else "## What the Inspector failed, twice, and why\n"
+            )
             # under review: whole, never cut (ADR-0086, founder 09/11)
             + "\n".join(f"- {c['text']}: {c['reason']}" for c in failed)
             + f"\n\n## Spec\n{fit_sections(spec, spec_room(self.ctx.config.schedule), SPEC_FOR_BUILDING)}"

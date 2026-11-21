@@ -121,9 +121,10 @@ def save(
     files_root: Path,
     label: str = "",
     guard: dict[str, int] | None = None,
+    work_ms: int = 0,
 ) -> None:
     """`guard`: the loop guard's counts when the pass stopped, for the resumed pass to go on from
-    them (`LoopGuard.counts`)."""
+    them (`LoopGuard.counts`). `work_ms`: the pass's working time so far, which a resume keeps."""
     files = {p: _hash(files_root / p) for p in _read_paths(messages)}
     target = path_for(root, story_id, key)
     try:
@@ -137,6 +138,7 @@ def save(
                     "files_root": str(files_root),
                     **({"label": label} if label else {}),
                     **({"guard": guard} if guard else {}),
+                    **({"work_ms": int(work_ms)} if work_ms else {}),
                 },
                 ensure_ascii=False,
             ),
@@ -148,6 +150,18 @@ def save(
 
 def forget(root: Path, story_id: str, key: str) -> None:
     path_for(root, story_id, key).unlink(missing_ok=True)
+
+
+def forget_paused(root: Path, story_id: str) -> int:
+    """Drop every pass of the story stopped by a pause: the founder redirected the work, and a
+    pass resumed after that goes on toward what it was doing before (app-batucada SF-004,
+    21/11). Returns how many were dropped."""
+    folder = path_for(root, story_id, "x").parent
+    dropped = 0
+    for path in folder.glob("paused-*.json") if folder.is_dir() else []:
+        path.unlink(missing_ok=True)
+        dropped += 1
+    return dropped
 
 
 def resumable(

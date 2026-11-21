@@ -2912,10 +2912,16 @@ async def node_test(ctx: EngineContext, state: StoryState) -> StoryState:
         texts = sorted(" ".join(c["text"].split()).lower()[:160] for c in judged)
         again = state.extra.get(JUDGED_FAILURES_KEY) == texts
         state.extra[JUDGED_FAILURES_KEY] = texts
-        if again and state.acceptance and not state.extra.get(JUDGED_REVIEW_KEY):
+        # a criterion the judge found unmeetable as written goes at once: a fix pass cannot meet
+        # it (SF-004, 21/11: "tap Pause while stopped" against a single Play/Pause button cost a
+        # six-hour fix pass before the second failure would have brought it here)
+        unmeetable = [c for c in judged if c.get("unmeetable")]
+        if (again or unmeetable) and state.acceptance and not state.extra.get(JUDGED_REVIEW_KEY):
             # The Inspector failed the same criteria twice with the tests green: before a stronger
             # model is paid to meet it, the Product Owner looks at the criterion itself.
-            review = await ProductOwnerAgent(ctx).review_judged_criteria(state, judged)
+            review = await ProductOwnerAgent(ctx).review_judged_criteria(
+                state, judged if again else unmeetable, first=not again
+            )
             state.extra[JUDGED_REVIEW_KEY] = True
             if review.ok:
                 state.extra.setdefault(CRITERIA_ALIGNED_KEY, []).extend(

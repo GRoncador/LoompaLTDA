@@ -531,7 +531,7 @@ async def test_many_criteria_failed_twice_become_tasks_instead_of_another_fix_pa
     monkeypatch.setattr(graph.ArchitectAgent, "amend", amend)
     monkeypatch.setattr(graph.DeployerAgent, "as_it_lands", lambda self, st, wt: None)
     monkeypatch.setattr(graph.ProductOwnerAgent, "review_judged_criteria",
-                        lambda self, st, j: _nok())
+                        lambda self, st, j, **kw: _nok())
     first = await node_test(ctx, state)
     assert not amended  # once is a fix pass
     second = await node_test(ctx, first)

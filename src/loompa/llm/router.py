@@ -220,6 +220,12 @@ PROGRESS_EVERY_S = 30.0  # how often a streaming call says it is still writing
 LIVE_EVERY_S = 2.0  # how often the panel hears the tokens of a call still writing (not stored)
 
 
+def same_model(cand: Any) -> str:
+    """A model's name whatever provider serves it: `opencode_go/mimo-v2.6-pro`,
+    `openrouter/xiaomi/mimo-v2.6-pro` and `xiaomi/mimo-v2.6-pro` are one model."""
+    return str(cand.model).rsplit("/", 1)[-1].lower()
+
+
 @dataclass
 class RoutedCall:
     response: LLMResponse
@@ -1178,8 +1184,17 @@ class ModelRouter:
             cands,
             key=lambda c: self._rested.get((f"{c.provider}/{c.model}", role), 0) > loop.time(),
         )
+        thought_out: set[str] = set()  # models whose output room ran out on this very call
         for i, cand in enumerate(cands):
             key = f"{cand.provider}/{cand.model}"
+            if same_model(cand) in thought_out and any(
+                same_model(c) not in thought_out for c in cands[i + 1 :]
+            ):
+                # The same model behind another upstream thinks the same way about the same call:
+                # three MiMo Pro upstreams ran 96k tokens each, 30 minutes a try, before another
+                # model answered (app-batucada SF-004, 21/11). The next model gets it instead.
+                calls.errors.append(f"{key}: mesmo modelo já esgotou o espaço nesta chamada")
+                continue
             # Another candidate is ready after this one: an error goes to it at once instead of
             # retrying here (the Founder, 19/10: a direct API that fails hands the call to
             # OpenRouter on the first error, and is tried again only after a rest).
@@ -1581,6 +1596,7 @@ class ModelRouter:
                         max_tokens=budget,
                     )
                     self._rest(key, role, story_id, who, "cut")
+                    thought_out.add(same_model(cand))
                     resp = None
                     break
                 log.warning(
