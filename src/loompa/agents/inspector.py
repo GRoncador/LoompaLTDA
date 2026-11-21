@@ -119,6 +119,9 @@ cannot tell.
      finding, unless it is data a test needs for its own case. A copy they leave for a later
      story (its other file is outside the paths the plan allows) is not a finding: the story
      cannot merge it.
+   A `.gitignore` change that only adds lines ignoring dependency or build output folders
+   (installed packages, a build's output, coverage reports) is repository hygiene, not a finding,
+   inside or outside the paths the plan allows: the factory never commits those folders.
    Style, naming, formatting, message wording, tests that "could be more explicit" and anything
    outside the diff (other than a stale use as above) are not findings: each finding becomes work for someone. At most 3, most severe
    first; an empty list is the normal case for a clean change. Changes inside the paths the plan

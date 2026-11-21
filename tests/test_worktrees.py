@@ -464,3 +464,33 @@ def test_a_task_commit_never_takes_root_node_modules_and_drops_tracked_junk(git_
     wm.commit_all(wt, "feat: more")
     assert "node_modules" not in git("ls-files", cwd=wt.path)
     assert (wt.path / "node_modules" / "a" / "x.js").is_file()  # the install's files stay on disk
+
+
+def test_a_story_never_commits_build_output_the_base_does_not_track(git_repo: Path):
+    """app-batucada SF-004 (21/11): `dist/` from the smoke check's build went into a commit, and
+    the Worker had no git to take it out again. A build the base versions stays versioned."""
+    wm = WorktreeManager(git_repo)
+    wt = wm.create("S-901", title="build")
+    (wt.path / "dist" / "assets").mkdir(parents=True)
+    (wt.path / "dist" / "assets" / "i.css").write_text("a{}")
+    (wt.path / "src").mkdir()
+    (wt.path / "src" / "dist.ts").write_text("export {}")  # a name, not the folder
+    wm.commit_all(wt, "feat: app")
+    tracked = git("ls-files", cwd=wt.path)
+    assert "src/dist.ts" in tracked and "dist/assets" not in tracked
+    git("add", "-f", "dist/assets/i.css", cwd=wt.path)  # committed before the fix
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "old", cwd=wt.path)
+    (wt.path / "src" / "dist.ts").write_text("export const a = 1")
+    wm.commit_all(wt, "feat: more")
+    assert "dist/" not in git("ls-files", cwd=wt.path)
+    assert (wt.path / "dist" / "assets" / "i.css").is_file()
+    # a product that versions its build on the base keeps it
+    (git_repo / "coverage").mkdir()
+    (git_repo / "coverage" / "r.txt").write_text("1")
+    git("add", "coverage/r.txt", cwd=git_repo)
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base", cwd=git_repo)
+    wt2 = wm.create("S-902", title="versioned")
+    (wt2.path / "coverage" / "r.txt").write_text("2")
+    wm.commit_all(wt2, "feat: report")
+    assert "coverage/r.txt" in git("ls-files", cwd=wt2.path)
+    assert git("show", "HEAD:coverage/r.txt", cwd=wt2.path).strip() == "2"

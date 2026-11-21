@@ -61,6 +61,13 @@ Inspector then failed one criterion and three findings, and the fix pass on tier
   - Text the founder writes with "continue" on a cost cap or a stack note does the same: it
     aligns the criteria and drops the paused passes. Before, it was only a note.
 
+6. **Build output stays out of a story's commits.**
+   - `commit_all` never stages a root build or coverage folder (`dist`, `coverage`, `.next`, …)
+     that the base does not track. A branch that already carries one drops it on the next commit;
+     the files stay on disk.
+   - The judge does not raise a `.gitignore` line that only ignores generated folders. SF-004's
+     `dist/` was committed from the smoke check's build, and the Worker had no git to undo it.
+
 ## Not done, on purpose
 
 - No change to the model routes or their order (founder's rule: the route order is his).

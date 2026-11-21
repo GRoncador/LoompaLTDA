@@ -279,3 +279,10 @@ def test_the_judge_and_the_product_owner_know_an_unmeetable_criterion():
 
     assert '"unmeetable": bool' in JUDGE_SYSTEM and "When unsure, false" in JUDGE_SYSTEM
     assert "the screens the founder approved rule out" in JUDGED_SYSTEM
+
+
+def test_ignoring_generated_folders_is_not_a_finding():
+    """SF-004 (21/11): the Inspector held a `.gitignore` line for `dist/` as a high finding."""
+    from loompa.agents.inspector import JUDGE_SYSTEM
+
+    assert "repository hygiene, not a finding" in JUDGE_SYSTEM

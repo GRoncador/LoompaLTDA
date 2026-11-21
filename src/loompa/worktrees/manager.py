@@ -497,6 +497,23 @@ class WorktreeManager:
         )
     )  # fmt: skip
 
+    # Folders a build or a coverage run writes at the root. A story never commits one the base
+    # does not track: app-batucada SF-004 (21/11) committed `dist/` from a build the smoke check
+    # ran, and the Worker, with no git of its own, could not take it out again. A product that
+    # versions its build (tracked on the base) keeps doing so.
+    BUILD_OUTPUT = (
+        "dist", "coverage", ".next", ".nuxt", ".vite", ".svelte-kit", ".turbo", ".parcel-cache",
+    )  # fmt: skip
+
+    def _build_output(self, wt: Worktree) -> list[str]:
+        tracked = set(
+            self.git(
+                "ls-tree", "--name-only", wt.base, "--", *self.BUILD_OUTPUT,
+                cwd=wt.path, check=False,
+            ).split()
+        ) if wt.base else set()  # fmt: skip
+        return [f":(exclude,glob){d}/**" for d in self.BUILD_OUTPUT if d not in tracked]
+
     def commit_all(self, wt: Worktree, message: str) -> CommitResult | None:
         """Commit a task's work on the story branch. Never the factory's own records under
         `.loompa/`: the Deployer commits those in the main checkout with the merge (8.6.6), and
@@ -504,10 +521,11 @@ class WorktreeManager:
         overwritten by merge: .loompa/specs/S-060/tasks.md")."""
         # junk a commit took in before the exclusions matched the root leaves the branch (the
         # files stay on disk): SF-004 carried node_modules from its first task (20/11)
-        junk = [f":(glob){j.split(')', 1)[1]}" for j in self.JUNK]
+        built = self._build_output(wt)
+        junk = [f":(glob){j.split(')', 1)[1]}" for j in (*self.JUNK, *built)]
         if self.git("ls-files", "--", *junk, cwd=wt.path, check=False).strip():
             self.git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *junk, cwd=wt.path)
-        self.git("add", "-A", "--", ".", *self.JUNK, ":!.loompa", cwd=wt.path)
+        self.git("add", "-A", "--", ".", *self.JUNK, *built, ":!.loompa", cwd=wt.path)
         staged = [
             f
             for f in self.git("diff", "--cached", "--name-only", cwd=wt.path).splitlines()
