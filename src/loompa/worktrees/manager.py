@@ -509,14 +509,31 @@ class WorktreeManager:
         "dist", "coverage", ".next", ".nuxt", ".vite", ".svelte-kit", ".turbo", ".parcel-cache",
     )  # fmt: skip
 
-    def _build_output(self, wt: Worktree) -> list[str]:
+    def _build_dirs(self, wt: Worktree) -> list[str]:
+        """The build folders this story must not commit: those the base does not track."""
         tracked = set(
             self.git(
                 "ls-tree", "--name-only", wt.base, "--", *self.BUILD_OUTPUT,
                 cwd=wt.path, check=False,
             ).split()
         ) if wt.base else set()  # fmt: skip
-        return [f":(exclude,glob){d}/**" for d in self.BUILD_OUTPUT if d not in tracked]
+        return [d for d in self.BUILD_OUTPUT if d not in tracked]
+
+    def _build_output(self, wt: Worktree, dirs: list[str] | None = None) -> list[str]:
+        """Exclusions for `dirs` (default `_build_dirs`) that the repo does not ignore already:
+        `git add` fails on an exclusion naming an ignored folder ("The following paths are
+        ignored", SF-004, 21/11), and an ignored folder is never added anyway."""
+        dirs = self._build_dirs(wt) if dirs is None else dirs
+        ignored = set(
+            self.git(
+                # --no-index: a folder with tracked files is still judged by the ignore rules
+                "check-ignore", "--no-index", "--", *(f"{d}/" for d in dirs),
+                cwd=wt.path, check=False,
+            ).split()
+        ) if dirs else set()  # fmt: skip
+        return [
+            f":(exclude,glob){d}/**" for d in dirs if f"{d}/" not in ignored and d not in ignored
+        ]
 
     def commit_all(self, wt: Worktree, message: str) -> CommitResult | None:
         """Commit a task's work on the story branch. Never the factory's own records under
@@ -525,8 +542,12 @@ class WorktreeManager:
         overwritten by merge: .loompa/specs/S-060/tasks.md")."""
         # junk a commit took in before the exclusions matched the root leaves the branch (the
         # files stay on disk): SF-004 carried node_modules from its first task (20/11)
-        built = self._build_output(wt)
-        junk = [f":(glob){j.split(')', 1)[1]}" for j in (*self.JUNK, *built)]
+        dirs = self._build_dirs(wt)
+        built = self._build_output(wt, dirs)
+        junk = [
+            *(f":(glob){j.split(')', 1)[1]}" for j in self.JUNK),
+            *(f":(glob){d}/**" for d in dirs),  # ignored or not, a tracked one leaves
+        ]
         if self.git("ls-files", "--", *junk, cwd=wt.path, check=False).strip():
             self.git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *junk, cwd=wt.path)
         self.git("add", "-A", "--", ".", *self.JUNK, *built, ":!.loompa", cwd=wt.path)

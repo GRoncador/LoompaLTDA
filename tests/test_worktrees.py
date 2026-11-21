@@ -496,3 +496,20 @@ def test_a_story_never_commits_build_output_the_base_does_not_track(git_repo: Pa
     wm.commit_all(wt2, "feat: report")
     assert "coverage/r.txt" in git("ls-files", cwd=wt2.path)
     assert git("show", "HEAD:coverage/r.txt", cwd=wt2.path).strip() == "2"
+
+
+
+def test_build_output_the_gitignore_already_ignores_still_commits(git_repo: Path):
+    """SF-004 (21/11): with `dist/` in .gitignore, the exclusion made `git add` fail ("The
+    following paths are ignored") and the fix pass's commit with it."""
+    wm = WorktreeManager(git_repo)
+    wt = wm.create("S-903", title="ignored")
+    (wt.path / ".gitignore").write_text("dist/\n")
+    (wt.path / "dist").mkdir()
+    (wt.path / "dist" / "a.js").write_text("x")
+    git("add", "-f", "dist/a.js", cwd=wt.path)  # tracked before it was ignored, as on SF-004
+    (wt.path / "app.ts").write_text("export {}")
+    assert wm.commit_all(wt, "feat: app") is not None
+    tracked = git("ls-files", cwd=wt.path)
+    assert "app.ts" in tracked and "dist/a.js" not in tracked
+    assert "dist" not in wm.diff_working(wt)
