@@ -177,7 +177,12 @@ class LoopGuard:
         self._preloaded: dict[str, tuple[int, str]] = {}
         self._pointed: Counter[str] = Counter()
 
-    COUNTS = ("since_write", "reads_in_a_row", "writes", "nudges", "repeats")
+    # the stall counts too (21/11): a resume restarted them, and SF-004's pass, green before the
+    # pause, went on searching with the green-test stop out of reach
+    COUNTS = (
+        "since_write", "reads_in_a_row", "writes", "nudges", "repeats", "unchanged", "checked",
+        "green",
+    )  # fmt: skip
 
     def counts(self) -> dict[str, int]:
         """What the guard has counted, kept when a pass is paused (`resume`)."""

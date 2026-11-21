@@ -11,7 +11,7 @@ import json
 import re
 import shlex
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -285,6 +285,15 @@ import error or a typo). Only test files are writable in this task; the fix come
 # correction of ~45 s ran three times from a fresh session, each one not knowing the last had
 # already been tried, before the founder was asked.
 FIX_ROUND = "fix"
+RESUME_CEILING_TOKENS = 150_000
+
+
+def _tokens_of(saved: Mapping[str, Any] | None) -> int:
+    """A saved conversation's size in tokens, estimated at four characters a token."""
+    msgs = (saved or {}).get("messages") or []
+    return sum(len(str(m.get("content") if isinstance(m, dict) else getattr(m, "content", ""))) for m in msgs) // 4
+
+
 # The founder's pause stops a task between two rounds; its conversation is kept under this key
 # and the task goes on from it on resume, instead of a fresh conversation that read everything
 # again (SP-031, 27/10: SF-038's task 1 started over after every pause)
@@ -1899,11 +1908,25 @@ class WorkerAgent(LoompaAgent):
             and not state.failure_history[-1].startswith(FOUNDER_CHANGES)
             else None
         )
+        if saved is not None and _tokens_of(saved) > RESUME_CEILING_TOKENS:
+            saved = None  # the last fix pass, as long: a fresh one reads the tree as it is now
         paused_key = PAUSED_KEY.format(number=number)
         resumed_rounds = 0
         paused = revision_mod.resumable(
             self.ctx.root, state.story_id, paused_key, system.format(language=self.language)
         )
+        if paused is not None and _tokens_of(paused) > RESUME_CEILING_TOKENS:
+            # too long to go on: each call re-reads it whole, slower and dearer every round
+            # (SF-004, 21/11: 314k tokens, twenty minutes a call). The pass starts over; its edits
+            # are already in the tree, and the tests say what is left.
+            self.ctx.emit(
+                "worker.pause_dropped",
+                story_id=state.story_id,
+                agent=self.name,
+                task=number,
+                tokens=_tokens_of(paused),
+            )
+            paused = None
         if paused is not None:
             # stopped by the founder's pause: the same conversation goes on (27/10), and the
             # guard with the counts it had (SP-040)

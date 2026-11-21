@@ -697,3 +697,53 @@ async def test_a_meeting_stops_only_the_story_it_changes(factory: Factory):  # n
     assert not sched.held
     other.cancel()
     await ctx.aclose()
+
+
+async def test_a_paused_conversation_too_long_to_go_on_starts_over(factory: Factory):  # noqa: F811
+    """app-batucada SF-004 (21/11): the fix round's conversation was 314k tokens when paused;
+    resumed, each call re-read it whole for twenty minutes. Past the ceiling the pass starts over."""
+    import pytest
+
+    from loompa.agents import worker as wmod
+    from loompa.agents.worker import PAUSED_KEY, WorkerAgent
+    from loompa.llm import EnginePaused
+
+    calls = {"n": 0}
+    seen: list[list[Message]] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "worker":
+            calls["n"] += 1
+            seen.append(list(messages))
+            if calls["n"] == 2:
+                raise EnginePaused("worker")
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Tela de boas-vindas")
+    state = load_state(ctx, sid)
+    wt = ctx.worktrees.create(sid, title=state.title)
+    state.failure_history = ['[findings]\n- UX-1 (medium): o texto some [in a.js] quoting: "x"']
+    worker = WorkerAgent(ctx)
+    with pytest.raises(EnginePaused):
+        await worker._fix_pass(state, wt)
+    path = revision.path_for(ctx.root, sid, PAUSED_KEY.format(number=0))
+    kept = json.loads(path.read_text())
+    kept["messages"].append({"role": "tool", "content": "x" * (wmod.RESUME_CEILING_TOKENS * 4 + 8)})
+    path.write_text(json.dumps(kept))
+    await worker._fix_pass(state, wt)
+    assert len(seen[2]) <= 2  # a fresh conversation: system and the task
+    assert "worker.pause_dropped" in [e["type"] for e in ctx.store.events_between(ctx.slug, "2000", "2999")]
+    await ctx.aclose()
+
+
+def test_the_guard_keeps_its_stall_counts_across_a_pause():
+    from loompa.aci.tools import ToolResult
+    from loompa.agents.loopguard import LoopGuard
+
+    g = LoopGuard(None)
+    g.after("run_tests", {}, ToolResult(True, "[jest/vitest] PASS (3 passed)"), None)
+    g.after("search", {"pattern": "a"}, ToolResult(True, "x"), None)
+    again = LoopGuard(None)
+    again.resume(g.counts())
+    assert again.green and again.checked and again.unchanged == g.unchanged
