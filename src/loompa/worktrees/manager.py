@@ -467,7 +467,8 @@ class WorktreeManager:
         return [
             line
             for line in self.git(
-                "status", "--porcelain", "--", ".", *self.JUNK, cwd=wt.path
+                "status", "--porcelain", "--", ".", *self.JUNK, *self._build_output(wt),
+                cwd=wt.path,
             ).splitlines()
             if line.strip()
         ]
@@ -482,8 +483,11 @@ class WorktreeManager:
     def diff_working(self, wt: Worktree, *, max_chars: int = 20000) -> str:
         """Uncommitted changes (modified and new files) against HEAD — what a task produced
         before its commit. Intent-to-add makes untracked files show up with their content."""
-        self.git("add", "-A", "-N", "--", ".", *self.JUNK, cwd=wt.path, check=False)
-        text = self.git("diff", "HEAD", "--", ".", *self.JUNK, cwd=wt.path, check=False)
+        # build output is never committed (`BUILD_OUTPUT`): marked to add, it showed in every
+        # diff and the Worker spent an hour undoing a folder each build wrote again (SF-004)
+        built = self._build_output(wt)
+        self.git("add", "-A", "-N", "--", ".", *self.JUNK, *built, cwd=wt.path, check=False)
+        text = self.git("diff", "HEAD", "--", ".", *self.JUNK, *built, cwd=wt.path, check=False)
         return fit_diff(text, max_chars)
 
     # glob magic: without it `**/node_modules/**` misses the folder at the root, and app-batucada

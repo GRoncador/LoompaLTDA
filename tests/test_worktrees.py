@@ -484,6 +484,8 @@ def test_a_story_never_commits_build_output_the_base_does_not_track(git_repo: Pa
     wm.commit_all(wt, "feat: more")
     assert "dist/" not in git("ls-files", cwd=wt.path)
     assert (wt.path / "dist" / "assets" / "i.css").is_file()
+    (wt.path / "dist" / "assets" / "i.css").write_text("b{}")  # the next build writes it again
+    assert "dist" not in wm.diff_working(wt) and not any("dist" in x for x in wm.status(wt))
     # a product that versions its build on the base keeps it
     (git_repo / "coverage").mkdir()
     (git_repo / "coverage" / "r.txt").write_text("1")
