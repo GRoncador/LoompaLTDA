@@ -4970,6 +4970,13 @@ def apply_founder_answer(
         # the decision itself is the answer; only what the founder wrote is guidance
         if answer.text and answer.text.strip():
             state.note(answer.text.strip())
+            if state.acceptance:
+                # guidance can change what the story must do: the criteria follow it before the
+                # work resumes, and a pass paused before it does not go on as if unsaid
+                # (app-batucada SF-004, 21/11: a criterion fixed in the founder's words on the
+                # cost note stayed in the spec)
+                state.extra[ALIGN_KEY] = answer.text.strip()
+                revision_mod.forget_paused(ctx.root, state.story_id)
 
         if reason == BlockedReason.STACK:
             state.extra[STACK_KEY] = "accepted"

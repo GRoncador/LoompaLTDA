@@ -2031,6 +2031,36 @@ async def test_a_story_past_its_cost_cap_waits_and_going_on_grants_another_cap(f
     await ctx.aclose()
 
 
+async def test_guidance_written_on_a_cost_cap_aligns_the_criteria(factory: Factory):
+    """app-batucada SF-004 (21/11): the founder fixed an impossible criterion in the words of his
+    "continue" on the cost note; it became a note only, and the spec kept the criterion."""
+    from loompa.agents import revision
+    from loompa.engine.graph import ALIGN_KEY
+
+    factory.config.budget.story_cap_usd = 0.000001
+    factory.save()
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Cara demais")
+    await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    assert state.blocked_reason == "cost_cap"
+    paused = revision.path_for(ctx.root, sid, "paused-T0")
+    paused.parent.mkdir(parents=True, exist_ok=True)
+    paused.write_text("{}")
+    said = "troque o critério de pausar parado por tocar e pausar antes do som"
+    state.acceptance = state.acceptance or ["Parado, tocar em Pausar não soa"]
+    from loompa.engine.scheduler import save_state
+
+    save_state(ctx, state, "test")
+    await Scheduler(ctx).aanswer(
+        state.blocked_message_id, FounderAnswer(option_key="continue", text=said)
+    )
+    state = load_state(ctx, sid)
+    assert said in state.founder_notes[-1] and not paused.exists()
+    assert state.extra.get(ALIGN_KEY) == said or state.extra.get("criteria_aligned") is not None
+    await ctx.aclose()
+
+
 async def test_an_amendment_never_sends_the_worker_into_the_factorys_own_folder(factory: Factory):
     """`contas` S-042: the founder's "changes" became a task "adjust criterion 6 of the spec in
     .loompa/specs/S-042/", a folder the worktree does not have; the Worker looped 18 rounds."""
