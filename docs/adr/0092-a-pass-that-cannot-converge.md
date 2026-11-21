@@ -79,6 +79,15 @@ Inspector then failed one criterion and three findings, and the fix pass on tier
    dependency outside the constitution, and the Worker cannot write an ADR. app-batucada's
    constitution was repaired with the same function.
 
+9. **A plan that cannot be built is written once more** (`plan.unbuildable`).
+   - A task that names no file, or a plan with no files at all, gets one more plan at the size
+     the Architect found (a COMPLEX story plans on the tier above), instead of going on "with
+     concerns".
+   - SF-007's plan went on that way. The Worker could not write and stopped twice, and with no
+     files the sprint's overlap check never saw that it needed SF-005's and SF-006's controls.
+   - A team decision that names a new file in a folder the product has grants it too, never a
+     record of the factory.
+
 ## Not done, on purpose
 
 - No change to the model routes or their order (founder's rule: the route order is his).

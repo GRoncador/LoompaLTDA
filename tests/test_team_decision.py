@@ -89,6 +89,30 @@ async def test_a_file_the_decision_names_comes_with_it(factory, monkeypatch):  #
     await ctx.aclose()
 
 
+async def test_a_new_file_the_decision_names_comes_with_it_too(factory, monkeypatch):  # noqa: F811
+    """app-batucada SF-007 (21/11): the decision named a new test file, which stayed outside the
+    fence, and the task stopped again. A record of the factory never comes with it."""
+    ctx = make_ctx(factory)
+    sid = seed_story(ctx, "Escolher tema")
+    state = load_state(ctx, sid)
+    state.route = ["intake", "spec", "plan", "dev", "test", "review"]
+    state.phase = "dev"
+
+    async def blocked(self, st, wt):
+        (wt.path / "tests").mkdir(exist_ok=True)
+        return AgentResult(ok=False, summary="", blocked_reason="Onde ficam os testes novos?")
+
+    async def decide(self, st, q, opts=None):
+        return "Write them in `tests/sf-007.test.tsx`; never in `.loompa/decisions/0002.md`."
+
+    monkeypatch.setattr(graph.WorkerAgent, "run", blocked)
+    monkeypatch.setattr(graph.ArchitectAgent, "team_decision", decide)
+    state = await node_dev(ctx, state)
+    assert "tests/sf-007.test.tsx" in state.allowed_paths
+    assert not any(p.startswith(".loompa") for p in state.allowed_paths)
+    await ctx.aclose()
+
+
 def test_failures_in_test_files_the_plan_never_names_are_found():
     from loompa.agents.worker import unplanned_failures
 

@@ -1824,6 +1824,30 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
             # S-101 (11/10) closed here as "resolved" over a red base, its whole plan withdrawn
             # by a gate that read "remove the test that read .loompa/…" as reading it.
             return await _ask_about_empty_plan(ctx, state, why)
+    elif report.problems and _unbuildable(state, report.problems) and not state.extra.get(
+        PLAN_UNBUILDABLE_KEY
+    ):
+        # A plan with no files cannot be built: every edit is refused by the fence and the
+        # Worker can only stop, and with no files the sprint's overlap check below sees nothing
+        # to wait for. app-batucada SF-007 (21/11) went on "with concerns" this way, stopped
+        # twice, and was built before the two stories whose controls it uses. Once more, at the
+        # size the Architect found (a COMPLEX plan is written on the tier above).
+        state.extra[PLAN_UNBUILDABLE_KEY] = True
+        _resize_from_plan(ctx, state, report, tasks)
+        state.extra[PLAN_CHECK_KEY] = report.problems[:8]
+        state.hand_off(
+            "The plan cannot be built: "
+            + "; ".join(_unbuildable(state, report.problems)[:6])
+            + ". Every task names the files it writes, and the plan's list of affected files "
+            "holds them all; a criterion that needs a control another story of this sprint "
+            "builds names that story's files too. Fix these and keep the rest: "
+            + "; ".join(report.problems[:8]),
+            phase="plan_review",
+        )
+        ctx.emit(
+            "plan.unbuildable", story_id=state.story_id, complexity=str(state.complexity)
+        )
+        return goto(state, "plan")
     elif report.problems:
         # the second plan still carries them. They are about the plan, which only the Architect
         # edits: as the story's "last failure" the Worker read them as its first job, could not
@@ -1915,6 +1939,17 @@ async def node_plan_review(ctx: EngineContext, state: StoryState) -> StoryState:
 
 RISK_MARKERS = ("schema", "security", "infra", "personal")
 _SIZES = (Complexity.SIMPLE, Complexity.STANDARD, Complexity.COMPLEX)
+
+
+PLAN_UNBUILDABLE_KEY = "plan_unbuildable"  # an unbuildable plan was written again once
+
+
+def _unbuildable(state: StoryState, problems: list[str]) -> list[str]:
+    """The plan problems no Worker can get past: a task that names no file, or no file at all."""
+    found = [p for p in problems if "names no file" in p]
+    if not state.allowed_paths:
+        found.append("the plan lists no file this story may change")
+    return found
 
 
 def _resize_from_plan(
@@ -2745,7 +2780,14 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
                 # this task's: SP-032 (finding 186) had SF-038B's task 3 stop twice more, once for
                 # the fence and once because a later task "owned" the file
                 named = [m.strip("`'\".,;:()") for m in _PATHISH.findall(decision)]
-                grant = [f for f in dict.fromkeys(named) if (wt.path / f).is_file()]
+                # a new file too, in a folder the product has: SF-007's decision named its new
+                # test file, which stayed outside the fence, and the Worker stopped again (21/11)
+                grant = [
+                    f
+                    for f in dict.fromkeys(named)
+                    if not _records([f])
+                    and ((wt.path / f).is_file() or (Path(f).suffix and (wt.path / f).parent.is_dir()))
+                ]
                 if grant:
                     state.allowed_paths = list(dict.fromkeys([*state.allowed_paths, *grant]))
                     state.extra[TEAM_FILES_KEY] = sorted(

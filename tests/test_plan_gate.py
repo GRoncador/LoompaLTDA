@@ -244,6 +244,25 @@ async def test_a_hole_in_the_traceability_sends_the_plan_back_once(factory: Fact
     await ctx.aclose()
 
 
+async def test_a_plan_that_names_no_file_is_written_once_more_instead_of_going_on(
+    factory: Factory,
+):
+    """app-batucada SF-007 (21/11): a plan whose task named no file went on "with concerns", the
+    Worker could not write anything and stopped twice."""
+    plan = {**PLAN, "files": [], "tasks": [{"task": "Implementar o pedido com testes", "verify": "x"}]}
+    script = _gate_script(plan)
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Plano sem arquivos")
+    await Scheduler(ctx).run()
+    state = load_state(ctx, sid)
+    assert len(script.seen["plans"]) == 3  # the check's re-plan, then one more for the files
+    assert "The plan cannot be built" in script.seen["plans"][2]
+    from loompa.engine.graph import PLAN_UNBUILDABLE_KEY
+
+    assert state.extra.get(PLAN_UNBUILDABLE_KEY) is True  # once: the third goes on as before
+    await ctx.aclose()
+
+
 async def test_a_complex_story_always_pays_for_the_review(factory: Factory):
     plan = {
         **PLAN,
