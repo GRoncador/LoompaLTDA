@@ -747,3 +747,46 @@ def test_the_guard_keeps_its_stall_counts_across_a_pause():
     again = LoopGuard(None)
     again.resume(g.counts())
     assert again.green and again.checked and again.unchanged == g.unchanged
+
+
+async def test_a_pause_does_not_refill_the_pass_budget(factory: Factory, monkeypatch):  # noqa: F811
+    """app-batucada SF-004 (21/11): five restarts each gave the fix round a fresh call budget,
+    and it ran 38 calls and four hours."""
+    import pytest
+
+    from loompa.agents import worker as wmod
+    from loompa.agents.worker import PAUSED_KEY, WorkerAgent
+    from loompa.llm import EnginePaused
+
+    calls = {"n": 0}
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "worker":
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise EnginePaused("worker")
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    sid = seed_story(ctx, "Tela de boas-vindas")
+    state = load_state(ctx, sid)
+    wt = ctx.worktrees.create(sid, title=state.title)
+    state.failure_history = ['[findings]\n- UX-1 (medium): o texto some [in a.js] quoting: "x"']
+    worker = WorkerAgent(ctx)
+    with pytest.raises(EnginePaused):
+        await worker._fix_pass(state, wt)
+    path = revision.path_for(ctx.root, sid, PAUSED_KEY.format(number=0))
+    kept = json.loads(path.read_text())
+    kept["messages"] += [{"role": "assistant", "content": f"r{i}"} for i in range(200)]
+    path.write_text(json.dumps(kept))
+    budgets: list[int] = []
+    real = WorkerAgent.tool_loop
+
+    async def spy(self, *a, **kw):  # noqa: ANN001
+        budgets.append(kw.get("max_iterations"))
+        return await real(self, *a, **kw)
+
+    monkeypatch.setattr(WorkerAgent, "tool_loop", spy)
+    await worker._fix_pass(state, wt)
+    assert budgets and budgets[0] == wmod.RESUME_MIN_CALLS
+    await ctx.aclose()

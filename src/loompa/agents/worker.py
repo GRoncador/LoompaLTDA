@@ -501,6 +501,7 @@ def unplanned_failures(output: str, tasks_md: str) -> list[str]:
 # at p90, and the big ones were cut (SP-032, 450 passes since 15/10).
 BUDGET_MIN, BUDGET_MAX, BUDGET_SAMPLE = 25, 80, 12
 LIMIT_CONTINUES = 2  # continuations of a pass that ran out of calls while writing
+RESUME_MIN_CALLS = 4  # a resumed pass past its budget still gets these to finish or say why
 CONTINUE_WRITES = 3  # writes the last budget must have made for a second continuation
 
 
@@ -1991,6 +1992,11 @@ class WorkerAgent(LoompaAgent):
             aci, PROFILES["worker"], diagnosis=diagnosis or state.kind == StoryKind.BUGFIX
         )
         budget = call_budget(self.ctx, task_complexity, sched.worker_max_iterations)
+        if resumed_rounds:
+            # a pause does not refill the pass: what it spent before stays spent (SF-004, 21/11:
+            # five restarts each gave the fix round a fresh budget, 38 calls and four hours)
+            whole = budget * (1 + LIMIT_CONTINUES)
+            budget = max(RESUME_MIN_CALLS, min(budget, whole - resumed_rounds))
 
         async def run_loop() -> LoopResult:
             return await self.tool_loop(
