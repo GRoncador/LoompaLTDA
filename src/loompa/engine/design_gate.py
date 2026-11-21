@@ -1114,7 +1114,7 @@ def apply_design_answer(
         if text:
             state.note(f"Ao aprovar as telas: {text}")
             _align_later(state, text)
-        if chosen := read_json(approved / "manifest.json"):
+        if approved is not None and (chosen := read_json(approved / "manifest.json")):
             # the approved screens answer the earlier adjustments: tamagotchi SF-051 (SP-035) was
             # asked in round 1 for the notice "in the computer's picture", round 2 kept criterion
             # 7 (no notice on a computer) and said so, the founder approved it, and the criteria
