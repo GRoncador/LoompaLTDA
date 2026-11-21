@@ -106,6 +106,12 @@ async def test_the_kickoff_decides_vision_v1_and_stack_before_any_card(empty: Fa
         assert f"- {lib}" in allowed
     assert ctx.config.stack.test_frameworks and "(nenhum" not in allowed
     assert allowed.index("- ") < allowed.index("> Nenhum Loompa")
+    # what only serves the approved tools comes with them: SF-004's Inspector held Vitest's
+    # page environment (jsdom) as a dependency outside the constitution (21/11)
+    from loompa.kickoff import COMPANIONS_NOTE, allow_stack_libraries
+
+    assert allowed.count(COMPANIONS_NOTE) == 1
+    assert allow_stack_libraries(constitution, ctx.config.stack.frameworks) == constitution
     assert any("stack-do-produto" in p.name for p in ctx.factory.paths.decisions.glob("*.md"))
     split = chats.board.require(conv.id).draft.split
     assert split[0].title == SKELETON_TITLE

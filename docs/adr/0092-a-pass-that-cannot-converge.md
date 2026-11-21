@@ -73,6 +73,12 @@ Inspector then failed one criterion and three findings, and the fix pass on tier
    second fix pass started on SF-004's finished work. This corrects 7bb8546d, which only stopped
    the pass.
 
+8. **The constitution's allowed libraries include what only serves them**
+   (`kickoff.COMPANIONS_NOTE`): the test environment, the types, the build's plugins and the
+   language's compiler. SF-004's Inspector held `jsdom`, Vitest's page environment, as a
+   dependency outside the constitution, and the Worker cannot write an ADR. app-batucada's
+   constitution was repaired with the same function.
+
 ## Not done, on purpose
 
 - No change to the model routes or their order (founder's rule: the route order is his).

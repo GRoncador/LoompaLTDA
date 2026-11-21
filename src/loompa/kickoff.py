@@ -409,6 +409,15 @@ def apply_stack(ctx: EngineContext, kickoff: Kickoff, vision: str) -> str:
     return path
 
 
+# The tools of an approved stack come with what only serves them. Without it, app-batucada
+# SF-004's Inspector held `jsdom`, Vitest's page environment, as a dependency outside the
+# constitution (21/11), and the Worker cannot write an ADR.
+COMPANIONS_NOTE = (
+    "> Fazem parte da lista as dependências de desenvolvimento que só servem às ferramentas dela: "
+    "o ambiente dos testes, os tipos, os plugins do build e o compilador da linguagem."
+)
+
+
 def allow_stack_libraries(text: str, libraries: list[str]) -> str:
     """The constitution's allowed libraries gain what the founder approved in the stack. Left as
     "(nenhum)", the spec review of app-batucada's first card asked whether Vitest could be used
@@ -420,12 +429,14 @@ def allow_stack_libraries(text: str, libraries: list[str]) -> str:
     listed = [ln for ln in current.splitlines() if ln.startswith("- ")]
     have = {ln[2:].split(" ")[0].strip("`").lower() for ln in listed}
     added = [f"- {lib} (stack aprovada no brainstorm de abertura)" for lib in libs if lib.lower() not in have]
-    if not added:
-        return text
     notes = [
         ln for ln in current.splitlines()
         if ln.strip() and not ln.startswith("- ") and "(nenhum" not in ln
     ]
+    if not any(COMPANIONS_NOTE in ln for ln in notes):
+        notes.append(COMPANIONS_NOTE)
+    elif not added:
+        return text
     body = "\n".join([*listed, *added]) + ("\n\n" + "\n".join(notes) if notes else "")
     return _replace_section(text, "3. Bibliotecas permitidas", body + "\n")
 
