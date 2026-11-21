@@ -58,6 +58,8 @@ Inspector then failed one criterion and three findings, and the fix pass on tier
      delivery.
    - `restart`, `back_to`, `resolved`, `later` and `cancel` drop the story's paused passes
      (`revision.forget_paused`).
+  - Text the founder writes with "continue" on a cost cap or a stack note does the same: it
+    aligns the criteria and drops the paused passes. Before, it was only a note.
 
 ## Not done, on purpose
 
