@@ -1244,6 +1244,8 @@ class Conversations:
                     goal=goal,
                     rank_later=rank_later,
                 )
+                if result.sprint_id and conv.draft.pages:
+                    record_pages(self.ctx, conv, result.sprint_id)
                 closing = master.name, _meeting_summary(result, start_sprint, plan_next)
             elif conv.kind == ConversationKind.REVIEW:
                 po = ProductOwnerAgent(self.ctx)
@@ -1528,6 +1530,25 @@ def _changes_summary(result: CommitResult, conv: Conversation) -> str:
     if not parts:
         return f"Nada mudou no {conv.draft.sprint_id}."
     return f"Pronto, {conv.draft.sprint_id} ajustado:\n" + "\n".join(f"• {p}" for p in parts)
+
+
+def record_pages(ctx: Any, conv: Any, sprint_id: str) -> None:
+    """The meeting's pages on the sprint, by story id (ADR-0093 §1): the cards that entered."""
+    from loompa import pages
+    from loompa.sprints import SprintBoard
+
+    sprint = SprintBoard(ctx.store, ctx.slug).get(sprint_id)
+    members = set(sprint.story_ids) if sprint is not None else set()
+    groups = []
+    for g in conv.draft.pages:
+        ids = []
+        for key in g.get("stories") or []:
+            item = conv.draft.find(str(key))
+            sid = (item.story_id if item is not None else None) or str(key)
+            if sid in members:
+                ids.append(sid)
+        groups.append({"page": g.get("page", ""), "stories": ids})
+    pages.record(ctx, sprint_id, groups)
 
 
 def _meeting_summary(result: CommitResult, started: bool, planned: bool = False) -> str:

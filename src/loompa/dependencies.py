@@ -417,6 +417,11 @@ def still_waiting(rows: Mapping[str, Mapping[str, Any]], row: Mapping[str, Any])
         from loompa.engine.design_gate import base_pending
 
         return base_pending(dict(rows))
+    if note.get("design_page") or note.get("design_page_specs"):
+        # parked in `design` for its page: the owner's drawing, or the page's specs (ADR-0093)
+        from loompa.pages import still_waiting as page_waiting
+
+        return page_waiting(rows, row, note)
     return plan_gate(rows, row["id"]).gate == Gate.WAIT
 
 

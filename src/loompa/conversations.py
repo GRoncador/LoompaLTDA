@@ -302,6 +302,8 @@ class DocEdit(BaseModel):
 class Draft(BaseModel):
     goal: str = ""
     items: list[DraftItem] = Field(default_factory=list)
+    # the Product Owner's pages several cards share, by draft key, in build order (ADR-0093 §1)
+    pages: list[dict[str, Any]] = Field(default_factory=list)
     next_key: int = 1
     proposal: Proposal | None = None  # meetings
     review: Triage | None = None  # review conversations: the Product Owner's latest reading
@@ -1420,6 +1422,11 @@ def render_draft(draft: Draft) -> str:
             lines.append(f"    {cuts.cut(i.description, 400)}")
         if i.note:
             lines.append(f"    Product Owner: {cuts.cut(i.note, 300)}")
+    for g in draft.pages:
+        lines.append(
+            f"Same page, drawn once and built in this order: {' → '.join(g['stories'])} "
+            f"(“{g.get('page', '')}”)"
+        )
     for sid, reason in draft.retire.items():
         lines.append(f"- {sid} · LEAVES THE BACKLOG when the meeting is saved · {cuts.cut(reason, 200)}")
     for sid in draft.restore:

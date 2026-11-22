@@ -31,7 +31,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from loompa import cuts
+from loompa import cuts, pages
 from loompa.agents.ux import UXAgent
 from loompa.comms import (
     FounderAnswer,
@@ -286,6 +286,9 @@ def adopt_base(ctx: EngineContext, n: int, key: str) -> dict[str, Any]:
             shutil.copyfile(src / f"board.{v}.png", paths.root / f"board.{v}.png")
     tokens = load_tokens(ctx.root)
     write_frontend_section(ctx.factory.paths.constitution, tokens)
+    from loompa.design.components import write as write_components
+
+    write_components(paths.root, tokens)  # the base components, from the tokens (ADR-0093 §6)
     ctx.emit("design.base_adopted", round=n, alternative=key)
     return tokens
 
@@ -392,6 +395,8 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         ctx.emit("design.skipped", story_id=state.story_id, reason=f"interface {declared.interface}")
         return goto(state, state.next_phase("design_review") or "plan")
     d = _progress(state)
+    if d.get("page_cut") and approved_manifest(ctx.root, state.story_id):
+        await _keep_page(ctx, state, d)  # the page's owner, just approved (ADR-0093 §3)
     if d.get("approved") and approved_manifest(ctx.root, state.story_id):
         sprint, was = _sprint_id(ctx), d.get("approved_sprint")
         n = int(d["approved"])
@@ -440,13 +445,38 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
             return state
         return await _logo_step(ctx, state)
     state.extra.pop(BASE_KEY, None)
+    page = ""
+    group = pages.group_of(ctx, state.story_id) if state.kind != StoryKind.DESIGN else None
+    if group is not None:
+        from loompa.dependencies import rows_by_id
+
+        rows = rows_by_id(ctx.store, ctx.slug)
+        if group["owner"] != state.story_id:
+            # the page is drawn once, by its first card (ADR-0093 §2): this one waits for it
+            if not pages.page_ready(rows, group["owner"]):
+                state.extra[WAIT_KEY] = {pages.WAIT_PAGE: group["owner"]}
+                ctx.emit("story.waiting", story_id=state.story_id, design_page=group["owner"])
+                return state
+            if (owner := await _take_slice(ctx, state, group["owner"])) is not None:
+                ctx.emit("design.kept", story_id=state.story_id, round=1, inherited=owner)
+                return goto(state, state.next_phase("design_review") or "plan")
+            group = None  # no page on file after all: this card draws its own, as before
+        elif pending := pages.specs_pending(rows, group["stories"], state.story_id):
+            state.extra[WAIT_KEY] = {pages.WAIT_SPECS: group["stories"]}
+            ctx.emit("story.waiting", story_id=state.story_id, design_page_specs=pending)
+            return state
+    if group is not None:
+        d["page"] = {"page": group["page"], "stories": group["stories"]}
+        page = pages.brief(ctx, group, state.story_id)
     ux = UXAgent(ctx)
     if not d.get("asked"):
         d["asked"] = True
-        found = await ux.questions(state)
+        found = await (ux.questions(state, page=page) if page else ux.questions(state))
         d["assumptions"] = found["assumptions"]
-        if small_change(ctx, state, d, found):
+        if not page and small_change(ctx, state, d, found):
             return await _skip_small(ctx, state, ux, d, found)
+        if not page and found.get("scope") == BLOCK:
+            d["block"] = True  # only the new block, as a patch on the page (ADR-0093 §4)
         if found["questions"]:
             return await block(
                 ctx,
@@ -488,9 +518,18 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
         # fix came back as six)
         adjusted=asks_for_screens(d.get("adjustments") or []),
         previous=previous,
+        page=page,
+        block=bool(d.get("block")),
     )
     made = await _pieces(ctx, state, result)
     problems, shots = await _check_round(ctx, state, folder, result)
+    if d.get("block"):
+        problems += [
+            f"{s['id']}: the story only adds a block to a page the product has: draw that block "
+            "as one `patch` on the page as built, never the whole page"
+            for s in result["screens"]
+            if not s.get("patches")
+        ]
     problems += [f"piece {m['name']}: {pr}" for m in made for pr in m.get("problems") or []]
     seen = (
         await ux.look(
@@ -551,6 +590,7 @@ async def node_design(ctx: EngineContext, state: StoryState) -> StoryState:
 
 
 SMALL = "small"  # d["skipped"]: a small change on an existing page, no screens drawn (item 6)
+BLOCK = "block"  # the UX's scope: one block added to a page the product has (ADR-0093 §4)
 
 
 def small_change(
@@ -977,6 +1017,12 @@ async def node_design_review(ctx: EngineContext, state: StoryState) -> StoryStat
         f"Desenhei {drawn} tela(s) para esta história, no computador e no celular. "
         "Aprovadas, elas viram o contrato: o código é feito e conferido contra elas."
     ]
+    if page := d.get("page"):
+        parts.append(
+            f"Esta tela vale para {len(page['stories'])} histórias do sprint ("
+            + ", ".join(page["stories"])
+            + "): aprovada uma vez, cada uma é construída e conferida contra a parte dela."
+        )
     if d.get("reconfirm"):
         parts = [
             f"Estas {drawn} tela(s) foram aprovadas num sprint anterior. Se o pedido mudou "
@@ -1122,20 +1168,18 @@ def apply_design_answer(
             # app-batucada SF-004 (21/11) approved one Play/Pause button, kept the criterion
             # "with the theme stopped, the student taps Pause", and the judge failed a criterion
             # the approved page makes impossible
-            if said := [str(a) for a in chosen.get("assumptions") or [] if str(a).strip()]:
-                _align_later(
-                    state,
-                    "The founder approved the screens drawn with these choices. Where they differ "
-                    "from an earlier adjustment, the approved choice stands; a criterion the "
-                    "approved screens make impossible (a control they do not show in that state) "
-                    "is rewritten to what the user can do there:\n"
-                    + "\n".join(f"- {cuts.cut(a, 400)}" for a in cuts.cut_list(said, 8, what='answers')),
-                )
+            if said := approved_choices(chosen):
+                _align_later(state, said)
         d["approved"] = n
         d["approved_sprint"] = _sprint_id(ctx)
         d.pop("reconfirm", None)
         ctx.emit("design.approved", story_id=state.story_id, round=n, alternative=alt)
         _judged_round(ctx, state, True)
+        if d.get("page") and not d.get("resume"):
+            # the page's owner: the whole page is kept and its own slice cut (ADR-0093 §3)
+            d["page_cut"] = True
+            goto(state, "design")
+            return
         # screens redrawn for a built delivery (`redraw_screens`): its code is checked again
         # against them, not planned and built again
         goto(state, d.pop("resume", "") or state.next_phase("design_review") or "plan")
@@ -1144,6 +1188,98 @@ def apply_design_answer(
     if text or guidance:
         _align_later(state, text or guidance)
     _next_round(state, d, n, text or guidance)
+
+
+def approved_choices(manifest: dict[str, Any]) -> str:
+    """The choices of approved screens, for the Product Owner to align the criteria with."""
+    said = [str(a) for a in manifest.get("assumptions") or [] if str(a).strip()]
+    if not said:
+        return ""
+    return (
+        "The founder approved the screens drawn with these choices. Where they differ from an "
+        "earlier adjustment, the approved choice stands; a criterion the approved screens make "
+        "impossible (a control they do not show in that state) is rewritten to what the user can "
+        "do there:\n"
+        + "\n".join(f"- {cuts.cut(a, 400)}" for a in cuts.cut_list(said, 8, what="answers"))
+    )
+
+
+# ------------------------------------------------------------------ one page, many cards
+
+
+def _page_drop(stories: list[str], me: str, rows: dict[str, Any]) -> list[str]:
+    """The blocks a card's slice leaves out: the cards after it, and any card that left."""
+    after = stories[stories.index(me) + 1 :] if me in stories else []
+    gone = [s for s in stories if s != me and (rows.get(s) or {}).get("stage") in pages.GONE]
+    return list(dict.fromkeys([*after, *gone]))
+
+
+async def _cut_slice(folder: Path, drop: list[str]) -> None:
+    """Every screen of `folder` without the blocks of `drop`, photographed again."""
+    data = read_json(folder / "manifest.json")
+    files = [f for f in screen_files(folder, data) if f["html"].is_file()]
+    for f in files:
+        html = f["html"].read_text(encoding="utf-8")
+        f["html"].write_text(pages.cut(html, drop), encoding="utf-8")
+    if files:
+        await look_at([(file_url(f["html"]), f["html"].with_suffix("")) for f in files])
+
+
+async def _keep_page(ctx: EngineContext, state: StoryState, d: dict[str, Any]) -> None:
+    """The owner's approval: the page is kept whole for the other cards, then the owner's own
+    approved screens become its slice."""
+    from loompa.dependencies import rows_by_id
+
+    paths = DesignPaths.of(ctx.root)
+    approved = paths.approved(state.story_id)
+    whole = paths.story(state.story_id) / pages.PAGE_DIR
+    if whole.exists():
+        shutil.rmtree(whole)
+    shutil.copytree(approved, whole)
+    group = dict(d.get("page") or {})
+    data = read_json(whole / "manifest.json")
+    data["page"] = {**group, "owner": state.story_id}
+    write_json(whole / "manifest.json", data)
+    stories = [str(s) for s in group.get("stories") or []]
+    drop = _page_drop(stories, state.story_id, rows_by_id(ctx.store, ctx.slug))
+    await _cut_slice(approved, drop)
+    d.pop("page_cut", None)
+    ctx.emit("design.page_kept", story_id=state.story_id, stories=stories, cut=drop)
+
+
+async def _take_slice(ctx: EngineContext, state: StoryState, owner: str) -> str | None:
+    """A later card's approved screens: its slice of the owner's approved page, with the
+    criteria aligned to the page's choices. None when the owner keeps no page."""
+    from loompa.dependencies import rows_by_id
+
+    paths = DesignPaths.of(ctx.root)
+    whole = paths.story(owner) / pages.PAGE_DIR
+    data = read_json(whole / "manifest.json")
+    if not data.get("screens"):
+        return None
+    dst = paths.approved(state.story_id)
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(whole, dst)
+    stories = [str(s) for s in (data.get("page") or {}).get("stories") or []]
+    drop = _page_drop(stories, state.story_id, rows_by_id(ctx.store, ctx.slug))
+    data.update(story_id=state.story_id, inherited_from=owner, not_visible=[])
+    for screen in data.get("screens") or []:
+        screen["criteria"] = []  # the owner's numbers; this card's criteria are its own
+    write_json(dst / "manifest.json", data)
+    await _cut_slice(dst, drop)
+    d = _progress(state)
+    d["approved"] = d.get("approved") or 1
+    d["approved_sprint"] = _sprint_id(ctx)
+    d["page"] = {k: v for k, v in (data.get("page") or {}).items() if k != "owner"}
+    if said := approved_choices(data):
+        _align_later(state, said)
+    title = (data.get("page") or {}).get("page") or "a tela"
+    state.note(
+        f"A tela “{title}” foi desenhada uma vez para as histórias {', '.join(stories)} e "
+        f"aprovada na {owner}: a parte desta história nela é o contrato."
+    )
+    return owner
 
 
 def _next_round(state: StoryState, d: dict, n: int, asked_now: str) -> None:

@@ -551,7 +551,7 @@ class DeployerAgent(LoompaAgent):
                 kept = len(parts) > 4 and parts[3] in ("approved", "pieces")
                 if kept and parts[2] not in open_ids:
                     out.append(rel)  # a finished story's approved screens and image pieces
-                elif parts[2] in ("references", "tokens.json", "tokens.css") or parts[2].startswith(
+                elif parts[2] in ("references", "tokens.json", "tokens.css", "components.css") or parts[2].startswith(
                     "board."
                 ):
                     out.append(rel)
