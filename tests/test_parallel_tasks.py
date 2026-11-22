@@ -82,3 +82,32 @@ async def test_a_red_suite_after_the_join_undoes_it(factory, monkeypatch):  # no
     assert events[0]["joined"] is False and events[0]["why"] == "red after the join"
     assert sorted(state.tasks_done) == [1, 2, 3]
     await ctx.aclose()
+
+
+async def test_the_workers_thinking_switch_reaches_every_call_of_its_loop(factory):  # noqa: F811
+    """22/11: MiMo thinks on or off; the founder's A/B turns it off for the Worker alone."""
+    from loompa.agents.dryrun import dry_run_script, role_of
+    from loompa.engine import Scheduler
+    from loompa.llm import providers
+
+    efforts: dict[str, set] = {}
+    real = providers.MockProvider.complete
+
+    async def spy(self, model, messages, **kw):
+        efforts.setdefault(role_of(messages), set()).add(kw.get("reasoning_effort"))
+        return await real(self, model, messages, **kw)
+
+    import pytest
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(providers.MockProvider, "complete", spy)
+    try:
+        ctx = make_ctx(factory, dry_run_script)
+        ctx.config.worker.thinking_off = True
+        seed_story(ctx, "Somar")
+        await Scheduler(ctx).run()
+    finally:
+        mp.undo()
+    assert efforts["worker"] == {"none"}
+    assert "none" not in efforts.get("architect", set()) | efforts.get("inspector", set())
+    await ctx.aclose()

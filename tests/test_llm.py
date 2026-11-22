@@ -1007,6 +1007,8 @@ async def test_a_fixed_slot_runs_every_call_at_its_own_effort():
     auto = ModelCandidate(provider="openrouter", model="m", reasoning_effort="high")
     assert slot_effort(fixed, "low") == "high" and slot_effort(fixed, None) == "high"
     assert slot_effort(auto, "low") == "low" and slot_effort(auto, None) == "high"
+    # the founder's switch for a role wins over a fixed slot (worker.thinking_off, 22/11)
+    assert slot_effort(fixed, "none") == "none" and slot_effort(auto, "none") == "none"
     off = ModelCandidate(
         provider="openrouter", model="m", reasoning_effort="none", effort_mode="fixed"
     )

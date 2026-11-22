@@ -159,6 +159,10 @@ class WorkerConfig(BaseModel):
     opencode_agent: str = "loompa-worker"
     opencode_timeout_s: int = Field(900, ge=1)
     simple_effort: bool = False
+    # the Worker's tool loop asks its model to think not at all (reasoning_effort "none"), even
+    # on a slot whose effort is fixed: MiMo's reasoning is on or off, never a level, and its
+    # supplier advises it off for tool calls (measured 22/11; founder's A/B for sprint 2)
+    thinking_off: bool = False
 
 
 BudgetPeriod = Literal["weekly", "monthly"]

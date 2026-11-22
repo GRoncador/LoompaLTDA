@@ -190,11 +190,14 @@ def _cut_tail(resp: LLMResponse, keep: Any = None) -> dict[str, str]:
 # provider's default (or the founder's per-model setting). On glm-5.3-flash `medium` and `high`
 # thought as little as `low`, and `max` as much as the default: the labels are not a scale.
 LIGHT_EFFORTS = ("low", "minimal", "none")
+NO_THINKING = "none"  # asked only by a role the founder switched off (`worker.thinking_off`)
 
 
 def slot_effort(cand: ModelCandidate, asked: str | None) -> str:
     """The effort a call runs at on `cand`: the slot's own when it is fixed (plan 9.4), otherwise
     what the call asked for, else the slot's default."""
+    if asked == NO_THINKING:
+        return NO_THINKING  # the founder's switch for a role (`worker.thinking_off`) wins
     if cand.effort_mode == "fixed":
         return cand.reasoning_effort
     return asked if asked is not None else cand.reasoning_effort

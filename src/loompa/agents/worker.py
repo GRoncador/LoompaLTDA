@@ -2168,7 +2168,9 @@ class WorkerAgent(LoompaAgent):
                 keep_tool_results=sched.worker_keep_tool_results,
                 guard=guard,
                 label=label,
-                reasoning_effort="low" if light else None,
+                reasoning_effort=(
+                    "none" if self.ctx.config.worker.thinking_off else "low" if light else None
+                ),
                 raise_on_trouble=light,
                 red_tests_ok=red_tests_ok,
                 rounds_before=resumed_rounds,
