@@ -145,6 +145,23 @@ async def test_aci_edits_respect_scope(aci: ACI):
     assert res.ok and aci.touched == {"src/calc.py", "tests/test_calc.py"}
 
 
+async def test_an_edit_never_joins_the_next_line_onto_its_last(aci: ACI):
+    """app-batucada SF-011 (S-002, finding 363): `old` ended with its line break and `new` did
+    not, so the next line joined the edited one; the Worker split and joined them ten times."""
+    calc = aci.root / "src" / "calc.py"
+    before = calc.read_text()
+    first = before.splitlines(keepends=True)[0]
+    res = await aci.call(
+        "edit_file", {"path": "src/calc.py", "old": first, "new": first.rstrip("\n") + "  # topo"}
+    )
+    assert res.ok and "kept the line break" in res.output
+    after = calc.read_text()
+    assert after.splitlines()[0].endswith("# topo") and len(after.splitlines()) == len(before.splitlines())
+    gone = after.splitlines(keepends=True)[0]
+    assert (await aci.call("edit_file", {"path": "src/calc.py", "old": gone, "new": ""})).ok
+    assert len(calc.read_text().splitlines()) == len(before.splitlines()) - 1  # a deletion stays one
+
+
 async def test_aci_apply_patch(aci: ACI):
     patch = """--- a/src/calc.py
 +++ b/src/calc.py
