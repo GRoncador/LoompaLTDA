@@ -56,7 +56,12 @@ Plan in this order:
 2. Files. `files` is the exhaustive list of paths (files or directories, relative to the repo root)
    the Worker may create or edit, test paths included. The Worker cannot touch anything else, so a
    missing path blocks the story. A file the story only reads stays out: the Worker reads any file,
-   and a fence padded with read-only paths makes the story look bigger than it is. `loompa.run.yaml` at the root says how the product installs and
+   and a fence padded with read-only paths makes the story look bigger than it is. A story that
+   changes every file with something in it (every page with a button, every file that imports a
+   module) finds them with the search tool for that pattern and lists each one; never from the
+   import graph or a guess. Why: a list built another way left files out, every criterion still
+   pointed at a planned file, and two reviews failed on what the search would have found.
+   `loompa.run.yaml` at the root says how the product installs and
    starts (`interface: web` with `install` and `start` argument lists, or `interface: none` when
    it has no screens); the factory opens the product with it before every delivery and refuses
    one without it. When the story creates the product or changes how it installs or starts, list
