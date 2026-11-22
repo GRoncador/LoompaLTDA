@@ -97,17 +97,19 @@ sobrou veio da mesma tela desenhada e especificada em quatro histórias paralela
      às ferramentas aprovadas.
 342. **[média] Liberação de caminho que não valeu e recomendação errada.** A liberação do
      Arquiteto para a ADR não chegou a valer. A nota do Wonka recomendou "Deixar para depois", o
-     que travaria as três histórias dependentes. Não corrigida.
+     que travaria as três histórias dependentes. Corrigida em `24db8da1`: o Arquiteto grava o
+     registro que o Worker não pode gravar, e o Wonka sabe quais histórias esperam.
 343. **[média] O relatório de entrega não é fiel.**
      - SF-004: ignorou a instrução do fundador sobre o `jsdom`.
      - SF-005: disse que a escolha fica guardada entre visitas, contra a spec.
      - SF-007: disse que o controle de velocidade já existia.
 
-     Não corrigida.
+     Corrigida em `ef68b369`: o relatório lê os critérios, a spec e as orientações do fundador.
 344. **[média] Falso "outro estado" na comparação de telas da SF-005.** As telas eram idênticas.
-     Não corrigida.
+     Corrigida em `b413d7ba`: tela que já bate com a aprovada é comparada, sem setup.
 345. **[média] Erro de conta no alinhamento do PO na SF-007.** Converteu 0,50 s por casa em
-     "100%". O Arquiteto pegou e devolveu para a spec, ao custo de uma rodada. Não corrigida.
+     "100%". O Arquiteto pegou e devolveu para a spec, ao custo de uma rodada.
+     Corrigida em `a3518691`: o alinhamento lê os controles das telas aprovadas e mostra a conta.
 346. **[alta] Plano sem arquivos passou "com ressalvas".** O Worker parou duas vezes, e a checagem
      de sobreposição não viu que a SF-007 dependia da SF-005 e da SF-006. Corrigida em
      `cf9f86e4`: o plano é refeito mais uma vez, e a decisão da equipe libera o arquivo novo que
@@ -118,16 +120,17 @@ sobrou veio da mesma tela desenhada e especificada em quatro histórias paralela
      - O Worker mudou o passo do controle para 0,1%.
      - Resultado: dois pedidos de ajuste do fundador.
 
-     Não corrigida; é o problema da mesma tela (seção 6).
+     Corrigida em `a3518691` (valores no passo do controle) e `bf0e89ac` (ADR-0093: a página é
+     desenhada uma vez).
 348. **[baixa] A spec.md fica com os critérios antigos.** Os revisados só estão no estado da
-     história. Não corrigida.
-349. **[baixa] O fundador não consegue falar com uma história sem nota aberta.** Não corrigida;
-     precisa de um desenho próprio.
+     história. Corrigida em `a3518691`: a revisão reescreve os critérios na spec.md.
+349. **[baixa] O fundador não consegue falar com uma história sem nota aberta.** Corrigida em `f7c679f5`:
+     "Falar com esta história" no card.
 350. **[média] A abertura guiada não usa o esqueleto do preset web.** A tarefa 1 da SF-004 gastou
-     32 mil tokens e 16 min para escrever 5 arquivos de configuração. Não corrigida (item 6 do
-     plano aprovado).
-351. **[média] Tempo de raciocínio do MiMo.** Ver a seção 1. Medir um teto por tipo de tarefa
-     (item 7 do plano aprovado).
+     32 mil tokens e 16 min para escrever 5 arquivos de configuração. Corrigida em `ce050c5a` (ADR-0094):
+     o esqueleto do preset é escrito em código na abertura.
+351. **[média] Tempo de raciocínio do MiMo.** Ver a seção 1. Medido em `085d7871` (item 7):
+     desligar o raciocínio é a alavanca; a rota é decisão do Gustavo.
 352. **[baixa] O provedor conta a entrada inflada.** Reportou cerca de 800 mil tokens para uma
      conversa salva de cerca de 25 mil. Só registro: o custo real é a saída de raciocínio.
 
@@ -190,3 +193,14 @@ Entre 20 e 22/11 tomei 26 decisões. A lista completa vai no relatório ao Gusta
    consegue mostrar, e reescrever também a spec.md (achado 348).
 7. **Nota do Wonka** (achado 342): não recomendar "deixar para depois" quando há histórias
    dependentes esperando.
+
+## 7. Depois do sprint (22/11)
+
+Todos os achados abertos e os itens 1 a 8 do plano aprovado foram feitos:
+- Achados 342 a 349: `24db8da1`, `ef68b369`, `b413d7ba`, `a3518691` e `f7c679f5`.
+- Itens 1 a 5, a mesma tela: ADR-0093, `bf0e89ac`.
+- Item 6, o esqueleto em código (achado 350): ADR-0094, `ce050c5a`.
+- Item 7, o raciocínio medido (achado 351): `085d7871`. Com o raciocínio desligado, as 8 chamadas
+  mais pesadas do Worker caíram de 5 a 30 min para 3 a 22 s. A rota não mudou: a decisão é do
+  Gustavo (`docs/medicao-raciocinio-mimo-2026-11-22.md`).
+- Item 8, as tarefas em paralelo: ADR-0095, `9a38df1b`. Fica desligado até ser medido.
