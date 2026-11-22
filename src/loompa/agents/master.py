@@ -731,6 +731,9 @@ class MasterAgent(LoompaAgent):
 
         po = ProductOwnerAgent(self.ctx)
         groomed = {g.ref: g for g in getattr(draft, "grooming", []) if g.accepted}
+        for g in getattr(draft, "grooming", []):
+            if g.accepted is False:  # kept by the founder: not proposed again (plan 23.2, 229)
+                po.remember_kept(g.ref, g.action)
         ended: list[tuple[str, str, dict]] = []
         for sid, reason in draft.retire.items():
             row = self.ctx.store.get_story(sid)

@@ -431,3 +431,17 @@ def test_the_meeting_puts_a_card_in_an_epic_and_the_draft_counts_them():
     text = render_draft(draft)
     assert "SF-011 · P2 · IN SPRINT · existing backlog card · epic E-002" in text
     assert "per epic (counted in code; quote these numbers): E-002: 1; E-003: 1" in text
+
+
+def test_a_card_the_founder_kept_is_not_groomed_again_until_its_text_changes(factory):  # noqa: F811
+    """Plan 23.2 (SP-036, finding 229): C-111 proposed retiring SR-009, refused in C-110."""
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    sid = po.add_item("PWA no aparelho", "testar no celular").story_id
+    assert not po.kept_by_founder(sid)
+    po.remember_kept(sid, "retire")
+    assert po.kept_by_founder(sid)
+    po.set_priority(sid, 1)  # a rerank does not count as a change
+    assert po.kept_by_founder(sid)
+    ctx.store.update_story(sid, description="testar no celular e no tablet")
+    assert not po.kept_by_founder(sid)

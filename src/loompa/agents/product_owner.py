@@ -11,6 +11,7 @@ planning session ends with its ranking of the backlog.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -1754,6 +1755,33 @@ class ProductOwnerAgent(LoompaAgent):
     GROOM_LIMIT = 30
     GROOM_ROUNDS = 10
 
+    KEPT_KEY = "groom_kept:{}"  # store kv: a card the founder kept at a grooming, and when
+
+    def _card_text(self, story_id: str) -> str:
+        row = self.ctx.store.get_story(story_id) or {}
+        return f"{row.get('title', '')}\n{row.get('description', '')}"
+
+    def remember_kept(self, story_id: str, action: str) -> None:
+        import hashlib
+
+        digest = hashlib.sha256(self._card_text(story_id).encode()).hexdigest()[:16]
+        self.ctx.store.set(
+            self.KEPT_KEY.format(story_id), json.dumps({"action": action, "text": digest})
+        )
+
+    def kept_by_founder(self, story_id: str) -> bool:
+        """The founder kept this card at an earlier grooming and its text has not changed since:
+        it is not judged again. tamagotchi C-111 proposed retiring SR-009 a meeting after the
+        founder refused it (SP-036, finding 229)."""
+        import hashlib
+
+        try:
+            kept = json.loads(self.ctx.store.get(self.KEPT_KEY.format(story_id)) or "{}")
+        except ValueError:
+            return False
+        digest = hashlib.sha256(self._card_text(story_id).encode()).hexdigest()[:16]
+        return bool(kept.get("text")) and kept["text"] == digest
+
     async def groom(self, conv: Conversation) -> TurnResult:
         """Groom the waiting backlog at a Sprint Meeting, once per meeting (ADR-0038). The founder
         had to ask by name to retire S-098, a finding that asked for the opposite of a newer card.
@@ -1768,9 +1796,11 @@ class ProductOwnerAgent(LoompaAgent):
         taken = {i.story_id for i in conv.draft.in_sprint() if i.story_id}
         taken |= set(conv.draft.retire) | {g.ref for g in conv.draft.grooming}
         line = line_card(self.ctx)  # the card fixing a red base is the line's, not the backlog's
-        picked = [c for c in cards.values() if c.waiting and c.id not in taken and c.id != line][
-            : self.GROOM_LIMIT
-        ]
+        picked = [
+            c
+            for c in cards.values()
+            if c.waiting and c.id not in taken and c.id != line and not self.kept_by_founder(c.id)
+        ][: self.GROOM_LIMIT]
         lc = Lifecycle(self.ctx)
         has_epics = bool(lc.epics(open_only=True))
         orphan = lambda c: has_epics and not c.epic_id and c.epic_fit != "outside"  # noqa: E731
