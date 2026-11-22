@@ -1,0 +1,54 @@
+
+ RUN  v2.1.9 /repo
+
+ ❯ tests/sf-006.test.tsx (14 tests | 2 failed) 577ms
+   × SF-006 — Ajustar o andamento do tema (pelo caminho do aluno) > critério 4: quinze mudanças em passos de 5% de 100% até 25% não pulam nem repetem nenhuma das 16 casas e a casa 5 segue a 1,0 s 96ms
+     → expected false to be true // Object.is equality
+   × SF-006 — Ajustar o andamento do tema (pelo caminho do aluno) > mudar o controle entre golpes cancela o golpe já agendado e o soa uma única vez no novo espaçamento 45ms
+     → expected [ +0, 1.4, 3.9 ] to have a length of 4 but got 3
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/sf-006.test.tsx > SF-006 — Ajustar o andamento do tema (pelo caminho do aluno) > critério 4: quinze mudanças em passos de 5% de 100% até 25% não pulam nem repetem nenhuma das 16 casas e a casa 5 segue a 1,0 s
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/sf-006.test.tsx:156:53
+    154|     // cada, todos de fato ouvidos
+    155|     expect(ctx.fontes).toHaveLength(43)
+    156|     expect(ctx.fontes.every((fonte) => fonte.soou)).toBe(true)
+       |                                                     ^
+    157|     // e a casa 5 continua medindo 1,0 s do início (desvio máximo 0,1 …
+    158|     const surdos = instantesDe(ctx, 'Surdo 1')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/sf-006.test.tsx > SF-006 — Ajustar o andamento do tema (pelo caminho do aluno) > mudar o controle entre golpes cancela o golpe já agendado e o soa uma única vez no novo espaçamento
+AssertionError: expected [ +0, 1.4, 3.9 ] to have a length of 4 but got 3
+
+- Expected
++ Received
+
+- 4
++ 3
+
+ ❯ tests/sf-006.test.tsx:320:22
+    318|     // (desvio máximo 0,1 s), sem a casa antiga de 1,25 s soar.
+    319|     const repiques = instantesDe(ctx, 'Repique')
+    320|     expect(repiques).toHaveLength(4) // casas 1, 6, 11 e 16 — a 6 não …
+       |                      ^
+    321|     perto(repiques[1], 1.4)
+    322| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 12 passed (14)
+   Start at  16:28:24
+   Duration  1.16s (transform 85ms, setup 0ms, collect 121ms, tests 577ms, environment 271ms, prepare 39ms)
+

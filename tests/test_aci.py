@@ -604,3 +604,21 @@ async def test_a_long_file_written_whole_for_a_small_change_gets_a_note(tmp_path
     new = "\n".join(f"outra {i}" for i in range(300)) + "\n"
     res = await aci.call("write_file", {"path": "grade.js", "content": new})
     assert "[rewrite]" not in res.output  # a real rewrite is not nagged
+
+
+def test_a_vitest_failure_is_named_from_its_fail_line():
+    """app-batucada SF-008 (22/11, finding 355): Vitest writes `FAIL  file > group > test`; read
+    as a file name, every failure reached the Worker as "(failure with no test identified)", and
+    the Worker narrowed its selector blind until it ran the same command four times."""
+    from pathlib import Path
+
+    from loompa.aci import summarize_tests
+
+    out = (Path(__file__).parent / "fixtures" / "vitest_two_failures.txt").read_text(encoding="utf-8")
+    s = summarize_tests(out, 1)
+    assert s.failed == 2 and s.passed == 12
+    names = [f.name for f in s.failures]
+    assert len(names) == 2 and all(n != "(failure with no test identified)" for n in names)
+    assert names[0].endswith("critério 4: quinze mudanças em passos de 5% de 100% até 25% não pulam nem repetem nenhuma das 16 casas e a casa 5 segue a 1,0 s")
+    assert s.failures[0].location == "tests/sf-006.test.tsx"
+    assert "expected false to be true" in s.failures[0].message

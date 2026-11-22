@@ -388,6 +388,14 @@ def _summarize_js(text: str, returncode: int) -> CommandSummary:
     current_file = ""
     for line in text.splitlines():
         m = _JEST_FAIL.match(line)
+        if m and m.group(1) == "FAIL" and " > " in m.group(2):
+            # Vitest names the test on the FAIL line itself: `FAIL  file > group > test`.
+            # Read as a file, as Jest's `FAIL file` is, every Vitest failure reached the Worker
+            # as "(failure with no test identified)" (app-batucada SF-008, 22/11, finding 355)
+            where, _, name = m.group(2).strip().partition(" > ")
+            current = Failure(name=name.strip(), location=where.strip())
+            s.failures.append(current)
+            continue
         if m and m.group(1) == "FAIL":
             current_file = m.group(2).strip()
             continue
