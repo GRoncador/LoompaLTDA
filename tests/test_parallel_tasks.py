@@ -111,3 +111,33 @@ async def test_the_workers_thinking_switch_reaches_every_call_of_its_loop(factor
     assert efforts["worker"] == {"none"}
     assert "none" not in efforts.get("architect", set()) | efforts.get("inspector", set())
     await ctx.aclose()
+
+
+async def test_a_role_switched_off_calls_its_tool_loop_without_thinking(factory):  # noqa: F811
+    """Finding 358 (22/11): the founder turned reasoning off for the UX's tool loop; the switch is
+    per role, and a role not in it keeps its effort."""
+    from loompa.agents.dryrun import dry_run_script, role_of
+    from loompa.engine import Scheduler
+    from loompa.llm import providers
+
+    efforts: dict[str, set] = {}
+    real = providers.MockProvider.complete
+
+    async def spy(self, model, messages, **kw):
+        efforts.setdefault(role_of(messages), set()).add(kw.get("reasoning_effort"))
+        return await real(self, model, messages, **kw)
+
+    import pytest
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(providers.MockProvider, "complete", spy)
+    try:
+        ctx = make_ctx(factory, dry_run_script)
+        ctx.config.schedule.thinking_off_roles = ["architect"]
+        seed_story(ctx, "Somar")
+        await Scheduler(ctx).run()
+    finally:
+        mp.undo()
+    assert "none" in efforts["architect"]
+    assert "none" not in efforts.get("worker", set()) | efforts.get("inspector", set())
+    await ctx.aclose()

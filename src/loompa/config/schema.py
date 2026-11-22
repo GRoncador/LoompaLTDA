@@ -130,6 +130,11 @@ class ScheduleConfig(BaseModel):
     # stops with a diagnosis instead of running to the tool-call limit (Fase 8.5); 0 = never.
     worker_repeat_limit: int = Field(6, ge=0)
     # Tool rounds a role may use before it must answer (ADR-0009); 0 = one-shot, no tools.
+    # roles whose tool loops call with reasoning off (reasoning_effort "none"), like
+    # `worker.thinking_off` for the Worker: MiMo's reasoning is on or off, and its supplier
+    # advises it off for tool calls. The founder turned it on for the UX on 22/11 (finding 358:
+    # SF-011's draws spent 32-52k reasoning tokens per call, 7-22 minutes, to read two files)
+    thinking_off_roles: list[str] = Field(default_factory=list)
     agent_tool_iterations: int = Field(8, ge=0)  # Architect, Product
     research_max_iterations: int = Field(14, ge=0)  # Analyst: search, extract, read
     work_hours: str = "09:00-17:30"
