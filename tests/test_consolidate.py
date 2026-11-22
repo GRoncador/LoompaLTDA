@@ -74,6 +74,24 @@ def test_an_unfinished_pass_is_dropped_and_the_story_goes_on(factory: Factory, m
     assert seen["discarded"] == 1 and state.commits == []
 
 
+def test_a_pass_that_merges_nothing_is_discarded_and_is_short(factory: Factory, monkeypatch):
+    """Plan 25.13 (SP-045, finding 288): SF-064D's pass took 53 minutes and ended as it began."""
+    ctx, worker, state, wt, seen = _setup(
+        factory, monkeypatch, [[COPY, COPY], [COPY, COPY]], AgentResult(ok=True, summary="tentei")
+    )
+    caps: list = []
+    real = worker._run_task
+
+    async def run_task(st, aci, number, text, *a, **kw):
+        caps.append(kw.get("pass_minutes"))
+        return await real(st, aci, number, text, *a, **kw)
+
+    monkeypatch.setattr(worker, "_run_task", run_task)
+    assert asyncio.run(worker._consolidate(state, wt, "", "", "", "")) == ""
+    assert seen["discarded"] == 1 and state.commits == []
+    assert caps == [worker_mod.CONSOLIDATE_MINUTES]
+
+
 def test_the_last_task_hears_the_story_s_copies_and_may_write_the_shared_helpers(
     factory: Factory, monkeypatch
 ):
@@ -133,7 +151,8 @@ def test_a_copy_whose_twin_is_outside_the_story_s_paths_is_left_for_a_later_stor
     assert len(asked) == 2 and not any("tests/old.test.js" in a for a in asked)
     note = asyncio.run(worker._consolidate(state, wt, "", "", "", ""))
     [(_, text, _, _)] = seen["runs"]
-    assert "tests/old.test.js" not in text and "tests/helpers/x.js" in text and note
+    assert "tests/old.test.js" not in text and "tests/helpers/x.js" in text
+    assert note == ""  # the copies are all still there: nothing merged, nothing kept (25.13)
     # nothing the story can reach: no closing pass at all
     state.extra.pop(CONSOLIDATED_KEY)
     seen["runs"].clear()

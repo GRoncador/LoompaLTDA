@@ -703,3 +703,17 @@ def test_a_library_trims_its_tests_later(tmp_path):
     assert tests_to_trim(story, ratio=ratio, absolute=absolute) == ""
     (tmp_path / "loompa.run.yaml").write_text("interface: [broken\n")
     assert trim_limits(tmp_path) == (6, 800)
+
+
+async def test_copies_the_closing_pass_already_tried_are_noted_not_sent_back(factory: Factory):
+    """Plan 25.13: the consolidation and the review asked for the same merge twice."""
+    ctx = make_ctx(factory, dry_run=True)
+    wt = ctx.worktrees.create("S-902", title="cópias")
+    body = "".join(f"    total += valor_{i} * {i}\n" for i in range(12))
+    for name in ("um", "dois"):
+        (wt.path / "app" / f"{name}.py").write_text(f"def {name}(total):\n{body}    return total\n")
+    ctx.worktrees.commit_all(wt, "feat: cópias")
+    state = StoryState(story_id="S-902", title="cópias", extra={"consolidated": True})
+    res = await InspectorAgent(ctx).run(state, wt)
+    assert "already tried to merge the copies below" in res.summary
+    await ctx.aclose()

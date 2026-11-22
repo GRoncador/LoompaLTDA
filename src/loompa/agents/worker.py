@@ -656,6 +656,9 @@ def trim_due(tasks_md: str, number: int, extra: dict[str, Any], lines: int | Non
         return False
     return lines is None or lines >= (sizes[-1] if sizes else 0)
 CONSOLIDATED_KEY = "consolidated"  # the story's closing consolidation ran (plan 20.5)
+# the closing pass is a refactor of a few copies, never a task's work: past this it stops
+# (plan 25.13, finding 288: 53 minutes for no copy merged)
+CONSOLIDATE_MINUTES = 20
 CONSOLIDATE_TASK = """Consolidate the story's copies (refactor only, no behaviour change).
 The code check found the repeated code below in what this story added. For each item: move the
 shared part into one place (a function in the module that owns it, or the project's shared test
@@ -1079,12 +1082,24 @@ class WorkerAgent(LoompaAgent):
             outline=outline,
             changed=self.ctx.worktrees.diff_stat(wt),
             label="consolidate",
+            pass_minutes=CONSOLIDATE_MINUTES,
         )
         if result.blocked_reason or unfinished(result):
             self.ctx.worktrees.discard_uncommitted(wt)
             self.ctx.emit("worker.consolidate_dropped", story_id=state.story_id, agent=self.name)
             return ""
-        left = duplication_issues(wt.path, self._story_diff(wt))
+        left = self._mergeable(state, wt, duplication_issues(wt.path, self._story_diff(wt)))
+        if len(left) >= len(copies):
+            # nothing merged: its edits are churn, not a refactor (plan 25.13, finding 288:
+            # SF-064D's pass took 53 minutes and ended as it began, 3 copies to 3)
+            self.ctx.worktrees.discard_uncommitted(wt)
+            self.ctx.emit(
+                "worker.consolidate_dropped",
+                story_id=state.story_id,
+                agent=self.name,
+                why="no copy merged",
+            )
+            return ""
         commit = self.ctx.worktrees.commit_all(
             wt, f"refactor({state.story_id.lower()}): consolidar cópias"
         )
@@ -1936,6 +1951,7 @@ class WorkerAgent(LoompaAgent):
         task_item: TaskItem | None = None,
         leftover: str = "",
         follow_up: str = "",
+        pass_minutes: int | None = None,
     ) -> AgentResult:
         """One pass of a task. With `follow_up` (what the task's checks still found), the pass
         goes on in the conversation of the task's last finished pass when there is one and it
@@ -2151,6 +2167,8 @@ class WorkerAgent(LoompaAgent):
             whole = budget * (1 + LIMIT_CONTINUES)
             budget = max(RESUME_MIN_CALLS, min(budget, whole - resumed_rounds))
         cap_minutes = self.ctx.config.schedule.worker_pass_minutes
+        if pass_minutes is not None:  # a shorter pass (the closing consolidation)
+            cap_minutes = min(cap_minutes, pass_minutes) if cap_minutes else pass_minutes
         work_cap_ms = pass_from_ms + cap_minutes * 60_000 if cap_minutes else 0
 
         def capped() -> bool:

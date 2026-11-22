@@ -642,8 +642,14 @@ class InspectorAgent(LoompaAgent):
             stop = blocking(issues)
             ok = ok and not stop
             others_ok = others_ok and not stop
+            tried = (
+                " (the story's closing pass already tried to merge the copies below and could "
+                "not: note them as low, never as a reason for another fix round)"
+                if not stop and state.extra.get("consolidated") and copies  # worker.CONSOLIDATED_KEY
+                else ""
+            )  # plan 25.13: the consolidation and the review asked for the same merge twice
             parts.append(
-                ("[hygiene] FAIL\n" if stop else "[hygiene] notes\n") + render(stop or issues)
+                ("[hygiene] FAIL\n" if stop else f"[hygiene] notes{tried}\n") + render(stop or issues)
             )
             self.ctx.emit(
                 "inspector.hygiene",
