@@ -888,6 +888,15 @@ class ACI:
             # test lines, split them, joined them again, ten times in two minutes
             new += "\n"
             kept = "\n(kept the line break `old` ended with, so the next line stays on its own line)"
+        if new == old:
+            # SF-011 again, after the line break was kept: the same edit, a no-op, every five
+            # seconds, with the same test failing; the model believed it was changing something
+            raise ToolError(
+                "nothing changes: `new` is the same as `old`"
+                + (" once the line break `old` ends with is kept" if kept else "")
+                + ". The file is as it was. If a test still fails, the cause is elsewhere: read the "
+                "code it exercises before editing again"
+            )
         updated = text.replace(old, new, 1)
         p.write_text(updated, encoding="utf-8")
         self._wrote(p)

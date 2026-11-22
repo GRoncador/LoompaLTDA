@@ -160,6 +160,10 @@ async def test_an_edit_never_joins_the_next_line_onto_its_last(aci: ACI):
     gone = after.splitlines(keepends=True)[0]
     assert (await aci.call("edit_file", {"path": "src/calc.py", "old": gone, "new": ""})).ok
     assert len(calc.read_text().splitlines()) == len(before.splitlines()) - 1  # a deletion stays one
+    # the same text without its line break is no edit at all: refused, with where to look
+    line = calc.read_text().splitlines(keepends=True)[0]
+    same = await aci.call("edit_file", {"path": "src/calc.py", "old": line, "new": line.rstrip("\n")})
+    assert not same.ok and "nothing changes" in same.output and "read the code" in same.output
 
 
 async def test_aci_apply_patch(aci: ACI):
