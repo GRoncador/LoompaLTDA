@@ -228,3 +228,35 @@ def test_the_wonka_bar_opens_a_session_s_steps_and_conclusions():
     got = details(store, "f", end["id"])  # the bar keeps the end's id
     assert got["state"] == "finished" and got["conclusion"]["summary"] == "Um defeito."
     assert got["conclusion"]["items"][0]["cause"] == "c"
+
+
+async def test_the_report_reads_the_criteria_the_spec_and_the_founders_guidance(factory):  # noqa: F811
+    """S-001, finding 343: with only the measured facts, SF-005's report said the choice is kept
+    between visits against its spec, SF-007's that a control it did not build was there, and
+    SF-004's left the founder's answer out."""
+    import json
+
+    from loompa.agents.deployer import DeployerAgent
+    from loompa.engine import load_state
+    from loompa.speckit.artifacts import story_dir
+    from test_engine import make_ctx, seed_story
+
+    seen: list[str] = []
+
+    def script(model, messages, tools):
+        seen.append(messages[-1].content)
+        return json.dumps({"done": "x", "advice": "accept"})
+
+    ctx = make_ctx(factory, script)
+    state = load_state(ctx, seed_story(ctx, "Como ouvir"))
+    state.acceptance = ["Ao abrir de novo, o modo volta a Todos"]
+    state.founder_notes = ["Não precisa do registro da decisão."]
+    spec = story_dir(ctx.root, state.story_id).spec
+    spec.parent.mkdir(parents=True, exist_ok=True)
+    spec.write_text("## Out of scope\n- Guardar a escolha entre visitas\n", encoding="utf-8")
+    assert await DeployerAgent(ctx).report(state, "", []) == {"done": "x", "advice": "accept"}
+    sent = seen[-1]
+    assert "- Ao abrir de novo, o modo volta a Todos" in sent
+    assert "Guardar a escolha entre visitas" in sent
+    assert "Guidance from the founder" in sent and "Não precisa do registro" in sent
+    await ctx.aclose()

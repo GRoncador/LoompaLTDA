@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from loompa import cuts
-from loompa.agents.base import AgentResult, LoompaAgent
+from loompa.agents.base import AgentResult, LoompaAgent, founder_guidance
 from loompa.agents.inspector import SHOTS_KEY, shots_dir
 from loompa.agents.kaizen import KaizenAgent
 from loompa.agents.product_owner import CRITERIA_REVIEW_KEY
@@ -24,6 +24,7 @@ from loompa.dependencies import INTEGRATION_KEY
 from loompa.design import DesignPaths
 from loompa.engine.state import StoryState
 from loompa.hygiene import is_debris, is_install_residue, is_stray_data, new_files
+from loompa.speckit.artifacts import story_dir
 from loompa.worktrees import Worktree
 
 SUMMARY_SYSTEM = """<!-- role:deployer -->
@@ -48,10 +49,14 @@ You are the Deployer Loompa. Write the delivery report the founder reads before 
 story, in {language}. The founder is not technical and decides from this report alone, so say
 what happened, never what the founder should infer.
 Steps:
-1. `done`: 2-4 short sentences on what was built, in terms of what the product can do now.
+1. `done`: 2-4 short sentences on what was built, in terms of what the product can do now. Say
+   only what the acceptance criteria the review checked and the commits show; what the spec
+   leaves out of scope was not built, and a behaviour neither shows is not reported. Why: the
+   founder tries the delivery against these words, and one it does not have reads as a defect.
 2. `problems`: each real problem met on the way (failed checks, tries that did not work, a
    question the team had to settle) and how it was solved, one short sentence each. An empty list
-   when nothing went wrong: do not invent problems.
+   when nothing went wrong: do not invent problems. The founder's guidance below settles what it
+   names: a point it decided is reported as decided, never as still open.
 3. `adaptations`: what was done differently from what was asked, and why. Empty when none.
 4. `final`: how the delivery ended up, in one or two sentences.
 5. `tests`: what the final test run showed, in plain words, with numbers when the facts have them.
@@ -275,6 +280,19 @@ class DeployerAgent(LoompaAgent):
             return None
         wonka = state.extra.get("wonka_reading") or {}
         material = "\n".join(facts(state, cost_usd=cost_usd))
+        # what was asked and decided, beside what was measured: SF-005's report said the choice is
+        # kept between visits against its spec, SF-007's that a control it did not build was
+        # there, and SF-004's left the founder's answer out (S-001, finding 343)
+        material += "\n\nAcceptance criteria (as the final review checked them):\n" + (
+            "\n".join(f"- {c}" for c in state.acceptance) or "- (none)"
+        )
+        spec = story_dir(self.ctx.root, state.story_id).spec
+        if spec.is_file():
+            material += "\n\nThe spec:\n" + cuts.cut(
+                spec.read_text(encoding="utf-8"), 6000, what="the spec"
+            )
+        if guidance := founder_guidance(state, ""):
+            material += "\n\n" + guidance.strip()
         if wonka:
             material += (
                 f"\n\nFactory review of this story: verdict {wonka.get('verdict')}; "
