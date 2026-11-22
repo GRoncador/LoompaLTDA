@@ -277,6 +277,10 @@ async def test_a_request_for_changes_aligns_the_criteria_before_the_work(factory
     assert state.extra[CRITERIA_ALIGNED_KEY][0]["criterion"] == "rejeita 10.99"
     assert state.blocked_reason == "delivery", state.failure_history  # overridden counted as pass
     assert "rewritten: rejeita 10.99 -> aceita 10.99" in judged[-1]
+    spec = story_dir(factory.root, sid).spec.read_text()
+    criteria = spec.split("## Critérios de aceitação", 1)[1].split("\n## ", 1)[0]
+    assert "1. aceita 10.99" in criteria and "rejeita 10.99" not in spec  # finding 348
+    assert "Reescrito o critério 1 (o texto acima é o atual) — pedido" in spec
     await ctx.aclose()
 
 
@@ -368,3 +372,39 @@ async def test_a_criterion_the_inspector_fails_twice_goes_to_the_product_owner(f
     events = [e["type"] for e in ctx.store.events_since(0, limit=10_000)]
     assert "story.escalated" not in events and len(judged) == 3
     await ctx.aclose()
+
+
+def test_the_spec_says_the_criteria_as_they_are_now():
+    """S-001, finding 348: SF-006's spec kept "0,25 s por casa" in its criteria under three logs
+    that repeated the old wording, and the Architect planned from it."""
+    from loompa.speckit.artifacts import replace_criteria
+
+    spec = "# Spec\n\n## Critérios de aceitação (BDD)\n1. velho\n2. outro\n\n## Premissas\n- p\n"
+    out = replace_criteria(spec, ["novo", "outro"])
+    assert out == "# Spec\n\n## Critérios de aceitação (BDD)\n1. novo\n2. outro\n\n## Premissas\n- p\n"
+    assert "## Critérios de aceitação (BDD)\n1. a" in replace_criteria("# Spec\n", ["a"])
+
+
+def test_the_approved_screens_controls_are_read_with_their_limits_and_step(tmp_path):
+    """S-001, findings 345 and 347: the alignment turned 0,75 s per beat into 33.3% on a slider
+    from 25 to 100 in steps of 5, and the Worker changed the step to 0.1."""
+    from loompa.design import DesignPaths
+    from loompa.design.approved import controls_block, screen_controls
+
+    folder = DesignPaths.of(tmp_path).approved("SF-6")
+    (folder / "p").mkdir(parents=True)
+    (folder / "manifest.json").write_text(
+        json.dumps({"screens": [{"id": "p", "dir": "p", "title": "Tema", "states": ["main"]}]})
+    )
+    (folder / "p" / "main.html").write_text(
+        '<body><label for="vel">Velocidade</label>\n<input\n type="range" id="vel" min="25"\n'
+        ' max="100" step="5" value="100" />\n<input type="text" id="nome">'
+        '<label for="eu">Meu instrumento</label><select id="eu"><option>Surdo</option>'
+        "<option>Caixa</option></select></body>"
+    )
+    assert screen_controls(tmp_path, "SF-6") == [
+        "range “Velocidade”: min 25, max 100, step 5, value 100",
+        "choice “Meu instrumento”: Surdo | Caixa",
+    ]
+    assert "## Controls on the approved screens" in controls_block(tmp_path, "SF-6")
+    assert controls_block(tmp_path, "SF-X") == ""

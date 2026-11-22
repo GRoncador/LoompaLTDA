@@ -253,6 +253,24 @@ def _numbered(items: list[str], empty: str) -> str:
     return "\n".join(f"{i}. {c}" for i, c in enumerate(items, 1)) if items else empty
 
 
+CRITERIA_HEADING = "## Critérios de aceitação"
+
+
+def replace_criteria(spec: str, criteria: list[str]) -> str:
+    """The spec with its acceptance criteria section saying `criteria`, numbered, and nothing
+    else changed. A spec without the section gets it at the end."""
+    lines = spec.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith(CRITERIA_HEADING)), None)
+    body = _numbered(criteria, "_(a definir)_")
+    if start is None:
+        return spec.rstrip("\n") + f"\n\n{CRITERIA_HEADING} (BDD)\n{body}\n"
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines)
+    )
+    out = [*lines[: start + 1], *body.splitlines(), "", *lines[end:]]
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
 def render_plan(
     *,
     story_id: str,

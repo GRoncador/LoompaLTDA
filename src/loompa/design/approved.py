@@ -376,3 +376,57 @@ def previous_try_reference(root: Path, folder: Path, limit: int = 12000) -> str:
         "review below names; the product's code has not changed since, so read again only what "
         "the correction needs.\n\n" + "\n".join(parts) + "\n"
     )
+
+
+_INPUT = re.compile(r"<input\b([^>]*)>", re.S | re.I)
+_SELECT = re.compile(r"<select\b([^>]*)>(.*?)</select>", re.S | re.I)
+_OPTION = re.compile(r"<option\b[^>]*>(.*?)</option>", re.S | re.I)
+_ATTR = re.compile(r"([\w-]+)\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)")
+_LABEL = re.compile(r"<label\b[^>]*\bfor\s*=\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</label>", re.S | re.I)
+_TAGS = re.compile(r"<[^>]+>")
+CONTROL_TYPES = ("range", "number")  # the inputs whose values a criterion can name
+
+
+def _attrs(raw: str) -> dict[str, str]:
+    return {k.lower(): v.strip("\"'") for k, v in _ATTR.findall(raw)}
+
+
+def screen_controls(root: Path, story_id: str) -> list[str]:
+    """The value controls of a story's approved screens, one line each: a slider's or a number
+    field's limits and step, a choice's options. What a criterion can name is what these can
+    show: SF-006's alignment (S-001, findings 345 and 347) turned "0,75 s per beat" into 33.3% on
+    a slider that moves from 25 to 100 in steps of 5, and the Worker changed the step to 0.1."""
+    data = approved_manifest(root, story_id)
+    if not data:
+        return []
+    folder = DesignPaths.of(root).approved(story_id)
+    lines: list[str] = []
+    for f in screen_files(folder, data):
+        if not f["html"].is_file():
+            continue
+        html = f["html"].read_text(encoding="utf-8", errors="ignore").split("<body", 1)[-1]
+        labels = {k: " ".join(_TAGS.sub(" ", v).split()) for k, v in _LABEL.findall(html)}
+        for m in _INPUT.finditer(html):
+            a = _attrs(m.group(1))
+            if a.get("type", "").lower() not in CONTROL_TYPES:
+                continue
+            name = labels.get(a.get("id", "")) or a.get("aria-label") or a.get("name") or a.get("id", "")
+            limits = ", ".join(f"{k} {a[k]}" for k in ("min", "max", "step", "value") if k in a)
+            lines.append(f"{a['type'].lower()} “{name}”" + (f": {limits}" if limits else ""))
+        for m in _SELECT.finditer(html):
+            a = _attrs(m.group(1))
+            name = labels.get(a.get("id", "")) or a.get("aria-label") or a.get("name") or a.get("id", "")
+            options = [" ".join(_TAGS.sub(" ", o).split()) for o in _OPTION.findall(m.group(2))]
+            lines.append(f"choice “{name}”: " + " | ".join(o for o in options if o))
+    return list(dict.fromkeys(lines))
+
+
+def controls_block(root: Path, story_id: str) -> str:
+    """`screen_controls` under its heading, for a prompt; "" when the screens have none."""
+    lines = screen_controls(root, story_id)
+    if not lines:
+        return ""
+    return (
+        "\n\n## Controls on the approved screens (the values the product can show and set)\n"
+        + "\n".join(f"- {line}" for line in lines)
+    )
