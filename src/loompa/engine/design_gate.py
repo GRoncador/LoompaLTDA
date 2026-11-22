@@ -749,6 +749,12 @@ async def _returning_pictures(
 
 
 _PIECE_REF = re.compile(r"""src=["']((?:\.\./)*pieces/[^"']+)["']""")
+# a stylesheet or script of the running product, linked from the site's root ("/assets/x.css"):
+# from a file on disk it points at the disk's root and the screen is photographed bare
+_ROOT_ASSET = re.compile(r"""<(?:link|script)\b[^>]*\b(?:href|src)=["']/(?!/)[^"']+["']""", re.I)
+# a token left where a screen should be: app-batucada SF-011 (S-002, finding 360) handed two of
+# its four screens as `__HTML_LISTA__` and `__HTML_EDITAR__`, and the round went to the founder
+_PLACEHOLDER = re.compile(r"__[A-Z][A-Z0-9_]{2,}__")
 
 
 def _first_font(family: str) -> str:
@@ -799,6 +805,11 @@ async def _check_round(
     for f in files:
         html = f["html"].read_text(encoding="utf-8") if f["html"].is_file() else ""
         body = html.split("</style>", 1)[-1] if 'data-loompa="tokens"' in html else html
+        if not f.get("patch") and (hollow := placeholder(body)):
+            problems.append(
+                f"{f['screen']} ({f['state']}): the screen is {hollow}, not a drawing: draw the "
+                "whole screen, every element the criteria name"
+            )
         if f.get("patch"):
             body = str(f["patch"].get("html") or "")  # only what the story adds is its colours
         for ref in sorted(set(_PIECE_REF.findall(html))):
@@ -864,6 +875,26 @@ async def _check_round(
     return problems, shots
 
 
+def placeholder(html: str) -> str:
+    """What a drawn screen is instead of a drawing ("only the placeholder __X__", "empty"), or ""."""
+    visible = re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<(style|script)\b.*?</\1>", " ", html))
+    if token := _PLACEHOLDER.search(visible):
+        return f"only the placeholder {token.group(0)}"
+    return "empty" if len(visible.split()) < 3 else ""
+
+
+def _based(html: Path, base: str) -> Path:
+    """A copy of a drawn screen whose root links ("/assets/x.css") reach the served product."""
+    text = html.read_text(encoding="utf-8")
+    tag = f'<base href="{base.rstrip("/")}/">'
+    text = re.sub(r"(?i)<head([^>]*)>", lambda m: f"<head{m.group(1)}>{tag}", text, count=1)
+    if tag not in text:
+        text = tag + text
+    out = html.with_name(f".served-{html.name}")
+    out.write_text(text, encoding="utf-8")
+    return out
+
+
 async def _live_looks(
     ctx: EngineContext, state: StoryState, files: list[dict[str, Any]]
 ) -> dict[int, tuple[Any, set[str], str]]:
@@ -880,7 +911,17 @@ async def _live_looks(
         for i, f in enumerate(files)
         if f.get("patch") and not (f.get("setup") or {}).get("session")
     ]
-    if not idx or ctx.dry_run:
+    # a whole new screen that links the product's own stylesheet from the site's root: it is
+    # photographed while the product is served, so the link reaches it (finding 359: SF-011's
+    # new routes came out in the browser's default look, and the look blamed the contrast)
+    whole = [
+        i
+        for i, f in enumerate(files)
+        if not f.get("patch")
+        and f["html"].is_file()
+        and _ROOT_ASSET.search(f["html"].read_text(encoding="utf-8"))
+    ]
+    if not (idx or whole) or ctx.dry_run:
         return {}
     try:
         run = resolve(ctx.root, ctx.config.quality.smoke_command)
@@ -902,14 +943,27 @@ async def _live_looks(
                 setup = dict(f.get("setup") or {})
                 pages.append((url, f["html"].with_suffix(""), {**setup, "patch": f["patch"]}))
                 before.append((url, f["html"].parent / f".before-{f['state']}", setup or None))
-            looks = await look_at(pages)
-            bare = await look_at(before) or []
+            looks = await look_at(pages) if pages else []
+            bare = await look_at(before) or [] if before else []
+            copies = [_based(files[i]["html"], app.base) for i in whole]
+            try:
+                served_whole = await look_at(
+                    [(file_url(c), files[i]["html"].with_suffix("")) for c, i in zip(copies, whole, strict=True)]
+                ) if whole else []  # fmt: skip
+            finally:
+                for c in copies:
+                    c.unlink(missing_ok=True)  # only the screen itself is kept and approved
     except Exception:  # noqa: BLE001 - the drawn file is photographed instead
         ctx.emit("design.live_skipped", story_id=state.story_id)
         return {}
-    if not looks:
-        return {}
     out: dict[int, tuple[Any, set[str], str]] = {}
+    for k, i in enumerate(whole):
+        if k < len(served_whole or []):
+            out[i] = (served_whole[k], set(), "")
+    if not looks:
+        if out:
+            ctx.emit("design.live", story_id=state.story_id, states=len(out))
+        return out
     for k, i in enumerate(idx):
         if k >= len(looks):
             break
