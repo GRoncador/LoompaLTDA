@@ -205,6 +205,20 @@ def test_wonka_reads_what_the_self_check_sent_the_worker_back_for(factory):  # n
     assert "self-check sent the Worker back for" in text and "festa no dia" in text
 
 
+def test_wonka_reads_which_stories_wait_on_the_stopped_one(factory):  # noqa: F811
+    """S-001, finding 342: a "skip" on SF-004 would have held SF-005..007, and Wonka did not know."""
+    from loompa.agents.product_owner import ProductOwnerAgent
+    from loompa.agents.wonka import evidence
+    from loompa.engine.state import StoryState
+
+    ctx = make_ctx(factory)
+    base = seed_story(ctx, "Ouvir um tema")
+    after = seed_story(ctx, "Como ouvir")
+    ProductOwnerAgent(ctx).set_dependencies(after, [base])
+    text = evidence(ctx, StoryState(story_id=base, title="Ouvir"), None, "parado", "laço")
+    assert f"## Stories waiting on this one\n- {after} (Como ouvir)" in text
+
+
 async def test_an_answer_given_while_wonka_reads_is_not_undone_by_the_reading(factory, monkeypatch):  # noqa: F811
     """SB-018 (tamagotchi, 07/11): the founder asked for a factory review, then approved the
     delivery while Wonka read; the story merged and went DONE, and the review, finishing 15

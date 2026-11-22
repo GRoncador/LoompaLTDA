@@ -753,8 +753,15 @@ missing, look for it in the material below first; then either
   when the question is the team's; when the Worker lacked a part of the material, quote that part
   in the decision, exactly as it is, in at most 2000 characters, or say where it is; or
 - founder=true, when it is about the product or money as above, or when you are unsure.
-Respond with JSON only: {{"founder": bool, "decision": str, "why": str}}. Write `decision` in
-English for the Worker and `why` in {language}, one sentence each apart from the quoted material.
+The factory's own records (anything under `.loompa/`, such as a decision record in
+`.loompa/decisions/`) are never the Worker's to write, whatever you decide. When the work truly
+needs a decision record (a review asks for one, or the Worker stopped trying to write one), write
+it yourself in `record`: a title and the body (the context, the decision and why, in a few
+lines). The factory saves it and tells the Worker it is written. Otherwise leave `record` null.
+Why: a Worker told to write a record it cannot reach stops again, and so does the story.
+Respond with JSON only: {{"founder": bool, "decision": str, "why": str, "record": {{"title":
+str, "body": str}} or null}}. Write `decision` and the record in English for the team and `why`
+in {language}, one sentence each apart from the quoted material.
 """
 
 DIAGNOSE_SYSTEM = """<!-- role:architect -->
@@ -1561,7 +1568,24 @@ class ArchitectAgent(LoompaAgent):
         except Exception:  # noqa: BLE001 - when unsure, the founder is asked, as before
             return ""
         decision = str(data.get("decision") or "").strip()
-        return decision if data.get("founder") is False and decision else ""
+        if data.get("founder") is not False or not decision:
+            return ""
+        record = data.get("record")
+        if isinstance(record, dict) and str(record.get("title") or "").strip():
+            # a record the Worker cannot write, written here (S-001, finding 342: SF-004's
+            # Architect "granted" ADR-0002 twice, a grant under .loompa/ never holds, and the
+            # Worker stopped again on the same refused write)
+            title = clip(str(record["title"]).strip(), 120)
+            path = self.write_adr(
+                title, str(record.get("body") or decision).strip(), story_id=state.story_id
+            )
+            rel = f".loompa/decisions/{Path(path).name}"
+            self.ctx.emit("architect.record_written", story_id=state.story_id, path=rel)
+            decision += (
+                f"\nThe Architect wrote the decision record `{rel}` (\"{title}\"): it is on file. "
+                "Do not write or edit it; go on with the work."
+            )
+        return decision
 
     async def diagnose(
         self, state: StoryState, failure: str, facts: list[str], allowed: tuple[str, ...]

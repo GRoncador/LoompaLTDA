@@ -172,3 +172,52 @@ async def test_material_the_worker_lacks_is_judged_with_the_approved_screens_who
     assert seen and "the factory already holds" in seen[0]
     assert '<rect x="749" y="8" width="1" height="1"/>' in seen[0]
     await ctx.aclose()
+
+
+def _recording(model: str, messages: list[Message], tools: Any) -> Any:
+    if "## Worker's question" in messages[-1].content:
+        return json.dumps(
+            {
+                "founder": False,
+                "decision": "Keep jsdom as the test environment.",
+                "why": "técnico",
+                "record": {"title": "jsdom for page tests", "body": "Vitest runs page tests in jsdom."},
+            }
+        )
+    return dry_run_script(model, messages, tools)
+
+
+async def test_a_record_the_worker_cannot_write_is_written_by_the_architect(factory):  # noqa: F811
+    """S-001, finding 342: SF-004's Architect granted ADR-0002 under .loompa/decisions/ twice, a
+    grant there never holds, and the Worker stopped again on the same refused write."""
+    ctx = make_ctx(factory, _recording)
+    state = load_state(ctx, seed_story(ctx, "Ouvir um tema"))
+    decision = await ArchitectAgent(ctx).team_decision(state, "Posso gravar a ADR do jsdom?")
+    written = list(ctx.factory.paths.decisions.glob("*jsdom*.md"))
+    assert len(written) == 1 and "Vitest runs page tests in jsdom." in written[0].read_text()
+    assert f".loompa/decisions/{written[0].name}" in decision and "Do not write" in decision
+    await ctx.aclose()
+
+
+def test_back_to_the_backlog_names_the_stories_it_holds():
+    """S-001, finding 342: Wonka recommended "later" on SF-004 with SF-005..007 waiting on it."""
+    from loompa.comms.executive import FounderMessage, MessageKind, Option
+    from loompa.engine.graph import recommend_option
+    from loompa.engine.state import StoryState
+
+    msg = FounderMessage(
+        factory="f",
+        story_id="SF-004",
+        kind=MessageKind.BLOCKED,
+        sender="x",
+        title="t",
+        context="c",
+        options=[Option(key="opt1", label="a"), Option(key="skip", label="Deixar para depois", description="Volta.")],
+    )
+    state = StoryState(story_id="SF-004", title="t")
+    recommend_option(msg, state, {"recommend": "skip"}, ["SF-005", "SF-006", "SF-007"])
+    skip = next(o for o in msg.options if o.key == "skip")
+    assert skip.recommended
+    assert skip.description == "Volta. Também param SF-005, SF-006 e SF-007, que dependem desta."
+    recommend_option(msg, state, {"recommend": "skip"}, ["SF-005", "SF-006", "SF-007"])
+    assert skip.description.count("dependem desta") == 1

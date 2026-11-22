@@ -567,9 +567,16 @@ def reading_text(reading: dict[str, Any]) -> str:
     return out
 
 
-def recommend_option(msg: FounderMessage, state: StoryState, opinion: dict[str, Any]) -> None:
+def recommend_option(
+    msg: FounderMessage,
+    state: StoryState,
+    opinion: dict[str, Any],
+    waiting: list[str] | None = None,
+) -> None:
     """The note's options follow an opinion's recommendation: a change becomes an option of its
-    own, and the ways out are always there (ADR-0074 §4, §5)."""
+    own, and the ways out are always there (ADR-0074 §4, §5). `waiting`: the stories that depend
+    on this one, which "back to the backlog" holds too, and the option says so (S-001, finding
+    342: SF-004's note recommended it with three stories waiting)."""
     recommend = opinion.get("recommend")
     keys = [o.key for o in msg.options]
     if recommend == "change" and opinion.get("change"):
@@ -596,6 +603,22 @@ def recommend_option(msg: FounderMessage, state: StoryState, opinion: dict[str, 
             )
     for o in msg.options:
         o.recommended = o.key == pick
+        if o.key == "skip" and waiting and "dependem desta" not in (o.description or ""):
+            held = ", ".join(waiting[:-1]) + (" e " if len(waiting) > 1 else "") + waiting[-1]
+            plural = len(waiting) > 1
+            o.description = (
+                f"{(o.description or '').rstrip()} "
+                f"{'Também param' if plural else 'Também para'} {held}, "
+                f"que {'dependem' if plural else 'depende'} desta."
+            ).strip()
+
+
+def _waiting(ctx: EngineContext, story_id: str) -> list[str]:
+    """The unfinished stories that depend on `story_id`."""
+    try:
+        return dependents(rows_by_id(ctx.store, ctx.slug), story_id)
+    except Exception:  # noqa: BLE001 - the note goes on without the list
+        return []
 
 
 async def _reviewed(
@@ -623,7 +646,7 @@ async def _reviewed(
             )
             return
         msg.context = f"{reading_text(reading)}\n\n{msg.context}"
-        recommend_option(msg, state, reading)
+        recommend_option(msg, state, reading, _waiting(ctx, state.story_id))
         return
     if verdict.capped:
         msg.context = (
@@ -637,7 +660,7 @@ async def _reviewed(
             f"{reading_text(earlier)}\n\n{msg.context}"
         )
         if braked:
-            recommend_option(msg, state, {"recommend": "skip"})
+            recommend_option(msg, state, {"recommend": "skip"}, _waiting(ctx, state.story_id))
 
 
 class ReviewRefused(ValueError):
@@ -692,7 +715,7 @@ async def founder_review(ctx: EngineContext, message_id: str) -> dict[str, Any] 
         )
     else:
         msg.context = f"{reading_text(reading)}\n\n{msg.context}"
-        recommend_option(msg, now, reading)
+        recommend_option(msg, now, reading, _waiting(ctx, now.story_id))
     ctx.store.put_message(msg)
     save_state(ctx, now, "founder_review")
     ctx.emit(

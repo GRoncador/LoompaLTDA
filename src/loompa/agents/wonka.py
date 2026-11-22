@@ -46,13 +46,17 @@ Steps:
 4. Recommend what the story should do now: "continue" (go on as it is), "change" (go on with a
    concrete change you name in `change`, for instance a way around the factory's fault until it
    is fixed), "skip" (back to the backlog until the factory is fixed or the story rethought) or
-   "drop" (cancel). Say why, and how to go on from there.
+   "drop" (cancel). Say why, and how to go on from there. A "skip" also holds every story listed
+   as waiting on this one: when the story's own work is done or nearly done and a way around the
+   fault exists (an option of the note, or a change), recommend that instead. Why: a fault the
+   factory fixes later should not stop the sprint's other stories now.
 5. For a "factory" verdict, write the finding a developer will fix: what is wrong, where in
    Loompa's source (`area`, a module path), how serious, and the fix you would make. It is a
    hypothesis the developer checks: say only what the evidence and the code support. When one
    of the known factory faults listed in the evidence is this one, put its signature in
    `same_as`, so the same fault is not filed twice; leave it empty for a new one.
-When unsure, say "unclear" and recommend "skip": stopping a story costs less than a wrong fix.
+When unsure, say "unclear" and recommend "skip": stopping a story costs less than a wrong fix,
+unless stories wait on it, as above.
 Respond with JSON only: {{"verdict": str, "what_happened": str, "opinion": str,
 "recommend": str, "change": str, "why": str, "next_steps": str, "finding": {{"same_as": str,
 "title": str, "detail": str, "area": str, "severity": str, "fix": str}} or null}}. Write `change` and the
@@ -236,6 +240,11 @@ def evidence(ctx: Any, state: StoryState, note: Any, technical: str, why: str) -
             facts.append(f"'no such file' for {m['path']} ({m.get('agent')}), held by the branch")
     out.append("## Measured by the factory\n" + ("\n".join(f"- {f}" for f in facts) or "- none"))
     out.append(f"## The stop now\nphase {state.phase}\n{clip(technical, 3000)}")
+    waiting = waiting_on(ctx, state.story_id)
+    out.append(
+        "## Stories waiting on this one\n"
+        + ("\n".join(f"- {w}" for w in waiting) or "- none")
+    )
     events = ctx.store.story_events(
         state.story_id,
         (
@@ -294,6 +303,17 @@ def evidence(ctx: Any, state: StoryState, note: Any, technical: str, why: str) -
         + (loompa_commits(since) or "- none")
     )
     return "\n\n".join(out)
+
+
+def waiting_on(ctx: Any, story_id: str) -> list[str]:
+    """The unfinished stories that depend on this one, with their titles: what a "skip" holds."""
+    from loompa.dependencies import dependents, rows_by_id
+
+    try:
+        rows = rows_by_id(ctx.store, ctx.slug)
+    except Exception:  # noqa: BLE001 - Wonka reads without the list rather than not at all
+        return []
+    return [f"{d} ({rows[d].get('title', d)})" for d in dependents(rows, story_id)]
 
 
 def loompa_commits(since: str, limit: int = 40) -> str:
