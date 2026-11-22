@@ -15,6 +15,7 @@ the same operations, so the chat and the checkboxes can never disagree.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -1073,6 +1074,7 @@ def _pull(draft: Draft, card: OpenCard, *, in_sprint: bool = False) -> DraftItem
         story_id=card.id,
         origin=card.origin,
         depends_on=list(card.depends_on),
+        epic_id=card.epic_id,  # shown in the draft; a card's epic changes only through `relink`
     )
     draft.items.append(item)
     return item
@@ -1342,7 +1344,42 @@ def _update(
             f"o texto de {item.key} pertence ao backlog e não muda por aqui ({', '.join(refused)})"
         )
     _set_deps(draft, item, raw.get("depends_on"), cards, report, delivered)
+    if "epic_id" in raw:
+        _set_epic(draft, item, raw.get("epic_id"), report)
     report.changes.append(f"ajustei “{item.title}”")
+
+
+_EPIC_ID = re.compile(r"^E-\d{3,}$")
+
+
+def _set_epic(draft: Draft, item: DraftItem, raw: Any, report: OpsReport) -> None:
+    """A card's epic set in the conversation (plan 23.1, findings 203, 207, 247: the Product
+    Owner said "4 of 4 in E-004" with no way to put a card in an epic, and the epic stayed
+    empty). A backlog card's epic changes on commit (`relink`, checked there against the open
+    epics); a new card carries it. "" takes the card out of any epic."""
+    epic = str(raw or "").strip().upper()
+    if epic and not _EPIC_ID.match(epic):
+        report.ignored.append(f"{epic} não é um épico (o formato é E-001)")
+        return
+    if item.story_id:
+        draft.relink[item.story_id] = {
+            "epic_id": epic,
+            "fit": "epic" if epic else "outside",
+            "why": "pedido na reunião",
+        }
+    else:
+        item.epic_id, item.epic_fit = epic, "epic" if epic else "outside"
+    report.changes.append(
+        f"{item.key} entra no épico {epic} ao aplicar" if epic else f"{item.key} fica fora de épico"
+    )
+
+
+def epic_of(draft: Draft, item: DraftItem, cards: Mapping[str, OpenCard] | None = None) -> str:
+    """The epic a draft card will be in once the meeting is applied."""
+    if item.story_id and item.story_id in draft.relink:
+        return str(draft.relink[item.story_id].get("epic_id") or "")
+    card = (cards or {}).get(item.story_id or "")
+    return item.epic_id or (card.epic_id if card is not None else "")
 
 
 # the reason carries the founder's product decisions into the fresh copy: 400 characters cut
@@ -1417,11 +1454,25 @@ def render_draft(draft: Draft) -> str:
         if not i.story_id:
             epic += f" · {epic_tag(i.epic_id, i.epic_fit)}"
         needs = f" · depends on {', '.join(i.depends_on)}" if i.depends_on else ""
+        if i.story_id and (in_epic := epic_of(draft, i)):
+            epic += f" · epic {in_epic}"
         lines.append(f'- {i.key} · P{i.priority} · {where}{existing}{epic}{needs} · "{i.title}"')
         if i.description and not i.story_id:
             lines.append(f"    {cuts.cut(i.description, 400)}")
         if i.note:
             lines.append(f"    Product Owner: {cuts.cut(i.note, 300)}")
+    entering = draft.in_sprint()
+    if entering:
+        # counted here, never by the model: the Product Owner said "4 of 4 in E-004" over an
+        # empty epic (plan 23.1, finding 247) and the PM counted 1 card outside an epic for 3
+        per: dict[str, int] = {}
+        for i in entering:
+            key = epic_of(draft, i) or "outside an epic"
+            per[key] = per.get(key, 0) + 1
+        lines.append(
+            "Cards entering the sprint per epic (counted in code; quote these numbers): "
+            + "; ".join(f"{k}: {v}" for k, v in sorted(per.items()))
+        )
     for g in draft.pages:
         lines.append(
             f"Same page, drawn once and built in this order: {' → '.join(g['stories'])} "

@@ -408,3 +408,26 @@ async def test_grooming_sees_the_sprint_cards_a_waiting_card_depends_on(factory:
     assert f"### {base}" not in waiting and f"depends on {base}" in waiting
     assert f"- {base} · Decidir o status" in sprint.split("##")[0]
     await ctx.aclose()
+
+
+def test_the_meeting_puts_a_card_in_an_epic_and_the_draft_counts_them():
+    """Plan 23.1 (findings 203, 207, 247): the Product Owner said "4 of 4 in E-004" with no way
+    to put a card in an epic, and the epic stayed empty."""
+    from loompa.conversations import OpenCard, render_draft
+
+    cards = {
+        "SF-011": OpenCard(id="SF-011", title="Grade", stage="BACKLOG", priority=2),
+        "SF-012": OpenCard(id="SF-012", title="Tocar", stage="BACKLOG", priority=2, epic_id="E-003"),
+    }
+    draft = Draft()
+    ops = [
+        {"op": "update", "ref": "SF-011", "in_sprint": True, "epic_id": "e-002"},
+        {"op": "update", "ref": "SF-012", "in_sprint": True},
+        {"op": "update", "ref": "SF-012", "epic_id": "quatro"},
+    ]
+    report = apply_ops(draft, ops, cards, origin="product_owner", by_model=True)
+    assert draft.relink["SF-011"]["epic_id"] == "E-002"
+    assert "SF-012" not in draft.relink and any("não é um épico" in i for i in report.ignored)
+    text = render_draft(draft)
+    assert "SF-011 · P2 · IN SPRINT · existing backlog card · epic E-002" in text
+    assert "per epic (counted in code; quote these numbers): E-002: 1; E-003: 1" in text

@@ -505,8 +505,10 @@ question to the founder goes last, after a blank line. Say what you propose ("I 
 S-010"), never that a card was retired, added or changed: only the founder's buttons apply it.
 `ops` edit the DRAFT of the sprint; nothing changes until the founder applies it. Operations:
 - {{"op": "update", "ref": "S-004", "priority"?: 1-5, "in_sprint"?: bool, "depends_on"?: [str],
-   "pinned"?: false}}  (a ref to a backlog card pulls it into the draft; `"pinned": false` hands a
-   card the founder pinned back to your ranking, only when they ask)
+   "pinned"?: false, "epic_id"?: "E-004" or ""}}  (a ref to a backlog card pulls it into the draft;
+   `"pinned": false` hands a card the founder pinned back to your ranking, only when they ask;
+   `epic_id` puts the card in that open epic on commit, "" takes it out of any epic: never say a
+   card is in an epic without this op, and quote the per-epic counts the draft gives)
 - {{"op": "add", "parent": "S-004", "why": str, "title": str, "description": str,
    "priority": 1-5}}  (only a prerequisite of that waiting card)
 - {{"op": "drop", "ref": "S-004"}}  (out of the DRAFT only; the backlog keeps it)
