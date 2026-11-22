@@ -126,6 +126,7 @@ export default function StoryDrawer({ slug, id, onClose, onOpenSprint, onOpenDes
               );
             })}{blockers.length && s.waiting?.label ? <span className="text-red-300">· {s.waiting.label}</span> : null}</span>} />}
             {stories?.get(id)?.sprint_id && !["DONE", "CANCELLED", "BACKLOG"].includes(s.stage) && <Row k="No sprint" v={<Later slug={slug} id={id} />} />}
+            {stories?.get(id)?.sprint_id && !["DONE", "CANCELLED", "BACKLOG", "AWAITING_FOUNDER"].includes(s.stage) && <Row k="Orientar" v={<Word slug={slug} id={id} waiting={data?.word_waiting ?? ""} />} />}
             {s.blocked_reason && <Row k="Esperando você" v={<span className="text-amber-200">{BLOCKED_LABEL[s.blocked_reason] ?? s.blocked_reason}</span>} />}
             {testable && <Row k="Testar" v={<TestThis slug={slug} id={s.id} />} />}
             {st.qa_verdict && <Row k="Veredito do Revisor" v={
@@ -232,6 +233,40 @@ function Later({ slug, id }: { slug: string; id: string }) {
     <span className="flex flex-wrap items-center gap-2">
       <button className="btn-ghost px-2 py-0.5 text-xs" disabled={busy} onClick={go} title="Tira a história do sprint em andamento e devolve ao backlog">Deixar para depois</button>
       {msg && <span className="text-xs text-slate-400">{msg}</span>}
+    </span>
+  );
+}
+
+/** "Falar com esta história" (S-001, finding 349): the founder's word to a story with no open
+ * note. It stops at its next step with a note quoting the word; the Master reads it and the
+ * founder confirms what it understood, as for any instruction. */
+function Word({ slug, id, waiting }: { slug: string; id: string; waiting: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const left = msg === "sent" || !!waiting;
+  const send = async () => {
+    setBusy(true); setMsg(null);
+    try { await api.leaveWord(slug, id, text); setMsg("sent"); setOpen(false); setText(""); }
+    catch (e) { setMsg(String(e).replace(/^Error: \d+ /, "").replace(/^\{"detail":"(.*)"\}$/, "$1")); }
+    finally { setBusy(false); }
+  };
+  return (
+    <span className="block space-y-1">
+      {left && <span className="block text-xs text-amber-200">Orientação guardada: a história para no próximo passo e abre uma nota para você confirmar o que entendi.</span>}
+      {!open ? (
+        <button className="btn-ghost px-2 py-0.5 text-xs" onClick={() => setOpen(true)} title="A história para no próximo passo, sem perder o que está em andamento, e abre uma nota com o que você escreveu">Falar com esta história</button>
+      ) : (
+        <span className="block space-y-1">
+          <textarea className="w-full rounded border border-line bg-transparent p-2 text-xs" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="O que você quer que mude nesta história?" />
+          <span className="flex gap-2">
+            <button className="btn-primary px-2 py-0.5 text-xs" disabled={busy || text.trim().length < 3} onClick={send}>Enviar</button>
+            <button className="btn-ghost px-2 py-0.5 text-xs" disabled={busy} onClick={() => setOpen(false)}>Cancelar</button>
+          </span>
+        </span>
+      )}
+      {msg && msg !== "sent" && <span className="text-xs text-slate-400">{msg}</span>}
     </span>
   );
 }

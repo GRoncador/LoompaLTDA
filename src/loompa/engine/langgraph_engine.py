@@ -32,7 +32,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from loompa import cuts
+from loompa import cuts, founder_word
 from loompa.agents.ops import INCIDENT_KEY, OpsAgent
 from loompa.dependencies import WAIT_KEY
 from loompa.doc_edits import track as track_documents
@@ -96,6 +96,13 @@ def build_graph(
         async def node(state: StoryState) -> dict[str, Any]:
             ops = OpsAgent(ctx)
             ensure_route(state)
+            # the founder's word left on the card while the story worked: read before this step
+            # spends anything (S-001, finding 349)
+            if (heard := founder_word.stop_for(ctx, state, name)) is not None:
+                stopped, word = heard
+                _project(ctx, stopped, f"node_{name}")
+                await founder_word.read(ctx, stopped.blocked_message_id or "", word)
+                return stopped.model_dump()
             # a direction document the founder changed under the story is told to it (ADR-0080)
             try:
                 track_documents(ctx, state)

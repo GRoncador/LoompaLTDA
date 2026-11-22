@@ -151,6 +151,7 @@ export const api = {
     req<QuickStoryResult>(`/api/factories/${slug}/stories`, { method: "POST", body: JSON.stringify({ title, description }) }),
   unpin: (slug: string, id: string) => req(`/api/factories/${slug}/stories/${id}/unpin`, { method: "POST" }),
   withdraw: (slug: string, id: string) => req<{ id: string; stage: string }>(`/api/factories/${slug}/stories/${id}/withdraw`, { method: "POST" }),
+  leaveWord: (slug: string, id: string, text: string) => req<{ id: string; waiting: boolean }>(`/api/factories/${slug}/stories/${id}/word`, { method: "POST", body: JSON.stringify({ text }) }),
   storyDiff: (slug: string, id: string) =>
     req<{ source: "branch" | "merged" | "none"; ref: string; stat: string; diff: string }>(`/api/factories/${slug}/stories/${id}/diff`),
   /** The founder's drag-and-drop order for the backlog; applied by the Product Owner. The

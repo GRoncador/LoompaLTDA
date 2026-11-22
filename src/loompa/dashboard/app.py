@@ -969,8 +969,11 @@ def create_app(
             card["waiting"] = merge_parked_note(
                 note.get("unmerged") or [], str(note.get("label") or "")
             ) | {"ready": True}
+        from loompa import founder_word
+
         return {
             "story": card,
+            "word_waiting": founder_word.waiting(ctx, story_id),  # read at its next step (349)
             "story_cap_usd": ctx.config.budget.story_cap_usd,
             "sprints": sprint_report.sprints_of(ctx.store, slug, story_id),
             "state": state.model_dump(mode="json"),
@@ -1104,6 +1107,20 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
         return {"id": story_id, "stage": state.stage.value}
+
+    @app.post("/api/factories/{slug}/stories/{story_id}/word")
+    def leave_word(slug: str, story_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """"Falar com esta história" (S-001, finding 349): the founder's word to a story with no
+        open note. It stops at its next step with a note that quotes the word, and the Master
+        reads it for the founder to confirm (`loompa.founder_word`)."""
+        from loompa import founder_word
+
+        ctx = hub.get(slug).ctx
+        try:
+            founder_word.leave(ctx, story_id, str(body.get("text") or ""))
+        except founder_word.WordRefused as exc:
+            raise HTTPException(400, str(exc)) from None
+        return {"id": story_id, "waiting": True}
 
     @app.post("/api/factories/{slug}/stories/{story_id}/unpin")
     def unpin_story(slug: str, story_id: str) -> dict[str, Any]:

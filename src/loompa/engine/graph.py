@@ -136,6 +136,8 @@ from loompa.finance.story_cap import (
 )
 from loompa.finance.story_cap import forecast as cap_forecast
 from loompa.finance.tracker import REVIEW_SOURCE, cost_source_scope
+from loompa.founder_word import GO_ON as FOUNDER_GO_ON
+from loompa.founder_word import STATE_KEY as FOUNDER_WORD_KEY
 from loompa.hygiene import is_test_path, unsaved_changes
 from loompa.llm import LLMError
 from loompa.llm.router import TIER_ABOVE
@@ -4787,6 +4789,10 @@ def apply_founder_answer(
     """Translate an inbox reply into the next stage. Pure state logic, no LLM."""
     key = (answer.option_key or "").lower()
     label = next((o.label for o in msg.options if o.key == answer.option_key), None)
+    # the founder's word the note quotes is what its own option carries (S-001, finding 349)
+    word = state.extra.pop(FOUNDER_WORD_KEY, None)
+    if word and key == FOUNDER_GO_ON:
+        label = word
     guidance = " / ".join(x for x in (label, answer.text) if x)
     reason = state.blocked_reason
     state.blocked_message_id = None
@@ -5066,6 +5072,11 @@ def apply_founder_answer(
     else:  # QUESTION
         if guidance:
             state.note(guidance)
+        if word and key == FOUNDER_GO_ON and state.acceptance:
+            # the word can change what the story must do: the criteria follow it first, and a
+            # pass paused before it does not go on as if unsaid (as on a cost note)
+            state.extra[ALIGN_KEY] = guidance
+            revision_mod.forget_paused(ctx.root, state.story_id)
         _grant_asked_files(ctx, state, msg, key, guidance)
         if resume == "intake" and key in {k.value for k in StoryKind}:
             state.kind = StoryKind(key)
