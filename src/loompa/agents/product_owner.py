@@ -977,7 +977,11 @@ class ProductOwnerAgent(LoompaAgent):
         self.backlog.pin(story_id, False)
 
     def admit(self, story_id: str) -> bool:
-        return self.backlog.admit(story_id)
+        """The card enters the sprint; an epic of it that waits starts with it (finding 356)."""
+        admitted = self.backlog.admit(story_id)
+        if admitted:
+            Lifecycle(self.ctx).start_with_card(story_id)
+        return admitted
 
     def unfold_prerequisite(self, state: StoryState, prereq: Mapping[str, Any], said: str = "") -> str:
         """The founder said yes to a prerequisite the plan found (ADR-0062 §3): it becomes a card
@@ -1534,7 +1538,7 @@ class ProductOwnerAgent(LoompaAgent):
                 if conv.draft.members
                 else ""
             )
-            + f"## Current draft\n{render_draft(conv.draft)}\n\n"
+            + f"## Current draft\n{render_draft(conv.draft, Lifecycle(self.ctx).statuses())}\n\n"
             f"## Conversation so far\n{render_transcript(conv, me=self.name)}\n\n"
             f"## Capacity\n{self.ctx.config.schedule.max_parallel} stories are built at the same time."
         )

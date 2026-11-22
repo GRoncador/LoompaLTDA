@@ -816,6 +816,27 @@ class Lifecycle:
             running += 1
         return started
 
+    # an epic in one of these whose card enters a sprint is being worked on: it starts
+    WAITING_EPIC = ("later", "next", "measuring")
+
+    def statuses(self) -> dict[str, str]:
+        """Each epic's status by id, for the meeting's draft."""
+        return {str(e["id"]): str(e["status"]) for e in self.epics()}
+
+    def start_with_card(self, story_id: str) -> str:
+        """A card entering a sprint starts its epic, when the epic waits (app-batucada S-002,
+        22/11, finding 356): the meeting took SF-011..013 of E-001, still `next`, and the
+        portfolio showed the sprint's main work in an epic not in progress. The founder's OK of
+        the sprint is the "by hand" start of ADR-0067 §2, so it may go past the WIP limit.
+        Returns the epic started, or ""."""
+        eid = str((self.store.get_story(story_id) or {}).get("epic_id") or "")
+        epic = self.store.get_epic(eid) if eid else None
+        if not epic or epic["status"] not in self.WAITING_EPIC:
+            return ""
+        self.set_epic_status(eid, "running")
+        self.ctx.emit("lifecycle.epic_started_by_sprint", epic_id=eid, story_id=story_id)
+        return eid
+
     def link(self, story_id: str, epic_text: str) -> str:
         """A card filed with an epic's name belongs to that epic (16.5)."""
         epic = self.epic_by_name(epic_text)

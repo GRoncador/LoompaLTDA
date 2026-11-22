@@ -241,7 +241,12 @@ async def run_turn(
 
     brainstorm = conv.kind == ConversationKind.BRAINSTORM
     docs_chat = conv.kind == ConversationKind.DOCS
-    draft = render_brainstorm(conv.draft) if brainstorm else render_draft(conv.draft)
+    if brainstorm:
+        draft = render_brainstorm(conv.draft)
+    else:
+        from loompa.lifecycle import Lifecycle
+
+        draft = render_draft(conv.draft, Lifecycle(agent.ctx).statuses())
     from loompa import doc_edits
 
     try:  # the direction documents the host may change on the founder's confirmation (ADR-0080)

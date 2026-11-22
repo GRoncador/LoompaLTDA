@@ -1423,7 +1423,9 @@ def _drop(draft: Draft, raw: dict[str, Any], report: OpsReport) -> None:
 # ------------------------------------------------------------------------ prompt renderers
 
 
-def render_draft(draft: Draft) -> str:
+def render_draft(draft: Draft, epic_status: Mapping[str, str] | None = None) -> str:
+    """The draft as the models read it. `epic_status` (id → status) marks an epic that does not
+    run yet: it starts when the sprint starts (finding 356), and the founder should hear it."""
     if (
         not draft.items
         and not draft.goal
@@ -1473,6 +1475,16 @@ def render_draft(draft: Draft) -> str:
             "Cards entering the sprint per epic (counted in code; quote these numbers): "
             + "; ".join(f"{k}: {v}" for k, v in sorted(per.items()))
         )
+        waiting = sorted(
+            k for k in per if (epic_status or {}).get(k) in ("later", "next", "measuring")
+        )
+        if waiting:
+            lines.append(
+                f"Not in progress yet, so they start when their cards enter the sprint: "
+                f"{', '.join(waiting)}"
+                " (tell the founder in the reply; it may take the epics in progress past the "
+                "limit)"
+            )
     for g in draft.pages:
         lines.append(
             f"Same page, drawn once and built in this order: {' → '.join(g['stories'])} "

@@ -147,6 +147,30 @@ def test_an_epic_sent_back_to_next_gives_its_slot_to_the_next_one(factory: Facto
     assert status() == {a: "next", b: "running", c: "running"}
 
 
+def test_a_card_entering_a_sprint_starts_its_waiting_epic(factory: Factory):
+    """app-batucada S-002 (22/11, finding 356): SF-011..013 of E-001, still `next`, entered the
+    sprint and the epic stayed `next`, so the sprint's main work sat in an epic not in progress."""
+    from loompa.agents.master import MasterAgent
+    from loompa.conversations import Draft, DraftItem, render_draft
+
+    ctx = make_ctx(factory, dry_run=True)
+    lc = Lifecycle(ctx)
+    a, b, c = _epics(lc, "A", "B", "C")
+    po = ProductOwnerAgent(ctx)
+    card = po.add_item("Cadastro").story_id
+    po.set_card_epic(card, c, "epic", "do épico C")
+    other = po.add_item("Fora").story_id
+    item = DraftItem(key="k1", title="Cadastro", story_id=card, epic_id=c, in_sprint=True)
+    text = render_draft(Draft(goal="g", items=[item]), lc.statuses())
+    assert f"start when their cards enter the sprint: {c}" in text
+    assert "start when" not in render_draft(Draft(goal="g", items=[item]))
+    MasterAgent(ctx).start_sprint([card, other], goal="cadastro")
+    status = {e["id"]: e["status"] for e in lc.epics()}
+    assert status == {a: "running", b: "running", c: "running"}  # past the limit, by the OK
+    assert lc.epics(status="running")[-1]["started_at"]
+    assert lc.start_with_card(card) == ""  # already running: nothing again
+
+
 async def test_a_delivered_epic_is_measured_before_the_founder_closes_it(factory: Factory):
     ctx = make_ctx(factory, dry_run=True)
     lc = Lifecycle(ctx)
