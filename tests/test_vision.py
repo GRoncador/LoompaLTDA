@@ -207,6 +207,54 @@ def test_the_panel_serves_the_vision_suggestion(client):  # noqa: F811
     assert s["design"]["vision_blocks"] is False
 
 
+async def test_a_screen_that_already_matches_its_approved_picture_is_compared_not_set_up(
+    tmp_path: Path, monkeypatch
+):
+    """S-001, finding 344: SF-005's approved screen is the first visit itself and its setup a bare
+    wait; the setup was "completed", nothing changed, and the screen was marked unreached with the
+    two pictures identical."""
+    from contextlib import asynccontextmanager
+
+    from loompa.design import check
+
+    root = tmp_path / "factory"
+    folder = root / ".loompa" / "design" / "SF-1" / "approved" / "p"
+    folder.mkdir(parents=True)
+    for v in ("desktop", "mobile"):
+        (folder / f"main.{v}.png").write_bytes(b"png")
+    manifest = {
+        "screens": [
+            {"id": "p", "title": "Como ouvir", "dir": "p", "states": ["main"], "route": "/",
+             "setup": {"at_ms": 0}}
+        ]
+    }
+    (folder.parent / "manifest.json").write_text(json.dumps(manifest))
+
+    @asynccontextmanager
+    async def served(worktree, cmd):
+        yield SimpleNamespace(base="http://x/")
+
+    async def look_at(targets, **kw):
+        return [
+            SimpleNamespace(shots={"desktop": tmp_path / "b.png", "mobile": tmp_path / "b.png"}, a11y=[])
+            for _ in targets
+        ]
+
+    asked: list[str] = []
+
+    async def complete(screen):
+        asked.append(screen["id"])
+        return None
+
+    monkeypatch.setattr(check, "served", served)
+    monkeypatch.setattr(check, "look_at", look_at)
+    monkeypatch.setattr(check, "difference", lambda a, b: 0.0)
+    state = SimpleNamespace(story_id="SF-1")
+    kw = dict(smoke_cmd="npm start", shots_dir=tmp_path, threshold=0.12, viewer=None)
+    out = await check.check_design(root, tmp_path, state, "", fix_setup=complete, **kw)
+    assert asked == [] and not out.findings and out.screens
+
+
 async def test_a_setup_that_leaves_the_page_on_its_first_visit_is_completed_from_the_code(
     tmp_path: Path, monkeypatch
 ):

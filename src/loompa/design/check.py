@@ -434,7 +434,15 @@ async def check_design(
             looks = await look_at(targets)
             if looks and fix_setup is not None:
                 await _reach_approved(
-                    root, state.story_id, screens, targets, looks, shots_dir, fix_setup, out
+                    root,
+                    state.story_id,
+                    screens,
+                    targets,
+                    looks,
+                    shots_dir,
+                    fix_setup,
+                    out,
+                    threshold=threshold,
                 )
     if looks is None:
         out.notes.append("no browser: the screens were not compared")
@@ -572,14 +580,29 @@ async def _reach_approved(
     shots_dir: Path,
     fix_setup: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]],
     out: DesignCheck,
+    *,
+    threshold: float = SAME_PAGE,
 ) -> None:
     """A screen whose setup leaves the built page as a first visit shows it gets that setup
     completed from the built code, once, and is photographed again; the setup that reaches it is
     kept with the approved screen. One that still does not is marked `unreached` and not compared.
     SF-059 (SP-039): the setup saved the nickname and the birthday but not the game, the page
     opened on the egg choice, the review sent the Worker after a state no code change should
-    reach, and the Worker made the game skip the egg choice to match the picture."""
-    seeded = [i for i, f in enumerate(screens) if f.get("setup") and looks[i].shots.get("desktop")]
+    reach, and the Worker made the game skip the egg choice to match the picture.
+    A screen whose built page already matches the approved picture was reached, whatever its
+    setup did: SF-005's approved screen is the first visit itself, its setup a bare wait, and it
+    was marked unreached and not compared with the two pictures identical (S-001, finding 344)."""
+    seeded = [
+        i
+        for i, f in enumerate(screens)
+        if f.get("setup")
+        and (built := looks[i].shots.get("desktop")) is not None
+        and not (
+            isinstance(f.get("desktop"), Path)
+            and f["desktop"].is_file()
+            and difference(f["desktop"], built) <= threshold
+        )
+    ]
     if not seeded:
         return
     bare = await look_at(
