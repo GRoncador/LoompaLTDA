@@ -37,7 +37,7 @@ from loompa.design import (
     write_json,
 )
 from loompa.design.approved import cited_screens_reference, previous_round_reference, story_text
-from loompa.design.components import catalogue_block, components_css
+from loompa.design.components import catalogue_block, components_css, with_components
 from loompa.design.describe import (
     DESCRIBE_SYSTEM,
     DETAIL_SYSTEM,
@@ -734,7 +734,7 @@ class UXAgent(LoompaAgent):
                     continue
                 if not html and isinstance(patch, dict):
                     sel = str(patch.get("selector") or "")
-                    patch_content = str(patch.get("html") or "")
+                    patch_content = with_components(str(patch.get("html") or ""), tokens)
                     action = str(patch.get("action") or "replace")
                     # the whole page first: the reduced copy leaves out hidden elements
                     html = (

@@ -252,3 +252,18 @@ def test_the_meeting_records_its_pages_by_story_id(web):  # noqa: F811
     )
     record_pages(ctx, SimpleNamespace(draft=draft), _running(ctx))
     assert pages.of_sprint(ctx, _running(ctx)) == [{"page": "Tela do tema", "stories": [a, b]}]
+
+
+def test_a_live_patch_with_base_components_carries_their_css_and_the_page_keeps_its_own():
+    """app-batucada SF-008 (22/11, finding 354): the patch used `ui-button` on a running page
+    without that CSS, the picture showed a bare browser button, and the page's own orange
+    button was not reused."""
+    from loompa.design.components import STYLE_MARK, catalogue_block, with_components
+
+    tokens = {"color": {"bg": "#000"}}
+    snippet = '<button class="ui-button ui-button--primary">Treinar</button>'
+    out = with_components(snippet, tokens)
+    assert out.startswith(f"<style {STYLE_MARK}>") and out.endswith(snippet)
+    assert with_components(out, tokens) == out  # once
+    assert with_components('<button class="botao">x</button>', tokens) == '<button class="botao">x</button>'
+    assert "drawn with the page's own classes" in " ".join(catalogue_block(tokens).split())

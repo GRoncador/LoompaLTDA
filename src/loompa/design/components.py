@@ -87,9 +87,12 @@ def catalogue_block(tokens: dict[str, Any] | None) -> str:
     if not tokens:
         return ""
     return (
-        "## Base components (injected with the tokens into every screen)\nDraw these elements "
-        "with these classes, never restyled: every story's screens then share one button, one "
-        "chip, one card and one slider, and the developers build them once.\n"
+        "## Base components (injected with the tokens into every screen)\nOn a page the product "
+        "already has, an element the page already styles (its buttons, its choices, its cards) "
+        "is drawn with the page's own classes, copied from its markup: the product keeps one "
+        "look. The classes below are for an element the product does not style yet, and for "
+        "a new product; use them as they are, never restyled, so every story's screens share "
+        "one button, one chip, one card and one slider, and the developers build them once.\n"
         + "\n".join(f"- `.{name}`: {what}" for name, what in CATALOGUE)
         + "\n\n"
     )
@@ -103,3 +106,16 @@ def write(design_root: Path, tokens: dict[str, Any] | None) -> Path | None:
     path = Path(design_root) / FILE
     path.write_text(css, encoding="utf-8")
     return path
+
+
+STYLE_MARK = 'data-loompa="components"'
+
+
+def with_components(snippet: str, tokens: dict[str, Any] | None) -> str:
+    """A patch for a running page that uses the base components carries their CSS: the page
+    does not have it, and the picture showed a bare browser button (app-batucada SF-008, 22/11,
+    finding 354). The approved screen keeps it, so the developers see what to build."""
+    css = components_css(tokens)
+    if not css or "ui-" not in snippet or STYLE_MARK in snippet:
+        return snippet
+    return f"<style {STYLE_MARK}>\n{css}</style>\n{snippet}"
