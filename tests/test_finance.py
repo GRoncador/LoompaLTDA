@@ -316,12 +316,24 @@ def test_unmetered_tools_listed_as_unmetered_never_zero_in_panel():
     assert tools_orig["calls"] == 1
 
 
-def test_check_trends_warns_when_category_surges():
+def test_check_trends_warns_when_category_surges(monkeypatch):
     from datetime import UTC, datetime, timedelta
 
+    import loompa.finance.tracker as tracker_mod
+
+    # one clock for the test and the tracker, mid-week: read twice, the real one crossed Sunday
+    # midnight between them and the spike fell in another week (plan 23.7, finding 246)
+    real_now = datetime.now(UTC)
+    now = (real_now - timedelta(days=real_now.weekday())).replace(hour=12) + timedelta(days=2)
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(tracker_mod, "datetime", Frozen)
     store, t = make()
     # Baseline in previous period (within the 7 days before period start)
-    now = datetime.now(UTC)
     monday = now - timedelta(days=now.weekday())
     prev_date = (monday - timedelta(days=2)).isoformat()
     store.record_usage(
@@ -348,6 +360,7 @@ def test_check_trends_warns_when_category_surges():
         source="stories",
         cost_usd=1.50,
         cost_source="reported",
+        created_at=now.isoformat(),
     )
 
     msgs = t.check_trends()
