@@ -1585,6 +1585,9 @@ class ProductOwnerAgent(LoompaAgent):
                             k: p[k]
                             for k in ("ref", "in_sprint", "priority", "depends_on")
                             if k in p
+                            # a card left out keeps its relations: the proposal judges the sprint
+                            # (app-batucada C-004, finding 353: SF-009 lost its wait on SF-008)
+                            and not (k == "depends_on" and p.get("in_sprint") is False)
                         },
                     }
                     for p in picks

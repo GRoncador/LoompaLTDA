@@ -526,3 +526,35 @@ def test_a_restart_reason_keeps_every_product_decision():
     reason = "; ".join(f"({i}) decisão de produto número {i} " + "x" * 120 for i in range(1, 6))
     _restart(draft, {"ref": "SF-1", "reason": reason}, OpsReport())
     assert draft.items[0].restart_reason.endswith("x" * 120) and "(5)" in draft.items[0].restart_reason
+
+
+async def test_a_card_the_proposal_leaves_out_keeps_what_it_waits_for(factory: Factory):
+    """app-batucada C-004 (22/11, finding 353): the proposal left SF-009 out with
+    `depends_on: []`, and SF-009 lost its wait on SF-008, still in the backlog."""
+    ctx = make_ctx(factory)
+    po = ProductOwnerAgent(ctx)
+    a = po.add_item("Treinar o corte").story_id
+    b = po.add_item("Abrir pelo link").story_id
+    po.set_dependencies(b, [a])
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if role_of(messages) == "product_owner" and "Propose the sprint" in messages[0].content:
+            return json.dumps(
+                {
+                    "reply": "Só o corte.",
+                    "picks": [
+                        {"ref": a, "in_sprint": True, "depends_on": []},
+                        {"ref": b, "in_sprint": False, "depends_on": []},
+                    ],
+                }
+            )
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    chats = Conversations(ctx)
+    conv = chats.open(ConversationKind.MEETING)
+    await chats.propose(conv.id)
+    conv = chats.board.require(conv.id)
+    left = conv.draft.find(b)
+    assert left is None or left.depends_on == [a]
+    await ctx.aclose()
