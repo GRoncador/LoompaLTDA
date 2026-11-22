@@ -6,6 +6,7 @@ semantic commit. The Worker never sees raw terminal output — only ACI-compacte
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -319,6 +320,30 @@ again (or `blocked` if only a person can decide).
 {note}"""
 # a path a task names, any extension: whether it writes tests is read from these
 _NAMED_PATH = re.compile(r"[\w./-]+\.[A-Za-z]\w*")
+# files two tasks never split between them: the dependency list and its lock (ADR-0095)
+SHARED_FILES = ("package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
+                "pyproject.toml", "uv.lock", "requirements.txt")  # fmt: skip
+
+
+def named_files(text: str) -> set[str]:
+    """The files a task names, as written."""
+    return {m.group(0).strip("./") for m in _NAMED_PATH.finditer(text)}
+
+
+def independent(state: StoryState, a: TaskItem, b: TaskItem) -> bool:
+    """Two tasks a wave may run at once (ADR-0095): each names its files, no file is in both,
+    neither names the dependency list, and neither is a reproducer or a task adapting tests
+    after the change (both read what the other tasks wrote)."""
+    fa, fb = named_files(a.text), named_files(b.text)
+    if not fa or not fb or fa & fb:
+        return False
+    if any(f.rsplit("/", 1)[-1] in SHARED_FILES for f in fa | fb):
+        return False
+    repro = state.extra.get(REPRO_KEY) or {}
+    if repro.get("status") in ("pending", "red") and repro.get("task") in (a.number, b.number):
+        return False
+    after = state.extra.get(AFTER_TASKS_KEY) or []
+    return a.text.strip() not in after and b.text.strip() not in after
 # ADR-0085, `chain`: the conversation the story's next task goes on from, per attempt (a retry
 # on another tier starts over: it should not carry the approach that failed)
 CHAIN_KEY = "chain-{attempt}"
@@ -838,32 +863,30 @@ class WorkerAgent(LoompaAgent):
         outline = repo_outline(wt.path)  # once per run: the same text keeps the prefix cached
         leftover = self._leftover(state, wt, pending[0].number)
         summaries: list[str] = []
-        for task in pending:
-            task_tier = self._task_tier(state, task)
-            self.set_state(
-                "WORKING", state, model=task_tier, detail=f"T{task.number}: {task.text[:60]}"
+        parallel = self.ctx.config.schedule.parallel_tasks >= 2
+        solo: set[int] = set()  # tasks a wave gave back: they run alone (ADR-0095)
+        i = 0
+        while i < len(pending):
+            task = pending[i]
+            pair = (
+                pending[i + 1]
+                if parallel
+                and i + 1 < len(pending)
+                and not (leftover and i == 0)
+                and not {task.number, pending[i + 1].number} & solo
+                and independent(state, task, pending[i + 1])
+                else None
             )
-            with self._task_span(state, task.number, task.text, task_tier) as mark:
-                settled = await self._after_task_settled(state, aci, task)
-                result = (
-                    AgentResult(ok=True, summary=settled)
-                    if settled
-                    else await self._one_task(
-                        state,
-                        wt,
-                        aci,
-                        task.number,
-                        task.text,
-                        spec,
-                        plan,
-                        tasks_md,
-                        outline,
-                        tier=task_tier,
-                        task_item=task,
-                        leftover=leftover if task is pending[0] else "",
-                    )
+            work = (spec, plan, tasks_md, outline)
+            if pair is None:
+                result = await self._work(
+                    state, wt, aci, task, work, leftover=leftover if i == 0 else ""
                 )
-                mark["outcome"] = _outcome(result)
+                joined = None
+            else:
+                result, joined = await self._wave(state, wt, aci, task, pair, work)
+                if joined is None:
+                    solo.add(pair.number)
             if result.blocked_reason or unfinished(result):
                 # a task a plan rule made the plan add, stalled: the rule erred (ADR-0064 §4)
                 gates.record_stalled(self.ctx, state, task.text)
@@ -883,15 +906,19 @@ class WorkerAgent(LoompaAgent):
                 self.set_state("IDLE")
                 state.worker_summary = "\n".join([*summaries, f"T{task.number}: não concluída"])
                 return _with_refusals(result, aci)
-            state.tasks_done.append(task.number)
-            self._publish_progress(state)
-            tasks_md = mark_task_done(tasks_md, task.number)
-            paths.tasks.write_text(tasks_md, encoding="utf-8")
-            summaries.append(f"T{task.number}: {result.summary}")
-            # what a task found lasts for the next ones, across runs: the inventory S-105's T1
-            # made lived only in its conversation, and T3 asked the founder for it (13/10)
-            state.extra.setdefault(TASK_NOTES_KEY, {})[str(task.number)] = cuts.cut(result.summary, 3000)
-            if task is not pending[-1] and (spent := over_cap(self.ctx, state)) is not None:
+            for done, res in [(task, result), *([(pair, joined)] if joined else [])]:
+                state.tasks_done.append(done.number)
+                self._publish_progress(state)
+                tasks_md = mark_task_done(tasks_md, done.number)
+                paths.tasks.write_text(tasks_md, encoding="utf-8")
+                summaries.append(f"T{done.number}: {res.summary}")
+                # what a task found lasts for the next ones, across runs: the inventory S-105's
+                # T1 made lived only in its conversation, and T3 asked the founder for it (13/10)
+                state.extra.setdefault(TASK_NOTES_KEY, {})[str(done.number)] = cuts.cut(
+                    res.summary, 3000
+                )
+            i += 2 if joined else 1
+            if i < len(pending) and (spent := over_cap(self.ctx, state)) is not None:
                 # past the story's cap: stop between tasks, with this one committed, and let the
                 # founder decide (finance/story_cap.py)
                 self._flush_learnings(state, aci)
@@ -906,6 +933,88 @@ class WorkerAgent(LoompaAgent):
         self.set_state("IDLE")
         state.worker_summary = "\n".join(summaries)
         return AgentResult(ok=True, summary=state.worker_summary)
+
+    async def _work(
+        self,
+        state: StoryState,
+        wt: Worktree,
+        aci: ACI,
+        task: TaskItem,
+        work: tuple[str, str, str, str],
+        *,
+        leftover: str = "",
+    ) -> AgentResult:
+        """One task of the run, in its span: settled without a pass when it only adapts tests
+        that already pass, otherwise its pass."""
+        spec, plan, tasks_md, outline = work
+        task_tier = self._task_tier(state, task)
+        self.set_state("WORKING", state, model=task_tier, detail=f"T{task.number}: {task.text[:60]}")
+        with self._task_span(state, task.number, task.text, task_tier) as mark:
+            settled = await self._after_task_settled(state, aci, task)
+            result = (
+                AgentResult(ok=True, summary=settled)
+                if settled
+                else await self._one_task(
+                    state, wt, aci, task.number, task.text, spec, plan, tasks_md, outline,
+                    tier=task_tier, task_item=task, leftover=leftover,
+                )  # fmt: skip
+            )
+            mark["outcome"] = _outcome(result)
+        return result
+
+    async def _wave(
+        self,
+        state: StoryState,
+        wt: Worktree,
+        aci: ACI,
+        task: TaskItem,
+        pair: TaskItem,
+        work: tuple[str, str, str, str],
+    ) -> tuple[AgentResult, AgentResult | None]:
+        """Two independent tasks at once (ADR-0095): `task` in the story's worktree, `pair` in a
+        fork of it from the same commit. The fork's commits join the story branch when both
+        finished, the join has no conflict and the suite stays green; otherwise nothing of the
+        pair is kept and it runs alone after. Returns `task`'s result and the pair's when joined."""
+        git = self.ctx.worktrees.as_role("deployer")
+        fork = git.fork(wt, pair.number)
+        fork_aci = self.ctx.aci_for(
+            fork.path, allowed_paths=self._fence(state, wt), diff_base=wt.base, story=state.story_id
+        )
+        t0 = time.monotonic()
+        joined: AgentResult | None = None
+        why = ""
+        try:
+            first, second = await asyncio.gather(
+                self._work(state, wt, aci, task, work), self._work(state, fork, fork_aci, pair, work)
+            )
+            if first.blocked_reason or unfinished(first):
+                why = "first unfinished"
+            elif second.blocked_reason or unfinished(second):
+                why = "pair unfinished"
+            else:
+                before = git.git("rev-parse", "HEAD", cwd=wt.path)
+                if conflicts := git.join(wt, fork):
+                    why = "conflict: " + ", ".join(conflicts[:5])
+                elif not re.match(r"^\[[^\]]+\] PASS", (await aci.tool_run_tests()).strip()):
+                    git.undo_join(wt, before)
+                    why = "red after the join"
+                else:
+                    joined = second
+        finally:
+            git.drop_fork(fork)
+        if joined is None:
+            # the pair runs again alone: its saved conversation was about the fork's files
+            revision_mod.forget(self.ctx.root, state.story_id, TASK_PASS_KEY.format(number=pair.number))
+        self.ctx.emit(
+            "worker.wave",
+            story_id=state.story_id,
+            agent=self.name,
+            tasks=[task.number, pair.number],
+            joined=joined is not None,
+            why=why or None,
+            ms=int((time.monotonic() - t0) * 1000),
+        )
+        return first, joined
 
     async def _after_task_settled(self, state: StoryState, aci: ACI, task: TaskItem) -> str:
         """A Pre-flight task that adapts tests to the change, run after the change is built: when

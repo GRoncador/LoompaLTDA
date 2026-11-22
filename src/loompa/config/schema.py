@@ -104,6 +104,9 @@ class ScheduleConfig(BaseModel):
     # kept across pauses) reaches this many minutes; 0 = no limit. The plan tasks of app-batucada
     # SF-004 took 6-41 minutes; one fix pass ran six hours inside its 40 calls (21/11).
     worker_pass_minutes: int = Field(90, ge=0)
+    # tasks of one story run at once, in waves of independent tasks (ADR-0095): 1 is one after
+    # another (the default until measured), 2 lets two tasks with disjoint files run together
+    parallel_tasks: int = Field(1, ge=1, le=2)
     worker_keep_tool_results: int = Field(6, ge=1)
     # A tool loop's history stays whole up to this many characters, so the prompt cache hits on
     # every round; past it the old results are compacted once. 0 = compact every round, as

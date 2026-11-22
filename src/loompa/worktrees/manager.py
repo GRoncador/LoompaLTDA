@@ -405,6 +405,55 @@ class WorktreeManager:
             self.git("branch", "-D", wt.branch, check=False)
         return True
 
+    # what a fork borrows from the story's checkout instead of installing again: ignored folders
+    # the tests need (ADR-0095)
+    SHARED_DIRS = ("node_modules", ".venv")
+
+    def fork(self, wt: Worktree, task: int) -> Worktree:
+        """A sibling checkout for task `task` of a wave (ADR-0095): its own branch from the
+        story branch's last commit, beside the story's worktree, sharing its installed
+        dependencies. Deployer only (it creates a branch)."""
+        self._require_deployer("git worktree add")
+        branch = f"{wt.branch}--t{task}"
+        path = wt.path.with_name(f"{wt.path.name}--t{task}")
+        self.drop_fork(Worktree(story_id=wt.story_id, path=path, branch=branch, base=wt.base))
+        head = self.git("rev-parse", "HEAD", cwd=wt.path)
+        self.git("worktree", "add", "-q", "-b", branch, str(path), head)
+        for name in self.SHARED_DIRS:
+            if (wt.path / name).is_dir() and not (path / name).exists():
+                (path / name).symlink_to(wt.path / name, target_is_directory=True)
+        return Worktree(story_id=wt.story_id, path=path, branch=branch, base=wt.base)
+
+    def join(self, wt: Worktree, fork: Worktree) -> list[str]:
+        """The fork's commits merged into the story branch; on a conflict nothing is kept and the
+        conflicted files are returned. Deployer only (it merges)."""
+        self._require_deployer("git merge")
+        self.git(
+            *_BOT, "merge", "--no-ff", "-q", "-m", f"merge: tarefa paralela {fork.branch}",
+            fork.branch, cwd=wt.path, check=False,
+        )  # fmt: skip
+        conflicts = self.conflicted_files(wt)
+        if conflicts or self.merge_in_progress(wt):
+            self.git("merge", "--abort", cwd=wt.path, check=False)
+            return conflicts or ["(merge)"]
+        return []
+
+    def undo_join(self, wt: Worktree, before: str) -> None:
+        """Back to `before`, the story's commit before the join (a red test after it)."""
+        self._require_deployer("git reset")
+        self.git("reset", "--hard", "-q", before, cwd=wt.path, check=False)
+
+    def drop_fork(self, fork: Worktree) -> None:
+        self._require_deployer("git branch -D")
+        for name in self.SHARED_DIRS:
+            link = fork.path / name
+            if link.is_symlink():
+                link.unlink()
+        self.git("worktree", "remove", "--force", str(fork.path), check=False)
+        self.git("worktree", "prune", check=False)
+        if fork.branch:
+            self.git("branch", "-D", fork.branch, check=False)
+
     def prune_merged_branches(self, base: str | None = None) -> list[str]:
         """Delete the story branches already merged into the base that no worktree uses: what
         stories merged before branches were deleted on merge left behind (`contas` had one per
