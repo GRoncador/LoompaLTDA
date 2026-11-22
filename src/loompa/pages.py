@@ -132,6 +132,41 @@ def still_waiting(rows: Mapping[str, Mapping[str, Any]], row: Mapping[str, Any],
     return bool(specs_pending(rows, members, str(row.get("id") or "")))
 
 
+def ranges(ctx: EngineContext, stories: list[str]) -> dict[str, tuple[int, int]]:
+    """Each story's acceptance criteria as page numbers, in build order: (offset, how many).
+    The first story's criterion 1 is page number 1; the next story's criterion 1 follows the
+    first story's last one (finding 362: SF-011's UX numbered the page by itself and skipped
+    SF-012, and the page's screens could not be given to the story that builds them)."""
+    out: dict[str, tuple[int, int]] = {}
+    at = 0
+    for sid in stories:
+        row = ctx.store.get_story(sid) or {}
+        n = len((row.get("state") or {}).get("acceptance") or [])
+        out[sid] = (at, n)
+        at += n
+    return out
+
+
+def owner_of(screen: Mapping[str, Any], stories: list[str], spans: Mapping[str, tuple[int, int]]) -> str:
+    """The story a page's screen belongs to: the one it names, else the first whose page numbers
+    it shows, else the first story."""
+    named = str(screen.get("story") or "").upper()
+    if named in stories:
+        return named
+    shown = {int(c) for c in screen.get("criteria") or []}
+    for sid in stories:
+        at, n = spans.get(sid, (0, 0))
+        if shown & set(range(at + 1, at + n + 1)):
+            return sid
+    return stories[0] if stories else ""
+
+
+def own_criteria(criteria: list[int], span: tuple[int, int]) -> list[int]:
+    """Page numbers back to the story's own numbers, the other stories' dropped."""
+    at, n = span
+    return [c - at for c in criteria if at < c <= at + n]
+
+
 def brief(ctx: EngineContext, group: Mapping[str, Any], me: str) -> str:
     """What the owner's UX reads about the page: every card on it, in build order, with its
     request, its criteria and the founder's notes."""
@@ -143,7 +178,12 @@ def brief(ctx: EngineContext, group: Mapping[str, Any], me: str) -> str:
         "them at once. Wrap the block each later story adds in one element with "
         f'`{ATTR}="<story id>"` (the first story\'s parts need no mark): code cuts each story\'s '
         "own picture from the page by removing the blocks of the stories after it.",
+        "A screen of the page (a route) belongs to the story whose work first shows it: give it "
+        '`"story": "<story id>"`. A screen only a later story adds is that story\'s, and the '
+        "stories before it are not built or checked against it. Number each screen's `criteria` "
+        "with the page numbers below, never your own: they say which story each criterion is.",
     ]
+    spans = ranges(ctx, list(group["stories"]))
     for i, sid in enumerate(group["stories"], 1):
         row = ctx.store.get_story(sid) or {}
         st = row.get("state") or {}
@@ -153,8 +193,9 @@ def brief(ctx: EngineContext, group: Mapping[str, Any], me: str) -> str:
             lines.append(cuts.cut(desc, 1500, what="the card"))
         criteria = [str(c) for c in st.get("acceptance") or []]
         if criteria:
-            lines.append("Acceptance criteria:")
-            lines += [f"- {c}" for c in criteria]
+            at = spans[sid][0]
+            lines.append(f"Acceptance criteria (page numbers {at + 1} to {at + len(criteria)}):")
+            lines += [f"{at + k}. {c}" for k, c in enumerate(criteria, 1)]
         notes = [str(n) for n in st.get("founder_notes") or []]
         if notes:
             lines.append("The founder's notes (the later one wins):")

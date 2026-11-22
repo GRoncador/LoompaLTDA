@@ -120,7 +120,7 @@ async def test_the_page_is_drawn_once_and_each_card_gets_its_slice(web, monkeypa
     assert owner.extra[WAIT_KEY] == {pages.WAIT_SPECS: [a, b, c]}
     later = await design_gate.node_design(ctx, at_design(b))
     assert later.extra[WAIT_KEY] == {pages.WAIT_PAGE: a}
-    for sid in (b, c):
+    for sid in (a, b, c):
         st = load_state(ctx, sid)
         st.phase, st.acceptance = "design", [f"critério de {sid}"]
         save_state(ctx, st, "test")
@@ -140,9 +140,18 @@ async def test_the_page_is_drawn_once_and_each_card_gets_its_slice(web, monkeypa
             folder = paths.round(state.story_id, n)
             (folder / "tema").mkdir(parents=True, exist_ok=True)
             (folder / "tema" / "main.html").write_text(PAGE.format(b=b, c=c), encoding="utf-8")
+            for extra in ("lista", "antiga"):
+                (folder / extra).mkdir(exist_ok=True)
+                (folder / extra / "main.html").write_text(f"<main><h1>Tela {extra} do tema</h1></main>", encoding="utf-8")
+            # finding 362: a screen only the third card adds, named, and one known by its page number
             result = {"story_id": state.story_id, "round": n, "mode": "light", "assumptions": [],
                       "screens": [{"id": "tema", "dir": "tema", "title": "Tema", "route": "/",
-                                   "criteria": [1], "states": ["main"]}], "not_visible": []}  # fmt: skip
+                                   "criteria": [1], "states": ["main"]},
+                                  {"id": "lista", "dir": "lista", "title": "Lista", "route": "/lista",
+                                   "criteria": [3], "story": c, "states": ["main"]},
+                                  {"id": "antiga", "dir": "antiga", "title": "Antiga", "route": "/antiga",
+                                   "criteria": [3], "states": ["main"]}],
+                      "not_visible": []}  # fmt: skip
             write_json(folder / "manifest.json", result)
             return result
 
@@ -152,7 +161,8 @@ async def test_the_page_is_drawn_once_and_each_card_gets_its_slice(web, monkeypa
     monkeypatch.setattr(design_gate, "UXAgent", FakeUX)
     st = await design_gate.node_design(ctx, at_design(a))
     assert st.phase == "design_review"
-    assert f"### 3. {c}" in seen["draw"] and "critério de " + c in seen["draw"]
+    assert f"### 3. {c}" in seen["draw"] and f"3. critério de {c}" in seen["draw"]
+    assert "page numbers 3 to 3" in seen["draw"] and '"story": "<story id>"' in seen["draw"]
     assert seen["questions"] == seen["draw"]  # one round of questions for the whole page
     assert st.extra[DESIGN_KEY]["page"] == {"page": "Tela do tema", "stories": [a, b, c]}
     st = await design_gate.node_design_review(ctx, st)
@@ -169,6 +179,8 @@ async def test_the_page_is_drawn_once_and_each_card_gets_its_slice(web, monkeypa
     save_state(ctx, st, "test")
     mine = (paths.approved(a) / "tema" / "main.html").read_text()
     assert "Tocar" in mine and "Como ouvir" not in mine and "ui-slider" not in mine
+    assert [s["id"] for s in read_json(paths.approved(a) / "manifest.json")["screens"]] == ["tema"]
+    assert not (paths.approved(a) / "lista").exists()
     whole = paths.story(a) / pages.PAGE_DIR
     assert "Como ouvir" in (whole / "tema" / "main.html").read_text()
     assert read_json(whole / "manifest.json")["page"]["owner"] == a
@@ -184,8 +196,11 @@ async def test_the_page_is_drawn_once_and_each_card_gets_its_slice(web, monkeypa
     assert approved_manifest(ctx.root, b)["inherited_from"] == a
     assert "- Velocidade em %" in st_b.extra["align_criteria"]  # the page's choices align it
     assert any("aprovada na" in n for n in st_b.founder_notes)
+    assert [s["id"] for s in approved_manifest(ctx.root, b)["screens"]] == ["tema"]
     st_c = await design_gate.node_design(ctx, at_design(c))
     assert "ui-slider" in (paths.approved(c) / "tema" / "main.html").read_text()
+    own = {s["id"]: s["criteria"] for s in approved_manifest(ctx.root, c)["screens"]}
+    assert own == {"tema": [], "lista": [1], "antiga": [1]}  # the page's 3 is its own 1
     assert st_c.phase == "plan"
     await ctx.aclose()
 

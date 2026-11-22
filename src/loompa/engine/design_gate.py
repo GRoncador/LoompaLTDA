@@ -1279,6 +1279,30 @@ async def _cut_slice(folder: Path, drop: list[str]) -> None:
         await look_at([(file_url(f["html"]), f["html"].with_suffix("")) for f in files])
 
 
+def _own_screens(ctx: EngineContext, folder: Path, stories: list[str], me: str) -> list[str]:
+    """A slice keeps the page's screens of its own story and the ones before it; a screen only a
+    later story adds goes (finding 362: SF-011's slice held the saved-themes list and the edit
+    screen of SF-013, with criteria SF-011 does not have). Each kept screen's criteria become
+    this story's own numbers. Returns the screens dropped."""
+    data = read_json(folder / "manifest.json")
+    if not data.get("screens") or me not in stories:
+        return []
+    spans = pages.ranges(ctx, stories)
+    order = {s: i for i, s in enumerate(stories)}
+    kept, dropped = [], []
+    for screen in data["screens"]:
+        if order.get(pages.owner_of(screen, stories, spans), 0) > order[me]:
+            dropped.append(str(screen.get("id") or ""))
+            if screen.get("dir"):
+                shutil.rmtree(folder / str(screen["dir"]), ignore_errors=True)
+            continue
+        screen["criteria"] = pages.own_criteria(list(screen.get("criteria") or []), spans[me])
+        kept.append(screen)
+    data["screens"] = kept
+    write_json(folder / "manifest.json", data)
+    return dropped
+
+
 async def _keep_page(ctx: EngineContext, state: StoryState, d: dict[str, Any]) -> None:
     """The owner's approval: the page is kept whole for the other cards, then the owner's own
     approved screens become its slice."""
@@ -1296,9 +1320,12 @@ async def _keep_page(ctx: EngineContext, state: StoryState, d: dict[str, Any]) -
     write_json(whole / "manifest.json", data)
     stories = [str(s) for s in group.get("stories") or []]
     drop = _page_drop(stories, state.story_id, rows_by_id(ctx.store, ctx.slug))
+    others = _own_screens(ctx, approved, stories, state.story_id)
     await _cut_slice(approved, drop)
     d.pop("page_cut", None)
-    ctx.emit("design.page_kept", story_id=state.story_id, stories=stories, cut=drop)
+    ctx.emit(
+        "design.page_kept", story_id=state.story_id, stories=stories, cut=drop, screens_left=others
+    )
 
 
 async def _take_slice(ctx: EngineContext, state: StoryState, owner: str) -> str | None:
@@ -1318,9 +1345,9 @@ async def _take_slice(ctx: EngineContext, state: StoryState, owner: str) -> str 
     stories = [str(s) for s in (data.get("page") or {}).get("stories") or []]
     drop = _page_drop(stories, state.story_id, rows_by_id(ctx.store, ctx.slug))
     data.update(story_id=state.story_id, inherited_from=owner, not_visible=[])
-    for screen in data.get("screens") or []:
-        screen["criteria"] = []  # the owner's numbers; this card's criteria are its own
     write_json(dst / "manifest.json", data)
+    # the page's numbers back to this card's own, and the screens of later cards left out
+    _own_screens(ctx, dst, stories, state.story_id)
     await _cut_slice(dst, drop)
     d = _progress(state)
     d["approved"] = d.get("approved") or 1
