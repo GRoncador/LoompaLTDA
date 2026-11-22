@@ -408,3 +408,24 @@ def test_the_approved_screens_controls_are_read_with_their_limits_and_step(tmp_p
     ]
     assert "## Controls on the approved screens" in controls_block(tmp_path, "SF-6")
     assert controls_block(tmp_path, "SF-X") == ""
+
+
+async def test_the_spec_review_reads_the_other_cards_and_guards_the_cards_core(factory: Factory):
+    """Plan 23.3 (findings 210, 231): a spec deferred its own card's core, and a part another
+    meeting had already covered, with no list of the other cards to tell them apart."""
+    from loompa.agents.product_owner import REVIEW_SYSTEM, ProductOwnerAgent
+
+    seen: list[str] = []
+
+    def script(model: str, messages: list[Message], tools: Any) -> Any:
+        if "## Spec under review" in messages[-1].content:
+            seen.append(messages[-1].content)
+        return dry_run_script(model, messages, tools)
+
+    ctx = make_ctx(factory, script)
+    other = seed_story(ctx, "Publicar o app")
+    sid = seed_story(ctx, "Ouvir um tema")
+    await ProductOwnerAgent(ctx).review_spec(load_state(ctx, sid))
+    assert f"## Other cards (open or delivered)\n- {other} (open): Publicar o app" in seen[-1]
+    assert "never what this card itself asks for" in " ".join(REVIEW_SYSTEM.split())
+    await ctx.aclose()

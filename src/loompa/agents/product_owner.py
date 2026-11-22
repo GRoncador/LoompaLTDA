@@ -89,6 +89,11 @@ engineering starts: what you let through is what gets built. Apply the "No Inven
   below and is not invented.
 - Completeness: goal, in/out of scope and testable criteria are enough to build from, and nothing
   contradicts the constitution.
+- Deferral: the spec's out of scope and its parts left for later may hold what another open card
+  or a delivered story covers (listed below), never what this card itself asks for. A part of the
+  card's own title or description put out of scope or left for later is a `request_gaps` entry
+  quoting the card, whatever words the spec uses for it. Why: a spec that defers its own card's
+  core delivers a story nobody asked for, and the part waits for a card that does not exist.
 - Feasibility: it is deliverable as ONE story. The size rule below says what that means.
 """ + SIZE_RULE + """
 """ + OBSERVABLE_RULE + """
@@ -2132,6 +2137,26 @@ class ProductOwnerAgent(LoompaAgent):
         return result
 
     # ------------------------------------------------------------------- spec
+    def _other_cards(self, story_id: str, limit: int = 40) -> str:
+        """The other open cards and the delivered ones, by title: what a spec may leave out
+        because another card covers it (plan 23.3, findings 210 and 231)."""
+        rows = [
+            r
+            for r in self.ctx.store.list_stories(self.ctx.slug)
+            if r["id"] != story_id and r["stage"] != Stage.CANCELLED
+        ]
+        if not rows:
+            return ""
+        listed = cuts.cut_list(
+            [
+                f"- {r['id']} ({'delivered' if r['stage'] == Stage.DONE else 'open'}): {r['title']}"
+                for r in rows
+            ],
+            limit,
+            what="cards",
+        )
+        return "## Other cards (open or delivered)\n" + "\n".join(listed) + "\n\n"
+
     async def review_spec(self, state: StoryState) -> AgentResult:
         self.set_state("WORKING", state, detail="revisando a spec (No Invention)")
         paths = story_dir(self.ctx.root, state.story_id)
@@ -2141,6 +2166,7 @@ class ProductOwnerAgent(LoompaAgent):
             + request_block(state.extra)
             + founder_notes_block(state)
             + delivered_brief(self.ctx.store, state.story_id)
+            + self._other_cards(state.story_id)
             + cited_screens_brief(self.ctx.root, state.story_id, story_text(state))
             + previous_review(state, "spec_review", "spec")
             + f"## Spec under review\n{spec}\n\n"  # under review: whole, never cut (ADR-0086, founder 09/11)
