@@ -913,6 +913,12 @@ async def test_an_adjustment_asking_for_more_screens_can_get_them(web: Factory):
     first = await UXAgent(ctx).draw(state, 1, mode="light", answers=[])
     again = await UXAgent(ctx).draw(state, 2, mode="light", answers=[], adjusted=True)
     assert len(first["screens"]) == 1 and len(again["screens"]) == 3
+    # a page drawn once for several stories keeps every screen of it (finding 357: SF-011 kept
+    # the entry and lost the grid); a block on a page is still one screen
+    page = "## The page\nSF-033 → SF-034\n\n"
+    whole = await UXAgent(ctx).draw(state, 3, mode="light", answers=[], page=page)
+    block = await UXAgent(ctx).draw(state, 4, mode="light", answers=[], page=page, block=True)
+    assert len(whole["screens"]) == 3 and len(block["screens"]) == 1
     await ctx.aclose()
 
 

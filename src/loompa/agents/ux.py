@@ -639,7 +639,8 @@ class UXAgent(LoompaAgent):
         elif page:
             how = (
                 "page mode: the one page the stories listed below share, main state, whole, as "
-                "it looks when all of them are built"
+                "it looks when all of them are built; a route they add or change is a screen of "
+                f"its own, the screen that leads to it included, at most {MAX_SCREENS}"
             )
             if alternatives:
                 how += (
@@ -711,7 +712,11 @@ class UXAgent(LoompaAgent):
         screens: list[dict[str, Any]] = []
         unapplied: list[str] = []
         used: set[str] = set()
-        limit = 1 if mode == "light" and not adjusted else MAX_SCREENS
+        # a page drawn once for several stories (ADR-0093) is every screen of it, in light mode
+        # too: app-batucada SF-011 (S-002, 22/11, finding 357) drew the entry on the home page,
+        # the grid and the saved themes, the cap of one kept the entry, and the look sent the
+        # round back three times for the grid it never saw
+        limit = MAX_SCREENS if adjusted or mode != "light" or (page and not block) else 1
         for s in data.get("screens") or []:
             if len(screens) >= limit or not isinstance(s, dict):
                 continue
