@@ -29,6 +29,7 @@ it the Inspector fails the first delivery of a product with screens.
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date
 from pathlib import Path
@@ -38,6 +39,8 @@ from loompa.conversations import Choice, Draft, DraftItem, Kickoff, StackOption
 
 if TYPE_CHECKING:
     from loompa.engine.context import EngineContext
+
+log = logging.getLogger(__name__)
 
 DONE_KEY = "kickoff:done"
 # set by the founder's doors that create a factory (`loompa init`, the panel's new factory) on a
@@ -362,6 +365,59 @@ def stack_text(opt: StackOption) -> str:
     return f"{opt.summary or parts} (testes: {opt.test_command}). {opt.reason}{cost}".strip()
 
 
+# A chosen stack that one of the verified presets builds (plan 27.3.5, G2): the language, then
+# the frameworks every one of which must be there, then the test frameworks it may name.
+PRESET_MATCH = (
+    ("node-react", "typescript", ("react", "vite"), ("vitest",)),
+    ("python-fastapi", "python", ("fastapi",), ("pytest",)),
+    ("python-cli", "python", ("typer",), ("pytest",)),
+)
+
+
+def preset_for(opt: StackOption) -> str | None:
+    """The preset whose skeleton is the chosen stack's, or None: only an exact fit, so the
+    skeleton never brings a language or a framework the founder did not approve."""
+    langs = {x.strip().lower() for x in opt.languages}
+    frames = {x.strip().lower() for x in opt.frameworks}
+    tests = {x.strip().lower() for x in opt.test_frameworks}
+    for key, lang, needs, testing in PRESET_MATCH:
+        if lang in langs and set(needs) <= frames and (not tests or tests & set(testing)):
+            return key
+    return None
+
+
+def write_skeleton(ctx: EngineContext, opt: StackOption) -> list[str]:
+    """The skeleton of the chosen stack written in code, at no model cost, and committed on the
+    base (S-001, finding 350: app-batucada's first task spent 32k tokens and 16 minutes writing
+    five configuration files the node-react preset already holds, verified). Files the repository
+    has stay as they are. The lockfile comes with the first story's install. [] when no preset
+    fits or the repository already has code."""
+    from loompa.agents.deployer import DeployerAgent
+    from loompa.onboarding.greenfield import GreenfieldInitializer
+
+    key = preset_for(opt)
+    if key is None or ctx.config.factory.mode != "greenfield" or has_code(ctx.root):
+        return []
+    cfg = ctx.config.factory
+    init = GreenfieldInitializer(ctx.root, name=cfg.name, slug=cfg.slug, preset=key)
+    written = [p.relative_to(ctx.root).as_posix() for p in init.write_skeleton()]
+    if not written:
+        return []
+    for name, command in init.preset.commands.items():  # verified on this skeleton
+        attr = f"{name}_command"
+        if hasattr(ctx.config.quality, attr) and not getattr(ctx.config.quality, attr):
+            setattr(ctx.config.quality, attr, command)
+    ctx.factory.save()
+    try:
+        DeployerAgent(ctx).git.commit_records(
+            written, message=f"chore: esqueleto do app ({init.preset.label})"
+        )
+    except Exception:  # noqa: BLE001 - the files stay; the next records commit takes them
+        log.exception("could not commit the skeleton")
+    ctx.emit("kickoff.skeleton", preset=key, files=written)
+    return written
+
+
 def apply_stack(ctx: EngineContext, kickoff: Kickoff, vision: str) -> str:
     """First OK: the chosen stack becomes the factory's. Config (stack and test command), the
     constitution's mission and stack sections, and the project's first decision record. Returns
@@ -381,6 +437,7 @@ def apply_stack(ctx: EngineContext, kickoff: Kickoff, vision: str) -> str:
         cfg.quality.lint_command = opt.lint_command
     ctx.factory.save()
     _constitution(ctx, opt, vision)
+    skeleton = write_skeleton(ctx, opt)
     other = [s for n, s in enumerate(kickoff.stacks, 1) if n != kickoff.chosen]
     body = (
         "**Decidido por:** Founder, no brainstorm de abertura\n\n"
@@ -398,8 +455,14 @@ def apply_stack(ctx: EngineContext, kickoff: Kickoff, vision: str) -> str:
         + f"\n{opt.reason}\n"
         + (f"\n## Alternativa considerada\n{stack_text(other[0])}\n" if other else "")
         + "\n## Consequências\nTodo código do produto fica nesta stack: o plano de uma história em "
-        "outra linguagem é refeito, e na segunda vez o Founder decide. A primeira história monta o "
-        "esqueleto e um teste passando; as outras dependem dela.\n"
+        "outra linguagem é refeito, e na segunda vez o Founder decide. "
+        + (
+            "A fábrica montou o esqueleto na abertura, com um teste passando; as histórias "
+            "partem dele.\n"
+            if skeleton
+            else "A primeira história monta o esqueleto e um teste passando; as outras dependem "
+            "dela.\n"
+        )
     )
     path = ArchitectAgent(ctx).write_adr("Stack do produto", body)
     kickoff.applied = True

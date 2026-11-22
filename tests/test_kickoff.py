@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -645,3 +646,32 @@ def test_a_long_plan_field_is_kept_whole():
     assert 600 < len(text) < 2400
     read_answer(k, {"canvas": {"alternatives": text}}, ())
     assert k.canvas["alternatives"] == text
+
+
+def test_a_stack_a_preset_builds_gets_its_skeleton_in_code(empty: Factory):
+    """S-001, finding 350: app-batucada's first task spent 32k tokens and 16 minutes writing the
+    five configuration files the node-react preset already holds, verified."""
+    from conftest import git
+    from loompa.conversations import Draft, DraftItem, Kickoff, StackOption
+    from loompa.kickoff import add_skeleton, apply_stack, preset_for
+
+    react = StackOption(
+        languages=["TypeScript"], frameworks=["React", "Vite", "Supabase"],
+        package_managers=["npm"], test_frameworks=["Vitest"], test_command="npm test",
+    )  # fmt: skip
+    assert preset_for(react) == "node-react"
+    assert preset_for(react.model_copy(update={"languages": ["JavaScript"]})) is None
+    assert preset_for(StackOption(languages=["Python"], test_frameworks=["pytest"])) is None
+    ctx = make_ctx(empty)
+    k = Kickoff(stacks=[react], chosen=1)
+    adr = apply_stack(ctx, k, "Um app para ouvir os temas do grupo.")
+    root = empty.root
+    for rel in ("package.json", "vite.config.ts", "src/App.tsx", "src/title.test.ts", "loompa.run.yaml"):
+        assert (root / rel).is_file(), rel
+    assert "esqueleto do app" in git("log", "-1", "--format=%s", cwd=root)
+    assert git("status", "--porcelain", "--", "package.json", cwd=root) == ""
+    assert ctx.config.quality.typecheck_command == "npx tsc --noEmit"  # from the preset
+    assert ctx.config.quality.test_command == "npm test"  # the founder's, kept
+    assert "A fábrica montou o esqueleto" in Path(adr).read_text(encoding="utf-8")
+    draft = Draft(kickoff=k, split=[DraftItem(key="C1", title="Ouvir um tema")])
+    assert add_skeleton(draft, root) is None  # no skeleton card: the skeleton is there
