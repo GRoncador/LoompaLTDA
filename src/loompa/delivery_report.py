@@ -53,10 +53,18 @@ def fixable(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def task_count(state: StoryState) -> tuple[int, int]:
+    """(done, total), never "3 of 2": a task the plan gained after its count, or one marked done
+    twice, used to make the total smaller than what was done (SP-037, finding 240)."""
+    done = len(set(state.tasks_done))
+    return done, max(state.tasks_total, done)
+
+
 def facts(state: StoryState, *, cost_usd: float = 0.0) -> list[str]:
     """What the factory measured about this delivery, one fact a line (English: the Deployer's
     material)."""
-    out = [f"Tasks: {len(state.tasks_done)} of {state.tasks_total} done"]
+    done, total = task_count(state)
+    out = [f"Tasks: {done} of {total} done"]
     tries = state.attempts_tier2 + state.attempts_tier1
     if tries > 1 or state.failure_history:
         out.append(
@@ -99,9 +107,9 @@ def render(
     verdict = VERDICT_PT.get(state.qa_verdict.value if state.qa_verdict else "", "")
     blocks: list[str] = []
     head = f"Revisão final: {verdict}." if verdict else ""
-    done = len(state.tasks_done)
-    if state.tasks_total:
-        head += f" {done} de {state.tasks_total} tarefas do plano concluídas."
+    done, total = task_count(state)
+    if total:
+        head += f" {done} de {total} tarefas do plano concluídas."
     if head.strip():
         blocks.append(head.strip())
     # whether to accept and the reservations come first: they are what the founder decides on,

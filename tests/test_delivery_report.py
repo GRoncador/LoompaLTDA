@@ -260,3 +260,12 @@ async def test_the_report_reads_the_criteria_the_spec_and_the_founders_guidance(
     assert "Guardar a escolha entre visitas" in sent
     assert "Guidance from the founder" in sent and "Não precisa do registro" in sent
     await ctx.aclose()
+
+
+def test_the_report_never_says_more_tasks_done_than_planned():
+    """SP-037, finding 240: "3 de 2 tarefas"."""
+    from loompa.delivery_report import task_count
+
+    state = StoryState(story_id="S-1", title="t", tasks_total=2, tasks_done=[1, 2, 2, 3])
+    assert task_count(state) == (3, 3)
+    assert "3 de 3 tarefas do plano concluídas" in render(state, None)
