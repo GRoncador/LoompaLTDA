@@ -380,11 +380,10 @@ def _job_fields(agent: Any, kw: dict[str, Any], *, edits: bool, cwd: str, label:
     story = kw.get("story")
     sid = (story.story_id if story else None) or kw.get("story_id") or ""
     tier = _tier(agent, kw)
-    # a step that keeps its subagent across rounds (an edit, a working role's step)
-    keeps = edits or agent.role in h.session_roles
-    # every other call is a short one: a fresh subagent of its own, so its brief never lands in
-    # the dispatching session's context (unless the founder kept the first design)
-    session = keeps or not h.dispatcher_answers
+    # a step that keeps its subagent across rounds (an edit, a working role's step); every
+    # other call gets a fresh subagent of its own: its brief never lands in the dispatching
+    # session's context (S-003, where that session answered them: ~90% of the tokens)
+    keeps = edits or agent.role in KEEPS
     off = kw.get("reasoning_effort") == "none"
     # the Worker's tasks of a story go to one subagent; any other role's step to one per step
     thread = (
@@ -394,18 +393,22 @@ def _job_fields(agent: Any, kw: dict[str, Any], *, edits: bool, cwd: str, label:
     return {
         "role": agent.role,
         "agent": agent.name,
-        "kind": "session" if session else "inline",
+        "kind": "session",
         "access": "edit" if edits else "read",
         "cwd": cwd,
         "story_id": sid,
-        "model": model_for(agent.ctx, tier) if session else "",
-        "effort": effort_for(agent.ctx, tier, thinking_off=off) if session else "",
+        "model": model_for(agent.ctx, tier),
+        "effort": effort_for(agent.ctx, tier, thinking_off=off),
         "tier": tier,
         "thread": thread,
         "minutes": h.worker_minutes if agent.role == "worker" else h.minutes,
         "task": str(kw.get("task") or label or ""),
     }
 
+
+# the working roles whose step goes on in the same subagent across its rounds (a plan amended, a
+# review confirmed, screens redone, research continued)
+KEEPS = frozenset({"architect", "inspector", "ux", "analyst"})
 
 ANSWER = "End with the answer only: one JSON object, exactly the shape the instructions ask for."
 

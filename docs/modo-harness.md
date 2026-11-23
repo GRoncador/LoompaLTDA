@@ -52,8 +52,9 @@ A sessão leva as suas palavras e nunca decide por você.
 - **Plano:** só o Claude Code por enquanto. Google Antigravity, Codex, DeepSeek, OpenCode e MiMo aparecem como "em breve".
 - **Papéis:**
   - cada papel marcado roda na sessão; os outros seguem nas rotas de modelos;
-  - "subagente" dá ao papel um subagente próprio, com contexto novo, para sessões de trabalho;
-  - "curta" dá a cada chamada rápida um subagente novo, que termina com ela. A sessão principal só distribui o trabalho, então o contexto dela fica pequeno. No primeiro sprint, quando ela mesma respondia, esse contexto ficou com ~90% dos tokens. O jeito antigo volta com `harness.dispatcher_answers: true` no `config.yaml`.
+  - cada chamada roda num subagente, e a sessão principal só distribui o trabalho, então o contexto dela fica pequeno;
+  - o Worker, o Arquiteto, o Inspector, o UX e o Analista seguem no mesmo subagente durante as rodadas de uma etapa: um plano corrigido ou uma revisão confirmada continuam no contexto que já têm;
+  - os outros papéis (PO, Product, PM, Deployer, Master) ganham um subagente novo a cada chamada.
 - **Vagas:** a fábrica entrega à sessão só o que cabe nas histórias em paralelo (`Histórias em paralelo`, nas Configurações). A história seguinte espera uma vaga, e o painel mostra "na fila do harness" sem a borda âmbar.
 - **Limite do plano (5h ou semanal):** a sessão avisa a fábrica (`plan_limit`). Os trabalhos esperam, sem nada ser cancelado ou recomeçado, e os cards mostram "esperando a cota do plano voltar". Quando a cota volta, a sessão retoma de onde parou. Num limite de dias, chega uma nota na Caixa de Entrada. A fábrica nunca troca de rota sozinha.
 - **Tokens:** os tokens de cada sessão são lidos do registro local da própria sessão do Claude Code e aparecem no Phoenix e nos relatórios.

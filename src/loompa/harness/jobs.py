@@ -20,7 +20,9 @@ PREFIX = "harness:job:"
 AGENT = "harness:agent:"  # subagent id -> the job it is doing
 THREAD = "harness:thread:"  # thread -> the subagent that did its last session
 
-Kind = Literal["inline", "session"]
+# always a subagent's session; jobs saved before 23/11 may say "inline" (the dispatching
+# session answered them itself, removed after S-003: ADR-0096)
+Kind = Literal["session"]
 Access = Literal["read", "edit"]
 Status = Literal["queued", "claimed", "done", "failed", "cancelled"]
 OPEN: tuple[str, ...] = ("queued", "claimed")
@@ -32,7 +34,7 @@ class Job:
     id: str
     role: str
     agent: str  # the Loompa that asked ("Worker Loompa"), shown on the panel
-    kind: Kind  # inline: the dispatching session answers; session: a subagent does it
+    kind: Kind
     access: Access
     cwd: str  # absolute: the story's worktree, or the factory's folder
     brief: str  # what the session gets: the role's rules, the material, the answer's contract
@@ -126,10 +128,10 @@ class JobBoard:
     def ready(self, slots: int = 0) -> list[Job]:
         """The queued jobs a session may take now, oldest first: past `slots` stories with a
         subagent at work, another story's job waits (a story already at work goes on)."""
-        working = {j.story_id for j in self.all(status=("claimed",)) if j.story_id and j.kind == "session"}
+        working = {j.story_id for j in self.all(status=("claimed",)) if j.story_id}
         out = []
         for job in sorted(self.all(status=("queued",)), key=lambda j: j.id):
-            if slots and job.story_id and job.kind == "session" and job.story_id not in working:
+            if slots and job.story_id and job.story_id not in working:
                 if len(working) >= slots:
                     continue
                 working.add(job.story_id)

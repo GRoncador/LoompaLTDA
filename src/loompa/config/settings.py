@@ -232,7 +232,6 @@ class HarnessPatch(BaseModel):
     enabled: bool | None = None
     plan: str | None = None
     roles: list[str] | None = None
-    session_roles: list[str] | None = None
     models: dict[str, str] | None = None
     efforts: dict[str, str] | None = None
     off_effort: str | None = None
@@ -258,7 +257,6 @@ def harness_view(config: LoompaConfig) -> dict[str, Any]:
             for p in PLANS.values()
         ],  # fmt: skip
         "roles": roles,
-        "session_roles": list(h.session_roles),
         "all_roles": sorted(config.models.roles),
         "models": dict(h.models),
         "efforts": dict(h.efforts),
@@ -298,8 +296,6 @@ def apply_harness(config: LoompaConfig, patch: HarnessPatch, notes: list[str]) -
             raise ValueError(f"papéis desconhecidos: {', '.join(unknown)}")
         h.roles = sorted(r for r in patch.roles if r != "worker")
         config.worker.backend = "harness" if "worker" in patch.roles else "aci"  # type: ignore[assignment]
-    if patch.session_roles is not None:
-        h.session_roles = sorted(patch.session_roles)
     for name in ("claim_minutes", "minutes", "worker_minutes"):
         if (value := getattr(patch, name)) is not None:
             setattr(h, name, value)

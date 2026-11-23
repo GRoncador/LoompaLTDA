@@ -931,11 +931,11 @@ export interface HarnessState { on: boolean; sessions: number; queued: number; w
 /** ADR-0096 §9: the harness page. */
 export interface HarnessPlan { key: string; label: string; available: boolean; note: string; models: string[]; efforts: string[] }
 export interface HarnessSettings {
-  enabled: boolean; plan: string; plans: HarnessPlan[]; roles: string[]; session_roles: string[]; all_roles: string[];
+  enabled: boolean; plan: string; plans: HarnessPlan[]; roles: string[]; all_roles: string[];
   models: Record<string, string>; efforts: Record<string, string>; off_effort: string;
   claim_minutes: number; minutes: number; worker_minutes: number;
 }
 export interface HarnessPatch {
-  enabled?: boolean; plan?: string; roles?: string[]; session_roles?: string[]; models?: Record<string, string>;
+  enabled?: boolean; plan?: string; roles?: string[]; models?: Record<string, string>;
   efforts?: Record<string, string>; off_effort?: string; claim_minutes?: number; minutes?: number; worker_minutes?: number;
 }

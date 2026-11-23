@@ -217,3 +217,9 @@ S-003 delivered 4 out of 4, but it hit the 5-hour limit twice. Measured on its 1
   - **Now:** before `finish_job`, the hook reads the subagent's own transcript, the local log of the founder's session (`harness/usage.py`).
   - It counts the turns since the job's claim: input with cache, cache read and write, output and the model.
   - These go to the span, the `llm.call` and the usage record.
+- **The "subagent / short" switch per role and `dispatcher_answers` are removed** (Gustavo, 23/11).
+  - Once both kinds were subagents, the switch only said whether a step's rounds continue in the same subagent: a technical choice, not the founder's.
+  - The code now decides it (`bridge.KEEPS`: Architect, Inspector, UX and Analyst, plus every edit, so the Worker too). Every other call gets a fresh subagent.
+  - The dispatching session never answers a job itself any more, so the `inline` kind is gone.
+  - Jobs saved before may still say `inline`; they load as they are.
+  - A saved `session_roles` or `dispatcher_answers` is ignored. The commit of the removal is named below.

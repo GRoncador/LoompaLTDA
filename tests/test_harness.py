@@ -133,7 +133,7 @@ def test_history_and_the_web_are_never_a_sessions(tmp_path: Path):
 def test_the_queue_serves_in_order_once(factory: Factory, tmp_path: Path):
     board = JobBoard(factory.store if hasattr(factory, "store") else make_ctx(factory).store)
     a = board.add(role="architect", agent="A", kind="session", access="read", cwd=str(tmp_path), brief="a")
-    b = board.add(role="master", agent="M", kind="inline", access="read", cwd=str(tmp_path), brief="b")
+    b = board.add(role="master", agent="M", kind="session", access="read", cwd=str(tmp_path), brief="b")
     first, second = board.claim_next(), board.claim_next()
     assert (first.id, second.id) == (a.id, b.id) and board.claim_next() is None
     assert board.finish(a.id, {"ok": 1}) is not None
@@ -172,17 +172,6 @@ async def test_a_short_role_gets_a_fresh_subagent_of_its_own(factory: Factory):
     (job,) = await fake_session(ctx, lambda j: {"next": "spec"})
     assert await ask == {"next": "spec"}
     assert job.kind == "session" and job.access == "read" and job.thread == "" and job.model and job.tier
-    await ctx.aclose()
-
-
-async def test_the_founder_may_keep_short_calls_in_the_dispatching_session(factory: Factory):
-    from loompa.agents.master import MasterAgent
-
-    factory.config.harness.dispatcher_answers = True
-    ctx = make_ctx(factory)
-    ask = asyncio.create_task(MasterAgent(ctx).ask_json("Route it. Respond with JSON only.", "x"))
-    (job,) = await fake_session(ctx, lambda j: {"next": "spec"})
-    assert await ask == {"next": "spec"} and job.kind == "inline" and job.model == ""
     await ctx.aclose()
 
 

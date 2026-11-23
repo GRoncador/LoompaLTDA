@@ -51,11 +51,8 @@ How to wait for work, at no cost: run this as a background shell command (run_in
     {wait}
 It ends, and you are told, as soon as a job waits, and how many. Then:
 1. Call `next_job` once for each job the wait announced (not once more to see that none is
-   left: every call is a turn of this session). For each job:
-   - kind "inline" (a short call the factory asks you to answer yourself): do it here,
-     following its brief to the letter. It only reads: change no file. Then call `finish_job`
-     with the JSON the brief asks for.
-   - kind "session": hand it to a subagent, in the background, and go on:
+   left: every call is a turn of this session). Hand each job to a subagent, in the background,
+   and go on (never do a job yourself: its brief would fill this session):
      - when the job gives `continue_agent`, send it to that subagent with SendMessage (it did
        this thread's last session: the correction belongs in the same context);
      - otherwise start the subagent the job names (`subagent`) with the Agent tool, on the job's
@@ -123,27 +120,20 @@ class Panel:
 
 def job_view(job: dict[str, Any]) -> dict[str, Any]:
     """What the dispatching session needs of a job."""
-    session = job["kind"] == "session"
     return {
         "job_id": job["id"],
         "kind": job["kind"],
         "story": job.get("story_id") or "",
         "role": job["role"],
-        "subagent": SUBAGENT[job["access"]] if session else "",
+        "subagent": SUBAGENT[job["access"]],
         "model": job.get("model") or "",
         "effort": job.get("effort") or "",
         "cwd": job["cwd"],
         "minutes": job.get("minutes"),
-        **(
-            # a working session reads its brief from the file; a correction goes back to the
-            # subagent that did the thread's last session
-            {
-                "brief_file": job.get("brief_file") or "",
-                "continue_agent": job.get("continue_agent") or "",
-            }
-            if session
-            else {"brief": job["brief"]}
-        ),
+        # the subagent reads its brief from the file; a correction goes back to the subagent
+        # that did the thread's last session
+        "brief_file": job.get("brief_file") or "",
+        "continue_agent": job.get("continue_agent") or "",
     }
 
 

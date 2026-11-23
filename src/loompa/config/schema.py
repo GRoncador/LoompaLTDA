@@ -184,12 +184,6 @@ class HarnessConfig(BaseModel):
     plan: str = "claude_code"
     # roles whose sessions go to the harness; the Worker goes there through `worker.backend`
     roles: list[str] = Field(default_factory=list)
-    # of those, the ones whose step keeps one subagent across its rounds (a working session: a
-    # plan, a review, screens, research); every other role's call is a short one, done by a
-    # fresh subagent of its own (meetings, routing, triage, reports)
-    session_roles: list[str] = Field(
-        default_factory=lambda: ["architect", "inspector", "ux", "analyst"]
-    )
     # the harness's model for each tier of Loompa's (Claude Code's names)
     models: dict[str, str] = Field(
         default_factory=lambda: {"tier1": "opus", "tier2": "sonnet", "tier3": "haiku"}
@@ -206,10 +200,6 @@ class HarnessConfig(BaseModel):
     minutes: int = Field(30, ge=1)
     # a job no session took in this long is given back to the engine as failed
     claim_minutes: int = Field(120, ge=1)
-    # the dispatching session answers the short calls itself (the first design): every brief
-    # and answer then stays in its context, re-read on each of its turns (app-batucada S-003:
-    # ~90% of the sprint's tokens). Off: a fresh subagent does each one
-    dispatcher_answers: bool = False
 
 
 BudgetPeriod = Literal["weekly", "monthly"]
