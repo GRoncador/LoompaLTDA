@@ -138,6 +138,18 @@ def hashed_memory(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def no_browser(monkeypatch: pytest.MonkeyPatch):
+    """No test opens the founder's browser: a wizard test whose answers slipped by one line hit
+    Enter on "open the page now?" and opened openrouter.ai/keys on every run of the suite (23/11)."""
+    import webbrowser
+
+    import typer
+
+    monkeypatch.setattr(typer, "launch", lambda url, *a, **k: 0)
+    monkeypatch.setattr(webbrowser, "open", lambda url, *a, **k: True)
+
+
+@pytest.fixture(autouse=True)
 def assume_online(monkeypatch: pytest.MonkeyPatch):
     """Ops asks whether the machine is online before counting a network failure; tests never
     touch the network, so they are online unless a test says otherwise."""
