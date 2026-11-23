@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from loompa.harness.jobs import Job, JobBoard, Sessions, handback_at, limit_until
+from loompa.harness.jobs import Job, JobBoard, Sessions, handback, limit_until
 from loompa.llm.providers import EnginePaused
 
 POLL_S = 1.0  # tests shorten it
@@ -212,7 +212,15 @@ async def run_job(ctx: Any, *, on_add: Any = None, **fields: Any) -> Job:
             if now.status in ("failed", "cancelled"):
                 raise HarnessError(now.error or "a sessão do harness não terminou")
             if now.status == "claimed" and _ended_without_answer(ctx, now):
+                rescued = _answer_in_report(ctx, now)
+                if rescued is not None:
+                    # the answer came in the closing report instead of finish_job: it is the
+                    # answer all the same (S-004: SF-014's Worker did it four times in a row)
+                    board.finish(job.id, rescued)
+                    continue
                 board.fail(job.id, "a sessão terminou sem devolver a resposta")
+                # the retry starts a new subagent: the one that ended keeps its habit (S-004)
+                board.drop_thread(now.thread)
                 raise HarnessError("a sessão do harness terminou sem devolver a resposta")
             if limited:
                 # the founder's plan is over its usage limit: nothing is late, nobody gave up;
@@ -251,10 +259,22 @@ def _ended_without_answer(ctx: Any, job: Job) -> bool:
     """Its subagent ended its run (Claude Code's hand-back) after the job was claimed, used no tool
     since, and did not call finish_job: the answer is not coming (it went into the report). The
     step goes the way a provider failure goes (retried) instead of waiting out the job's cap."""
-    ended = handback_at(ctx.store, job.agent_id)
+    ended, _ = handback(ctx.store, job.agent_id)
     if not ended or ended < job.claimed_at or (job.touched_at and job.touched_at > ended):
         return False
     return _minutes_since(ended) * 60 > HANDBACK_S
+
+
+def _answer_in_report(ctx: Any, job: Job) -> dict[str, Any] | None:
+    """The JSON answer a subagent put in its closing report, when it is one object."""
+    from loompa.llm.providers import extract_json
+
+    _, report = handback(ctx.store, job.agent_id)
+    try:
+        data = extract_json(report)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and data else None
 
 
 def _live(ctx: Any, job: Job, phase: str) -> bool:

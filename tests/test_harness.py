@@ -689,10 +689,28 @@ async def test_a_subagent_that_ends_without_finish_job_gives_its_job_up(factory:
     await asyncio.sleep(0.05)
     assert not ask.done()  # at work: nothing given up
     await asyncio.sleep(0.01)
-    mark_handback(ctx.store, "a1")
+    mark_handback(ctx.store, "a1", "I am done, see the files.")
     with pytest.raises(LLMError):
         await asyncio.wait_for(ask, 5)
     assert board.get(job.id).status == "failed"
+    await ctx.aclose()
+
+
+async def test_an_answer_put_in_the_closing_report_is_taken(factory: Factory, monkeypatch: pytest.MonkeyPatch):
+    """S-004: SF-014's Worker put its JSON answer in the closing report four times in a row."""
+    from loompa.harness.jobs import mark_handback
+
+    monkeypatch.setattr(bridge, "HANDBACK_S", 0)
+    ctx = make_ctx(factory)
+    ask = asyncio.create_task(ArchitectAgent(ctx).ask_json("Plan. Respond with JSON only.", "x"))
+    board = JobBoard(ctx.store)
+    while not board.all():
+        await asyncio.sleep(0.01)
+    job = board.claim_next("s1")
+    board.remember(job.id, "a1")
+    await asyncio.sleep(0.02)
+    mark_handback(ctx.store, "a1", '{"plan": "ok"}')
+    assert await asyncio.wait_for(ask, 5) == {"plan": "ok"}
     await ctx.aclose()
 
 

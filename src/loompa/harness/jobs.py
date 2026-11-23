@@ -158,6 +158,11 @@ class JobBoard:
     def cancel(self, job_id: str, why: str = "") -> Job | None:
         return self._end(job_id, "cancelled", error=why)
 
+    def drop_thread(self, thread: str) -> None:
+        """The thread's next session starts a new subagent, with the whole brief."""
+        if thread:
+            self.store.set(THREAD + thread, "")
+
     def forget(self, job_id: str) -> None:
         self.store.set(self._key(job_id), "")
 
@@ -288,13 +293,19 @@ class Sessions:
 HANDBACK = "harness:handback:"  # subagent id -> when it last ended its run (Claude Code's report)
 
 
-def mark_handback(store: Any, agent_id: str) -> None:
+def mark_handback(store: Any, agent_id: str, message: str = "") -> None:
     if agent_id:
-        store.set(HANDBACK + agent_id, now_iso())
+        store.set(HANDBACK + agent_id, json.dumps({"at": now_iso(), "message": message[:20000]}))
 
 
-def handback_at(store: Any, agent_id: str) -> str:
-    return (store.get(HANDBACK + agent_id) or "") if agent_id else ""
+def handback(store: Any, agent_id: str) -> tuple[str, str]:
+    """(when the subagent last ended its run, its closing report); ("", "") when never."""
+    raw = (store.get(HANDBACK + agent_id) or "") if agent_id else ""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return raw, ""  # written before the report was kept
+    return (str(data.get("at") or ""), str(data.get("message") or "")) if isinstance(data, dict) else ("", "")
 
 
 # ---------------------------------------------------------------------- the plan's usage limit

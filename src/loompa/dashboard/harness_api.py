@@ -369,7 +369,7 @@ def register(app: FastAPI, hub: Any) -> None:
             # the subagent ended its run: if its job is still open with no tool use after this,
             # it never called finish_job, and the factory gives the job up instead of waiting
             # out its cap (S-004: the answer went into the report, two Workers waited 80 min)
-            mark_handback(ctx.store, agent_id)
+            mark_handback(ctx.store, agent_id, str(tool_input.get("message") or ""))
         if job is not None and not tool.startswith("mcp__loompa__"):
             rel = ""
             if path:
