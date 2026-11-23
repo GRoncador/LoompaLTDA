@@ -55,6 +55,12 @@ A sessão leva as suas palavras e nunca decide por você.
   - cada chamada roda num subagente, e a sessão principal só distribui o trabalho, então o contexto dela fica pequeno;
   - o Worker, o Arquiteto, o Inspector, o UX e o Analista seguem no mesmo subagente durante as rodadas de uma etapa: um plano corrigido ou uma revisão confirmada continuam no contexto que já têm;
   - os outros papéis (PO, Product, PM, Deployer, Master) ganham um subagente novo a cada chamada.
+- **Tier do Worker:** o mesmo subagente faz todas as tarefas da história, então o tier dele segue a complexidade da história, com a mesma escada do modo API:
+  - simples começa no tier 3, sobe para o 2 na 3ª tentativa e depois para o 1;
+  - padrão começa no tier 2 e sobe para o 1 na 3ª tentativa;
+  - complexa começa no tier 2 e sobe para o 1 já na 2ª tentativa.
+
+  Quando o tier sobe, um subagente novo assume no modelo de cima.
 - **Vagas:** a fábrica entrega à sessão só o que cabe nas histórias em paralelo (`Histórias em paralelo`, nas Configurações). A história seguinte espera uma vaga, e o painel mostra "na fila do harness" sem a borda âmbar.
 - **Limite do plano (5h ou semanal):** a sessão avisa a fábrica (`plan_limit`). Os trabalhos esperam, sem nada ser cancelado ou recomeçado, e os cards mostram "esperando a cota do plano voltar". Quando a cota volta, a sessão retoma de onde parou. Num limite de dias, chega uma nota na Caixa de Entrada. A fábrica nunca troca de rota sozinha.
 - **Tokens:** os tokens de cada sessão são lidos do registro local da própria sessão do Claude Code e aparecem no Phoenix e nos relatórios.

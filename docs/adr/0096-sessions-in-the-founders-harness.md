@@ -228,3 +228,10 @@ S-003 delivered 4 out of 4, but it hit the 5-hour limit twice. Measured on its 1
   - It applies in a factory whose harness mode is on. A factory in API mode keeps his model list (`wonka_models`).
   - The choice sits on Wonka's models screen (Fábrica › Wonka), shown only where the factory's harness is on.
   - His sessions cost nothing in dollars, so the hub's budget is not spent by them.
+- **The Worker's tier by the story's complexity** (Gustavo, 23/11).
+  - One subagent does every task of a story, and a continued subagent keeps the model it started on. So the API mode's per-task tier did not reach the harness.
+  - `bridge.worker_tier` applies the same ladder (`task_base` + `ladder_tier`) to the story. Its attempt is the most tries any task, or the fix pass, took.
+    - SIMPLE: tier 3, then tier 2 on the 3rd try, then tier 1.
+    - STANDARD: tier 2, then tier 1 from the 3rd try.
+    - COMPLEX: tier 2, then tier 1 from the 2nd try.
+  - The tier is part of the thread (`<story>:worker:<tier>`). A climb starts a new subagent on the model above with the story's whole brief.

@@ -307,7 +307,7 @@ async def test_the_worker_runs_its_own_flow_with_the_session_doing_the_model_cal
         if job.task == "worker.self_check":
             return {"complete": True, "missing": []}
         assert job.access == "edit" and Path(job.cwd) == wt.path.resolve() and "app/" in job.fence
-        assert job.thread == "S-001:worker" and "Faz a coisa" in job.brief  # the Worker's prompt
+        assert job.thread == "S-001:worker:tier2" and "Faz a coisa" in job.brief  # the Worker's prompt
         name = "coisa" if "# Task T1" in job.brief else "outra"
         (Path(job.cwd) / "app").mkdir(exist_ok=True)
         (Path(job.cwd) / "app" / f"{name}.py").write_text(f"{name.upper()} = 1\n")
@@ -630,3 +630,22 @@ def test_a_harness_factory_card_says_so_so_only_a_call_in_flight_lights_it(facto
     assert seen["harness"] is True and not seen.get("live")
     ctx.config.harness.enabled = False
     assert "harness" not in _with_live({"last_event": "e", "last_at": "x", "stalled": False}, ctx, "S-1")
+
+
+def test_the_workers_tier_follows_the_storys_complexity_and_its_tries(factory: Factory):
+    """One subagent does every task of a story, so the API mode's per-task ladder is applied to
+    the story: SIMPLE from tier 3, STANDARD from tier 2 (tier 1 on the 3rd try), COMPLEX from
+    tier 2 (tier 1 on the 2nd)."""
+    from loompa.engine.state import Complexity
+
+    config = factory.config
+
+    def tier(c: str, tries: dict[str, int] | None = None) -> str:
+        s = StoryState(story_id="S-1", title="t", complexity=Complexity(c))
+        s.extra["task_attempts"] = tries or {}
+        return bridge.worker_tier(config, s)
+
+    assert [tier("SIMPLE"), tier("SIMPLE", {"1": 2}), tier("SIMPLE", {"1": 3}), tier("SIMPLE", {"1": 4})] == [
+        "tier3", "tier3", "tier2", "tier1"]  # fmt: skip
+    assert [tier("STANDARD"), tier("STANDARD", {"2": 2}), tier("STANDARD", {"2": 3})] == ["tier2", "tier2", "tier1"]
+    assert [tier("COMPLEX"), tier("COMPLEX", {"0": 2})] == ["tier2", "tier1"]

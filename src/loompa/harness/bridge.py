@@ -390,14 +390,17 @@ def _job_fields(agent: Any, kw: dict[str, Any], *, edits: bool, cwd: str, label:
     story = kw.get("story")
     sid = (story.story_id if story else None) or kw.get("story_id") or ""
     tier = _tier(agent, kw)
+    if agent.role == "worker" and story is not None:
+        tier = worker_tier(agent.ctx.config, story)
     # a step that keeps its subagent across rounds (an edit, a working role's step); every
     # other call gets a fresh subagent of its own: its brief never lands in the dispatching
     # session's context (S-003, where that session answered them: ~90% of the tokens)
     keeps = edits or agent.role in KEEPS
     off = kw.get("reasoning_effort") == "none"
     # the Worker's tasks of a story go to one subagent; any other role's step to one per step
+    # a climb starts a new subagent: a continued one keeps the model it was started on
     thread = (
-        f"{sid}:worker" if agent.role == "worker" and sid
+        f"{sid}:worker:{tier}" if agent.role == "worker" and sid
         else f"{sid}:{agent.role}:{kw.get('task') or label}" if keeps and sid else ""
     )  # fmt: skip
     model, effort = model_for(agent.ctx, tier), effort_for(agent.ctx, tier, thinking_off=off)
@@ -418,6 +421,22 @@ def _job_fields(agent: Any, kw: dict[str, Any], *, edits: bool, cwd: str, label:
         "minutes": h.worker_minutes if agent.role == "worker" else h.minutes,
         "task": str(kw.get("task") or label or ""),
     }
+
+
+def worker_tier(config: Any, story: Any) -> str:
+    """The Worker's tier in the harness, by the story's complexity: one subagent does all its
+    tasks, so the per-task tier of the API mode (`task_base`, `ladder_tier`) is applied to the
+    story with the same ladder, its attempt being the most any task (or the fix pass) took:
+    SIMPLE on `worker.simple` (tier 3), up one on the 3rd try and to tier 1 on the 4th;
+    STANDARD on the Worker's tier (tier 2), tier 1 from the 3rd try; COMPLEX on tier 2 and
+    tier 1 from the 2nd."""
+    from loompa.agents.worker import ladder_tier, task_base
+    from loompa.speckit.artifacts import TaskItem
+
+    complexity = str(getattr(story.complexity, "value", story.complexity) or "STANDARD").upper()
+    base, fast = task_base(config, TaskItem(number=0, text="", complexity=complexity))
+    tries = [int(v) for v in (story.extra.get("task_attempts") or {}).values() if str(v).isdigit()]
+    return ladder_tier(base, max(tries, default=1), fast_climb=fast)
 
 
 # the working roles whose step goes on in the same subagent across its rounds (a plan amended, a
