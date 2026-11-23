@@ -505,7 +505,14 @@ class Scheduler:
         limit = self.ctx.config.schedule.stall_minutes * 60
         if limit <= 0:
             return
+        harness = self._harness_waiting()
         for sid, task in list(self.running.items()):
+            if sid in harness:
+                # its harness job bounds its own wait (claim time, the session's cap, a lost
+                # session): a restart cancelled it and queued it again while the founder's plan
+                # was over its limit (app-batucada S-003)
+                self.last_seen[sid] = now_mono
+                continue
             silent = now_mono - self.last_seen.get(sid, now_mono)
             if silent < limit or sid in self.stalled or task.done():
                 continue
@@ -518,6 +525,15 @@ class Scheduler:
                 last_event=self.last_event.get(sid, ""),
             )
             task.cancel()  # `_reap` hands it to the Ops: restart from the last checkpoint
+
+    def _harness_waiting(self) -> set[str]:
+        """Stories with a harness job open (queued or claimed)."""
+        try:
+            from loompa.harness.jobs import OPEN, JobBoard
+
+            return {j.story_id for j in JobBoard(self.ctx.store).all(status=OPEN) if j.story_id}
+        except Exception:  # noqa: BLE001 - the watchdog never fails on this
+            return set()
 
     def _on_sleep(self, slept: float) -> None:
         """The machine slept: stories stopped with it (`contas`, 2026-09-30, twice). Told once per

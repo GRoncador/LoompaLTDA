@@ -145,3 +145,30 @@ async def test_cancelling_a_command_kills_what_it_started(tmp_path: Path):
         await asyncio.sleep(0.05)
     else:
         raise AssertionError("the command's child process survived the cancel")
+
+
+async def test_a_story_waiting_on_its_harness_job_is_not_stalled(factory: Factory, monkeypatch):
+    """A harness job bounds its own wait (claim time, session cap, lost session): the watchdog
+    restarting the story meanwhile cancelled the job and queued it again, once per 20 min, while
+    the founder's plan was over its limit (app-batucada S-003)."""
+    from loompa.harness.jobs import JobBoard
+
+    factory.config.schedule.stall_minutes = 0.005
+    ctx = make_ctx(factory, dry_run=True)
+    sid = seed_story(ctx, "Somar números")
+    board = JobBoard(ctx.store)
+
+    async def waits_on_harness(self: StoryRunner):
+        job = board.add(role="architect", agent="Architect Loompa", kind="session", access="read",
+                        cwd=str(ctx.root), brief="b", story_id=self.story_id)  # fmt: skip
+        await asyncio.sleep(1.0)  # silent: the subagent waits for the plan's quota
+        board.finish(job.id, {})
+        state = load_state(ctx, self.story_id)
+        state.stage = Stage.DONE
+        ctx.store.update_story(self.story_id, stage=Stage.DONE.value)
+        return state
+
+    monkeypatch.setattr(StoryRunner, "run", waits_on_harness)
+    await asyncio.wait_for(Scheduler(ctx).run(until_idle=True, poll_interval=0.02), timeout=30)
+    assert "story.stalled" not in event_types(ctx, sid)
+    await ctx.aclose()
