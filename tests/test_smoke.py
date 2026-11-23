@@ -195,6 +195,25 @@ async def test_a_control_kept_for_screen_readers_is_not_a_layout_problem(tmp_pat
 
 
 @needs_chrome
+async def test_a_wide_grid_that_scrolls_inside_its_box_is_not_a_layout_problem(tmp_path: Path):
+    """app-batucada SF-011 (S-002, finding 361): a 16-column grid scrolling sideways in its own
+    box came back as 11 "cell sticks out of the grid" problems. One clipped away is still one."""
+    def page(folder: Path, overflow: str) -> Path:
+        folder.mkdir()
+        cells = "".join(f'<button style="width:60px;flex:none">{n}</button>' for n in range(1, 17))
+        (folder / "index.html").write_text(
+            '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<div id="grade" style="border:1px solid #333;overflow-x:{overflow};width:300px">'
+            f'<div style="display:flex;gap:4px;width:max-content">{cells}</div></div>'
+        )
+        return folder
+
+    assert (await smoke(page(tmp_path / "rola", "auto"), SERVE)).ok
+    clipped = await smoke(page(tmp_path / "corta", "hidden"), SERVE)
+    assert any("sticks out of #grade" in p for p in clipped.problems)
+
+
+@needs_chrome
 async def test_a_screen_crossing_its_rounded_shell_and_a_page_wider_than_a_phone_fail(
     tmp_path: Path, monkeypatch
 ):

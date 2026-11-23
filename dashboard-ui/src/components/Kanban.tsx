@@ -794,7 +794,11 @@ export function lifeSteps(s: Pick<StoryCard, "route" | "phase" | "stage" | "task
       for (let t = 1; t <= s.tasks_total; t++) steps.push({ phase, task: t });
     } else steps.push({ phase });
   }
-  if (s.stage === "DONE" || s.stage === "AWAITING_FOUNDER" || s.phase === "review" || (!s.phase && s.stage === "REVIEW")) return { steps, done: steps.length };
+  // full only once delivered or at the final review: a stop for the founder in the middle (the
+  // screens to approve, a question, his word before the plan) keeps the bar where it stopped,
+  // at the last phase done (Founder, 23/11: SF-013 showed a full bar while waiting at its plan)
+  const atEnd = s.stage === "DONE" || s.phase === "review" || (!s.phase && (s.stage === "REVIEW" || s.stage === "AWAITING_FOUNDER"));
+  if (atEnd) return { steps, done: steps.length };
   let at = route.indexOf(s.phase);
   if (at < 0) at = route.indexOf(STAGE_PHASE[s.stage] ?? "");
   if (at < 0) return { steps, done: 0 };

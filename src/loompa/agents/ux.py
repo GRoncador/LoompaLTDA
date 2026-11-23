@@ -780,6 +780,9 @@ class UXAgent(LoompaAgent):
                     "route": str(s.get("route") or "")[:200],
                     "alt": alt,
                     "criteria": [int(c) for c in s.get("criteria") or [] if str(c).isdigit()],
+                    # on a page of several stories, the one whose work first shows this screen
+                    # (ADR-0093, finding 362): each story's slice keeps only its own and earlier
+                    **({"story": str(s["story"]).strip().upper()[:20]} if s.get("story") else {}),
                     "states": states,
                     # what each patched state changes on the running page (`_live_looks`)
                     **({"patches": patches} if patches else {}),

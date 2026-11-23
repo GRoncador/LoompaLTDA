@@ -881,11 +881,27 @@ class ACI:
             raise ToolError("`old` not found; read the file and copy the exact snippet")
         if count > 1:
             raise ToolError(f"`old` appears {count} times; include more context so it is unique")
+        kept = ""
+        if old.endswith("\n") and new and not new.endswith("\n"):
+            # `old` took its line break and `new` did not give it back: the next line would join
+            # this one. app-batucada SF-011 (S-002, 22/11, finding 363): the Worker joined two
+            # test lines, split them, joined them again, ten times in two minutes
+            new += "\n"
+            kept = "\n(kept the line break `old` ended with, so the next line stays on its own line)"
+        if new == old:
+            # SF-011 again, after the line break was kept: the same edit, a no-op, every five
+            # seconds, with the same test failing; the model believed it was changing something
+            raise ToolError(
+                "nothing changes: `new` is the same as `old`"
+                + (" once the line break `old` ends with is kept" if kept else "")
+                + ". The file is as it was. If a test still fails, the cause is elsewhere: read the "
+                "code it exercises before editing again"
+            )
         updated = text.replace(old, new, 1)
         p.write_text(updated, encoding="utf-8")
         self._wrote(p)
         diff = difflib.unified_diff(text.splitlines(), updated.splitlines(), lineterm="", n=1)
-        return "\n".join(list(diff)[2:20])
+        return "\n".join(list(diff)[2:20]) + kept
 
     def tool_apply_patch(self, patch: str) -> str:
         # models trained on OpenAI's apply_patch write its "*** Begin Patch" format (contas

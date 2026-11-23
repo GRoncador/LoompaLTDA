@@ -137,8 +137,16 @@ LAYOUT_PROBE = """(() => {
     if (!box || box === document.body || box === document.documentElement) continue;
     const b = box.getBoundingClientRect();
     const over = {left: b.left - r.left, right: r.right - b.right, top: b.top - r.top, bottom: r.bottom - b.bottom};
-    const sides = Object.entries(over).filter(([, v]) => v > 2).map(([k, v]) => [k, Math.round(v)]);
+    // a box that scrolls on that axis holds the rest of its content one scroll away: not a
+    // defect (app-batucada SF-011, finding 361: a 16-column grid that scrolls sideways on a phone
+    // came back as 11 problems, and the founder was told its cells stuck out)
+    const bs = getComputedStyle(box);
+    const scrolls = (v) => v === 'auto' || v === 'scroll';
+    const scrolled = (k) => (k === 'left' || k === 'right') ? scrolls(bs.overflowX) : scrolls(bs.overflowY);
+    const sides = Object.entries(over).filter(([k, v]) => v > 2 && !scrolled(k)).map(([k, v]) => [k, Math.round(v)]);
     if (sides.length) { out.sticking.push({el: name(el), box: name(box), sides}); continue; }
+    // scrolled out of view: its corners are not on the box's edge either
+    if (Object.entries(over).some(([k, v]) => v > 2 && scrolled(k))) continue;
     // inside the rectangle, maybe not inside the shape: an egg-shaped shell (tamagotchi S-054)
     const rr = radii(box, b);
     const cut = [['top-left', r.left, r.top], ['top-right', r.right, r.top],

@@ -48,6 +48,7 @@ from loompa.harness.bridge import routed as harness_routed
 from loompa.lessons import touch_precedents
 from loompa.llm import ContextOverflow, EnginePaused, LLMError, LLMResponse, Message
 from loompa.llm.providers import ToolCall, extract_json, llm_session
+from loompa.llm.router import NO_THINKING
 from loompa.quality import LESSONS_HEADING, without_quality_section
 from loompa.reuse import signature_map
 from loompa.worktrees import WorktreeManager
@@ -1001,6 +1002,9 @@ class LoompaAgent:
                 images=images,
                 _plain=True,
             )
+        if self.role in self.ctx.config.schedule.thinking_off_roles:
+            # the founder's switch for this role wins over the call's own effort (finding 358)
+            reasoning_effort = NO_THINKING
         keep = revision is not None and story is not None and toolbox.aci is not None
         # the founder's pause keeps this conversation, and the same call goes on from it on Play;
         # the key is the call itself, so a changed brief (another round, a new note) starts fresh

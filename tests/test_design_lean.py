@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from loompa.design import CURRENT_MARKUP, DesignPaths
+from loompa.engine import design_gate
 from loompa.engine.design_gate import DESIGN_KEY
 from test_design_gate import web  # noqa: F401
 from test_engine import make_ctx
@@ -360,3 +361,58 @@ async def test_the_delivery_of_a_small_change_photographs_the_page_where_it_show
     plain = check.DesignCheck()
     await check._small_change_view(tmp_path, StoryState(story_id="S", title="t"), ["x"], tmp_path, plain)
     assert plain.screens == []
+
+
+def test_a_placeholder_is_not_a_screen():
+    """app-batucada SF-011 (S-002, finding 360): two of four screens were `__HTML_LISTA__`."""
+    from loompa.engine.design_gate import placeholder
+
+    assert placeholder("<html><body>__HTML_LISTA__</body></html>") == "only the placeholder __HTML_LISTA__"
+    assert placeholder("<html><style>p{}</style><body> </body></html>") == "empty"
+    assert placeholder("<main><h1>Temas salvos</h1><ul><li>Partido Alto</li></ul></main>") == ""
+
+
+async def test_a_new_screen_linking_the_products_stylesheet_is_photographed_on_the_served_product(
+    tmp_path: Path, monkeypatch
+):
+    """Finding 359: SF-011's new routes linked `/assets/index.css` and were photographed from the
+    disk, bare. They are photographed while the product is served, through a <base> to it."""
+    from contextlib import asynccontextmanager
+
+    from loompa.design import check
+
+    seen: list[str] = []
+
+    @asynccontextmanager
+    async def served(root, cmd, **kw):
+        yield SimpleNamespace(base="http://127.0.0.1:9")
+
+    async def look_at(pages, **kw):
+        out = []
+        for url, _prefix, *_ in pages:
+            seen.append(Path(url.removeprefix("file://")).read_text() if url.startswith("file://") else url)
+            out.append(SimpleNamespace(problems=[], shots={}, setup_missed=[]))
+        return out
+
+    async def no_seed(*a, **k):
+        return ""
+
+    monkeypatch.setattr(design_gate, "served", served)
+    monkeypatch.setattr(design_gate, "look_at", look_at)
+    monkeypatch.setattr(design_gate, "resolve", lambda root, cmd: SimpleNamespace(opens=True, start=["x"], ready=None))
+    monkeypatch.setattr(check, "seed_served", no_seed)
+    page = tmp_path / "criar" / "main.html"
+    page.parent.mkdir()
+    page.write_text('<html><head><link rel="stylesheet" href="/assets/index.css"></head><body><h1>Criar</h1></body></html>')
+    plain = tmp_path / "solta" / "main.html"
+    plain.parent.mkdir()
+    plain.write_text("<html><body><h1>Sem estilo do produto</h1></body></html>")
+    ctx = SimpleNamespace(
+        root=tmp_path, dry_run=False, emit=lambda *a, **k: None,
+        config=SimpleNamespace(quality=SimpleNamespace(smoke_command="npm run dev")),
+    )  # fmt: skip
+    files = [{"html": page, "screen": "criar", "state": "main"}, {"html": plain, "screen": "solta", "state": "main"}]
+    out = await design_gate._live_looks(ctx, SimpleNamespace(story_id="SF-011"), files)
+    assert list(out) == [0]  # the screen with the product's link; the other stays a file
+    assert '<base href="http://127.0.0.1:9/">' in seen[0]
+    assert not list(page.parent.glob(".served-*"))  # the copy is gone; only the screen is kept
