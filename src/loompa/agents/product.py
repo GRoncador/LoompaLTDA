@@ -73,6 +73,10 @@ Rules:
   a second spec and a second review. Never leave such a part only in `out_of_scope`, which is for what the
   request did not ask. Why: a part of the request cut out in silence is lost; the founder decides
   whether it becomes its own card. Empty when the spec covers the whole request.
+  Putting the product on a public address (a hosting under the founder's account) is not a part
+  to defer or to build: the factory's publishing flow does it after the merge, and the founder
+  chooses where. Say so in `out_of_scope` and specify the build it publishes. Why: deferring it
+  makes the review stop the story for its own card's core, with no story able to do it.
 - `edge_cases`: invalid input, empty and limit values, failure or concurrency paths; every edge
   case you list is also covered by an acceptance criterion.
 - `entities`: only when the story involves data: each entity, what it represents and its key

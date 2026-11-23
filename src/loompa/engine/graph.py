@@ -1388,6 +1388,8 @@ async def node_spec_review(ctx: EngineContext, state: StoryState) -> StoryState:
                 technical=sum(g["kind"] == "technical" for g in settled),
                 product=len(theirs),
             )
+            if any(g["kind"] == "publishing" for g in settled):
+                await _ask_where_to_publish(ctx)
             if not theirs:
                 state.spec_review_rounds = 1
                 state.hand_off(
@@ -4438,6 +4440,20 @@ def prerequisite_message(
 
 OVERLAP_KEY = "overlap_waits"  # dependencies added only to wait for shared files (ADR-0061)
 SPEC_GAPS_KEY = "spec_gaps_accepted"  # what the founder accepted the spec goes on without
+async def _ask_where_to_publish(ctx: Any) -> None:
+    """A spec gap was putting the product online: that is the publishing flow's, and when the
+    product has no platform yet the founder is asked where (once; the Publisher keeps it pending).
+    app-batucada SF-014, 23/11: the story stopped twice for the hosting with publishing `local`."""
+    if ctx.config.publish.platform not in ("local", "undecided"):
+        return
+    try:
+        from loompa.publishing import Publisher
+
+        await Publisher(ctx).ask_platform()
+    except Exception:  # noqa: BLE001 - the story goes on; the question can be asked later
+        log.exception("could not ask the founder where to publish")
+
+
 GAPS_SETTLED_KEY = "spec_gaps_settled"  # the Product Owner already settled this spec's gaps once
 SETTLED_KEY = "spec_gaps_settled_answers"  # the gaps the team answered, waiting for the founder's
 SETTLED_HANDOFF = (
@@ -4973,6 +4989,9 @@ def apply_founder_answer(
         from loompa.engine.design_gate import _answers
 
         settled = list(state.extra.pop(SETTLED_KEY, None) or [])
+        # a gap new in the rewrite gets the Product Owner's pass again before it reaches the
+        # founder (app-batucada SF-019, 23/11: the mark of the first stop sent it straight to him)
+        state.extra.pop(GAPS_SETTLED_KEY, None)
         decided = [] if key == "accept" else _answers(msg, answer, use_defaults=key != "answer")
         # the decision is the founder's note too: the review after the rewrite reads the notes,
         # not this hand-off, and asked the same thing again (SP-043, SF-065, found by Wonka)
@@ -4999,6 +5018,7 @@ def apply_founder_answer(
         goto(state, "spec")
     elif reason == BlockedReason.SPEC_GAPS:  # finding 108
         missing = list(state.extra.pop("spec_gaps", None) or [])
+        state.extra.pop(GAPS_SETTLED_KEY, None)  # as above: a new gap is settled before it is asked
         if answer.text and answer.text.strip():
             state.note(answer.text.strip())
         # the parts left for later asked in the same message (finding 141)

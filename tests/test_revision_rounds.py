@@ -790,3 +790,51 @@ async def test_a_pause_does_not_refill_the_pass_budget(factory: Factory, monkeyp
     await worker._fix_pass(state, wt)
     assert budgets and budgets[0] == wmod.RESUME_MIN_CALLS
     await ctx.aclose()
+
+
+async def test_a_new_gap_after_the_founders_answer_gets_the_product_owners_pass_again(factory: Factory):  # noqa: F811
+    """app-batucada SF-019 (S-004, Wonka): after the founder answered, the rewrite's review found a
+    new gap; the mark of the first pass sent it straight to him, although it only had to cite an
+    open card. The answer clears the mark: the new gap is settled first."""
+    from loompa.comms import FounderAnswer
+    from loompa.engine.graph import GAPS_SETTLED_KEY, apply_founder_answer, node_spec_review
+    from loompa.engine.state import BlockedReason
+
+    settle = {"gaps": [{"gap": "qual domínio usar", "kind": "product", "answer": "", "source": "",
+                        "question": "Qual endereço?", "why": "Aparece.",
+                        "options": [{"label": "Grátis", "recommended": True}, {"label": "Meu", "recommended": False}]}]}
+    ctx = make_ctx(factory, _gaps_script(settle))
+    state = await node_spec_review(ctx, _spec_story(factory))
+    assert state.blocked_reason == BlockedReason.SPEC_GAPS and state.extra.get(GAPS_SETTLED_KEY)
+    msg = ctx.store.get_message(state.blocked_message_id)
+    on = apply_founder_answer(ctx, state, msg, FounderAnswer(option_key="answer", answers={"g0": "1"}))
+    assert not on.extra.get(GAPS_SETTLED_KEY)
+    await ctx.aclose()
+
+
+async def test_settling_sees_the_open_cards_and_leaves_publishing_to_its_flow(factory: Factory):  # noqa: F811
+    """app-batucada SF-014 and SF-019 (S-004, Wonka): a deferral an open card covers, and putting
+    the product online, are not the founder's questions; with no platform yet he is asked where
+    to publish, once."""
+
+    from loompa.engine.graph import node_spec_review
+
+    seen: list[str] = []
+    settle = {"gaps": [{"gap": "qual domínio usar", "kind": "publishing", "source": "publishing flow",
+                        "answer": "the spec delivers the production build; the hosting is the publishing flow's",
+                        "question": "", "options": [], "why": ""}]}
+    inner = _gaps_script(settle)
+
+    def script(model, messages, tools):  # noqa: ANN001
+        seen.append(messages[-1].content)
+        return inner(model, messages, tools)
+
+    seed_story(make_ctx(factory), "Outro card aberto")
+    ctx = make_ctx(factory, script)
+    state = await node_spec_review(ctx, _spec_story(factory))
+    assert state.blocked_reason is None and state.phase == "spec"  # back to the spec, unasked
+    asked = next(c for c in seen if "## Gaps the spec review found" in c)
+    assert "## Open cards" in asked and "Outro card aberto" in asked
+    titles = [m.title for m in ctx.store.list_messages(ctx.slug, "pending")]
+    assert titles.count("Onde publicar o produto?") == 1
+    await ctx.aclose()
