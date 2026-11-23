@@ -622,16 +622,6 @@ def test_the_panel_offers_wonka_in_the_harness_where_the_factory_runs_there(fact
         assert cl.put("/api/wonka/harness", json={"model": "gpt"}).status_code == 422
 
 
-def test_a_harness_factory_card_says_so_so_only_a_call_in_flight_lights_it(factory: Factory):
-    from loompa.dashboard.app import _with_live
-
-    ctx = make_ctx(factory)
-    seen = _with_live({"last_event": "story.promoted", "last_at": "x", "stalled": False}, ctx, "S-1")
-    assert seen["harness"] is True and not seen.get("live")
-    ctx.config.harness.enabled = False
-    assert "harness" not in _with_live({"last_event": "e", "last_at": "x", "stalled": False}, ctx, "S-1")
-
-
 def test_the_workers_tier_follows_the_storys_complexity_and_its_tries(factory: Factory):
     """One subagent does every task of a story, so the API mode's per-task ladder is applied to
     the story: SIMPLE from tier 3, STANDARD from tier 2 (tier 1 on the 3rd try), COMPLEX from

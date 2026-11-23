@@ -37,12 +37,12 @@ const KIND_LABEL: Record<string, string> = {
   upkeep: "manutenção",
 };
 
-export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, readiness = [], wonkaStories = [], epics = {}, runningEpics = [], phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
+export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, inFlight = [], agents = [], sprint, nextSprint, conversations, live, now, storyCap = 0, engine = false, pausing = [], kickoff = false, readiness = [], wonkaStories = [], epics = {}, runningEpics = [], phase = null, onProduct, onChat, onOpen, onCreate, onReorder, onUnpin, windowButton }: {
   onOpenSprint: (id: string) => void; kickoff?: boolean; readiness?: ReadinessItem[]; wonkaStories?: string[];
   epics?: Record<string, string>; // product epics by id (plan 16.7)
   runningEpics?: { id: string; name: string }[]; // the epics in progress, for the header
   phase?: { name: string; percent: number; cards: number } | null; onProduct?: (tab: "epics" | "phases", id?: string) => void;
-  columns: Column[]; slots?: number; busy?: number; agents?: Agent[]; sprint: SprintSummary | null; nextSprint: { id: string; goal: string; story_ids: string[] } | null;
+  columns: Column[]; slots?: number; busy?: number; inFlight?: string[]; /* the stories in a slot of the line */ agents?: Agent[]; sprint: SprintSummary | null; nextSprint: { id: string; goal: string; story_ids: string[] } | null;
   conversations: ConversationSummary[]; live: Record<string, StoryActivity>; now: number;
   storyCap?: number; // o teto por história da aba Orçamento (0 = sem teto)
   engine?: boolean; // a esteira está rodando: só então um card pode estar em execução
@@ -88,7 +88,7 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
     }
     // a card a Loompa is working on right now goes to the top of its column: the first cards
     // are the ones running, then the ones next in line (11.2). Archived cards go last (Concluído)
-    return [...c.stories].sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || Number(working(b, live, now, engine, pausing, c.key)) - Number(working(a, live, now, engine, pausing, c.key)));
+    return [...c.stories].sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || Number(inFlight.includes(b.id)) - Number(inFlight.includes(a.id)) || Number(working(b, live, engine, pausing, c.key)) - Number(working(a, live, engine, pausing, c.key)));
   };
   const dragOver = (overId: string) => {
     if (!dragId || dragId === overId) return;
@@ -282,7 +282,7 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
                   </div>
                 ) : (
                   <div key={s.id} className={s.archived ? "opacity-60" : undefined}>
-                    <Card wonka={wonkaStories.includes(s.id)} s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, now, engine, pausing, c.key)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
+                    <Card wonka={wonkaStories.includes(s.id)} s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, engine, pausing, c.key)} inSlot={inFlight.includes(s.id)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
                   </div>
                 ),
               )}
@@ -320,26 +320,18 @@ function behindInQueue(s: StoryCard): boolean {
   return (s.merge_queue?.position ?? 0) > 1;
 }
 
-/** A card is being worked on when it sits in a working stage and the factory gave a sign of
- * life on it in the last five minutes. Those cards rise to the top and get the amber ring. */
-function working(s: StoryCard, live: Record<string, StoryActivity>, now: number, engine: boolean, pausing: string[] = [], column = ""): boolean {
-  // "A fazer": admitted and waiting for a slot, nobody works on it yet (its last event is the
-  // admission itself, which lit it for five minutes)
-  if (column === "TODO") return false;
-  // the belt stopped or paused: nothing is running, however recent the last sign of life was;
-  // while it pauses, only a story whose call is still finishing
+/** A card shows model activity when a model call or a tool (tests, terminal) runs for it right
+ * now: the glow, the Loompa with its model and tier, the gear in the office. Occupying a slot
+ * of the line is `inSlot`, the static amber border (Founder, 23/11: one rule for API and harness). */
+function working(s: StoryCard, live: Record<string, StoryActivity>, engine: boolean, pausing: string[] = [], column = ""): boolean {
+  if (column === "TODO") return false; // admitted and waiting for a slot
+  // the belt stopped or paused: nothing runs; while it pauses, only a call still finishing
   if (!engine && !pausing.includes(s.id)) return false;
   if (!AT_WORK.has(s.stage) || s.waiting?.gate === "wait" || behindInQueue(s)) return false;
   const a = latest(s.activity, live[s.id]);
-  // a harness job in the queue or waiting for the plan's quota: nothing is thinking (S-003)
-  if (!a || a.stalled || a.harness_wait) return false;
-  // a model call or a tool (tests, terminal) running right now is work, however long it has
-  // been silent (Founder, 27/10: a long test run turned the card off)
-  if (a.live || a.tool_running) return true;
-  // in the harness mode a subagent at work is always a call in flight: no call, no work
-  // (a card waiting while the session served another one stayed amber, 23/11)
-  if (a.harness) return false;
-  return (now - Date.parse(a.last_at)) / 1000 <= 300;
+  if (!a || a.stalled) return false;
+  // however long it has been silent (Founder, 27/10: a long test run turned the card off)
+  return !!(a.live || a.tool_running);
 }
 
 const SEVERITY = ["low", "medium", "high"]; // worst last: the chip names the worst one
@@ -400,7 +392,7 @@ function timeTip(ms: number, s: StoryCard, running: boolean): string {
   return `Tempo rodando: ${hm(ms)} de modelo e ferramentas trabalhando nesta história, sem contar pausas, esperas, perguntas a você ou o computador dormindo${running ? "" : ". Parado agora"}${typical}${limit}`;
 }
 
-function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, epicsOn = false, deps }: { wonka?: boolean; deps?: Map<string, StoryCard>; epicName?: string; epicsOn?: boolean; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
+function Card({ wonka = false, s, agent, activity, now, running = false, inSlot = false, cap = 0, hl = {}, onHl, onOpen, onUnpin, epicName, epicsOn = false, deps }: { wonka?: boolean; deps?: Map<string, StoryCard>; epicName?: string; epicsOn?: boolean; s: StoryCard; agent?: Agent | null; activity?: StoryActivity | null; now?: number; running?: boolean; inSlot?: boolean; cap?: number; hl?: { sprint?: string; ids?: string[] }; onHl?: (h: { sprint?: string; ids?: string[] }) => void; onOpen: (id: string) => void; onUnpin?: (id: string) => Promise<void> }) {
   const pinned = s.priority_pinned && s.stage === "BACKLOG";
   const kind = kindOfCard(s);
   const open = !["DONE", "CANCELLED"].includes(s.stage);
@@ -510,7 +502,7 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
   // card under the mouse, or a story someone's sprint tag / blocker chip is pointing at
   const pointed = !!hl.sprint && hl.sprint === s.sprint_id ? "sprint" : hl.ids?.includes(s.id) ? "block" : "";
   return (
-    <div className={`group relative rounded-md border p-2 text-xs transition-transform duration-200 ease-out hover:scale-[1.03] ${pointed ? "scale-[1.03]" : ""} ${running ? "border-brand bg-brand/[0.07] ring-1 ring-brand running-glow" : "border-transparent bg-raised hover:border-slate-500 hover:bg-raised-hover"}`}>
+    <div className={`group relative rounded-md border p-2 text-xs transition-transform duration-200 ease-out hover:scale-[1.03] ${pointed ? "scale-[1.03]" : ""} ${running ? "border-brand bg-brand/[0.07] ring-1 ring-brand running-glow" : inSlot ? "border-brand bg-raised" : "border-transparent bg-raised hover:border-slate-500 hover:bg-raised-hover"}`}>
       {/* the header in three columns: type, id and markers on the left, the complexity centred,
           the epic (and a closed sprint's id) on the right; cost and time sit above the stage tag
           (Founder, 29/10 and 08/11) */}
@@ -586,7 +578,10 @@ function Card({ wonka = false, s, agent, activity, now, running = false, cap = 0
             <span className="flex-1" />
             {stalled ? (
               <span className="shrink-0 rounded bg-red-900/60 px-1 text-red-200" title="Nenhum sinal da fábrica há muito tempo: o Ops foi avisado"><Icon name="pause" className="h-3 w-3" /></span>
-            ) : agent && !parked ? (
+            ) : agent && !parked && (running || !inSlot) ? (
+              // the Loompa with its model and tier while a model works; in a slot with nothing
+              // running, none (the static border says it holds the slot); outside the line, the
+              // Loompa that last held it
               running
                 ? <Avatar agent={agent} tier={ownCall(agent, activity) ? activity?.tier ?? s.current_tier : s.current_tier} model={ownCall(agent, activity) ? activity?.model : null} effort={ownCall(agent, activity) ? activity?.effort : null} />
                 : <Avatar agent={agent} />
