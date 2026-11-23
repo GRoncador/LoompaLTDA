@@ -162,13 +162,112 @@ async def test_a_routed_role_asks_the_harness_and_gets_its_json(factory: Factory
     await ctx.aclose()
 
 
-async def test_a_short_role_is_answered_by_the_dispatching_session(factory: Factory):
+async def test_a_short_role_gets_a_fresh_subagent_of_its_own(factory: Factory):
+    """Its brief never lands in the dispatching session's context (S-003: ~90% of the tokens
+    were that context, re-read on every turn)."""
     from loompa.agents.master import MasterAgent
 
     ctx = make_ctx(factory)
     ask = asyncio.create_task(MasterAgent(ctx).ask_json("Route it. Respond with JSON only.", "x"))
     (job,) = await fake_session(ctx, lambda j: {"next": "spec"})
+    assert await ask == {"next": "spec"}
+    assert job.kind == "session" and job.access == "read" and job.thread == "" and job.model and job.tier
+    await ctx.aclose()
+
+
+async def test_the_founder_may_keep_short_calls_in_the_dispatching_session(factory: Factory):
+    from loompa.agents.master import MasterAgent
+
+    factory.config.harness.dispatcher_answers = True
+    ctx = make_ctx(factory)
+    ask = asyncio.create_task(MasterAgent(ctx).ask_json("Route it. Respond with JSON only.", "x"))
+    (job,) = await fake_session(ctx, lambda j: {"next": "spec"})
     assert await ask == {"next": "spec"} and job.kind == "inline" and job.model == ""
+    await ctx.aclose()
+
+
+def test_no_more_stories_at_work_than_the_factory_runs_in_parallel(factory: Factory):
+    board = JobBoard(make_ctx(factory).store)
+    common = {"role": "architect", "agent": "Architect Loompa", "kind": "session", "access": "read",
+              "cwd": "/x", "brief": "b"}  # fmt: skip
+    a1 = board.add(story_id="S-1", **common)
+    board.add(story_id="S-2", **common)
+    a1b = board.add(story_id="S-1", **common)
+    meeting = board.add(story_id="", **common)
+    assert board.claim_next(slots=1).id == a1.id
+    # S-2 waits for a slot; S-1, already at work, and a job of no story go on
+    assert [j.id for j in board.ready(1)] == [a1b.id, meeting.id]
+
+
+def test_a_shell_already_in_the_job_folder_needs_no_cd(tmp_path: Path):
+    job = Job(id="j", role="analyst", agent="A", kind="session", access="read", cwd=str(tmp_path), brief="")
+    assert check(job, "Bash", {"command": "ls"})[0] is False
+    assert check(job, "Bash", {"command": "ls"}, shell_cwd=str(tmp_path)) == (True, "")
+    assert check(job, "Bash", {"command": "ls"}, shell_cwd="/")[0] is False
+
+
+def test_tokens_come_from_the_subagents_own_transcript(tmp_path: Path):
+    from loompa.harness.usage import transcript_usage
+
+    main = tmp_path / "abc.jsonl"
+    main.write_text("")
+    sub = tmp_path / "abc" / "subagents"
+    sub.mkdir(parents=True)
+    turn = lambda ts, n: json.dumps({"type": "assistant", "timestamp": ts, "message": {  # noqa: E731
+        "model": "claude-sonnet-5-5", "usage": {"input_tokens": n, "cache_read_input_tokens": 100,
+        "cache_creation_input_tokens": 10, "output_tokens": 7}}})  # fmt: skip
+    (sub / "agent-a1.jsonl").write_text(
+        turn("2026-11-23T03:00:00Z", 1) + "\n" + turn("2026-11-23T04:00:00Z", 2) + "\n"
+    )
+    used = transcript_usage({"transcript_path": str(main)}, "a1", since="2026-11-23T03:30:00+00:00")
+    # only the turns of this job: the subagent's earlier task is in the same transcript
+    assert used == {"input_tokens": 112, "cache_read_tokens": 100, "cache_write_tokens": 10,
+                    "output_tokens": 7, "turns": 1, "model": "claude-sonnet-5-5"}  # fmt: skip
+
+
+async def test_over_the_plans_limit_a_claimed_job_waits_and_is_not_on_the_card(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+):
+    from loompa.harness.jobs import limit_until, set_limit
+
+    ctx = make_ctx(factory)
+    ask = asyncio.create_task(
+        ArchitectAgent(ctx).ask_json("Plan. Respond with JSON only.", "x", story=StoryState(story_id="S-9", title="t"))
+    )
+    board = JobBoard(ctx.store)
+    while not board.all():
+        await asyncio.sleep(0.01)
+    job = board.claim_next("s1")
+    set_limit(ctx.store, "2:20pm (Europe/Madrid)")
+    monkeypatch.setattr(bridge, "_minutes_since", lambda iso: 10_000.0)  # past every cap
+    await asyncio.sleep(0.1)
+    assert board.get(job.id).status == "claimed" and not ask.done()  # nothing given up
+    assert "S-9" not in ctx.live_calls  # nothing thinks: the card is not amber
+    assert limit_until(ctx.store)
+    board.finish(job.id, {"ok": True}, {"output_tokens": 5})
+    assert await asyncio.wait_for(ask, 5) == {"ok": True}
+    await ctx.aclose()
+
+
+async def test_a_claimed_job_at_work_is_on_its_card_with_model_and_effort(factory: Factory):
+    ctx = make_ctx(factory)
+    ask = asyncio.create_task(
+        ArchitectAgent(ctx).ask_json("Plan. Respond with JSON only.", "x", story=StoryState(story_id="S-9", title="t"))
+    )
+    board = JobBoard(ctx.store)
+    while not board.all():
+        await asyncio.sleep(0.01)
+    assert "S-9" not in ctx.live_calls  # queued: not amber
+    job = board.claim_next("s1")
+    for _ in range(200):
+        if "S-9" in ctx.live_calls:
+            break
+        await asyncio.sleep(0.01)
+    live = ctx.live_calls["S-9"]
+    assert live["model"] == f"harness/{job.model}" and live["effort"] == job.effort and live["tier"]
+    board.finish(job.id, {"ok": True})
+    await asyncio.wait_for(ask, 5)
+    assert "S-9" not in ctx.live_calls
     await ctx.aclose()
 
 
@@ -289,7 +388,7 @@ def test_setup_writes_the_session_files_and_the_hook_fails_closed(factory: Facto
     assert "Edit" in agents["loompa-worker"]["tools"] and "Edit" not in agents["loompa-reader"]["tools"]
     assert "mcp__loompa__finish_job" in agents["loompa-reader"]["tools"]  # it hands the job back
     assert ["--factory", factory.slug] == mcp["mcpServers"]["loompa"]["args"][-6:-4]
-    assert "claude --mcp-config" in command and "--agents" in command
+    assert "claude --model sonnet --mcp-config" in command and "--agents" in command
     # nobody answers on this port: a change is refused, a read goes on
     edit = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {}})
     read = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {}})

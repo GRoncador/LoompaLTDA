@@ -21,8 +21,9 @@ FOLDER = Path(".loompa") / "harness"
 # English: the harness's model reads them
 _HANDBACK = (
     " When you are done, call finish_job with the job id and the JSON object the brief asks for, "
-    "as text; when you cannot do it, call fail_job with the reason in one sentence. End your reply "
-    "with one line: 'handed back' or 'not handed back: <why>'."
+    "as text; when you cannot do it, call fail_job with the reason in one sentence. Your whole reply "
+    "is then one line, 'handed back' or 'not handed back: <why>': it goes back into the "
+    "dispatching session's context, which every one of its turns reads again."
 )
 WORKER_AGENT = (
     "You do one working session of the Loompa software factory as its developer. Your prompt "
@@ -95,7 +96,9 @@ def write(root: Path, slug: str, url: str = DEFAULT_URL, *, parallel: int = 2) -
     for name, body in files(root, slug, url, parallel=parallel).items():
         (folder / name).write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     command = (
-        f"cd {shlex.quote(str(root))} && claude"
+        # the dispatching session only hands work out: a light model is enough, and each of its
+        # turns re-reads its whole context (app-batucada S-003 ran it on Opus)
+        f"cd {shlex.quote(str(root))} && claude --model sonnet"
         f" --mcp-config {shlex.quote(str(folder / 'mcp.json'))}"
         f" --settings {shlex.quote(str(folder / 'settings.json'))}"
         f" --agents \"$(cat {shlex.quote(str(folder / 'agents.json'))})\""

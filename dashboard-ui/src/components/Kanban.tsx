@@ -328,7 +328,8 @@ function working(s: StoryCard, live: Record<string, StoryActivity>, now: number,
   if (!engine && !pausing.includes(s.id)) return false;
   if (!AT_WORK.has(s.stage) || s.waiting?.gate === "wait" || behindInQueue(s)) return false;
   const a = latest(s.activity, live[s.id]);
-  if (!a || a.stalled) return false;
+  // a harness job in the queue or waiting for the plan's quota: nothing is thinking (S-003)
+  if (!a || a.stalled || a.harness_wait) return false;
   // a model call or a tool (tests, terminal) running right now is work, however long it has
   // been silent (Founder, 27/10: a long test run turned the card off)
   if (a.live || a.tool_running) return true;

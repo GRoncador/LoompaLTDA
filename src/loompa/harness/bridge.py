@@ -16,10 +16,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from loompa.harness.jobs import Job, JobBoard, Sessions
+from loompa.harness.jobs import Job, JobBoard, Sessions, limit_until
 from loompa.llm.providers import EnginePaused
 
 POLL_S = 1.0  # tests shorten it
+IDLE_S = 300  # a claimed job whose subagent used no tool in this long is not shown as at work
 
 # what every session's brief ends with (English: the harness's model reads it)
 CONTRACT = """
@@ -159,16 +160,13 @@ async def run_job(ctx: Any, *, on_add: Any = None, **fields: Any) -> Job:
         model=job.model,
         status="queued",
     )
+    # in the queue nothing thinks yet: the card stays as it is until a subagent takes it
     ctx.agent_state(
-        job.agent,
-        job.role,
-        "WORKING",
-        story_id=job.story_id or None,
-        model=f"harness:{job.model or 'sessão'}",
-        detail="esperando a sessão do harness",
+        job.agent, job.role, "IDLE", story_id=job.story_id or None, detail="na fila do harness"
     )
     t0 = time.monotonic()
     seen_claim = False
+    shown = False  # the call is on the card as in flight (`ctx.live_calls`), as a native one
     sessions = Sessions(ctx.store)
     # the session in the story's trace, where the native loop puts its model calls
     span_cm = ctx.tracer.span(
@@ -189,14 +187,23 @@ async def run_job(ctx: Any, *, on_add: Any = None, **fields: Any) -> Job:
                     job.role,
                     "WORKING",
                     story_id=job.story_id or None,
-                    model=f"harness:{job.model or 'sessão'}",
+                    model=f"harness/{job.model}" if job.model else "",
                     detail="trabalhando na sessão do harness",
                 )
+            limited = bool(limit_until(ctx.store))
+            if now.status == "claimed":
+                active = not limited and _minutes_since(now.touched_at or now.claimed_at) * 60 < IDLE_S
+                if active != shown:
+                    shown = _live(ctx, now, "start" if active else "end")
             if now.status == "done":
                 _record(ctx, now, time.monotonic() - t0)
                 return now
             if now.status in ("failed", "cancelled"):
                 raise HarnessError(now.error or "a sessão do harness não terminou")
+            if limited:
+                # the founder's plan is over its usage limit: nothing is late, nobody gave up;
+                # the session goes on when it comes back (its own wait is not counted)
+                continue
             if now.status == "queued" and _minutes_since(now.created_at) > cfg.claim_minutes:
                 board.cancel(job.id, "nenhuma sessão do harness pegou este trabalho a tempo")
                 raise HarnessError("nenhuma sessão do harness pegou este trabalho a tempo")
@@ -215,13 +222,41 @@ async def run_job(ctx: Any, *, on_add: Any = None, **fields: Any) -> Job:
         span_cm = None
         raise
     finally:
+        if shown:
+            _live(ctx, job, "end")
         if span_cm is not None:
             done = board.get(job.id)
             usage = (done.usage if done else {}) or {}
-            span.set(output_tokens=usage.get("total_tokens"), duration_ms=usage.get("duration_ms"))
+            span.set(**_span_usage(usage), effort=job.effort, tier_of_call=job.tier)
             span_cm.__exit__(None, None, None)
         with contextlib.suppress(Exception):
             ctx.agent_state(job.agent, job.role, "IDLE", story_id=job.story_id or None)
+
+
+def _live(ctx: Any, job: Job, phase: str) -> bool:
+    """Show the job on its card as a call in flight (or no longer): the amber ring, the model
+    and the effort, the way a native call shows them. Returns whether it is shown now."""
+    if not job.story_id or not hasattr(ctx, "_on_live"):
+        return False
+    with contextlib.suppress(Exception):
+        ctx._on_live(
+            phase, story_id=job.story_id, agent=job.agent, model=f"harness/{job.model}" if job.model else "harness",
+            tier=job.tier, effort=job.effort, tokens=0, mode="harness",
+        )  # fmt: skip
+    return phase != "end"
+
+
+def _span_usage(usage: dict[str, Any]) -> dict[str, Any]:
+    """The token counts the trace (Phoenix) gets, as the harness's transcript gave them."""
+    keys = ("input_tokens", "output_tokens", "duration_ms")
+    out = {k: usage.get(k) for k in keys if usage.get(k) is not None}
+    if usage.get("cache_read_tokens"):
+        out["cached_tokens"] = usage["cache_read_tokens"]
+    if "output_tokens" not in out and usage.get("total_tokens"):
+        out["output_tokens"] = usage.get("total_tokens")
+    if usage.get("model"):
+        out["harness_model"] = usage["model"]
+    return out
 
 
 def _record(ctx: Any, job: Job, seconds: float) -> None:
@@ -239,7 +274,7 @@ def _record(ctx: Any, job: Job, seconds: float) -> None:
                 role=job.role,
                 provider="harness",
                 model=job.model or "inline",
-                tier="harness",
+                tier=job.tier or "harness",
                 input_tokens=tokens_in,
                 output_tokens=tokens_out,
                 duration_ms=ms,
@@ -254,10 +289,12 @@ def _record(ctx: Any, job: Job, seconds: float) -> None:
         agent=job.agent,
         role=job.role,
         model=f"harness/{job.model or 'inline'}",
-        tier="harness",
+        tier=job.tier or "harness",
+        effort=job.effort,
         cost_usd=0.0,
         input_tokens=tokens_in,
         output_tokens=tokens_out,
+        cache_read_tokens=int(usage.get("cache_read_tokens") or 0),
         duration_ms=ms,
         job=job.id,
     )
@@ -343,12 +380,16 @@ def _job_fields(agent: Any, kw: dict[str, Any], *, edits: bool, cwd: str, label:
     story = kw.get("story")
     sid = (story.story_id if story else None) or kw.get("story_id") or ""
     tier = _tier(agent, kw)
-    session = edits or agent.role in h.session_roles
+    # a step that keeps its subagent across rounds (an edit, a working role's step)
+    keeps = edits or agent.role in h.session_roles
+    # every other call is a short one: a fresh subagent of its own, so its brief never lands in
+    # the dispatching session's context (unless the founder kept the first design)
+    session = keeps or not h.dispatcher_answers
     off = kw.get("reasoning_effort") == "none"
     # the Worker's tasks of a story go to one subagent; any other role's step to one per step
     thread = (
         f"{sid}:worker" if agent.role == "worker" and sid
-        else f"{sid}:{agent.role}:{kw.get('task') or label}" if session and sid else ""
+        else f"{sid}:{agent.role}:{kw.get('task') or label}" if keeps and sid else ""
     )  # fmt: skip
     return {
         "role": agent.role,
@@ -359,6 +400,7 @@ def _job_fields(agent: Any, kw: dict[str, Any], *, edits: bool, cwd: str, label:
         "story_id": sid,
         "model": model_for(agent.ctx, tier) if session else "",
         "effort": effort_for(agent.ctx, tier, thinking_off=off) if session else "",
+        "tier": tier,
         "thread": thread,
         "minutes": h.worker_minutes if agent.role == "worker" else h.minutes,
         "task": str(kw.get("task") or label or ""),
@@ -404,8 +446,9 @@ async def complete(agent: Any, messages: list[Any], **kw: Any) -> Any:
     model = f"harness/{job.model or 'inline'}"
     return RoutedCall(
         response=LLMResponse(
-            content=text, tool_calls=[], model=model, provider="harness", input_tokens=0,
-            output_tokens=int(usage.get("total_tokens") or 0), finish_reason="stop",
+            content=text, tool_calls=[], model=model, provider="harness",
+            input_tokens=int(usage.get("input_tokens") or 0),
+            output_tokens=int(usage.get("output_tokens") or usage.get("total_tokens") or 0), finish_reason="stop",
             duration_ms=int(usage.get("duration_ms") or 0), cost_usd=0.0,
         ),
         tier=_tier(agent, kw),

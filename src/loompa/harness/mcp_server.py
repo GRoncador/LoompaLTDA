@@ -49,10 +49,12 @@ The founder may also talk to the factory through you (status, inbox, meetings): 
 
 How to wait for work, at no cost: run this as a background shell command (run_in_background):
     {wait}
-It ends, and you are told, as soon as a job waits. Then:
-1. Call `next_job` until it says none is waiting. For each job:
-   - kind "inline" (a short call): do it yourself, here, following its brief to the letter. It
-     only reads: change no file. Then call `finish_job` with the JSON the brief asks for.
+It ends, and you are told, as soon as a job waits, and how many. Then:
+1. Call `next_job` once for each job the wait announced (not once more to see that none is
+   left: every call is a turn of this session). For each job:
+   - kind "inline" (a short call the factory asks you to answer yourself): do it here,
+     following its brief to the letter. It only reads: change no file. Then call `finish_job`
+     with the JSON the brief asks for.
    - kind "session": hand it to a subagent, in the background, and go on:
      - when the job gives `continue_agent`, send it to that subagent with SendMessage (it did
        this thread's last session: the correction belongs in the same context);
@@ -61,11 +63,14 @@ It ends, and you are told, as soon as a job waits. Then:
      - Either way, the whole message is: "Loompa job <job_id>. Working folder: <cwd>. Your brief
        is the file <brief_file>: read it whole, do it, and hand your answer back with
        finish_job (or fail_job)." Never read the brief yourself: it would fill this session.
-2. Start the wait again. When a subagent returns, its last line says whether it handed its job
+2. Start the wait again. When a subagent returns, its reply says whether it handed its job
    back; if it did not, call `fail_job` with what happened, in one sentence. When the wait says
    the factory cancelled jobs (the founder stopped or restarted the work), stop those subagents
    at once with TaskStop: their work is no longer wanted and every minute spends the plan.
-3. At most {parallel} working sessions run at once; a job beyond that waits for one to end.
+3. Start every job you get: the factory hands out only what may run now (its parallel stories).
+4. When you are told the plan's usage limit is reached, call `plan_limit` with the time it
+   comes back, as you were told it, and start no new subagent. Leave the jobs you hold as they
+   are: none is lost, and the factory waits for them. When the limit resets, go on with them.
 
 Never edit a file yourself, never change a brief, never answer a job's questions for it, never run
 git commands that change history. A tool the factory refuses comes back with the reason: follow it.
@@ -201,9 +206,10 @@ def build(url: str, factory: str, *, parallel: int = 2):  # noqa: ANN201, C901 -
     from mcp.server.mcpserver import MCPServer
 
     panel = Panel(url, factory)
-    text = DISPATCH.format(
-        factory=factory, wait=wait_command(url, factory, panel.session), parallel=parallel
-    )
+    # `parallel` is kept so session files written before still start; the factory itself now
+    # hands out only what may run (`schedule.max_parallel`, the founder's parallel stories)
+    del parallel
+    text = DISPATCH.format(factory=factory, wait=wait_command(url, factory, panel.session))
     server = MCPServer("loompa", instructions=text)
 
     # ------------------------------------------------------------------ dispatching
@@ -245,6 +251,13 @@ def build(url: str, factory: str, *, parallel: int = 2):  # noqa: ANN201, C901 -
         """Tell the factory a session could not be done, in one sentence."""
         panel.post(f"/jobs/{job_id}/fail", {"error": error[:2000] or "no reason given"})
         return "The factory was told."
+
+    @server.tool()
+    def plan_limit(until: str, why: str = "") -> str:
+        """Tell the factory the founder's plan reached its usage limit and when it comes back
+        (as the harness said it, e.g. "2:20pm (Europe/Madrid)"). Its jobs wait; none is cancelled."""
+        panel.post("/limit", {"until": until[:120], "why": why[:300]})
+        return "The factory was told: its jobs wait for the plan to come back."
 
     @server.tool()
     def loompa_tool(job_id: str, name: str, arguments: str = "{}") -> str:

@@ -97,10 +97,20 @@ def _starts_in(command: str, cwd: str) -> bool:
     return False
 
 
-def check_bash(job: Job, command: str) -> tuple[bool, str]:
+def _inside(path: str, root: str) -> bool:
+    try:
+        Path(path).resolve().relative_to(Path(root).resolve())
+    except (ValueError, OSError):
+        return False
+    return True
+
+
+def check_bash(job: Job, command: str, shell_cwd: str = "") -> tuple[bool, str]:
     if "state.db" in command or ".loompa/secrets" in command:
         return False, "the factory's own state is not a session's to touch"
-    if not _starts_in(command, job.cwd):
+    # the shell already in the job's folder (the hook says where it is) needs no `cd`: 64 of a
+    # sprint's refusals were sessions whose folder was the one the shell starts in (S-003)
+    if not (shell_cwd and _inside(shell_cwd, job.cwd)) and not _starts_in(command, job.cwd):
         # a subagent's shell starts in the dispatching session's folder: the tests ran in the
         # factory's main checkout instead of the story's worktree
         return False, f"start every shell command in the working folder: `cd {job.cwd} && <command>`"
@@ -154,7 +164,12 @@ def check_dispatcher(tool: str, tool_input: dict[str, Any]) -> tuple[bool, str]:
 
 
 def check(
-    job: Job | None, tool: str, tool_input: dict[str, Any] | None, *, dispatcher: bool = False
+    job: Job | None,
+    tool: str,
+    tool_input: dict[str, Any] | None,
+    *,
+    dispatcher: bool = False,
+    shell_cwd: str = "",
 ) -> tuple[bool, str]:
     """(allowed, reason the session reads when it is not). `dispatcher`: the tool use is the
     dispatching session's own, not a subagent's (the hook says so)."""
@@ -195,5 +210,5 @@ def check(
                 )
         return True, ""
     if tool == "Bash":
-        return check_bash(job, str(tool_input.get("command") or ""))
+        return check_bash(job, str(tool_input.get("command") or ""), shell_cwd)
     return True, ""

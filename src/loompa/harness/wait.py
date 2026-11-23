@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         if jobs:
             first = jobs[0]
             what = f"{first.get('role')} of {first.get('story_id') or 'the factory'}"
-            print(f"{len(jobs)} job(s) waiting, first: {what}. Call next_job.")
+            print(f"{len(jobs)} job(s) waiting, first: {what}. Call next_job {len(jobs)} time(s).")
             return 0
         time.sleep(POLL_S)
     print("No job came in the time given. Start the wait again to keep dispatching.")

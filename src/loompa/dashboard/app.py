@@ -564,11 +564,36 @@ from loompa.story_loops import story_loops  # noqa: E402 - beside the card helpe
 from loompa.trace import busy_ms, trace_dir  # noqa: E402
 
 
+def _harness_wait(ctx: Any, story_id: str) -> str:
+    """What a story's open harness job waits for, when nothing is thinking on it: "limit" (the
+    founder's plan is over its usage limit), "queue" (no subagent took it yet); "" otherwise."""
+    try:
+        from loompa.harness.jobs import JobBoard, limit_until
+
+        h = ctx.config.harness
+        if not (h.enabled or ctx.config.worker.backend == "harness"):
+            return ""
+        jobs = [j for j in JobBoard(ctx.store).all(status=("queued", "claimed")) if j.story_id == story_id]
+        if not jobs:
+            return ""
+        if limit_until(ctx.store):
+            return "limit"
+        return "queue" if all(j.status == "queued" for j in jobs) else ""
+    except Exception:  # noqa: BLE001 - the card never fails on this
+        return ""
+
+
 def _with_live(activity: dict[str, Any] | None, ctx: Any, story_id: str) -> dict[str, Any] | None:
     """The card's activity with the model call in flight (`EngineContext.live_calls`, never
     stored): a reloaded panel shows the counter of the call still writing, not the last one."""
     call = getattr(ctx, "live_calls", {}).get(story_id)
     tool = getattr(ctx, "live_tools", {}).get(story_id)
+    if not call and not tool and activity is not None:
+        wait = _harness_wait(ctx, story_id)
+        if wait:
+            # nothing thinks: the card is not at work, it says what it waits for (S-003)
+            said = "esperando a cota do plano voltar" if wait == "limit" else "na fila do harness"
+            return {**activity, "harness_wait": wait, "detail": said}
     if tool and not call:
         out = dict(activity or {"last_event": "tool.live", "last_agent": tool["agent"], "stalled": False})
         out["tool_running"] = tool

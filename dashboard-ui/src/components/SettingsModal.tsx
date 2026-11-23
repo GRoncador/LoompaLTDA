@@ -2450,7 +2450,7 @@ function HarnessPanel({ slug, h, onSave, onDirtyChange }: { slug: string; h: Har
               <input type="checkbox" checked={d.roles.includes(r)} onChange={() => setD({ ...d, roles: toggle(d.roles, r) })} />
               <span className="text-slate-200">{label(r)}</span>
               {d.roles.includes(r) && r !== "worker" && (
-                <button type="button" className="ml-auto rounded bg-raised-hover px-1 text-[10px] text-slate-400" title="Sessão de trabalho: um subagente próprio com contexto novo. Chamada curta: a própria sessão responde."
+                <button type="button" className="ml-auto rounded bg-raised-hover px-1 text-[10px] text-slate-400" title="Sessão de trabalho: o mesmo subagente segue nas rodadas da etapa. Chamada curta: um subagente novo para cada chamada, que nunca enche a sessão principal."
                   onClick={() => setD({ ...d, session_roles: toggle(d.session_roles, r) })}>
                   {d.session_roles.includes(r) ? "subagente" : "curta"}
                 </button>

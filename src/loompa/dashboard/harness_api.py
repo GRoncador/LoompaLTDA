@@ -12,7 +12,8 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from loompa.harness import JobBoard, check
-from loompa.harness.jobs import LONG_POLL_S, Sessions
+from loompa.harness.jobs import LONG_POLL_S, Sessions, limit_until, set_limit
+from loompa.harness.usage import transcript_usage
 from loompa.llm.providers import extract_json
 
 
@@ -38,6 +39,16 @@ class FailBody(BaseModel):
 
 class ProgressBody(BaseModel):
     note: str = Field(..., min_length=1, max_length=300)
+
+
+class LimitBody(BaseModel):
+    until: str = ""  # when the plan comes back, as the harness said it ("2:20pm (Europe/Madrid)")
+    why: str = Field("", max_length=300)
+
+
+def slots(ctx: Any) -> int:
+    """How many stories may have a subagent at work at once: the factory's parallel stories."""
+    return int(ctx.config.schedule.max_parallel or 0)
 
 
 class HookBody(BaseModel):
@@ -150,9 +161,12 @@ def register(app: FastAPI, hub: Any) -> None:
         board = JobBoard(ctx.store)
         Sessions(ctx.store).seen(body.session, cwd=body.cwd)
         warnings = session_warnings(ctx, body.session, body.cwd)
+        if limit_until(ctx.store):
+            set_limit(ctx.store, "")  # the session asks for work again: its plan is back
+            ctx.emit("harness.limit", until="", back=True)
         waited = 0.0
         while True:
-            job = board.claim_next(body.session) if harness_on(ctx) else None
+            job = board.claim_next(body.session, slots=slots(ctx)) if harness_on(ctx) else None
             if job is not None or waited >= body.wait_s:
                 break
             await asyncio.sleep(1.0)
@@ -209,7 +223,8 @@ def register(app: FastAPI, hub: Any) -> None:
         ctx = hub.get(slug).ctx
         Sessions(ctx.store).seen(session)
         board = JobBoard(ctx.store)
-        jobs = board.all(status=("queued", "claimed")) if harness_on(ctx) else []
+        # only what a session may take now: a job past the factory's parallel stories waits
+        jobs = board.ready(slots(ctx)) if harness_on(ctx) else []
         stop = [
             {"job_id": j.id, "agent_id": j.agent_id, "why": j.error} for j in board.cancelled_for(session)
         ]
@@ -222,6 +237,16 @@ def register(app: FastAPI, hub: Any) -> None:
         if job is None:
             raise HTTPException(409, "this job is not open: it ended or was given back")
         ctx.emit("harness.done", story_id=job.story_id or None, agent=job.agent, job=job.id)
+        return {"ok": True}
+
+    @app.post("/api/factories/{slug}/harness/limit")
+    def harness_limit(slug: str, body: LimitBody) -> dict[str, Any]:
+        """The session says the founder's plan is over its usage limit, until when: the jobs it
+        holds wait for it (none is cancelled or restarted) and the cards say why."""
+        ctx = hub.get(slug).ctx
+        set_limit(ctx.store, body.until or "?", body.why)
+        ctx.emit("harness.limit", until=body.until or "?", why=body.why)
+        _tell_long_limit(ctx, body.until)
         return {"ok": True}
 
     @app.post("/api/factories/{slug}/harness/jobs/{job_id}/fail")
@@ -297,7 +322,13 @@ def register(app: FastAPI, hub: Any) -> None:
         dispatcher = not agent_id and not body.payload.get("agent_type")
         job = None if dispatcher else (board.by_agent(agent_id) or board.active_for(path or _cd_of(tool_input)))
         if body.event == "PreToolUse":
-            allowed, reason = check(job, tool, tool_input, dispatcher=dispatcher)
+            if job is not None and tool == "mcp__loompa__finish_job" and agent_id:
+                # before the answer is handed back: the session's tokens, from its own transcript
+                used = transcript_usage(body.payload, agent_id, since=job.claimed_at)
+                if used:
+                    board.add_usage(job.id, used)
+            shell = str(body.payload.get("cwd") or "")
+            allowed, reason = check(job, tool, tool_input, dispatcher=dispatcher, shell_cwd=shell)
             if not allowed:
                 ctx.emit(
                     "harness.refused",
@@ -337,3 +368,34 @@ def register(app: FastAPI, hub: Any) -> None:
                 if failed:
                     sp.status = "error"
         return {"allow": True, "reason": ""}
+
+
+def _tell_long_limit(ctx: Any, until: str) -> None:
+    """A limit of days (the weekly one), not hours: the founder hears it once, with what he can do.
+    Nothing changes on its own (the order of routes is his)."""
+    text = (until or "").lower()
+    if not any(w in text for w in ("day", "dia", "week", "semana", "mon", "tue", "wed", "thu", "fri", "sat", "sun",
+                                   "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")):
+        return
+    title = "Cota semanal do plano esgotada"
+    if any(m.title == title for m in ctx.store.list_messages(ctx.slug, "pending")):
+        return
+    from loompa.comms import FounderMessage, MessageKind
+
+    ctx.inbox(
+        FounderMessage(
+            factory=ctx.slug,
+            kind=MessageKind.INFO,
+            sender="Ops Loompa",
+            title=title,
+            context=(
+                f"A cota do seu plano acabou e volta em: {until}.\n\n"
+                "• As histórias do modo harness esperam a cota voltar, sem perder nada.\n"
+                "• Para seguir antes disso, desligue o modo harness em Configurações › Modo "
+                "harness: os papéis voltam para as rotas de modelos.\n"
+                "• Nada muda sem a sua escolha."
+            ),
+            impact="Nada se perdeu: cada história continua de onde parou quando a cota voltar.",
+            allow_free_text=False,
+        )
+    )

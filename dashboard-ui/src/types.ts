@@ -85,6 +85,8 @@ export interface StoryActivity {
   last_agent: string;
   last_at: string;
   stalled: boolean;
+  // the harness job waits with nothing thinking: in the queue, or for the plan's quota (ADR-0096)
+  harness_wait?: "queue" | "limit" | null;
   task?: number | null;
   task_text?: string | null;
   origin?: string | null;

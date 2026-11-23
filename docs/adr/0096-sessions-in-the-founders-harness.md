@@ -189,3 +189,31 @@ it). The `HarnessWorker` of the first version is gone.
   another route is the founder's decision, as always.
 - The factory depends on the founder keeping the session open: an unclaimed job is cancelled
   after `claim_minutes`, and the story goes the way a provider failure goes.
+
+## Revision after the first sprint (app-batucada S-003, 23/11)
+
+S-003 delivered 4 out of 4, but it hit the 5-hour limit twice. Measured on its 156 jobs and on the transcripts of its session:
+
+- **The dispatching session took about 90% of the tokens.** It ran on Opus: 400 M cache read and 796 turns, with its context reaching 928 k before compaction. All 30 subagents together read 37 M.
+  - The cause is the 78 short calls it answered itself. Their briefs and answers stayed in its context, which every later turn reads again.
+  - **Now:** a short call goes to a fresh subagent of its own (`thread` ""), on its tier's model.
+  - `harness.dispatcher_answers: true` keeps the first design.
+  - The command that opens the session uses `--model sonnet`.
+  - A subagent's whole reply is one line.
+  - The dispatching session calls `next_job` once per job the wait announces.
+- **Parallel slots were written as `--parallel 2`, a default and only a prompt rule.** The factory has `max_parallel: 3`.
+  - **Now:** the panel hands out (`/next`, `/jobs`) only the jobs of at most `schedule.max_parallel` stories with a subagent at work. A story already at work, and a job of no story, still go.
+  - The `--parallel` flag is kept so the files written before still start.
+- **64 Bash refusals** came from the `cd` rule while the shell was already in the job's folder.
+  - **Now:** the hook's `cwd` inside the job's folder is enough.
+- **The card was amber in the queue, and showed no model or effort.**
+  - **Now:** a claimed job whose subagent used a tool in the last 5 minutes is in `ctx.live_calls`, as a native call is, with `harness/<model>`, the real tier and the effort.
+  - A queued job, or one waiting for the quota, is `harness_wait`, so the card is not amber and says why.
+- **Usage limit.** The stall watchdog restarted the stories every 20 minutes: 8 jobs were cancelled and redone (fixed in 73365acf).
+  - **Now:** the session calls `plan_limit(until)`. While it holds, no job is cancelled by `claim_minutes`, the cap or a lost session.
+  - It clears on the session's next `next_job`.
+  - A limit of days sends one inbox note. The routes never change on their own.
+- **Phoenix got no tokens** (0 of 156 jobs).
+  - **Now:** before `finish_job`, the hook reads the subagent's own transcript, the local log of the founder's session (`harness/usage.py`).
+  - It counts the turns since the job's claim: input with cache, cache read and write, output and the model.
+  - These go to the span, the `llm.call` and the usage record.

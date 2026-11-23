@@ -32,7 +32,7 @@ A decisão técnica está na ADR-0096.
 
 ## Abrir a sessão (sempre que a fábrica for trabalhar)
 
-1. No seu terminal, na pasta da fábrica, rode o comando que o passo anterior mostrou. Ele começa com `claude --mcp-config ... --settings ... --agents ...`.
+1. No seu terminal, na pasta da fábrica, rode o comando que o passo anterior mostrou. Ele começa com `claude --model sonnet --mcp-config ... --settings ... --agents ...`. A sessão principal só distribui o trabalho, e um modelo leve basta para isso. Cada subagente roda no modelo do tier dele.
 2. Na sessão, digite `/mcp__loompa__run`. A sessão passa a esperar trabalho sem gastar nada, e só age quando a fábrica põe algo na fila.
 3. Deixe a sessão aberta enquanto a fábrica trabalha. No topo do painel, o selo **Modo harness** mostra se há sessão aberta, o que está em andamento e o que espera.
 
@@ -53,7 +53,10 @@ A sessão leva as suas palavras e nunca decide por você.
 - **Papéis:**
   - cada papel marcado roda na sessão; os outros seguem nas rotas de modelos;
   - "subagente" dá ao papel um subagente próprio, com contexto novo, para sessões de trabalho;
-  - "curta" faz a própria sessão responder, para chamadas rápidas.
+  - "curta" dá a cada chamada rápida um subagente novo, que termina com ela. A sessão principal só distribui o trabalho, então o contexto dela fica pequeno. No primeiro sprint, quando ela mesma respondia, esse contexto ficou com ~90% dos tokens. O jeito antigo volta com `harness.dispatcher_answers: true` no `config.yaml`.
+- **Vagas:** a fábrica entrega à sessão só o que cabe nas histórias em paralelo (`Histórias em paralelo`, nas Configurações). A história seguinte espera uma vaga, e o painel mostra "na fila do harness" sem a borda âmbar.
+- **Limite do plano (5h ou semanal):** a sessão avisa a fábrica (`plan_limit`). Os trabalhos esperam, sem nada ser cancelado ou recomeçado, e os cards mostram "esperando a cota do plano voltar". Quando a cota volta, a sessão retoma de onde parou. Num limite de dias, chega uma nota na Caixa de Entrada. A fábrica nunca troca de rota sozinha.
+- **Tokens:** os tokens de cada sessão são lidos do registro local da própria sessão do Claude Code e aparecem no Phoenix e nos relatórios.
 - **Modelo e esforço por tier:** o tier de cada papel, definido em "Modelos e papéis", escolhe o modelo (haiku, sonnet, opus, fable) e o esforço (low a max).
 - **Sem raciocínio:** é o esforço usado quando o raciocínio de um papel foi desligado. O Claude Code não tem "desligado", então o padrão é `low`.
 - **Tempos:**

@@ -45,6 +45,7 @@ class Job:
     minutes: int = 60  # the session's time cap
     task: str = ""
     effort: str = ""  # the subagent's effort (low, medium, high, xhigh, max)
+    tier: str = ""  # Loompa's tier of the call (tier1..tier3), for the card and the trace
     # a correction of an earlier session goes back to the same subagent: same thread, same agent
     thread: str = ""
     web: bool = False  # the role reaches the web in Loompa (research): the session may too
@@ -111,14 +112,42 @@ class JobBoard:
                 out.append(job)
         return out
 
-    def claim_next(self, session: str = "") -> Job | None:
-        """The oldest queued job, now claimed by `session`; None when none waits."""
-        for job in self.all(status=("queued",)):
+    def claim_next(self, session: str = "", *, slots: int = 0) -> Job | None:
+        """The oldest queued job, now claimed by `session`; None when none waits. `slots`: at
+        most this many stories' subagents at once (the factory's parallel stories); a job of
+        no story (a meeting turn, a report) always goes."""
+        for job in self.ready(slots):
             before = self.store.get(self._key(job.id)) or ""
             job.status, job.claimed_at, job.session = "claimed", now_iso(), session
             if self.store.claim(self._key(job.id), before, json.dumps(job.public(), ensure_ascii=False)):
                 return job
         return None
+
+    def ready(self, slots: int = 0) -> list[Job]:
+        """The queued jobs a session may take now, oldest first: past `slots` stories with a
+        subagent at work, another story's job waits (a story already at work goes on)."""
+        working = {j.story_id for j in self.all(status=("claimed",)) if j.story_id and j.kind == "session"}
+        out = []
+        for job in sorted(self.all(status=("queued",)), key=lambda j: j.id):
+            if slots and job.story_id and job.kind == "session" and job.story_id not in working:
+                if len(working) >= slots:
+                    continue
+                working.add(job.story_id)
+            out.append(job)
+        return out
+
+    def add_usage(self, job_id: str, usage: dict[str, Any]) -> None:
+        """The session's token use, as the harness's own transcript counts it (any status)."""
+        job = self.get(job_id)
+        if job is not None and usage:
+            job.usage = {**job.usage, **usage}
+            self._save(job)
+
+    def of_agent(self, agent_id: str) -> Job | None:
+        """The last job a subagent took, whatever its status."""
+        job_id = self.store.get(AGENT + agent_id) if agent_id else None
+        return self.get(job_id) if job_id else None
+
 
     def _end(self, job_id: str, status: Status, **fields: Any) -> Job | None:
         job = self.get(job_id)
@@ -263,3 +292,24 @@ class Sessions:
 
     def alive(self, session: str) -> bool:
         return any(s["id"] == session and s["ago_s"] <= LOST_S for s in self.all())
+
+
+# ---------------------------------------------------------------------- the plan's usage limit
+LIMIT = "harness:limit"
+
+
+def limit_until(store: Any) -> str:
+    """When the founder's plan comes back, while it is over its usage limit ("" when it is not).
+    Past that time it reads as over: the session says when work goes on."""
+    raw = store.get(LIMIT) or ""
+    if not raw:
+        return ""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return ""
+    return str(data.get("until") or "")
+
+
+def set_limit(store: Any, until: str, why: str = "") -> None:
+    store.set(LIMIT, json.dumps({"until": until, "why": why, "since": now_iso()}) if until else "")
