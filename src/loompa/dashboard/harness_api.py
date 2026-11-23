@@ -336,7 +336,15 @@ def register(app: FastAPI, hub: Any) -> None:
         # a tool use inside a subagent carries its id and type; one without is the dispatching
         # session's own (Claude Code's hook input)
         dispatcher = not agent_id and not body.payload.get("agent_type")
-        job = None if dispatcher else (board.by_agent(agent_id) or board.active_for(path or _cd_of(tool_input)))
+        # a subagent is known by its id (each job, a continued one too, names its subagent): the
+        # folder is only for one whose id the harness did not give. Matching by folder, or "the
+        # only job open", gave another subagent's tool uses to a stuck job, which then never
+        # looked idle (S-004, SF-014: 45 minutes)
+        job = (
+            None if dispatcher
+            else board.by_agent(agent_id) if agent_id
+            else board.active_for(path or _cd_of(tool_input))
+        )  # fmt: skip
         if agent_id and body.payload.get("transcript_path"):
             # where this subagent's transcript is, for its tokens at finish_job: the harness runs
             # no hook on an MCP tool, so finish_job itself never reaches here (S-004)

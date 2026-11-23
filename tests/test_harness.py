@@ -719,3 +719,20 @@ def test_finish_job_takes_the_tokens_from_the_transcript_its_subagent_tool_uses_
         assert cl.post(f"{base}/jobs/{job.id}/finish", json={"answer": "{}"}).json()["ok"]
     used = board.get(job.id).usage
     assert used["output_tokens"] == 4 and used["cache_read_tokens"] == 10 and used["input_tokens"] == 13
+
+
+def test_another_subagents_tool_use_never_counts_for_an_open_job(factory: Factory, hub, tmp_path: Path):
+    """S-004, SF-014: a Worker's job stayed open 45 min after its subagent ended, because other
+    subagents' tool uses were matched to it as "the only job open" and kept it looking busy."""
+    from loompa.dashboard.app import create_app
+
+    board = JobBoard(make_ctx(factory).store)
+    job = board.add(role="worker", agent="W", kind="session", access="edit", cwd=str(tmp_path), brief="b", story_id="S-1")
+    base = f"/api/factories/{factory.slug}/harness"
+    with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
+        cl.post(f"{base}/next", json={"wait_s": 0, "session": "s1"})
+        cl.post(f"{base}/jobs/{job.id}/agent", json={"agent_id": "mine"})
+        cl.post(f"{base}/hook", json={"event": "PostToolUse", "payload": {
+            "tool_name": "Read", "tool_input": {"file_path": str(tmp_path / "x")}, "agent_id": "other",
+            "agent_type": "loompa-reader"}})  # fmt: skip
+    assert not board.get(job.id).touched_at
