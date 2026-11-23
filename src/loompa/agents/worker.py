@@ -809,6 +809,12 @@ def ladder_tier(base: str, attempt: int, *, fast_climb: bool = False) -> str:
     return above if attempt == 3 else TIER_ABOVE.get(above, above)
 
 
+def thinks_off(config: Any, task_attempt: int) -> bool:
+    """ADR-0097: with `worker.thinking_off`, a task's first try runs without reasoning and its
+    next tries (after it failed or stalled) think."""
+    return bool(config.worker.thinking_off) and task_attempt < 2
+
+
 class WorkerAgent(LoompaAgent):
     role = "worker"
     display = "Worker Loompa"
@@ -1964,6 +1970,11 @@ class WorkerAgent(LoompaAgent):
         task_complexity = (task_item.complexity if task_item else "STANDARD").upper()
         task_attempts = state.extra.get("task_attempts") or {}
         task_attempt = int(task_attempts.get(str(number), 1))
+        # ADR-0097, the founder's hybrid (23/11): with the reasoning switched off, a task's first
+        # try runs without it; once the task failed or stalled (its next try), it thinks. S-002:
+        # the Worker without reasoning took 3.2 model-minutes a task against 23.6, and stalled
+        # only where thinking helps (an async test, a task whose plan was wrong)
+        thinking_off = thinks_off(self.ctx.config, task_attempt)
         # ADR-0053 §6: when worker.simple_effort is on, attempt 1 of a SIMPLE task runs at 'low'
         is_simple_first = bool(
             self.ctx.config.worker.simple_effort
@@ -2187,7 +2198,7 @@ class WorkerAgent(LoompaAgent):
                 guard=guard,
                 label=label,
                 reasoning_effort=(
-                    "none" if self.ctx.config.worker.thinking_off else "low" if light else None
+                    "none" if thinking_off else "low" if light else None
                 ),
                 raise_on_trouble=light,
                 red_tests_ok=red_tests_ok,
@@ -2282,6 +2293,7 @@ class WorkerAgent(LoompaAgent):
             diagnosis=toolbox.diagnosis[:300],
             duration_s=round(time.monotonic() - started, 1),
             effort="low" if light else "default",
+            thinking="off" if thinking_off else "on",
             effort_ab=(
                 arm
                 or (

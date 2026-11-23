@@ -191,6 +191,8 @@ def _cut_tail(resp: LLMResponse, keep: Any = None) -> dict[str, str]:
 # thought as little as `low`, and `max` as much as the default: the labels are not a scale.
 LIGHT_EFFORTS = ("low", "minimal", "none")
 NO_THINKING = "none"  # asked only by a role the founder switched off (`worker.thinking_off`, `schedule.thinking_off_roles`)
+# the lightest effort labels, lightest first, as the providers and models.dev name them
+LIGHTEST_EFFORTS = ("none", "minimal", "low")
 
 
 def slot_effort(cand: ModelCandidate, asked: str | None) -> str:
@@ -636,6 +638,27 @@ class ModelRouter:
         self._refusals.clear()
         self._unpaid.clear()  # a new key or a topped-up account is worth a try at once
         self._no_effort.clear()
+
+    def no_thinking(self, cand: ModelCandidate) -> str:
+        """The founder's "no reasoning" on this model (ADR-0097): `none` where the model takes it;
+        else its lightest label (a model that cannot think less runs as light as it goes); "" on
+        Anthropic's own API, which thinks only when asked. A model with no effort list (a
+        reasoning toggle, as MiMo's, or one models.dev does not describe) gets `none`, which the
+        OpenAI-compatible APIs read as off; one that refuses it is retried without (`_no_effort`)."""
+        from loompa.llm.providers import AnthropicProvider
+
+        try:
+            if isinstance(self.provider(cand.provider), AnthropicProvider):
+                return ""
+        except LLMError:
+            pass
+        c = modelsdev_card(self.config, cand.provider, cand.model)
+        if c is None or not c.efforts:
+            return NO_THINKING
+        for label in LIGHTEST_EFFORTS:
+            if label in c.efforts:
+                return label
+        return c.efforts[0]
 
     def _card_takes(self, provider: str, model: str, effort: str | None) -> bool:
         """The model's own effort list on models.dev, when it has one (OpenCode Go's DeepSeek V4.1
@@ -1217,6 +1240,8 @@ class ModelRouter:
                 calls.errors.append(f"{key}: sem chave de API")
                 continue
             effort = slot_effort(cand, reasoning_effort)
+            if effort == NO_THINKING:
+                effort = self.no_thinking(cand)  # what "no reasoning" is on this model
             if cand.plain_effort or key in self._no_effort:
                 effort = ""  # a "direct" slot runs at the maker's default, or model rejects effort
             budget = min(

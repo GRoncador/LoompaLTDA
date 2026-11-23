@@ -704,6 +704,8 @@ class UXAgent(LoompaAgent):
             user,
             self.explore_tools(),
             story=state,
+            # another try of the round, or one after a review: it thinks (ADR-0097)
+            retry=bool(previous.strip() or feedback.strip()),
         )
         paths = DesignPaths.of(self.ctx.root)
         folder = paths.round(state.story_id, n)

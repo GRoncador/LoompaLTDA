@@ -978,6 +978,7 @@ class LoompaAgent:
         tier_override: str | None = None,
         images: list[str] | None = None,
         revision: Revision | None = None,
+        retry: bool = False,
     ) -> dict[str, Any]:
         """Like `ask_json`, but the model may use `toolbox` first. Falls back to the one-shot
         call when there is nothing to offer or `schedule.agent_tool_iterations` is 0. `task`
@@ -1002,8 +1003,10 @@ class LoompaAgent:
                 images=images,
                 _plain=True,
             )
-        if self.role in self.ctx.config.schedule.thinking_off_roles:
-            # the founder's switch for this role wins over the call's own effort (finding 358)
+        again = retry or bool(revision is not None and revision.note.strip())
+        if self.role in self.ctx.config.schedule.thinking_off_roles and not again:
+            # the founder's switch for this role wins over the call's own effort (finding 358);
+            # a retry or a correction thinks (ADR-0097, the hybrid of 23/11)
             reasoning_effort = NO_THINKING
         keep = revision is not None and story is not None and toolbox.aci is not None
         # the founder's pause keeps this conversation, and the same call goes on from it on Play;
