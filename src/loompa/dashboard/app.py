@@ -564,6 +564,12 @@ from loompa.story_loops import story_loops  # noqa: E402 - beside the card helpe
 from loompa.trace import busy_ms, trace_dir  # noqa: E402
 
 
+def _harness_on(ctx: Any) -> bool:
+    with contextlib.suppress(Exception):
+        return bool(ctx.config.harness.enabled or ctx.config.worker.backend == "harness")
+    return False
+
+
 def _harness_wait(ctx: Any, story_id: str) -> str:
     """What a story's open harness job waits for, when nothing is thinking on it: "limit" (the
     founder's plan is over its usage limit), "queue" (no subagent took it yet); "" otherwise."""
@@ -588,6 +594,8 @@ def _with_live(activity: dict[str, Any] | None, ctx: Any, story_id: str) -> dict
     stored): a reloaded panel shows the counter of the call still writing, not the last one."""
     call = getattr(ctx, "live_calls", {}).get(story_id)
     tool = getattr(ctx, "live_tools", {}).get(story_id)
+    if activity is not None and _harness_on(ctx):
+        activity = {**activity, "harness": True}
     if not call and not tool and activity is not None:
         wait = _harness_wait(ctx, story_id)
         if wait:

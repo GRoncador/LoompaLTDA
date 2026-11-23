@@ -87,6 +87,7 @@ export interface StoryActivity {
   stalled: boolean;
   // the harness job waits with nothing thinking: in the queue, or for the plan's quota (ADR-0096)
   harness_wait?: "queue" | "limit" | null;
+  harness?: boolean; // the factory runs in the harness mode: only a call in flight is work
   task?: number | null;
   task_text?: string | null;
   origin?: string | null;

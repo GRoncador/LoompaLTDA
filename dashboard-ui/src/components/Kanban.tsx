@@ -88,7 +88,7 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
     }
     // a card a Loompa is working on right now goes to the top of its column: the first cards
     // are the ones running, then the ones next in line (11.2). Archived cards go last (Concluído)
-    return [...c.stories].sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || Number(working(b, live, now, engine, pausing)) - Number(working(a, live, now, engine, pausing)));
+    return [...c.stories].sort((a, b) => Number(!!a.archived) - Number(!!b.archived) || Number(working(b, live, now, engine, pausing, c.key)) - Number(working(a, live, now, engine, pausing, c.key)));
   };
   const dragOver = (overId: string) => {
     if (!dragId || dragId === overId) return;
@@ -282,7 +282,7 @@ export default function Kanban({ onOpenSprint, columns, slots = 0, busy = 0, age
                   </div>
                 ) : (
                   <div key={s.id} className={s.archived ? "opacity-60" : undefined}>
-                    <Card wonka={wonkaStories.includes(s.id)} s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, now, engine, pausing)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
+                    <Card wonka={wonkaStories.includes(s.id)} s={s} deps={byId} epicName={s.epic_id ? epics[s.epic_id] : undefined} epicsOn={Object.keys(epics).length > 0} cap={storyCap} hl={hl} onHl={setHl} running={working(s, live, now, engine, pausing, c.key)} agent={AT_WORK.has(s.stage) ? holder(agents, s, latest(s.activity, live[s.id])) : null} activity={AT_WORK.has(s.stage) ? latest(s.activity, live[s.id]) : null} now={now} onOpen={onOpen} />
                   </div>
                 ),
               )}
@@ -322,7 +322,10 @@ function behindInQueue(s: StoryCard): boolean {
 
 /** A card is being worked on when it sits in a working stage and the factory gave a sign of
  * life on it in the last five minutes. Those cards rise to the top and get the amber ring. */
-function working(s: StoryCard, live: Record<string, StoryActivity>, now: number, engine: boolean, pausing: string[] = []): boolean {
+function working(s: StoryCard, live: Record<string, StoryActivity>, now: number, engine: boolean, pausing: string[] = [], column = ""): boolean {
+  // "A fazer": admitted and waiting for a slot, nobody works on it yet (its last event is the
+  // admission itself, which lit it for five minutes)
+  if (column === "TODO") return false;
   // the belt stopped or paused: nothing is running, however recent the last sign of life was;
   // while it pauses, only a story whose call is still finishing
   if (!engine && !pausing.includes(s.id)) return false;
@@ -333,6 +336,9 @@ function working(s: StoryCard, live: Record<string, StoryActivity>, now: number,
   // a model call or a tool (tests, terminal) running right now is work, however long it has
   // been silent (Founder, 27/10: a long test run turned the card off)
   if (a.live || a.tool_running) return true;
+  // in the harness mode a subagent at work is always a call in flight: no call, no work
+  // (a card waiting while the session served another one stayed amber, 23/11)
+  if (a.harness) return false;
   return (now - Date.parse(a.last_at)) / 1000 <= 300;
 }
 
