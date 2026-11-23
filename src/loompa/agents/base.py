@@ -44,6 +44,7 @@ from loompa.decider import (
 )
 from loompa.engine.context import EngineContext
 from loompa.engine.state import Stage, StoryState
+from loompa.harness.bridge import routed as harness_routed
 from loompa.lessons import touch_precedents
 from loompa.llm import ContextOverflow, EnginePaused, LLMError, LLMResponse, Message
 from loompa.llm.providers import ToolCall, extract_json, llm_session
@@ -530,6 +531,18 @@ class LoompaAgent:
             and not self.ctx.dry_run
             and bool(self.ctx.mcp.servers_for(self.role))
         )
+        if harness_routed(self.ctx, self.role):
+            # ADR-0096 §8: the founder's harness session does the loop, with the same messages
+            from loompa.harness import bridge
+
+            if not browses:
+                return await bridge.loop(self, messages, toolbox, **kw)
+            async with self._web() as web:  # the role's web tools reach it through loompa_tool
+                toolbox.mcp = web
+                try:
+                    return await bridge.loop(self, messages, toolbox, **kw)
+                finally:
+                    toolbox.mcp = None
         with llm_session(key, loop=uuid.uuid4().hex[:12]):
             if not browses:
                 return await self._tool_loop(messages, toolbox, **kw)
@@ -940,6 +953,16 @@ class LoompaAgent:
             )
         return LoopResult("limit", last_text, tool_calls=calls, raised=raised)
 
+    async def _complete(self, messages: list[Message], **kw: Any) -> Any:
+        """A one-shot model call of this role: the router's, or the founder's harness session's
+        when the role is routed there (ADR-0096 §8). Same messages in, same `RoutedCall` out."""
+        if harness_routed(self.ctx, self.role):
+            from loompa.harness import bridge
+
+            kw.pop("agent", None)  # the router's label of the caller: the harness has `self`
+            return await bridge.complete(self, messages, **kw)
+        return await self.ctx.router.complete(self.role, messages, **kw)
+
     async def ask_json_with_tools(
         self,
         system: str,
@@ -1057,8 +1080,7 @@ class LoompaAgent:
             return _as_dict(extract_json(loop.text))
         except ValueError:
             messages += [Message("assistant", loop.text), Message("user", JSON_ONLY)]
-            routed = await self.ctx.router.complete(
-                self.role,
+            routed = await self._complete(
                 messages,
                 agent=self.name,
                 story_id=story.story_id if story else None,
@@ -1119,8 +1141,7 @@ class LoompaAgent:
             self.ctx.emit("answer.reused", story_id=story.story_id, agent=self.name, task=task)
             return data
         for attempt in range(2):
-            routed = await self.ctx.router.complete(
-                self.role,
+            routed = await self._complete(
                 messages,
                 agent=self.name,
                 story_id=story.story_id if story else None,

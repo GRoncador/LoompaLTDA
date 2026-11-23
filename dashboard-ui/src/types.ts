@@ -396,7 +396,8 @@ export interface SprintClosing { sprint_id: string; step: string; label: string;
 
 export interface Overview {
   factory: { slug: string; name: string; mode: string; language: string; engine: boolean; dry_run: boolean; kickoff?: boolean; readiness?: ReadinessItem[]; slots?: number; kind?: string;
-    engine_state?: EngineState; in_flight?: InFlight[]; closing?: SprintClosing | null };
+    engine_state?: EngineState; in_flight?: InFlight[]; closing?: SprintClosing | null;
+    harness?: HarnessState | null };
   columns: Column[];
   agents: Agent[];
   inbox: Message[];
@@ -560,6 +561,7 @@ export interface Settings {
   role_tasks?: RoleTaskInfo[];
   budget: { period: BudgetPeriod; cap_usd: number; warn_at_fraction: number; on_exceed: OnExceed; story_cap_usd: number; story_percentile?: number };
   schedule: { max_parallel: number };
+  harness?: HarnessSettings;
   tools: { tavily: ToolInfo; artificial_analysis?: ToolInfo };
   secrets_files: { hub: string; factory: string };
 }
@@ -586,6 +588,7 @@ export interface SettingsPatch {
   figma_key?: string;
   clear_figma_key?: boolean;
   images?: Partial<ImagesSettings>;
+  harness?: HarnessPatch;
 }
 
 export interface ProbeResult { name: string; ok: boolean; detail: string; model: string; latency_ms: number }
@@ -880,7 +883,7 @@ export interface DayUsage {
   breakdown?: DayBreakdown;
 }
 
-export type SettingsTab = "factory" | "providers" | "models" | "budget" | "benchmark";
+export type SettingsTab = "factory" | "providers" | "models" | "harness" | "budget" | "benchmark";
 
 /** ADR-0066: the trial slot, running or the model that would be proposed. */
 export interface TrialStatus {
@@ -918,4 +921,19 @@ export interface WonkaActivity {
   running: (WonkaScope & { why: string; asked: boolean; cost_usd: number })[];
   failed: (WonkaScope & { error: string })[];
   finished: (WonkaScope & { verdict: string | null; recommend: string | null })[];
+}
+
+/** ADR-0096: the founder's harness session, for the header. */
+export interface HarnessState { on: boolean; sessions: number; queued: number; working: number; oldest: string; notes: string[] }
+
+/** ADR-0096 §9: the harness page. */
+export interface HarnessPlan { key: string; label: string; available: boolean; note: string; models: string[]; efforts: string[] }
+export interface HarnessSettings {
+  enabled: boolean; plan: string; plans: HarnessPlan[]; roles: string[]; session_roles: string[]; all_roles: string[];
+  models: Record<string, string>; efforts: Record<string, string>; off_effort: string;
+  claim_minutes: number; minutes: number; worker_minutes: number;
+}
+export interface HarnessPatch {
+  enabled?: boolean; plan?: string; roles?: string[]; session_roles?: string[]; models?: Record<string, string>;
+  efforts?: Record<string, string>; off_effort?: string; claim_minutes?: number; minutes?: number; worker_minutes?: number;
 }

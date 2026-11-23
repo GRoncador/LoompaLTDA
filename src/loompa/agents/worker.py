@@ -2444,8 +2444,7 @@ class WorkerAgent(LoompaAgent):
             ),
         ]
         try:
-            routed = await self.ctx.router.complete(
-                self.role,
+            routed = await self._complete(
                 messages,
                 agent=self.name,
                 story_id=state.story_id,

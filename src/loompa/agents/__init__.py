@@ -8,7 +8,6 @@ from loompa.agents.inspector import InspectorAgent
 from loompa.agents.kaizen import KaizenAgent
 from loompa.agents.master import MasterAgent
 from loompa.agents.metrics import MetricsAgent
-from loompa.agents.opencode_worker import OpenCodeWorker
 from loompa.agents.ops import OpsAgent
 from loompa.agents.product import ProductAgent
 from loompa.agents.product_owner import ProductOwnerAgent
@@ -28,7 +27,6 @@ __all__ = [
     "LoompaAgent",
     "MasterAgent",
     "MetricsAgent",
-    "OpenCodeWorker",
     "OpsAgent",
     "ProductAgent",
     "ProductOwnerAgent",

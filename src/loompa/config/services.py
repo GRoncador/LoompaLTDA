@@ -76,6 +76,13 @@ def _key_service(
     )
 
 
+def harness_covers_all(config: LoompaConfig) -> bool:
+    """Every role's model calls go to the founder's harness session (ADR-0096 §9)."""
+    h = config.harness
+    others = {r for r in config.models.roles if r != "worker"}
+    return bool(h.enabled and config.worker.backend == "harness" and others <= set(h.roles))
+
+
 def collect_services(
     config: LoompaConfig,
     secrets: Secrets,
@@ -104,7 +111,8 @@ def collect_services(
                     id=name,
                     label=label,
                     purpose=purpose,
-                    need="required",
+                    # every role in the founder's harness session: a key is only a reserve
+                    need="optional" if harness_covers_all(config) else "required",
                     env=provider.api_key_env,
                     url=provider.console_url,
                     secrets=secrets,
@@ -127,19 +135,19 @@ def collect_services(
                 secrets=secrets,
             )
         )
-    worker = config.worker
-    opencode = which(worker.opencode_bin)
-    wants_opencode = worker.backend == "opencode"
+    # ADR-0096: the founder's Claude Code session doing the factory's sessions on his plan
+    claude = which("claude")
+    wants_harness = config.worker.backend == "harness" or config.harness.enabled
     out.append(
         Service(
-            id="opencode",
-            label="OpenCode",
-            purpose="programador alternativo, no lugar do Worker embutido do Loompa",
-            need="required" if wants_opencode else "optional",
-            ok=bool(opencode),
-            detail=("instalado" if opencode else "não instalado")
-            + (" · em uso" if wants_opencode else " · Worker embutido em uso"),
-            fix="" if opencode else "instale em https://opencode.ai e rode este assistente de novo",
+            id="harness",
+            label="Claude Code (harness)",
+            purpose="faz as sessões da fábrica na cota do seu plano, numa sessão que você abre",
+            need="required" if wants_harness else "optional",
+            ok=bool(claude),
+            detail=("instalado" if claude else "não instalado")
+            + (" · em uso" if wants_harness else " · Worker embutido em uso"),
+            fix="" if claude else "instale o Claude Code e rode `loompa harness setup`",
         )
     )
     github = (gh_ok or (lambda: gh_logged_in(which)))()

@@ -1,5 +1,5 @@
 """`loompa setup` (the onboarding wizard), `loompa doctor` and the services checklist behind them.
-No network and no real `opencode`/`gh`: probes and binaries are replaced."""
+No network and no real `claude`/`gh`: probes and binaries are replaced."""
 
 from __future__ import annotations
 
@@ -48,10 +48,10 @@ def test_checklist_names_what_each_service_is_for_and_what_blocks():
         openrouter_config(), Secrets(), which=lambda name: None, gh_ok=lambda: False
     )
     found = by_id(services)
-    assert list(found) == ["openrouter", "tavily", "opencode", "github"]
+    assert list(found) == ["openrouter", "tavily", "harness", "github"]
     assert found["openrouter"].blocking and "openrouter.ai/keys" in found["openrouter"].fix
     assert not found["tavily"].blocking and found["tavily"].need == "optional"
-    assert not found["opencode"].blocking  # the built-in Worker is in use
+    assert not found["harness"].blocking  # the built-in Worker is in use
     assert not found["github"].blocking and "gh auth login" in found["github"].fix
     assert all(s.purpose for s in services)
 
@@ -68,18 +68,24 @@ def test_checklist_is_ready_with_a_key_and_never_carries_its_value():
     assert key not in repr(services)
 
 
-def test_opencode_blocks_only_when_it_is_the_backend_and_is_missing():
+def test_the_harness_blocks_only_when_it_is_the_backend_and_is_missing():
     config = openrouter_config()
     secrets = Secrets({"OPENROUTER_API_KEY": GOOD_KEY})
     kwargs = {"gh_ok": lambda: True}
     assert not by_id(collect_services(config, secrets, which=lambda n: None, **kwargs))[
-        "opencode"
+        "harness"
     ].blocking
-    config.worker.backend = "opencode"
-    missing = by_id(collect_services(config, secrets, which=lambda n: None, **kwargs))["opencode"]
-    assert missing.blocking and "opencode.ai" in missing.fix
-    present = by_id(collect_services(config, secrets, which=lambda n: "/bin/opencode", **kwargs))
-    assert present["opencode"].ok and not present["opencode"].blocking
+    config.worker.backend = "harness"
+    missing = by_id(collect_services(config, secrets, which=lambda n: None, **kwargs))["harness"]
+    assert missing.blocking and "loompa harness setup" in missing.fix
+    present = by_id(collect_services(config, secrets, which=lambda n: "/bin/claude", **kwargs))
+    assert present["harness"].ok and not present["harness"].blocking
+
+
+def test_a_factory_saved_with_the_retired_opencode_backend_runs_the_builtin_worker():
+    from loompa.config.schema import WorkerConfig
+
+    assert WorkerConfig.model_validate({"backend": "opencode", "opencode_bin": "x"}).backend == "aci"
 
 
 def test_coderabbit_and_extra_mcp_servers_appear_only_when_configured():
@@ -136,12 +142,14 @@ def demo(hub, brownfield_repo: Path, monkeypatch) -> Path:
     return brownfield_repo
 
 
-def test_wizard_takes_the_key_tests_it_and_reports_what_is_left(demo: Path, probes):
-    # preset given; open the page? no; the key; Tavily: no page, skip; Worker: 2 (not installed)
+def test_wizard_takes_the_key_tests_it_and_reports_what_is_left(demo: Path, probes, monkeypatch):
+    monkeypatch.setattr("loompa.cli.setup.shutil.which", lambda name: None)
+    # the mode: 2, harness (Claude Code not installed: stays on keys); open the page? no; the key;
+    # Tavily: no page, skip
     result = runner.invoke(
         app,
         ["setup", "--factory", "demo"],
-        input=f"n\n{GOOD_KEY}\nn\nn\n\n2\n",
+        input=f"2\nn\n{GOOD_KEY}\nn\nn\n\n",
     )
     out = result.stdout
     assert result.exit_code == 0, out
@@ -150,8 +158,9 @@ def test_wizard_takes_the_key_tests_it_and_reports_what_is_left(demo: Path, prob
     assert probes.asked == ["openrouter"]  # tested right after it was typed
     assert read_dotenv(hub_secrets_path())["OPENROUTER_API_KEY"] == GOOD_KEY
     assert GOOD_KEY not in out  # the prompt is hidden and nothing echoes the value
-    assert "https://opencode.ai" in out  # 2 chosen, but not installed: told how to get it
-    assert Factory.open(demo).config.worker.backend == "aci"  # and it stays on the built-in one
+    assert "não achei o comando `claude`" in out  # 2 chosen, but not installed: told so
+    assert Factory.open(demo).config.worker.backend == "aci"  # and it stays on API keys
+    assert not Factory.open(demo).config.harness.enabled
     assert "Tudo o que é obrigatório está pronto" in out
 
 
@@ -159,7 +168,7 @@ def test_wizard_offers_to_open_the_page_where_the_key_is_created(demo: Path, pro
     result = runner.invoke(
         app,
         ["setup", "--factory", "demo"],
-        input=f"y\n{GOOD_KEY}\nn\nn\n\n1\n",
+        input=f"1\ny\n{GOOD_KEY}\nn\nn\n\n",
     )
     assert result.exit_code == 0, result.stdout
     assert probes.launched == ["https://openrouter.ai/keys"]
@@ -170,7 +179,7 @@ def test_a_rejected_key_is_wiped_and_asked_again(demo: Path, probes):
     result = runner.invoke(
         app,
         ["setup", "--factory", "demo"],
-        input=f"n\n{BAD_KEY}\n{GOOD_KEY}\nn\nn\n\n1\n",
+        input=f"1\nn\n{BAD_KEY}\n{GOOD_KEY}\nn\nn\n\n",
     )
     assert result.exit_code == 0, result.stdout
     said = " ".join(result.stdout.split())  # the terminal wraps lines
@@ -180,7 +189,7 @@ def test_a_rejected_key_is_wiped_and_asked_again(demo: Path, probes):
 
 
 def test_skipping_a_key_leaves_it_missing_and_says_how_to_finish(demo: Path, probes):
-    result = runner.invoke(app, ["setup", "--factory", "demo"], input="n\n\nn\nn\n\n1\n")
+    result = runner.invoke(app, ["setup", "--factory", "demo"], input="1\nn\n\nn\nn\n\n")
     assert result.exit_code == 0, result.stdout
     assert "OPENROUTER_API_KEY" not in read_dotenv(hub_secrets_path())
     assert "Falta:" in result.stdout and "loompa setup" in result.stdout
@@ -189,7 +198,7 @@ def test_skipping_a_key_leaves_it_missing_and_says_how_to_finish(demo: Path, pro
 def test_the_wizard_keeps_a_key_that_is_already_there(demo: Path, probes):
     hub_secrets_path().parent.mkdir(parents=True, exist_ok=True)
     hub_secrets_path().write_text(f"OPENROUTER_API_KEY={GOOD_KEY}\n")
-    result = runner.invoke(app, ["setup", "--factory", "demo"], input="n\n\n\n1\n")
+    result = runner.invoke(app, ["setup", "--factory", "demo"], input="1\nn\n\n\n")
     assert result.exit_code == 0, result.stdout
     assert "chave já configurada" in result.stdout and probes.asked == []
 
@@ -216,3 +225,17 @@ def test_doctor_fails_when_the_provider_refuses_the_key(demo: Path, probes):
     refused = runner.invoke(app, ["doctor", "--factory", "demo"])
     assert refused.exit_code == 1 and "recusada" in refused.stdout
     assert runner.invoke(app, ["doctor", "--factory", "demo", "--no-test"]).exit_code == 0
+
+
+
+def test_the_harness_mode_makes_the_model_keys_a_reserve():
+    from loompa.config.services import harness_covers_all
+
+    config = openrouter_config()
+    assert by_id(collect_services(config, Secrets(), which=lambda n: None, gh_ok=lambda: True))["openrouter"].blocking
+    config.harness.enabled = True
+    config.worker.backend = "harness"
+    config.harness.roles = [r for r in config.models.roles if r != "worker"]
+    assert harness_covers_all(config)
+    key = by_id(collect_services(config, Secrets(), which=lambda n: "/bin/claude", gh_ok=lambda: True))["openrouter"]
+    assert not key.blocking and key.need == "optional"

@@ -1,0 +1,93 @@
+# Modo harness: a fábrica trabalhando na sessão do Claude Code que você abre
+
+No modo harness, os papéis escolhidos fazem o trabalho de modelo numa sessão do Claude Code aberta por você, na cota do seu plano (Pro, Max ou Team). O Loompa continua igual:
+- o mesmo fluxo;
+- os mesmos arquivos, commits e portões;
+- os mesmos sprints, épicos e histórias;
+- o painel ao vivo.
+
+A decisão técnica está na ADR-0096.
+
+## O que o Loompa faz e o que ele nunca faz
+
+- **Faz:** oferece cada trabalho numa fila, confere cada ferramenta antes de ela rodar, recebe a resposta e segue o fluxo.
+- **Nunca faz:**
+  - abrir o Claude Code ou usar o seu login;
+  - chamar `claude -p`;
+  - ler as suas credenciais.
+
+  Quem abre e encerra a sessão é você. É isso que mantém o uso dentro dos termos da Anthropic.
+
+## Instalar e ligar (uma vez por fábrica)
+
+1. Instale o Claude Code e entre com a sua conta do plano.
+2. Ligue o modo de um destes jeitos:
+   - no painel: **Configurações › Modo harness**. Marque "Ligar o modo harness", escolha os papéis e salve.
+   - no terminal: rode `loompa setup` e escolha **2) Modo harness** no primeiro passo. Isso liga todos os papéis.
+3. Gere os arquivos da sessão:
+   - no painel: botão **Gerar arquivos da sessão**;
+   - no terminal: `loompa harness setup`.
+
+   Os arquivos ficam em `.loompa/harness/`, fora do código do produto: o servidor MCP, os hooks e os dois subagentes. Não é preciso instalar nada no Claude Code: o comando de abrir carrega tudo.
+
+## Abrir a sessão (sempre que a fábrica for trabalhar)
+
+1. No seu terminal, na pasta da fábrica, rode o comando que o passo anterior mostrou. Ele começa com `claude --mcp-config ... --settings ... --agents ...`.
+2. Na sessão, digite `/mcp__loompa__run`. A sessão passa a esperar trabalho sem gastar nada, e só age quando a fábrica põe algo na fila.
+3. Deixe a sessão aberta enquanto a fábrica trabalha. No topo do painel, o selo **Modo harness** mostra se há sessão aberta, o que está em andamento e o que espera.
+
+## Conduzir a fábrica pela sessão (opcional)
+
+O painel continua funcionando. Se preferir, a sessão também conduz:
+
+| Comando | O que faz |
+|---|---|
+| `/mcp__loompa__founder` | mostra o status da fábrica e a caixa de entrada, e passa as suas respostas |
+| `/mcp__loompa__sprint` | conduz a reunião de sprint com o PO, passando as suas mensagens |
+
+A sessão leva as suas palavras e nunca decide por você.
+
+## Configurar (Configurações › Modo harness)
+
+- **Plano:** só o Claude Code por enquanto. Google Antigravity, Codex, DeepSeek, OpenCode e MiMo aparecem como "em breve".
+- **Papéis:**
+  - cada papel marcado roda na sessão; os outros seguem nas rotas de modelos;
+  - "subagente" dá ao papel um subagente próprio, com contexto novo, para sessões de trabalho;
+  - "curta" faz a própria sessão responder, para chamadas rápidas.
+- **Modelo e esforço por tier:** o tier de cada papel, definido em "Modelos e papéis", escolhe o modelo (haiku, sonnet, opus, fable) e o esforço (low a max).
+- **Sem raciocínio:** é o esforço usado quando o raciocínio de um papel foi desligado. O Claude Code não tem "desligado", então o padrão é `low`.
+- **Tempos:**
+  - quanto tempo um trabalho espera por uma sessão;
+  - quanto dura a sessão de um papel;
+  - quanto dura uma tarefa do Worker.
+
+## Alternar entre os modos
+
+Pode alternar a qualquer momento. Tudo o que a fábrica guarda é o mesmo nos dois modos: histórias, specs, planos, commits, rodadas de correção e relatórios. Uma rodada começada num modo continua no outro.
+
+## Pausar e parar
+
+- **Pausar:** nenhum trabalho novo começa. O que está na sessão termina, e a história continua de onde parou quando você retoma.
+- **Parar, recomeçar ou retirar uma história:**
+  - o trabalho em andamento é cancelado;
+  - a sessão é avisada na hora e encerra o subagente;
+  - nenhuma escrita dele é aceita depois disso.
+
+## Quando algo não está certo
+
+O painel e a própria sessão avisam nestes casos:
+
+| Situação | Aviso |
+|---|---|
+| Sessão aberta fora da pasta da fábrica | Feche e abra na pasta certa. |
+| Mais de uma sessão aberta | Cada trabalho vai para uma só, mas todas gastam a cota. Mantenha uma. |
+| Sessão aberta com o modo desligado | Nenhum trabalho vai chegar. |
+| Trabalho esperando sem sessão | O selo fica vermelho e mostra o comando para abrir. |
+| Sessão fechada no meio de um trabalho | Depois de 10 minutos em silêncio, o trabalho é cancelado e a história segue como se o modelo tivesse parado de responder. |
+| Painel parado | A espera desiste em 5 minutos, e nenhuma mudança é aceita. |
+
+## O que o modo harness não traz
+
+- A contagem de tokens ao vivo enquanto um subagente pensa.
+- O custo em dólar: o trabalho conta US$ 0 no teto da fábrica, porque sai da cota do seu plano.
+- As figuras geradas por modelo de imagem, como o logo. Elas continuam no provedor de imagens, se houver um configurado.

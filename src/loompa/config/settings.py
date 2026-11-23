@@ -168,6 +168,8 @@ def describe_settings(config: LoompaConfig, secrets: Secrets) -> dict[str, Any]:
         "budget": config.budget.model_dump(),
         "schedule": {"max_parallel": config.schedule.max_parallel},
         "worker": {"backend": config.worker.backend},
+        # ADR-0096: the roles done by the founder's harness session, and its model by tier
+        "harness": harness_view(config),
         "tools": {
             name: {
                 "enabled": tool.enabled,
@@ -223,6 +225,91 @@ class BudgetPatch(BaseModel):
     story_percentile: float | None = None
 
 
+class HarnessPatch(BaseModel):
+    """The harness page (ADR-0096 §9). The Worker is one of the roles: it goes to the harness
+    with `worker.backend: harness`, so its tasks keep the Worker's own flow."""
+
+    enabled: bool | None = None
+    plan: str | None = None
+    roles: list[str] | None = None
+    session_roles: list[str] | None = None
+    models: dict[str, str] | None = None
+    efforts: dict[str, str] | None = None
+    off_effort: str | None = None
+    claim_minutes: int | None = Field(None, ge=1)
+    minutes: int | None = Field(None, ge=1)
+    worker_minutes: int | None = Field(None, ge=5)
+
+
+def harness_view(config: LoompaConfig) -> dict[str, Any]:
+    """What the harness page shows: the plan, the roles done by the session, the model and effort
+    per tier, and the plans to come."""
+    from loompa.harness.plans import PLANS, plan
+
+    h = config.harness
+    chosen = plan(h.plan)
+    roles = sorted({*h.roles, *(["worker"] if config.worker.backend == "harness" else [])})
+    return {
+        "enabled": h.enabled or config.worker.backend == "harness",
+        "plan": chosen.key,
+        "plans": [
+            {"key": p.key, "label": p.label, "available": p.available, "note": p.note,
+             "models": list(p.models), "efforts": list(p.efforts)}
+            for p in PLANS.values()
+        ],  # fmt: skip
+        "roles": roles,
+        "session_roles": list(h.session_roles),
+        "all_roles": sorted(config.models.roles),
+        "models": dict(h.models),
+        "efforts": dict(h.efforts),
+        "off_effort": h.off_effort,
+        "claim_minutes": h.claim_minutes,
+        "minutes": h.minutes,
+        "worker_minutes": h.worker_minutes,
+    }
+
+
+def apply_harness(config: LoompaConfig, patch: HarnessPatch, notes: list[str]) -> None:
+    from loompa.harness.plans import PLANS
+
+    h = config.harness
+    if patch.plan is not None:
+        chosen = PLANS.get(patch.plan)
+        if chosen is None or not chosen.available:
+            raise ValueError(f"o harness '{patch.plan}' ainda não está disponível")
+        h.plan = chosen.key
+    chosen = PLANS[h.plan]
+    for tier, model in (patch.models or {}).items():
+        if tier not in ("tier1", "tier2", "tier3") or (chosen.models and model not in chosen.models):
+            raise ValueError(f"modelo '{model}' não existe no {chosen.label}")
+        h.models[tier] = model
+    for tier, effort in (patch.efforts or {}).items():
+        if tier not in ("tier1", "tier2", "tier3") or (chosen.efforts and effort not in chosen.efforts):
+            raise ValueError(f"esforço '{effort}' não existe no {chosen.label}")
+        h.efforts[tier] = effort
+    if patch.off_effort is not None:
+        if chosen.efforts and patch.off_effort not in chosen.efforts:
+            raise ValueError(f"esforço '{patch.off_effort}' não existe no {chosen.label}")
+        h.off_effort = patch.off_effort
+    if patch.roles is not None:
+        known = set(config.models.roles)
+        unknown = [r for r in patch.roles if r not in known]
+        if unknown:
+            raise ValueError(f"papéis desconhecidos: {', '.join(unknown)}")
+        h.roles = sorted(r for r in patch.roles if r != "worker")
+        config.worker.backend = "harness" if "worker" in patch.roles else "aci"  # type: ignore[assignment]
+    if patch.session_roles is not None:
+        h.session_roles = sorted(patch.session_roles)
+    for name in ("claim_minutes", "minutes", "worker_minutes"):
+        if (value := getattr(patch, name)) is not None:
+            setattr(h, name, value)
+    if patch.enabled is not None:
+        h.enabled = patch.enabled
+        if not patch.enabled and config.worker.backend == "harness":
+            config.worker.backend = "aci"  # type: ignore[assignment]
+    notes.append("modo harness " + ("ligado" if h.enabled else "desligado"))
+
+
 class SettingsPatch(BaseModel):
     providers: dict[str, ProviderPatch] = Field(default_factory=dict)
     remove_providers: list[str] = Field(default_factory=list)
@@ -237,7 +324,8 @@ class SettingsPatch(BaseModel):
     default_route: Literal["auto", "openrouter"] | None = None
     budget: BudgetPatch | None = None
     max_parallel: int | None = None
-    worker_backend: str | None = None  # "aci" | "opencode" (Fase 2 spike, ADR-0007)
+    worker_backend: str | None = None  # "aci" | "harness" (ADR-0096)
+    harness: HarnessPatch | None = None
     tools: dict[str, ToolPatch] = Field(default_factory=dict)
     factory_kind: str | None = None  # "personal" | "commercial" (16.1)
     design_gate: Literal["auto", "full", "light", "off"] | None = None  # ADR-0039
@@ -450,9 +538,11 @@ def apply_settings(root: Path, config: LoompaConfig, patch: SettingsPatch) -> li
         notes.append("orçamento atualizado")
     if patch.max_parallel is not None:
         config.schedule.max_parallel = patch.max_parallel
+    if patch.harness is not None:
+        apply_harness(config, patch.harness, notes)
     if patch.worker_backend is not None:
-        if patch.worker_backend not in ("aci", "opencode"):
-            raise ValueError("worker_backend deve ser 'aci' ou 'opencode'")
+        if patch.worker_backend not in ("aci", "harness"):
+            raise ValueError("worker_backend deve ser 'aci' ou 'harness'")
         config.worker.backend = patch.worker_backend  # type: ignore[assignment]
         notes.append(f"backend do Worker: {patch.worker_backend}")
     tools: dict[str, tuple[ToolProviderConfig, str]] = {

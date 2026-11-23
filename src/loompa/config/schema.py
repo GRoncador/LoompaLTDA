@@ -154,15 +154,53 @@ class ScheduleConfig(BaseModel):
 
 
 class WorkerConfig(BaseModel):
-    backend: Literal["aci", "opencode"] = "aci"
-    opencode_bin: str = "opencode"
-    opencode_agent: str = "loompa-worker"
-    opencode_timeout_s: int = Field(900, ge=1)
+    # harness: the whole run (every pending task) is one session of the founder's harness
+    # (ADR-0096), with the harness's own tools under Loompa's permissions. The OpenCode backend
+    # (ADR-0007) was removed on 22/11: a factory saved with it runs on Loompa's own Worker.
+    backend: Literal["aci", "harness"] = "aci"
+
+    @field_validator("backend", mode="before")
+    @classmethod
+    def _retired_backend(cls, v: object) -> object:
+        return "aci" if v == "opencode" else v
     simple_effort: bool = False
     # the Worker's tool loop asks its model to think not at all (reasoning_effort "none"), even
     # on a slot whose effort is fixed: MiMo's reasoning is on or off, never a level, and its
     # supplier advises it off for tool calls (measured 22/11; founder's A/B for sprint 2)
     thinking_off: bool = False
+
+
+class HarnessConfig(BaseModel):
+    """Sessions done by the coding harness the founder opens (ADR-0096). Off by default: the
+    founder turns it on, and which roles go there is his choice, like any route."""
+
+    enabled: bool = False
+    # which harness (`loompa.harness.plans`): only Claude Code is available now
+    plan: str = "claude_code"
+    # roles whose sessions go to the harness; the Worker goes there through `worker.backend`
+    roles: list[str] = Field(default_factory=list)
+    # of those, the ones that get a subagent of their own, with a fresh context (a working
+    # session: a plan, a review, screens, research); every other role is a short call the
+    # dispatching session answers itself (meetings, routing, triage, reports)
+    session_roles: list[str] = Field(
+        default_factory=lambda: ["architect", "inspector", "ux", "analyst"]
+    )
+    # the harness's model for each tier of Loompa's (Claude Code's names)
+    models: dict[str, str] = Field(
+        default_factory=lambda: {"tier1": "opus", "tier2": "sonnet", "tier3": "haiku"}
+    )
+    # the subagent's effort for each tier; a role whose reasoning the founder switched off
+    # (`worker.thinking_off`, `schedule.thinking_off_roles`) runs at `low`
+    efforts: dict[str, str] = Field(
+        default_factory=lambda: {"tier1": "high", "tier2": "medium", "tier3": "low"}
+    )
+    # the effort of a call whose reasoning the founder switched off: a harness may have no "off"
+    off_effort: str = "low"
+    # a session's time cap: the Worker's whole run, and any other role's session
+    worker_minutes: int = Field(180, ge=5)
+    minutes: int = Field(30, ge=1)
+    # a job no session took in this long is given back to the engine as failed
+    claim_minutes: int = Field(120, ge=1)
 
 
 BudgetPeriod = Literal["weekly", "monthly"]
@@ -1107,6 +1145,7 @@ class LoompaConfig(BaseModel):
     factory: FactoryConfig = Field(default_factory=FactoryConfig)
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
+    harness: HarnessConfig = Field(default_factory=HarnessConfig)
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)

@@ -416,6 +416,7 @@ for _mod_name in (
     "adopt",
     "chat",
     "docs",
+    "harness",
     "health",
     "models",
     "ops",

@@ -781,6 +781,7 @@ def create_app(
     # -------------------------------------------------------------- overview
     @app.get("/api/factories/{slug}/overview")
     def overview(slug: str) -> dict[str, Any]:
+        from loompa.dashboard.harness_api import harness_queue
         from loompa.dashboard.product_api import phase_chip
         from loompa.kickoff import needs_kickoff
 
@@ -885,6 +886,7 @@ def create_app(
                 "engine": hub.engine_running(slug),
                 "engine_state": hub.engine_state(slug),
                 "in_flight": hub.in_flight(slug),
+                "harness": harness_queue(ctx),  # ADR-0096: the founder's harness session's queue
                 "dry_run": hub.dry_run,
                 "kind": ctx.config.factory.kind,  # plan 16.1
                 "kickoff": needs_kickoff(ctx),  # plan 10.10: only the opening brainstorm
@@ -2669,9 +2671,17 @@ def create_app(
         finally:
             rt.listeners.discard(queue)
 
-    from loompa.dashboard import design_api, growth_api, preview_api, product_api, publish_api
+    from loompa.dashboard import (
+        design_api,
+        growth_api,
+        harness_api,
+        preview_api,
+        product_api,
+        publish_api,
+    )
 
     design_api.register(app, hub)
+    harness_api.register(app, hub)
     product_api.register(app, hub)
     growth_api.register(app, hub)
     publish_api.register(app, hub)

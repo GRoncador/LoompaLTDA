@@ -31,6 +31,8 @@ export const api = {
   storyTrace: (slug: string, id: string, known?: string | null) => req<TraceOutline>(`/api/factories/${slug}/stories/${id}/trace${known ? `?known=${encodeURIComponent(known)}` : ""}`),
   storyTraceSpan: (slug: string, id: string, span: string) => req<TraceDetail>(`/api/factories/${slug}/stories/${id}/trace/${span}`),
   settings: (slug: string) => req<Settings>(`/api/factories/${slug}/settings`),
+  harnessSetup: (slug: string) =>
+    req<{ folder: string; command: string; installed: boolean; binary: string; slash: string }>(`/api/factories/${slug}/harness/setup`, { method: "POST" }),
   updateSettings: (slug: string, patch: SettingsPatch) =>
     req<{ changes: string[]; settings: Settings }>(`/api/factories/${slug}/settings`, { method: "PUT", body: JSON.stringify(patch) }),
   /** Each key's last test or last call through it (Founder, 06/11). */

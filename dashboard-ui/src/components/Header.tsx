@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { EngineState, FactoryRef, InFlight, Overview, PlanUsage } from "../types";
+import type { EngineState, FactoryRef, HarnessState, InFlight, Overview, PlanUsage } from "../types";
 import logo from "../assets/loompa-logo.png";
 import { Icon } from "./Icon";
 import TestMenu from "./TestMenu";
@@ -101,6 +101,7 @@ export default function Header(props: {
       </div>
       <div ref={right} className="ml-auto flex flex-none flex-wrap items-center justify-end gap-3">
         {overview && !overview.factory.kickoff && <>
+            {overview.factory.harness && <HarnessChip q={overview.factory.harness} />}
             <EngineButtons state={overview.factory.engine_state ?? (overview.factory.engine ? "running" : "stopped")} inFlight={overview.factory.in_flight ?? []} onEngine={props.onEngine} />
         </>}
         <span className={`h-2 w-2 rounded-full ${connected ? "bg-emerald-400" : "bg-red-500"}`} title={connected ? "tempo real conectado" : "reconectando…"} />
@@ -205,6 +206,28 @@ function BudgetRing({ used }: { used: number }) {
 
 /** Play and pause take turns; stop sits beside them while the line runs or is pausing, enabled
  *  only while something is in flight and always confirmed first. Paused or off, it is hidden. */
+/** The founder's harness session (ADR-0096), always shown while the factory is in harness mode:
+ *  whether a session is open, the work it is doing and the work waiting for it. Red when work
+ *  waits with no session open, amber when something is not right (two sessions, another folder,
+ *  a session while the harness is off); the notes say what to do. */
+function HarnessChip({ q }: { q: HarnessState }) {
+  const since = q.oldest ? Math.max(1, Math.round((Date.now() - new Date(q.oldest).getTime()) / 60000)) : 0;
+  const stuck = q.on && q.queued > 0 && q.sessions === 0;
+  const tone = stuck ? "bg-red-900/70 text-red-100" : q.notes.length ? "bg-amber-900/60 text-amber-200" : "bg-violet-900/50 text-violet-200";
+  const session = q.sessions === 0 ? "sem sessão" : q.sessions === 1 ? "sessão aberta" : `${q.sessions} sessões`;
+  const work = [q.working ? `${q.working} em andamento` : "", q.queued ? `${q.queued} na fila${since ? ` há ${since} min` : ""}` : ""].filter(Boolean).join(" · ");
+  const title = [
+    q.on ? "Modo harness: as sessões dos papéis escolhidos rodam na sessão do Claude Code que você abre, na cota do seu plano." : "O harness está desligado nesta fábrica.",
+    ...q.notes.map((n) => `• ${n}`),
+  ].join("\n");
+  return (
+    <span className={`chip ${tone}`} title={title}>
+      <Icon name="radio" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
+      {q.on ? "Modo harness" : "harness desligado"} · {session}{work ? ` · ${work}` : ""}
+    </span>
+  );
+}
+
 function EngineButtons({ state, inFlight, onEngine }: { state: EngineState; inFlight: InFlight[]; onEngine: (a: "start" | "pause" | "stop") => void }) {
   const playing = state === "running";
   const busy = (state === "running" || state === "pausing") && inFlight.length > 0;

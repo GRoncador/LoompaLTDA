@@ -31,7 +31,6 @@ from loompa.agents import (
     KaizenAgent,
     MasterAgent,
     MetricsAgent,
-    OpenCodeWorker,
     ProductAgent,
     ProductOwnerAgent,
     StorytellerAgent,
@@ -2763,11 +2762,10 @@ async def node_dev(ctx: EngineContext, state: StoryState) -> StoryState:
     # The tier of each task is the Worker's to resolve (its complexity, its own tries, the fix
     # pass on an escalated story): nothing imposes one story-wide. An `extra["tier_override"]`
     # was read here that nothing ever wrote.
-    opencode = ctx.config.worker.backend == "opencode"
-    worker_cls = OpenCodeWorker if opencode else WorkerAgent
-    # one Worker whatever the tier: the tier is shown with the model, not as a senior title
-    label = "Worker Loompa (OpenCode)" if opencode else "Worker Loompa"
-    worker = worker_cls(ctx, name=label)
+    # one Worker whatever the tier: the tier is shown with the model, not as a senior title. On
+    # `worker.backend: harness` it is the same Worker, its model calls done by the founder's
+    # harness session (ADR-0096 §8): the same tasks, commits and checks
+    worker = WorkerAgent(ctx, name="Worker Loompa")
     res = await worker.run(state, wt)
     # Each stop is the Architect's first, every time: tamagotchi S-112's second run stopped at
     # three other test files and went to the founder. Each file is reviewed once, so it ends.

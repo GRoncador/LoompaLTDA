@@ -1785,6 +1785,12 @@ class Store:
     def set(self, key: str, value: str) -> None:
         self._x("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", (key, value))
 
+    def keys(self, prefix: str) -> list[str]:
+        """The kv keys that start with `prefix`, in order."""
+        like = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        rows = self._q("SELECT key FROM kv WHERE key LIKE ? ESCAPE '\\' ORDER BY key", (like,))
+        return [r["key"] for r in rows]
+
     def claim(self, key: str, expect: str, new: str) -> bool:
         """Set `key` to `new` only while it holds `expect`: of two processes racing for the same
         work, exactly one gets True (the dashboard and the engine both closed tamagotchi's

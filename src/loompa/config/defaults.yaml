@@ -30,10 +30,7 @@ schedule:
   prompt_ab: []
 
 worker:
-  backend: aci               # aci (Loompa's own tool loop) | opencode (spike, see ADR-0007)
-  opencode_bin: opencode      # binary looked up on PATH
-  opencode_agent: loompa-worker  # subagent name written to .opencode/agents/<name>.md per story
-  opencode_timeout_s: 900     # per-task subprocess timeout
+  backend: aci               # aci (Loompa's own tool loop) | harness (the founder's Claude Code session, ADR-0096)
   simple_effort: false        # ADR-0053 §6: run first attempt of SIMPLE tasks at 'low' effort
 
 budget:

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { SettingsTab, TrialStatus, AAPick, AARoute, KeySeen, AAHouse, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch, UpstreamSort } from "../types";
+import type { HarnessPatch, HarnessSettings, SettingsTab, TrialStatus, AAPick, AARoute, KeySeen, AAHouse, AAProfile, AASuggestion, VisionPick, AvailableDTO, BudgetPeriod, Candidate, ClusterName, DesignGate, FactoryKind, ImagePick, ImageSuggestion, ImagesSettings, VisionSuggestion, ModelMatrix, ModelPick, ModelProposalDTO, ProbeResult, ProviderInfo, RoleTaskInfo, Settings, SettingsPatch, UpstreamSort } from "../types";
 import { KindPicker } from "./KindPicker";
 import { Modal } from "./Modal";
 import { PROVIDER_NAMES, ProviderBadge, ProviderIcon, cleanModelName, cleanModelId } from "./ProviderIcon";
@@ -160,9 +160,9 @@ export default function SettingsModal({ slug, onClose, initialTab = "providers" 
       {!s ? <p className="text-sm text-slate-400">{err ?? "carregando…"}</p> : (
         <div className="space-y-4 pr-1 text-sm">
           <div className="flex gap-2 border-b border-line pb-2">
-            {(["factory", "providers", "models", "budget", "benchmark"] as const).map((t) => (
+            {(["factory", "providers", "models", "harness", "budget", "benchmark"] as const).map((t) => (
               <button key={t} className={tab === t ? "btn-primary" : "btn-ghost"} onClick={() => switchTab(t)}>
-                {t === "factory" ? "Fábrica" : t === "providers" ? "Provedores e chaves" : t === "models" ? "Modelos e papéis" : t === "budget" ? "Orçamento" : "Benchmark de modelos"}
+                {t === "factory" ? "Fábrica" : t === "providers" ? "Provedores e chaves" : t === "models" ? "Modelos e papéis" : t === "harness" ? "Modo harness" : t === "budget" ? "Orçamento" : "Benchmark de modelos"}
               </button>
             ))}
           </div>
@@ -171,6 +171,7 @@ export default function SettingsModal({ slug, onClose, initialTab = "providers" 
           {tab === "factory" && <FactoryPanel s={s} onSave={save} onDirtyChange={onDirtyChange} />}
           {tab === "providers" && <ProvidersPanel slug={slug} s={s} onSave={save} onDirtyChange={onDirtyChange} />}
           {tab === "models" && <ModelsPanel slug={slug} s={s} onSave={save} onReload={load} onDirtyChange={onDirtyChange} />}
+          {tab === "harness" && s.harness && <HarnessPanel slug={slug} h={s.harness} onSave={save} onDirtyChange={onDirtyChange} />}
           {tab === "budget" && <BudgetPanel s={s} onSave={save} onDirtyChange={onDirtyChange} />}
           {tab === "benchmark" && <BenchmarkPanel slug={slug} s={s} onSave={save} onDirtyChange={onDirtyChange} />}
           <p className="text-[11px] text-slate-500">
@@ -2250,7 +2251,7 @@ function ModelsPanel({
       </div>
 
       {/* ------------------------------------------------------------ roles */}
-      <RolesPanel roles={roles} setRoles={setRoles} tasks={s.role_tasks ?? []} roleTasks={roleTasks} setRoleTasks={setRoleTasks} />
+      <RolesPanel roles={roles} setRoles={setRoles} tasks={s.role_tasks ?? []} roleTasks={roleTasks} setRoleTasks={setRoleTasks} harness={s.harness} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line/60 bg-raised p-3">
         <div className="text-xs text-slate-400">
@@ -2326,13 +2327,18 @@ function RolesPanel({
   tasks,
   roleTasks,
   setRoleTasks,
+  harness,
 }: {
   roles: Record<string, string>;
   setRoles: (r: Record<string, string>) => void;
   tasks: RoleTaskInfo[];
   roleTasks: Record<string, string>;
   setRoleTasks: (r: Record<string, string>) => void;
+  harness?: Settings["harness"];
 }) {
+  // ADR-0096: a role the founder's harness session does keeps its tier (it picks the harness's
+  // model and effort); the model routes below do not apply to it
+  const inHarness = new Set(harness?.enabled ? harness.roles : []);
   const listed = Object.entries(roles)
     .filter(([role]) => !BACKEND_SERVICES.has(role))
     .map(([role, tier]) => ({ role, tier, label: ROLE_DISPLAY[role] ?? role }))
@@ -2352,7 +2358,17 @@ function RolesPanel({
           return (
             <div key={role} className="space-y-1.5 rounded border border-line/60 bg-raised-hover p-1.5 text-xs">
               <label className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-slate-200">{label}</span>
+                <span className="truncate font-medium text-slate-200">
+                  {label}
+                  {inHarness.has(role) && (
+                    <span
+                      className="ml-1.5 rounded bg-violet-900/60 px-1 text-[10px] text-violet-200"
+                      title={`Roda na sessão do harness que você abre (Claude Code): o tier escolhe o modelo (${harness?.models[tier] ?? "?"}) e o esforço (${harness?.efforts[tier] ?? "?"}). As rotas de modelos abaixo não valem para este papel.`}
+                    >
+                      harness · {harness?.models[tier] ?? tier}
+                    </span>
+                  )}
+                </span>
                 <select className={select} value={tier} onChange={(e) => setRoles({ ...roles, [role]: e.target.value })}>
                   {TIER_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
@@ -2375,6 +2391,119 @@ function RolesPanel({
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------- harness
+
+const TIERS = ["tier1", "tier2", "tier3"] as const;
+
+/** ADR-0096 §9: the factory's sessions done by a coding harness the founder opens (Claude Code
+ *  now), on his plan's quota. Which roles go there, the model and effort per tier, and how to open
+ *  the session: Loompa never starts it. */
+function HarnessPanel({ slug, h, onSave, onDirtyChange }: { slug: string; h: HarnessSettings; onSave: (p: SettingsPatch) => Promise<void>; onDirtyChange?: DirtyChangeFn }) {
+  const [d, setD] = useState<HarnessSettings>(h);
+  const [setup, setSetup] = useState<{ command: string; installed: boolean; binary: string; slash: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const plan = d.plans.find((p) => p.key === d.plan) ?? d.plans[0];
+  const keys = ["enabled", "plan", "roles", "session_roles", "models", "efforts", "off_effort", "claim_minutes", "minutes", "worker_minutes"] as const;
+  const dirty = keys.some((k) => JSON.stringify(d[k]) !== JSON.stringify(h[k]));
+  const save = async () => {
+    const patch: HarnessPatch = {};
+    for (const k of keys) if (JSON.stringify(d[k]) !== JSON.stringify(h[k])) (patch as Record<string, unknown>)[k] = d[k];
+    await onSave({ harness: patch });
+  };
+  const discard = () => setD(h);
+  useEffect(() => { onDirtyChange?.(dirty, save, discard); }, [dirty, d]);
+  useEffect(() => { discard(); }, [h]);
+  const toggle = (list: string[], r: string) => (list.includes(r) ? list.filter((x) => x !== r) : [...list, r]);
+  const label = (r: string) => ROLE_DISPLAY[r] ?? r;
+  return (
+    <div className="space-y-3">
+      <div className="rounded-md border border-violet-800/60 bg-violet-950/30 p-3 text-xs text-slate-300">
+        No modo harness, os papéis escolhidos fazem o seu trabalho numa sessão do Claude Code que <b>você</b> abre no terminal,
+        na cota do seu plano. O Loompa segue igual: o mesmo fluxo, os mesmos arquivos, os mesmos portões e o painel ao vivo.
+        Ele nunca abre a sessão nem usa o seu login: só oferece o trabalho e confere o resultado.
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={d.enabled} onChange={(e) => setD({ ...d, enabled: e.target.checked })} />
+        <span className="font-semibold text-slate-200">Ligar o modo harness nesta fábrica</span>
+      </label>
+      <div className="rounded-md border border-line/60 bg-raised p-2.5">
+        <div className="mb-1.5 text-xs font-semibold text-slate-200">Plano</div>
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {d.plans.map((p) => (
+            <label key={p.key} className={`flex items-start gap-2 rounded border border-line/60 p-1.5 text-xs ${p.available ? "" : "opacity-50"}`} title={p.note}>
+              <input type="radio" name="harness-plan" disabled={!p.available} checked={d.plan === p.key} onChange={() => setD({ ...d, plan: p.key })} />
+              <span><span className="font-medium text-slate-200">{p.label}</span><span className="block text-[11px] text-slate-400">{p.note}</span></span>
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="rounded-md border border-line/60 bg-raised p-2.5">
+        <div className="mb-1.5 text-xs font-semibold text-slate-200">Papéis feitos pela sessão <span className="font-normal text-slate-400">— os outros seguem nas rotas de modelos</span></div>
+        <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+          {d.all_roles.map((r) => (
+            <label key={r} className="flex items-center gap-1.5 text-xs">
+              <input type="checkbox" checked={d.roles.includes(r)} onChange={() => setD({ ...d, roles: toggle(d.roles, r) })} />
+              <span className="text-slate-200">{label(r)}</span>
+              {d.roles.includes(r) && r !== "worker" && (
+                <button type="button" className="ml-auto rounded bg-raised-hover px-1 text-[10px] text-slate-400" title="Sessão de trabalho: um subagente próprio com contexto novo. Chamada curta: a própria sessão responde."
+                  onClick={() => setD({ ...d, session_roles: toggle(d.session_roles, r) })}>
+                  {d.session_roles.includes(r) ? "subagente" : "curta"}
+                </button>
+              )}
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="rounded-md border border-line/60 bg-raised p-2.5">
+        <div className="mb-1.5 text-xs font-semibold text-slate-200">Modelo e esforço por tier <span className="font-normal text-slate-400">— o tier de cada papel continua em "Modelos e papéis"</span></div>
+        <table className="text-xs">
+          <tbody>
+            {TIERS.map((t) => (
+              <tr key={t}>
+                <td className="pr-3 text-slate-300">{t}</td>
+                <td className="pr-2"><select className={select} value={d.models[t] ?? ""} onChange={(e) => setD({ ...d, models: { ...d.models, [t]: e.target.value } })}>{plan.models.map((m) => <option key={m}>{m}</option>)}</select></td>
+                <td><select className={select} value={d.efforts[t] ?? ""} onChange={(e) => setD({ ...d, efforts: { ...d.efforts, [t]: e.target.value } })}>{plan.efforts.map((m) => <option key={m}>{m}</option>)}</select></td>
+              </tr>
+            ))}
+            <tr>
+              <td className="pr-3 pt-1 text-slate-300" title="Um papel com o raciocínio desligado (worker.thinking_off, schedule.thinking_off_roles): o harness não tem 'desligado', então usa este esforço">sem raciocínio</td>
+              <td />
+              <td className="pt-1"><select className={select} value={d.off_effort} onChange={(e) => setD({ ...d, off_effort: e.target.value })}>{plan.efforts.map((m) => <option key={m}>{m}</option>)}</select></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div className="rounded-md border border-line/60 bg-raised p-2.5 text-xs">
+        <div className="mb-1.5 font-semibold text-slate-200">Tempos</div>
+        <div className="flex flex-wrap gap-3">
+          <label>Sem sessão, desistir em <input type="number" min={1} className={`${select} w-16`} value={d.claim_minutes} onChange={(e) => setD({ ...d, claim_minutes: Number(e.target.value) })} /> min</label>
+          <label>Sessão de um papel até <input type="number" min={1} className={`${select} w-16`} value={d.minutes} onChange={(e) => setD({ ...d, minutes: Number(e.target.value) })} /> min</label>
+          <label>Tarefa do Worker até <input type="number" min={5} className={`${select} w-16`} value={d.worker_minutes} onChange={(e) => setD({ ...d, worker_minutes: Number(e.target.value) })} /> min</label>
+        </div>
+      </div>
+      <div className="rounded-md border border-line/60 bg-raised p-2.5 text-xs">
+        <div className="mb-1.5 font-semibold text-slate-200">Abrir a sessão</div>
+        <ol className="ml-4 list-decimal space-y-1 text-slate-300">
+          <li>Salve esta página com o modo ligado.</li>
+          <li>Gere os arquivos da sessão (ficam em <code>.loompa/harness/</code>, fora do código do produto).</li>
+          <li>No seu terminal, rode o comando abaixo e, na sessão, digite <code>/mcp__loompa__run</code>. Deixe a sessão aberta enquanto a fábrica trabalha.</li>
+          <li>Para conduzir pela sessão: <code>/mcp__loompa__sprint</code> (reunião de sprint) e <code>/mcp__loompa__founder</code> (status e caixa de entrada).</li>
+        </ol>
+        <button type="button" className="btn-primary mt-2 px-2 py-1 text-xs" disabled={busy}
+          onClick={async () => { setBusy(true); try { setSetup(await api.harnessSetup(slug)); } finally { setBusy(false); } }}>
+          Gerar arquivos da sessão
+        </button>
+        {setup && (
+          <div className="mt-2 space-y-1">
+            {!setup.installed && <p className="text-amber-300">O comando <code>{setup.binary}</code> não foi encontrado nesta máquina: instale o Claude Code antes.</p>}
+            <pre className="whitespace-pre-wrap break-all rounded bg-ink p-2 text-[11px] text-slate-200">{setup.command}</pre>
+          </div>
+        )}
       </div>
     </div>
   );

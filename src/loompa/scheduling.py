@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 STANDARD_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
-TOOLS = ("git", "gh", "opencode", "coderabbit")  # what a run shells out to
+TOOLS = ("git", "gh", "coderabbit")  # what a run shells out to
 
 
 class ScheduleError(ValueError):

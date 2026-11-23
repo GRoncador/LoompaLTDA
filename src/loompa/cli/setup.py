@@ -35,34 +35,47 @@ def _step(out: Console, n: int, title: str) -> None:
     out.print(f"\n[bold cyan]Passo {n}/{STEPS} · {title}[/bold cyan]")
 
 
-def setup_worker_interactive(f: Factory, *, out: Console) -> None:
-    """Who writes the code: the built-in Worker (works now) or OpenCode (needs its own install)."""
-    cfg = f.config.worker
-    found = shutil.which(cfg.opencode_bin)
+def setup_mode_interactive(f: Factory, *, out: Console) -> None:
+    """How the factory reaches its models (ADR-0096 §9): API keys (the default) or the harness
+    mode, every role's model calls done by a Claude Code session the founder opens, on his plan.
+    Loompa never opens that session: the wizard writes its files and shows the command."""
+    from loompa.harness import setup as harness_setup
+
+    h = f.config.harness
+    found = shutil.which("claude")
     out.print(
-        "  [cyan]1[/cyan]) Worker embutido do Loompa — recomendado, já funciona\n"
-        "  [cyan]2[/cyan]) OpenCode — agente de programação externo (experimental)"
-        + ("" if found else " [dim](não instalado nesta máquina)[/dim]")
+        "  [cyan]1[/cyan]) Chaves de API — os Loompas chamam os modelos pelas chaves que você cadastrar\n"
+        "  [cyan]2[/cyan]) Modo harness — uma sessão do Claude Code que você abre faz o trabalho, "
+        "na cota do seu plano"
+        + ("" if found else " [dim](Claude Code não instalado nesta máquina)[/dim]")
     )
-    choice = typer.prompt("Escolha", default="2" if cfg.backend == "opencode" else "1").strip()
+    on = h.enabled and f.config.worker.backend == "harness"
+    choice = typer.prompt("Escolha", default="2" if on else "1").strip()
+    if choice == "2" and not found:
+        out.print(
+            "  [yellow]![/yellow] não achei o comando `claude`. Instale o Claude Code, rode "
+            "[bold]loompa setup[/bold] de novo e escolha 2. Por enquanto fica o modo com chaves."
+        )
+        choice = "1"
     if choice == "2":
-        if found:
-            out.print(
-                "  [green]✔[/green] OpenCode encontrado. Ele usa o mesmo modelo e a mesma chave "
-                "do tier de execução."
-            )
-        else:
-            out.print(
-                f"  [yellow]![/yellow] não achei o comando `{cfg.opencode_bin}`. Instale em "
-                "https://opencode.ai, rode [bold]loompa setup[/bold] de novo e escolha 2. "
-                "Por enquanto fica o Worker embutido."
-            )
-            choice = "1"
-    backend = "opencode" if choice == "2" else "aci"
-    if backend != cfg.backend:
-        cfg.backend = backend  # type: ignore[assignment]
+        h.enabled = True
+        h.plan = "claude_code"
+        h.roles = sorted(r for r in f.config.models.roles if r != "worker")
+        f.config.worker.backend = "harness"  # type: ignore[assignment]
         f.save()
-    out.print(f"  Worker: [bold]{'OpenCode' if backend == 'opencode' else 'embutido'}[/bold]")
+        folder, command = harness_setup.write(f.root, f.slug)
+        out.print(
+            "  Modo harness ligado para todos os papéis (ajuste em Configurações › Modo harness).\n"
+            f"  Arquivos da sessão em {folder}. Para abrir, no seu terminal:\n    {command}\n"
+            "  e, na sessão, digite [bold]/mcp__loompa__run[/bold]. As chaves de API ficam opcionais: "
+            "servem para imagens e como reserva."
+        )
+        return
+    if on or h.enabled:
+        h.enabled = False
+        f.config.worker.backend = "aci"  # type: ignore[assignment]
+        f.save()
+    out.print("  Modo: [bold]chaves de API[/bold]")
 
 
 def setup_delivery_interactive(f: Factory, *, out: Console) -> None:
@@ -126,12 +139,12 @@ def run_setup(f: Factory, *, scope: str, out: Console, test: bool = True) -> lis
         else ".loompa/.env desta fábrica"
     )
     out.print(f"[dim]As chaves ficam em {where}, nunca no git nem na configuração.[/dim]")
-    _step(out, 1, "Modelos de IA")
+    _step(out, 1, "Como a fábrica usa modelos")
+    setup_mode_interactive(f, out=out)
+    _step(out, 2, "Modelos de IA")
     setup_providers_interactive(f, scope=scope, out=out, test=test)
-    _step(out, 2, "Pesquisa na web")
+    _step(out, 3, "Pesquisa na web")
     setup_web_search_interactive(f, scope=scope, out=out, test=test)
-    _step(out, 3, "Quem programa")
-    setup_worker_interactive(f, out=out)
     _step(out, 4, "Entrega no GitHub")
     setup_delivery_interactive(f, out=out)
     services = collect_services(f.config, _secrets(f))

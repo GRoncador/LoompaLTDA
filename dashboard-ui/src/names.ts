@@ -48,7 +48,7 @@ const BY_DISPLAY: Record<string, string> = {
   Support: "support",
 };
 
-/** "Worker Loompa (OpenCode)" → "Programador (OpenCode)"; a name it does not know comes back
+/** "Worker Loompa (harness)" → "Programador (harness)"; a name it does not know comes back
  * without the " Loompa", as the panel always showed it. */
 export function loompaName(name: string | null | undefined): string {
   if (!name) return "";
