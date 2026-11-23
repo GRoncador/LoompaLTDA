@@ -138,18 +138,6 @@ class JobBoard:
             out.append(job)
         return out
 
-    def add_usage(self, job_id: str, usage: dict[str, Any]) -> None:
-        """The session's token use, as the harness's own transcript counts it (any status)."""
-        job = self.get(job_id)
-        if job is not None and usage:
-            job.usage = {**job.usage, **usage}
-            self._save(job)
-
-    def of_agent(self, agent_id: str) -> Job | None:
-        """The last job a subagent took, whatever its status."""
-        job_id = self.store.get(AGENT + agent_id) if agent_id else None
-        return self.get(job_id) if job_id else None
-
 
     def _end(self, job_id: str, status: Status, **fields: Any) -> Job | None:
         job = self.get(job_id)

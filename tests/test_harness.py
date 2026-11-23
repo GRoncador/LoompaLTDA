@@ -694,3 +694,28 @@ async def test_a_subagent_that_ends_without_finish_job_gives_its_job_up(factory:
         await asyncio.wait_for(ask, 5)
     assert board.get(job.id).status == "failed"
     await ctx.aclose()
+
+
+def test_finish_job_takes_the_tokens_from_the_transcript_its_subagent_tool_uses_named(factory: Factory, hub, tmp_path: Path):
+    """The harness runs no hook on an MCP tool: finish_job never reached the hook, and S-004's
+    jobs had no tokens. The path comes with the subagent's other tool uses."""
+    from loompa.dashboard.app import create_app
+
+    main = tmp_path / "sess.jsonl"
+    main.write_text("")
+    (tmp_path / "sess" / "subagents").mkdir(parents=True)
+    turn = {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {"model": "claude-sonnet-5-5",
+            "usage": {"input_tokens": 3, "cache_read_input_tokens": 10, "cache_creation_input_tokens": 0, "output_tokens": 4}}}  # fmt: skip
+    (tmp_path / "sess" / "subagents" / "agent-a5.jsonl").write_text(json.dumps(turn) + "\n")
+    board = JobBoard(make_ctx(factory).store)
+    job = board.add(role="analyst", agent="A", kind="session", access="read", cwd=str(tmp_path), brief="b")
+    base = f"/api/factories/{factory.slug}/harness"
+    with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
+        cl.post(f"{base}/next", json={"wait_s": 0, "session": "s1"})
+        cl.post(f"{base}/jobs/{job.id}/agent", json={"agent_id": "a5"})
+        cl.post(f"{base}/hook", json={"event": "PostToolUse", "payload": {
+            "tool_name": "Read", "tool_input": {"file_path": str(tmp_path / "x")}, "agent_id": "a5",
+            "agent_type": "loompa-reader", "transcript_path": str(main)}})  # fmt: skip
+        assert cl.post(f"{base}/jobs/{job.id}/finish", json={"answer": "{}"}).json()["ok"]
+    used = board.get(job.id).usage
+    assert used["output_tokens"] == 4 and used["cache_read_tokens"] == 10 and used["input_tokens"] == 13

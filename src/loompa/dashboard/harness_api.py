@@ -5,6 +5,7 @@ dashboard's live feed (`ctx.emit`), not only the database."""
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,9 @@ class FailBody(BaseModel):
 
 class ProgressBody(BaseModel):
     note: str = Field(..., min_length=1, max_length=300)
+
+
+TRANSCRIPT = "harness:transcript:"  # subagent id -> the transcript paths its hook gave
 
 
 class LimitBody(BaseModel):
@@ -237,7 +241,15 @@ def register(app: FastAPI, hub: Any) -> None:
     @app.post("/api/factories/{slug}/harness/jobs/{job_id}/finish")
     def harness_finish(slug: str, job_id: str, body: FinishBody) -> dict[str, Any]:
         ctx = hub.get(slug).ctx
-        job = JobBoard(ctx.store).finish(job_id, _answer(body.answer), body.usage)
+        board = JobBoard(ctx.store)
+        open_job = board.get(job_id)
+        usage = dict(body.usage)
+        if open_job is not None and open_job.agent_id:
+            # the session's tokens, from its subagent's own transcript (its path came with its
+            # last tool use); the trace, the card and the reports had none (S-003, S-004)
+            seen = json.loads(ctx.store.get(TRANSCRIPT + open_job.agent_id) or "{}")
+            usage |= transcript_usage(seen, open_job.agent_id, since=open_job.claimed_at)
+        job = board.finish(job_id, _answer(body.answer), usage)
         if job is None:
             raise HTTPException(409, "this job is not open: it ended or was given back")
         ctx.emit("harness.done", story_id=job.story_id or None, agent=job.agent, job=job.id)
@@ -325,22 +337,13 @@ def register(app: FastAPI, hub: Any) -> None:
         # session's own (Claude Code's hook input)
         dispatcher = not agent_id and not body.payload.get("agent_type")
         job = None if dispatcher else (board.by_agent(agent_id) or board.active_for(path or _cd_of(tool_input)))
+        if agent_id and body.payload.get("transcript_path"):
+            # where this subagent's transcript is, for its tokens at finish_job: the harness runs
+            # no hook on an MCP tool, so finish_job itself never reaches here (S-004)
+            ctx.store.set(TRANSCRIPT + agent_id, json.dumps(
+                {k: body.payload.get(k) for k in ("transcript_path", "agent_transcript_path")}
+            ))
         if body.event == "PreToolUse":
-            if tool == "mcp__loompa__finish_job" and not dispatcher:
-                # before the answer is handed back: the session's tokens, from its own transcript
-                used = transcript_usage(body.payload, agent_id, since=job.claimed_at) if job else {}
-                if used and job is not None:
-                    board.add_usage(job.id, used)
-                else:
-                    # what the hook had, to find why no tokens came (S-004 had none)
-                    ctx.emit(
-                        "harness.usage_missing",
-                        story_id=job.story_id if job and job.story_id else None,
-                        job=job.id if job else "",
-                        agent_id=agent_id,
-                        keys=sorted(body.payload),
-                        transcript=str(body.payload.get("transcript_path") or "")[-160:],
-                    )
             shell = str(body.payload.get("cwd") or "")
             allowed, reason = check(job, tool, tool_input, dispatcher=dispatcher, shell_cwd=shell)
             if not allowed:
