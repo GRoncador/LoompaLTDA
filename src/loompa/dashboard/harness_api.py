@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from loompa.harness import JobBoard, check
-from loompa.harness.jobs import LONG_POLL_S, Sessions, limit_until, set_limit
+from loompa.harness.jobs import LONG_POLL_S, Sessions, limit_until, mark_handback, set_limit
 from loompa.harness.usage import transcript_usage
 from loompa.llm.providers import extract_json
 
@@ -354,6 +354,11 @@ def register(app: FastAPI, hub: Any) -> None:
             return {"allow": allowed, "reason": reason}
         if job is not None:
             board.touch(job)  # its subagent is at work
+        if tool == "SubagentHandback" and agent_id:
+            # the subagent ended its run: if its job is still open with no tool use after this,
+            # it never called finish_job, and the factory gives the job up instead of waiting
+            # out its cap (S-004: the answer went into the report, two Workers waited 80 min)
+            mark_handback(ctx.store, agent_id)
         if job is not None and not tool.startswith("mcp__loompa__"):
             rel = ""
             if path:

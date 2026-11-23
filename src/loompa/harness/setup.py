@@ -21,8 +21,9 @@ FOLDER = Path(".loompa") / "harness"
 # English: the harness's model reads them
 _HANDBACK = (
     " When you are done, call finish_job with the job id and the JSON object the brief asks for, "
-    "as text; when you cannot do it, call fail_job with the reason in one sentence. Your whole reply "
-    "is then one line, 'handed back' or 'not handed back: <why>': it goes back into the "
+    "as text; when you cannot do it, call fail_job with the reason in one sentence. The answer goes "
+    "only through finish_job, before you end: your closing report reaches the coordinator, never "
+    "the factory. Your whole report is then one line, 'handed back' or 'not handed back: <why>': it goes back into the "
     "dispatching session's context, which every one of its turns reads again."
 )
 WORKER_AGENT = (

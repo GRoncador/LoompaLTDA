@@ -670,3 +670,27 @@ def test_a_continued_subagent_is_matched_to_its_new_job(factory: Factory, hub, t
         got = cl.post(f"{base}/next", json={"wait_s": 0, "session": "s1"}).json()["job"]
         assert got["continue_agent"] == "a7"
         assert board.by_agent("a7").id == second.id
+
+
+async def test_a_subagent_that_ends_without_finish_job_gives_its_job_up(factory: Factory, monkeypatch: pytest.MonkeyPatch):
+    """S-004: two Workers put their answer in Claude Code's closing report instead of finish_job;
+    their jobs stayed claimed for 80 minutes and the pause never ended."""
+    from loompa.harness.jobs import mark_handback
+    from loompa.llm import LLMError
+
+    monkeypatch.setattr(bridge, "HANDBACK_S", 0)
+    ctx = make_ctx(factory)
+    ask = asyncio.create_task(ArchitectAgent(ctx).ask_json("Plan. Respond with JSON only.", "x"))
+    board = JobBoard(ctx.store)
+    while not board.all():
+        await asyncio.sleep(0.01)
+    job = board.claim_next("s1")
+    board.remember(job.id, "a1")
+    await asyncio.sleep(0.05)
+    assert not ask.done()  # at work: nothing given up
+    await asyncio.sleep(0.01)
+    mark_handback(ctx.store, "a1")
+    with pytest.raises(LLMError):
+        await asyncio.wait_for(ask, 5)
+    assert board.get(job.id).status == "failed"
+    await ctx.aclose()

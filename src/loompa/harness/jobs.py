@@ -296,6 +296,19 @@ class Sessions:
         return any(s["id"] == session and s["ago_s"] <= LOST_S for s in self.all())
 
 
+# ---------------------------------------------------------------------- a subagent's hand-back
+HANDBACK = "harness:handback:"  # subagent id -> when it last ended its run (Claude Code's report)
+
+
+def mark_handback(store: Any, agent_id: str) -> None:
+    if agent_id:
+        store.set(HANDBACK + agent_id, now_iso())
+
+
+def handback_at(store: Any, agent_id: str) -> str:
+    return (store.get(HANDBACK + agent_id) or "") if agent_id else ""
+
+
 # ---------------------------------------------------------------------- the plan's usage limit
 LIMIT = "harness:limit"
 

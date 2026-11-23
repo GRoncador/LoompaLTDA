@@ -16,11 +16,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from loompa.harness.jobs import Job, JobBoard, Sessions, limit_until
+from loompa.harness.jobs import Job, JobBoard, Sessions, handback_at, limit_until
 from loompa.llm.providers import EnginePaused
 
 POLL_S = 1.0  # tests shorten it
 IDLE_S = 300  # a claimed job whose subagent used no tool in this long is not shown as at work
+HANDBACK_S = 90  # a subagent ended its run this long ago, its job still open: it is not coming
 
 # what every session's brief ends with (English: the harness's model reads it)
 CONTRACT = """
@@ -210,6 +211,9 @@ async def run_job(ctx: Any, *, on_add: Any = None, **fields: Any) -> Job:
                 return now
             if now.status in ("failed", "cancelled"):
                 raise HarnessError(now.error or "a sessão do harness não terminou")
+            if now.status == "claimed" and _ended_without_answer(ctx, now):
+                board.fail(job.id, "a sessão terminou sem devolver a resposta")
+                raise HarnessError("a sessão do harness terminou sem devolver a resposta")
             if limited:
                 # the founder's plan is over its usage limit: nothing is late, nobody gave up;
                 # the session goes on when it comes back (its own wait is not counted)
@@ -241,6 +245,16 @@ async def run_job(ctx: Any, *, on_add: Any = None, **fields: Any) -> Job:
             span_cm.__exit__(None, None, None)
         with contextlib.suppress(Exception):
             ctx.agent_state(job.agent, job.role, "IDLE", story_id=job.story_id or None)
+
+
+def _ended_without_answer(ctx: Any, job: Job) -> bool:
+    """Its subagent ended its run (Claude Code's hand-back) after the job was claimed, used no tool
+    since, and did not call finish_job: the answer is not coming (it went into the report). The
+    step goes the way a provider failure goes (retried) instead of waiting out the job's cap."""
+    ended = handback_at(ctx.store, job.agent_id)
+    if not ended or ended < job.claimed_at or (job.touched_at and job.touched_at > ended):
+        return False
+    return _minutes_since(ended) * 60 > HANDBACK_S
 
 
 def _live(ctx: Any, job: Job, phase: str) -> bool:
