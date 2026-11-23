@@ -1,6 +1,6 @@
 # ADR-0007: OpenCode as an optional Worker backend (spike)
 
-Date: 2026-09-19 · Status: **superseded by ADR-0096 (22/11/2026)** and removed from the code. The founder no longer wants a Worker on an external coding CLI paid by API key; the harness of ADR-0096 runs on his plan's quota instead. A factory saved with `worker.backend: opencode` runs on Loompa's own Worker. To restore it, take `agents/opencode_worker.py` and its test from the commit before the one that merged ADR-0096 into `dev` (`git log -- src/loompa/agents/opencode_worker.py`).
+Date: 2026-09-19 · Status: **superseded by ADR-0096 (22/11/2026)** and removed from the code. The founder no longer wants a Worker on an external coding CLI paid by API key; the harness of ADR-0096 runs on his plan's quota instead. A factory saved with `worker.backend: opencode` runs on Loompa's own Worker. To restore it, take `agents/opencode_worker.py` and its test from `8134acd5^` (the commit before `8134acd5`, which removed them).
 flagged this decision as deferred ("OpenCode as a Worker backend gets its own ADR when it
 arrives").
 
