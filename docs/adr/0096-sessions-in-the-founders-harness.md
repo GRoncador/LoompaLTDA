@@ -222,4 +222,4 @@ S-003 delivered 4 out of 4, but it hit the 5-hour limit twice. Measured on its 1
   - The code now decides it (`bridge.KEEPS`: Architect, Inspector, UX and Analyst, plus every edit, so the Worker too). Every other call gets a fresh subagent.
   - The dispatching session never answers a job itself any more, so the `inline` kind is gone.
   - Jobs saved before may still say `inline`; they load as they are.
-  - A saved `session_roles` or `dispatcher_answers` is ignored. The commit of the removal is named below.
+  - A saved `session_roles` or `dispatcher_answers` is ignored. Removed in b06b6a8d.
