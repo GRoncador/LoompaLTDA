@@ -684,6 +684,8 @@ export interface WonkaOverview {
   causes_open: number;
   models: WonkaModel[];
   fallback: WonkaModel[];
+  // Wonka in the founder's harness session, one for the hub; `available`: this factory's harness is on
+  harness: { enabled: boolean; model: string; effort: string; available: boolean };
   estimates: { stop: number; investigation: number };
   rules: { recur_scans: number; per_session: number };
 }

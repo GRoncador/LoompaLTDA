@@ -95,3 +95,10 @@ O painel e a própria sessão avisam nestes casos:
 - A contagem de tokens ao vivo enquanto um subagente pensa.
 - O custo em dólar: o trabalho conta US$ 0 no teto da fábrica, porque sai da cota do seu plano.
 - As figuras geradas por modelo de imagem, como o logo. Elas continuam no provedor de imagens, se houver um configurado.
+
+## O Wonka no modo harness
+
+Em **Fábrica › Wonka › Modelos**, numa fábrica em modo harness, aparece a opção **Rodar o Wonka no modo harness**.
+- Ela já vem com o Opus 5.5 no esforço medium.
+- Vale para todas as fábricas em modo harness. As outras continuam com a lista de modelos do Wonka.
+- No harness, o Wonka roda na cota do seu plano e não gasta o saldo dele.

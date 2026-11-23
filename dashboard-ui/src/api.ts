@@ -139,6 +139,8 @@ export const api = {
     req<WonkaOverview>(`/api/wonka/budget${factory ? `?factory=${encodeURIComponent(factory)}` : ""}`, { method: "PUT", body: JSON.stringify({ usd, period }) }),
   setWonkaModels: (models: WonkaModel[], factory?: string) =>
     req<WonkaOverview>(`/api/wonka/models${factory ? `?factory=${encodeURIComponent(factory)}` : ""}`, { method: "PUT", body: JSON.stringify({ models }) }),
+  setWonkaHarness: (h: { enabled?: boolean; model?: string; effort?: string }, factory?: string) =>
+    req<WonkaOverview>(`/api/wonka/harness${factory ? `?factory=${encodeURIComponent(factory)}` : ""}`, { method: "PUT", body: JSON.stringify(h) }),
   runWonkaQueue: () => req<{ started: boolean; waiting: number }>(`/api/wonka/run-waiting`, { method: "POST" }),
   reopenFinding: (signature: string) => req<{ status: string }>(`/api/factory-health/${encodeURIComponent(signature)}/reopen`, { method: "POST" }),
   scanFactory: (slug: string, sprint_id: string | null = null) =>

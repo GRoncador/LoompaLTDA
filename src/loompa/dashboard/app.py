@@ -1470,6 +1470,11 @@ def create_app(
         from loompa.factory_review import overview
 
         out = overview()
+        out["harness"] = hub.store.wonka_harness().model_dump() | {"available": False}
+        if factory:
+            with contextlib.suppress(HTTPException, Exception):
+                # offered where the factory itself runs in the harness mode
+                out["harness"]["available"] = bool(hub.get(factory).ctx.config.harness.enabled)
         if factory:
             with contextlib.suppress(HTTPException, Exception):
                 ctx = hub.get(factory).ctx
@@ -1520,6 +1525,22 @@ def create_app(
             except ValueError:
                 raise HTTPException(422, f"Esforço ou rota inválidos em {model}.") from None
         hub.store.set_wonka_models(picked[:6])
+        return wonka_view(factory)
+
+    @app.put("/api/wonka/harness")
+    def wonka_harness_put(body: dict[str, Any], factory: str | None = None) -> dict[str, Any]:
+        from loompa.harness.plans import PLANS
+
+        plan = PLANS["claude_code"]
+        model, effort = body.get("model"), body.get("effort")
+        if model is not None and model not in plan.models:
+            raise HTTPException(422, "Modelo do harness inválido.")
+        if effort is not None and effort not in plan.efforts:
+            raise HTTPException(422, "Esforço inválido.")
+        enabled = body.get("enabled")
+        hub.store.set_wonka_harness(
+            enabled=bool(enabled) if enabled is not None else None, model=model, effort=effort
+        )
         return wonka_view(factory)
 
     @app.post("/api/wonka/run-waiting")

@@ -229,6 +229,43 @@ const KIND: Record<string, string> = {
 };
 const usd = (v: number) => `US$ ${v.toFixed(2).replace(".", ",")}`;
 
+const HARNESS_MODELS: Record<string, string> = { opus: "Opus 5.5", sonnet: "Sonnet 5.5", haiku: "Haiku 5.5", fable: "Fable 5.2" };
+const HARNESS_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/** Wonka in the founder's harness session (ADR-0096), in a factory whose harness mode is on:
+ *  his model and effort there; the list above stays for the factories in API mode. */
+function WonkaHarnessRow({ slug, h, onSaved, onError }: { slug: string; h: WonkaOverview["harness"]; onSaved: (o: WonkaOverview) => void; onError: (e: string) => void }) {
+  const save = async (patch: { enabled?: boolean; model?: string; effort?: string }) => {
+    try { onSaved(await api.setWonkaHarness(patch, slug)); } catch (e) { onError(String(e)); }
+  };
+  const select = "rounded border border-line bg-surface px-1 py-0.5 text-xs text-slate-200";
+  return (
+    <div className="mt-3 rounded border border-line/60 p-2">
+      <label className="flex items-center gap-2 text-slate-200">
+        <input type="checkbox" checked={h.enabled} onChange={(e) => save({ enabled: e.target.checked })} />
+        Rodar o Wonka no modo harness (na sessão do Claude Code)
+      </label>
+      {h.enabled && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-6 text-slate-400">
+          <span>Modelo</span>
+          <select className={select} value={h.model} onChange={(e) => save({ model: e.target.value })}>
+            {Object.entries(HARNESS_MODELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <span>Esforço</span>
+          <select className={select} value={h.effort} onChange={(e) => save({ effort: e.target.value })}>
+            {HARNESS_EFFORTS.map((e) => <option key={e}>{e}</option>)}
+          </select>
+        </div>
+      )}
+      <p className="mt-1 pl-6 text-slate-500">
+        {h.enabled
+          ? "Nas fábricas em modo harness, o Wonka roda na cota do seu plano e não gasta o saldo acima; nas outras, usa os modelos da lista."
+          : "Vale para as fábricas em modo harness. As outras continuam com os modelos da lista."}
+      </p>
+    </div>
+  );
+}
+
 /** Wonka, the factory's own reviewer (ADR-0074, ADR-0075): one budget and one list of models for
  *  every factory of the hub, what he spent and on what, what waits for the budget, and what the
  *  next sprint close of each factory would have him read. */
@@ -355,6 +392,7 @@ function WonkaTab({ slug }: { slug: string }) {
         {(w.fallback ?? []).length > 0 && (
           <p className="mt-2 text-slate-500">Depois deles, nesta fábrica: {w.fallback.map((f) => `${f.provider}/${f.model}`).join(", ")}.</p>
         )}
+        {w.harness?.available && <WonkaHarnessRow slug={slug} h={w.harness} onSaved={(o) => { show(o); setNote("Wonka no modo harness salvo para todas as fábricas."); }} onError={setErr} />}
       </section>
 
       <section className="rounded-md border border-line/60 bg-raised p-3">

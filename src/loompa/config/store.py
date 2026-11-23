@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -15,6 +16,7 @@ from loompa.config.schema import (
     LoompaConfig,
     ModelCandidate,
     WonkaBudget,
+    WonkaHarness,
 )
 from loompa.config.secrets import find_secrets
 
@@ -233,6 +235,17 @@ class ConfigStore:
         registry.wonka_models = list(models)
         self.save(registry)
         return registry.wonka_models
+
+    def wonka_harness(self) -> WonkaHarness:
+        return self.load().wonka_harness
+
+    def set_wonka_harness(self, **fields: Any) -> WonkaHarness:
+        """Wonka in the harness mode, one for the hub: on or off, his model and effort."""
+        registry = self.load()
+        data = registry.wonka_harness.model_dump() | {k: v for k, v in fields.items() if v is not None}
+        registry.wonka_harness = WonkaHarness.model_validate(data)
+        self.save(registry)
+        return registry.wonka_harness
 
     def wonka_budget(self) -> WonkaBudget:
         return self.load().wonka_budget

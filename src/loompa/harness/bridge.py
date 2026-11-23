@@ -44,9 +44,19 @@ CONTRACT = """
 """
 
 
+def wonka_harness() -> Any:
+    """Wonka's harness setting, one for the hub (`HubRegistry.wonka_harness`)."""
+    from loompa.config.store import ConfigStore
+
+    return ConfigStore().wonka_harness()
+
+
 def routed(ctx: Any, role: str) -> bool:
     """The role's model calls go to the founder's harness session."""
     h = ctx.config.harness
+    if role == "wonka":
+        # the hub's choice, in a factory whose harness mode is on
+        return bool(h.enabled and wonka_harness().enabled)
     if role == "worker" and ctx.config.worker.backend == "harness":
         return True
     return bool(h.enabled and role in h.roles)
@@ -390,6 +400,10 @@ def _job_fields(agent: Any, kw: dict[str, Any], *, edits: bool, cwd: str, label:
         f"{sid}:worker" if agent.role == "worker" and sid
         else f"{sid}:{agent.role}:{kw.get('task') or label}" if keeps and sid else ""
     )  # fmt: skip
+    model, effort = model_for(agent.ctx, tier), effort_for(agent.ctx, tier, thinking_off=off)
+    if agent.role == "wonka":
+        w = wonka_harness()
+        model, effort = w.model, w.effort
     return {
         "role": agent.role,
         "agent": agent.name,
@@ -397,8 +411,8 @@ def _job_fields(agent: Any, kw: dict[str, Any], *, edits: bool, cwd: str, label:
         "access": "edit" if edits else "read",
         "cwd": cwd,
         "story_id": sid,
-        "model": model_for(agent.ctx, tier),
-        "effort": effort_for(agent.ctx, tier, thinking_off=off),
+        "model": model,
+        "effort": effort,
         "tier": tier,
         "thread": thread,
         "minutes": h.worker_minutes if agent.role == "worker" else h.minutes,

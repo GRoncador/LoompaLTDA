@@ -589,3 +589,34 @@ def test_the_harness_page_saves_the_plan_roles_models_and_efforts(factory: Facto
         apply_settings(factory.root, config, SettingsPatch(harness=HarnessPatch(plan="codex")))
     with pytest.raises(ValueError):  # a model the plan does not have
         apply_settings(factory.root, config, SettingsPatch(harness=HarnessPatch(models={"tier1": "gpt-9"})))
+
+
+# ------------------------------------------------------------------ Wonka in the harness mode
+async def test_wonka_runs_in_the_harness_on_his_own_model_and_effort(factory: Factory, hub):
+    from loompa.agents.wonka import WonkaAgent
+
+    ctx = make_ctx(factory)
+    assert not bridge.routed(ctx, "wonka")  # off by default: his models, as before
+    w = hub.set_wonka_harness(enabled=True)
+    assert (w.model, w.effort) == ("opus", "medium")  # Opus 5.5 on medium unless changed
+    assert bridge.routed(ctx, "wonka")
+    hub.set_wonka_harness(effort="high")
+    ask = asyncio.create_task(WonkaAgent(ctx).ask_json("Review. Respond with JSON only.", "x"))
+    (job,) = await fake_session(ctx, lambda j: {"ok": True})
+    assert await ask == {"ok": True}
+    assert (job.role, job.model, job.effort) == ("wonka", "opus", "high")
+    ctx.config.harness.enabled = False  # a factory in API mode: his models again
+    assert not bridge.routed(ctx, "wonka")
+    await ctx.aclose()
+
+
+def test_the_panel_offers_wonka_in_the_harness_where_the_factory_runs_there(factory: Factory, hub):
+    from loompa.dashboard.app import create_app
+
+    slug = factory.config.factory.slug
+    with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
+        h = cl.get(f"/api/wonka?factory={slug}").json()["harness"]
+        assert h == {"enabled": False, "model": "opus", "effort": "medium", "available": True}
+        h = cl.put(f"/api/wonka/harness?factory={slug}", json={"enabled": True, "effort": "low"}).json()["harness"]
+        assert h["enabled"] and h["effort"] == "low" and h["model"] == "opus"
+        assert cl.put("/api/wonka/harness", json={"model": "gpt"}).status_code == 422

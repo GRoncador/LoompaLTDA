@@ -223,3 +223,8 @@ S-003 delivered 4 out of 4, but it hit the 5-hour limit twice. Measured on its 1
   - The dispatching session never answers a job itself any more, so the `inline` kind is gone.
   - Jobs saved before may still say `inline`; they load as they are.
   - A saved `session_roles` or `dispatcher_answers` is ignored. Removed in b06b6a8d.
+- **Wonka in the harness mode** (Gustavo, 23/11).
+  - `HubRegistry.wonka_harness` is one setting for the hub: on/off, model and effort. The default is Opus (5.5) on medium.
+  - It applies in a factory whose harness mode is on. A factory in API mode keeps his model list (`wonka_models`).
+  - The choice sits on Wonka's models screen (Fábrica › Wonka), shown only where the factory's harness is on.
+  - His sessions cost nothing in dollars, so the hub's budget is not spent by them.

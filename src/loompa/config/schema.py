@@ -1197,6 +1197,15 @@ class WonkaBudget(BaseModel):
     period: BudgetPeriod = "weekly"
 
 
+class WonkaHarness(BaseModel):
+    """Wonka in the founder's harness session (ADR-0096), one setting for the hub: used in a
+    factory whose harness mode is on; elsewhere his models (`wonka_models`) as before."""
+
+    enabled: bool = False
+    model: str = "opus"  # Claude Code's name: opus is Opus 5.5
+    effort: str = "medium"
+
+
 class HubRegistry(BaseModel):
     active: str | None = None
     # The one folder every factory of this founder lives in, chosen once (first `loompa init`,
@@ -1208,6 +1217,7 @@ class HubRegistry(BaseModel):
     # factory's engineering tier 1. Empty: the factory's tier 1 alone.
     wonka_models: list[ModelCandidate] = Field(default_factory=list)
     wonka_budget: WonkaBudget = Field(default_factory=WonkaBudget)
+    wonka_harness: WonkaHarness = Field(default_factory=WonkaHarness)
 
     def get(self, slug: str) -> FactoryRef | None:
         return next((f for f in self.factories if f.slug == slug), None)
