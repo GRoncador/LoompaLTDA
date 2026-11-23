@@ -181,6 +181,10 @@ def register(app: FastAPI, hub: Any) -> None:
         brief_file = folder / f"{job.id}.md"
         goes_on = board.agent_of(job.thread, body.session)
         brief_file.write_text(job.brief_more if goes_on and job.brief_more else job.brief, encoding="utf-8")
+        if goes_on:
+            # the subagent that goes on is this job's now: its tool uses (and its tokens) were
+            # matched to its first job, already done (S-004: no job, no usage, no fence)
+            board.remember(job.id, goes_on)
         return {
             "job": job.public()
             | {
@@ -322,11 +326,21 @@ def register(app: FastAPI, hub: Any) -> None:
         dispatcher = not agent_id and not body.payload.get("agent_type")
         job = None if dispatcher else (board.by_agent(agent_id) or board.active_for(path or _cd_of(tool_input)))
         if body.event == "PreToolUse":
-            if job is not None and tool == "mcp__loompa__finish_job" and agent_id:
+            if tool == "mcp__loompa__finish_job" and not dispatcher:
                 # before the answer is handed back: the session's tokens, from its own transcript
-                used = transcript_usage(body.payload, agent_id, since=job.claimed_at)
-                if used:
+                used = transcript_usage(body.payload, agent_id, since=job.claimed_at) if job else {}
+                if used and job is not None:
                     board.add_usage(job.id, used)
+                else:
+                    # what the hook had, to find why no tokens came (S-004 had none)
+                    ctx.emit(
+                        "harness.usage_missing",
+                        story_id=job.story_id if job and job.story_id else None,
+                        job=job.id if job else "",
+                        agent_id=agent_id,
+                        keys=sorted(body.payload),
+                        transcript=str(body.payload.get("transcript_path") or "")[-160:],
+                    )
             shell = str(body.payload.get("cwd") or "")
             allowed, reason = check(job, tool, tool_input, dispatcher=dispatcher, shell_cwd=shell)
             if not allowed:

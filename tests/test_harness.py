@@ -639,3 +639,34 @@ def test_the_workers_tier_follows_the_storys_complexity_and_its_tries(factory: F
         "tier3", "tier3", "tier2", "tier1"]  # fmt: skip
     assert [tier("STANDARD"), tier("STANDARD", {"2": 2}), tier("STANDARD", {"2": 3})] == ["tier2", "tier2", "tier1"]
     assert [tier("COMPLEX"), tier("COMPLEX", {"0": 2})] == ["tier2", "tier1"]
+
+
+def test_a_subagent_named_by_its_own_transcript_is_found(tmp_path: Path):
+    from loompa.harness.usage import subagent_transcript
+
+    sub = tmp_path / "s" / "subagents"
+    sub.mkdir(parents=True)
+    own = sub / "agent-a9.jsonl"
+    own.write_text("")
+    assert subagent_transcript({"transcript_path": str(own)}, "a9") == own
+    assert subagent_transcript({"transcript_path": str(sub / "agent-b1.jsonl")}, "a9") == own
+
+
+def test_a_continued_subagent_is_matched_to_its_new_job(factory: Factory, hub, tmp_path: Path):
+    """S-004: the Worker's next task went to the same subagent, but its tool uses and tokens
+    were matched to its first job, already done."""
+    from loompa.dashboard.app import create_app
+
+    board = JobBoard(make_ctx(factory).store)
+    common = {"role": "worker", "agent": "Worker Loompa", "kind": "session", "access": "edit",
+              "cwd": str(tmp_path), "brief": "b", "story_id": "S-1", "thread": "S-1:worker:tier2"}  # fmt: skip
+    base = f"/api/factories/{factory.slug}/harness"
+    with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
+        first = board.add(**common)
+        cl.post(f"{base}/next", json={"wait_s": 0, "session": "s1"})
+        cl.post(f"{base}/jobs/{first.id}/agent", json={"agent_id": "a7"})
+        board.finish(first.id, {})
+        second = board.add(**common)
+        got = cl.post(f"{base}/next", json={"wait_s": 0, "session": "s1"}).json()["job"]
+        assert got["continue_agent"] == "a7"
+        assert board.by_agent("a7").id == second.id

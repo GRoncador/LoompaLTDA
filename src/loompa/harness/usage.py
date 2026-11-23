@@ -23,8 +23,17 @@ def subagent_transcript(payload: dict[str, Any], agent_id: str) -> Path | None:
     main = str(payload.get("transcript_path") or "")
     if not main or not agent_id:
         return None
-    path = Path(main).with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
-    return path if path.is_file() else None
+    name = f"agent-{agent_id}.jsonl"
+    given = Path(main)
+    if given.name == name and given.is_file():  # inside a subagent the hook may name its own
+        return given
+    for path in (
+        given.with_suffix("") / "subagents" / name,  # the session's transcript was named
+        given.parent / name,  # a sibling in the subagents folder
+    ):
+        if path.is_file():
+            return path
+    return None
 
 
 def _at(iso: str) -> float:
