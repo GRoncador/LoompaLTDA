@@ -578,13 +578,9 @@ function Card({ wonka = false, s, agent, activity, now, running = false, inSlot 
             <span className="flex-1" />
             {stalled ? (
               <span className="shrink-0 rounded bg-red-900/60 px-1 text-red-200" title="Nenhum sinal da fábrica há muito tempo: o Ops foi avisado"><Icon name="pause" className="h-3 w-3" /></span>
-            ) : agent && !parked && (running || !inSlot) ? (
-              // the Loompa with its model and tier while a model works; in a slot with nothing
-              // running, none (the static border says it holds the slot); outside the line, the
-              // Loompa that last held it
-              running
-                ? <Avatar agent={agent} tier={ownCall(agent, activity) ? activity?.tier ?? s.current_tier : s.current_tier} model={ownCall(agent, activity) ? activity?.model : null} effort={ownCall(agent, activity) ? activity?.effort : null} />
-                : <Avatar agent={agent} />
+            ) : agent && !parked && running ? (
+              // the Loompa only while its model works on this story right now (Founder, 23/11)
+              <Avatar agent={agent} tier={ownCall(agent, activity) ? activity?.tier ?? s.current_tier : s.current_tier} model={ownCall(agent, activity) ? activity?.model : null} effort={ownCall(agent, activity) ? activity?.effort : null} />
             ) : null}
           </div>
         )}
