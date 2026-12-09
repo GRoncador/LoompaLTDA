@@ -135,8 +135,8 @@ def test_install_moves_an_existing_factory_only_on_the_founders_yes(
     monkeypatch.setattr("loompa.config.services.gh_logged_in", lambda: True)
     root = _factory(tmp_path / "Projects", "contas", name="Contas", hub=hub, git_repo=git_repo)
     _lose_the_hub(hub)
-    # harness; move Contas too: yes; no key now; web search: no page, no key
-    r = runner.invoke(app, ["install", "--no-test"], input="1\ny\nn\nn\n\n")
+    # harness; move Contas too: yes; the keys' list: Enter marks none in the harness mode
+    r = runner.invoke(app, ["install", "--no-test"], input="1\ny\n\n\n")
     assert r.exit_code == 0, r.stdout
     config = load_config(root)
     assert config.harness.enabled and config.worker.backend == "harness"
@@ -149,9 +149,8 @@ def test_install_on_api_keys_asks_for_a_key_and_keeps_it_in_the_hub(
     monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr("loompa.config.services.gh_logged_in", lambda: False)
     key = "sk-or-v1-" + "a" * 40
-    # API keys (the default without Claude Code); no page; the key; no other provider; web
-    # search: no page, no key
-    r = runner.invoke(app, ["install", "--no-test"], input=f"\nn\n{key}\nn\nn\n\n")
+    # API keys (the default without Claude Code); the list: Enter marks OpenRouter; no page; the key
+    r = runner.invoke(app, ["install", "--no-test"], input=f"\n\nn\n{key}\n\n")
     assert r.exit_code == 0, r.stdout
     assert hub.load().model_access == "api" and not hub.load().wonka_harness.enabled
     assert key in (hub.home / "secrets.env").read_text()

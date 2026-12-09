@@ -22,13 +22,12 @@ from loompa.cli.providers import (
     _secrets,
     print_providers,
     setup_providers_interactive,
-    setup_web_search_interactive,
 )
 from loompa.config.services import Service, collect_services, gh_logged_in
 from loompa.factory import Factory
 
 console = Console()
-STEPS = 4
+STEPS = 3
 
 
 def _step(out: Console, n: int, title: str) -> None:
@@ -142,11 +141,15 @@ def run_setup(f: Factory, *, scope: str, out: Console, test: bool = True) -> lis
     out.print(f"[dim]As chaves ficam em {where}, nunca no git nem na configuração.[/dim]")
     _step(out, 1, "Como a fábrica usa modelos")
     setup_mode_interactive(f, out=out)
-    _step(out, 2, "Modelos de IA")
-    setup_providers_interactive(f, scope=scope, out=out, test=test)
-    _step(out, 3, "Pesquisa na web")
-    setup_web_search_interactive(f, scope=scope, out=out, test=test)
-    _step(out, 4, "Entrega no GitHub")
+    _step(out, 2, "Chaves (modelos de IA e pesquisa na web)")
+    from loompa.config.services import harness_covers_all
+
+    if harness_covers_all(f.config):
+        out.print("  No modo harness as chaves são opcionais: servem de reserva e para gerar imagens.")
+    setup_providers_interactive(
+        f, scope=scope, out=out, test=test, recommend=not harness_covers_all(f.config)
+    )
+    _step(out, 3, "Entrega no GitHub")
     setup_delivery_interactive(f, out=out)
     services = collect_services(f.config, _secrets(f))
     out.print()

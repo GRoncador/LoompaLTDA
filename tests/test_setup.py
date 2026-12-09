@@ -144,16 +144,16 @@ def demo(hub, brownfield_repo: Path, monkeypatch) -> Path:
 
 def test_wizard_takes_the_key_tests_it_and_reports_what_is_left(demo: Path, probes, monkeypatch):
     monkeypatch.setattr("loompa.cli.setup.shutil.which", lambda name: None)
-    # the mode: 2, harness (Claude Code not installed: stays on keys); open the page? no; the key;
-    # Tavily: no page, skip
+    # the mode: 2, harness (Claude Code not installed: stays on keys); the list: Enter takes the
+    # recommended OpenRouter; open the page? no; the key
     result = runner.invoke(
         app,
         ["setup", "--factory", "demo"],
-        input=f"2\nn\n{GOOD_KEY}\nn\nn\n\n",
+        input=f"2\n\nn\n{GOOD_KEY}\n\n",
     )
     out = result.stdout
     assert result.exit_code == 0, out
-    for step in ("Passo 1/4", "Passo 2/4", "Passo 3/4", "Passo 4/4"):
+    for step in ("Passo 1/3", "Passo 2/3", "Passo 3/3"):
         assert step in out
     assert probes.asked == ["openrouter"]  # tested right after it was typed
     assert read_dotenv(hub_secrets_path())["OPENROUTER_API_KEY"] == GOOD_KEY
@@ -168,7 +168,7 @@ def test_wizard_offers_to_open_the_page_where_the_key_is_created(demo: Path, pro
     result = runner.invoke(
         app,
         ["setup", "--factory", "demo"],
-        input=f"1\ny\n{GOOD_KEY}\nn\nn\n\n",
+        input=f"1\n\ny\n{GOOD_KEY}\n\n",
     )
     assert result.exit_code == 0, result.stdout
     assert probes.launched == ["https://openrouter.ai/keys"]
@@ -179,7 +179,7 @@ def test_a_rejected_key_is_wiped_and_asked_again(demo: Path, probes):
     result = runner.invoke(
         app,
         ["setup", "--factory", "demo"],
-        input=f"1\nn\n{BAD_KEY}\n{GOOD_KEY}\nn\nn\n\n",
+        input=f"1\n\nn\n{BAD_KEY}\n{GOOD_KEY}\n\n",
     )
     assert result.exit_code == 0, result.stdout
     said = " ".join(result.stdout.split())  # the terminal wraps lines
@@ -189,7 +189,7 @@ def test_a_rejected_key_is_wiped_and_asked_again(demo: Path, probes):
 
 
 def test_skipping_a_key_leaves_it_missing_and_says_how_to_finish(demo: Path, probes):
-    result = runner.invoke(app, ["setup", "--factory", "demo"], input="1\nn\n\nn\nn\n\n")
+    result = runner.invoke(app, ["setup", "--factory", "demo"], input="1\n\nn\n\n\n")
     assert result.exit_code == 0, result.stdout
     assert "OPENROUTER_API_KEY" not in read_dotenv(hub_secrets_path())
     assert "Falta:" in result.stdout and "loompa setup" in result.stdout
@@ -198,9 +198,35 @@ def test_skipping_a_key_leaves_it_missing_and_says_how_to_finish(demo: Path, pro
 def test_the_wizard_keeps_a_key_that_is_already_there(demo: Path, probes):
     hub_secrets_path().parent.mkdir(parents=True, exist_ok=True)
     hub_secrets_path().write_text(f"OPENROUTER_API_KEY={GOOD_KEY}\n")
-    result = runner.invoke(app, ["setup", "--factory", "demo"], input="1\nn\n\n\n")
+    result = runner.invoke(app, ["setup", "--factory", "demo"], input="1\n\n\n")
     assert result.exit_code == 0, result.stdout
-    assert "chave já configurada" in result.stdout and probes.asked == []
+    assert "✔ configurada" in result.stdout and probes.asked == []  # nothing marked by default
+
+
+def test_the_keys_are_picked_from_one_list_then_asked_one_by_one(demo: Path, probes):
+    """09/12, founder's request: one list to mark, then only the marked keys, in order."""
+    hub_secrets_path().parent.mkdir(parents=True, exist_ok=True)
+    hub_secrets_path().write_text(f"OPENROUTER_API_KEY={GOOD_KEY}\n")
+    f = Factory.open(demo)
+    from loompa.cli.providers import key_choices
+
+    rows = key_choices(f)
+    number = {r["name"]: i for i, r in enumerate(rows, 1)}
+    assert rows[-1]["name"] == "tavily"  # web search in the same list
+    other = "TAVILY-" + "z" * 20
+    new_or = "sk-or-v1-" + "b" * 40
+    picks = f"{number['openrouter']}, {number['tavily']}"
+    # an unknown number is asked again; OpenRouter (already there) replaced; Tavily: no page, key
+    result = runner.invoke(
+        app,
+        ["setup", "--factory", "demo"],
+        input=f"1\n99\n{picks}\n{new_or}\nn\n{other}\n\n",
+    )
+    assert result.exit_code == 0, result.stdout
+    assert "números de 1 a" in result.stdout
+    saved = read_dotenv(hub_secrets_path())
+    assert saved["OPENROUTER_API_KEY"] == new_or and saved["TAVILY_API_KEY"] == other
+    assert probes.asked == ["openrouter", "tavily"]
 
 
 # ----------------------------------------------------------------------------------- doctor

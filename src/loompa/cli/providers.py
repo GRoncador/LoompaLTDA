@@ -97,6 +97,7 @@ def collect_key(
     out: Console,
     optional: bool = False,
     test: bool = True,
+    replace: bool = False,
 ) -> bool:
     """Ask for one key the way a founder can follow: what it is for, where to create it (and offer
     to open the page), a hidden prompt, and an immediate connection test. A key the provider
@@ -106,8 +107,22 @@ def collect_key(
     if Secrets.load(f.root).get(env):
         out.print(
             f"  [green]✔[/green] chave já configurada ({Secrets.load(f.root).status(env)['source']})"
+            + ("; cole uma nova para trocar ou Enter para manter" if replace else "")
         )
-        return True
+        if not replace:
+            return True
+        value = typer.prompt(
+            "  Nova chave (não aparece na tela; Enter mantém a atual)",
+            default="",
+            hide_input=True,
+            show_default=False,
+        ).strip()
+        if not value:
+            return True
+        store_key(f.root, env, value, scope=scope)
+        ok, detail = probe_one(f, name) if test else (True, "guardada")
+        out.print(f"  [green]✔[/green] {detail}" if ok else f"  [yellow]![/yellow] {detail}")
+        return ok
     if url:
         out.print(f"  Crie a chave em {url}")
         if typer.confirm("  Abrir a página no navegador agora?", default=not optional):
@@ -150,76 +165,101 @@ def ordered_providers(f: Factory) -> list[str]:
     return [n for n in named if (cfg := f.config.providers.get(n)) and cfg.api_key_env]
 
 
-def setup_providers_interactive(f: Factory, *, scope: str, out: Console, test: bool = True) -> None:
-    """The keys. Which models a factory uses is the founder's to choose afterwards, so this step
-    only opens doors: OpenRouter first, because one key there reaches every model, and the rest
-    only for a founder who says they want them — asking for six keys in a row helps nobody."""
-    names = ordered_providers(f)
-    if not names:
-        return
-    working: list[str] = []
-    first = "openrouter" if "openrouter" in names else names[0]
-    out.print(
-        "\n[bold]Modelos de IA[/bold] — uma chave da OpenRouter já alcança todos os modelos. "
-        "Enter pula; dá para adicionar ou trocar depois em Configurações."
-    )
-    cfg = f.config.providers[first]
-    if collect_key(
-        f,
-        name=first,
-        label=(cfg.label or first) + " (recomendado)",
-        purpose=PROVIDER_PURPOSE.get(first, "modelos de IA"),
-        env=cfg.api_key_env,
-        url=cfg.console_url,
-        scope=scope,
-        out=out,
-        optional=False,
-        test=test,
-    ):
-        working.append(first)
-    rest = [n for n in names if n != first]
-    labels = ", ".join(f.config.providers[n].label or n for n in rest)
-    if rest and typer.confirm(f"\nConfigurar mais algum provedor ({labels})?", default=False):
-        for name in rest:
-            cfg = f.config.providers[name]
-            if collect_key(
-                f,
-                name=name,
-                label=cfg.label or name,
-                purpose=PROVIDER_PURPOSE.get(name, "modelos de IA"),
-                env=cfg.api_key_env,
-                url=cfg.console_url,
-                scope=scope,
-                out=out,
-                optional=True,
-                test=test,
-            ):
-                working.append(name)
-    if not working:
-        out.print(
-            "\nNenhuma chave configurada: a fábrica funciona em modo simulação (--dry-run) "
-            "até você rodar [bold]loompa setup[/bold]."
-        )
-
-
-def setup_web_search_interactive(
-    f: Factory, *, scope: str, out: Console, test: bool = True
-) -> bool:
+def key_choices(f: Factory, *, web: bool = True) -> list[dict]:
+    """Everything a key opens, in the settings screen's order: the model providers, then web
+    search. Each with what it is for and whether a key is already there."""
+    secrets = Secrets.load(f.root)
+    rows = []
+    for name in ordered_providers(f):
+        cfg = f.config.providers[name]
+        rows.append({
+            "name": name, "label": cfg.label or name, "env": cfg.api_key_env,
+            "url": cfg.console_url, "purpose": PROVIDER_PURPOSE.get(name, "modelos de IA"),
+            "has": bool(secrets.get(cfg.api_key_env)),
+        })  # fmt: skip
     t = f.config.tools.tavily
-    if not t.enabled or not t.api_key_env:
-        return False
-    return collect_key(
-        f,
-        name="tavily",
-        label="Tavily (busca na web)",
-        purpose="deixa o Analyst pesquisar na internet e citar as fontes",
-        env=t.api_key_env,
-        url=t.console_url,
-        scope=scope,
-        out=out,
-        optional=True,
-        test=test,
+    if web and t.enabled and t.api_key_env:
+        rows.append({
+            "name": "tavily", "label": "Tavily", "env": t.api_key_env, "url": t.console_url,
+            "purpose": "busca na web: o Analyst pesquisa na internet e cita as fontes",
+            "has": bool(secrets.get(t.api_key_env)),
+        })  # fmt: skip
+    return rows
+
+
+def _picked(answer: str, count: int) -> list[int] | None:
+    """'1, 3 4' → [0, 2, 3]; '0' or empty → []; anything else → None (asked again)."""
+    parts = answer.replace(",", " ").split()
+    if not parts or parts == ["0"]:
+        return []
+    try:
+        numbers = sorted({int(p) for p in parts})
+    except ValueError:
+        return None
+    if any(n < 1 or n > count for n in numbers):
+        return None
+    return [n - 1 for n in numbers]
+
+
+def setup_providers_interactive(
+    f: Factory,
+    *,
+    scope: str,
+    out: Console,
+    test: bool = True,
+    web: bool = True,
+    recommend: bool = True,
+) -> None:
+    """The keys, chosen from one list (09/12, founder's request: no question per provider he
+    does not want). The list shows what each key is for and which are already there; then only
+    the marked ones are asked, one by one, each tested as it is saved. `recommend` marks
+    OpenRouter by default when no model key is in place (one key there reaches every model)."""
+    rows = key_choices(f, web=web)
+    if not rows:
+        return
+    out.print(
+        "\n[bold]Chaves[/bold] — marque as que quer cadastrar agora; dá para adicionar ou trocar "
+        "depois em Configurações."
     )
+    for i, row in enumerate(rows, 1):
+        state = " [green]✔ configurada[/green]" if row["has"] else ""
+        star = " [cyan](recomendado)[/cyan]" if row["name"] == "openrouter" else ""
+        out.print(f"  [cyan]{i:>2}[/cyan]) {row['label']}{star} — {row['purpose']}{state}")
+    any_model = any(r["has"] for r in rows if r["name"] != "tavily")
+    default = ""
+    if recommend and not any_model:
+        default = next((str(i) for i, r in enumerate(rows, 1) if r["name"] == "openrouter"), "")
+    while True:
+        answer = typer.prompt(
+            "Números separados por vírgula (Enter: " + (default or "nenhuma") + ")",
+            default=default,
+            show_default=False,
+        )
+        chosen = _picked(answer, len(rows))
+        if chosen is not None:
+            break
+        out.print(f"  [yellow]![/yellow] use números de 1 a {len(rows)}, por exemplo 1,3")
+    if not chosen:
+        if recommend and not any_model:
+            out.print(
+                "  Nenhuma chave de modelo: fora do modo harness, a fábrica roda em modo simulação "
+                "(--dry-run) até você cadastrar uma ([bold]loompa setup[/bold])."
+            )
+        return
+    for index in chosen:
+        row = rows[index]
+        collect_key(
+            f,
+            name=row["name"],
+            label=row["label"],
+            purpose=row["purpose"],
+            env=row["env"],
+            url=row["url"],
+            scope=scope,
+            out=out,
+            test=test,
+            replace=row["has"],
+        )
 
 
 @providers_app.command("list")

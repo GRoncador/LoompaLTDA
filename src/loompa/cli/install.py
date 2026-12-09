@@ -25,7 +25,7 @@ from loompa.config.schema import FactoryRef
 from loompa.factory import Factory, apply_model_access
 
 console = Console()
-STEPS = 5
+STEPS = 4
 # commands that never start the first-run wizard: they set up the machine themselves, or only
 # print, or are called by a harness session and must answer at once
 _NO_FIRST_RUN = {"install", "projects-dir", "harness"}
@@ -131,18 +131,15 @@ def _align_factories(refs: list[FactoryRef], access: str, out: Console, *, yes: 
 def _keys(store: ConfigStore, access: str, out: Console, *, yes: bool, test: bool) -> None:
     from loompa.cli.providers import setup_providers_interactive
 
-    stand_in = _hub_stand_in(store)
     out.print("[dim]As chaves ficam em ~/.loompa/secrets.env (todas as fábricas), nunca no git.[/dim]")
     if yes:
         out.print("  Pulado (--yes). Rode [bold]loompa install[/bold] ou [bold]loompa setup[/bold] para cadastrar.")
         return
     if access == "harness":
-        out.print(
-            "  No modo harness as chaves são opcionais: servem de reserva e para gerar imagens."
-        )
-        if not typer.confirm("  Cadastrar uma chave agora?", default=False):
-            return
-    setup_providers_interactive(stand_in, scope="hub", out=out, test=test)
+        out.print("  No modo harness as chaves são opcionais: servem de reserva e para gerar imagens.")
+    setup_providers_interactive(
+        _hub_stand_in(store), scope="hub", out=out, test=test, recommend=access == "api"
+    )
 
 
 def _checks(access: str, out: Console) -> None:
@@ -161,7 +158,6 @@ def _checks(access: str, out: Console) -> None:
 
 
 def run_install(store: ConfigStore, out: Console, *, yes: bool = False, test: bool = True) -> None:
-    from loompa.cli.providers import setup_web_search_interactive
     from loompa.cli.setup import setup_delivery_interactive
 
     out.print(
@@ -179,14 +175,9 @@ def run_install(store: ConfigStore, out: Console, *, yes: bool = False, test: bo
     _step(out, 2, "Como as fábricas usam modelos")
     access = _choose_access(store, out, yes=yes)
     _align_factories(refs, access, out, yes=yes)
-    _step(out, 3, "Chaves de modelos")
+    _step(out, 3, "Chaves (modelos de IA e pesquisa na web)")
     _keys(store, access, out, yes=yes, test=test)
-    _step(out, 4, "Pesquisa na web (opcional)")
-    if yes:
-        out.print("  Pulado (--yes).")
-    else:
-        setup_web_search_interactive(_hub_stand_in(store), scope="hub", out=out, test=test)
-    _step(out, 5, "Conferência")
+    _step(out, 4, "Conferência")
     if not yes:
         setup_delivery_interactive(_hub_stand_in(store), out=out)
     _checks(access, out)

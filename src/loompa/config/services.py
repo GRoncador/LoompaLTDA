@@ -25,6 +25,12 @@ PROVIDER_PURPOSE = {
     "openai": "modelos GPT, da OpenAI (ChatGPT)",
     "xai": "modelos Grok, da xAI",
     "ollama": "modelos rodando na sua própria máquina",
+    "opencode_go": "assinatura mensal do OpenCode: modelos abertos sem pagar por chamada, até o limite do plano",
+    "xiaomi": "modelos MiMo, da Xiaomi",
+    "zai": "modelos GLM, da Z.AI",
+    "alibaba": "modelos Qwen, da Alibaba",
+    "moonshot": "modelos Kimi, da Moonshot",
+    "minimax": "modelos MiniMax",
 }
 
 
