@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import getpass
 import os
 import shutil
@@ -10,8 +11,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+import yaml
 
 from loompa.config import ConfigStore, default_config
+from loompa.config import store as config_store
 from loompa.memory.embedders import HASH_ONLY_ENV
 
 # Cheapest sensible model per provider for the live smoke test.
@@ -180,6 +183,24 @@ def no_shipped_calibration(request: pytest.FixtureRequest, monkeypatch: pytest.M
     list (plan 25.10) would move them. Tests of that scale ask for it by marker."""
     if request.node.get_closest_marker("shipped_calibration") is None:
         monkeypatch.setattr("loompa.llm.bench_hybrid._calibration", lambda: {})
+
+
+@functools.cache
+def _router_defaults_text() -> str:
+    data = yaml.safe_load(config_store._defaults_text())
+    data["harness"]["enabled"] = False
+    data["worker"]["backend"] = "aci"
+    return yaml.safe_dump(data, sort_keys=False)
+
+
+@pytest.fixture(autouse=True)
+def router_by_default(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+    """A new factory ships in the harness mode (09/12, ADR-0096), whose calls wait for a session
+    the founder opens; a test's factory runs on the router and its `MockProvider` instead. Tests
+    of the shipped default ask for it by marker; harness tests turn the mode on themselves."""
+    if request.node.get_closest_marker("shipped_harness") is None:
+        _router_defaults_text()  # read the shipped file before the patch
+        monkeypatch.setattr(config_store, "_defaults_text", _router_defaults_text)
 
 
 @pytest.fixture(autouse=True)

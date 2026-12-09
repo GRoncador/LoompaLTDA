@@ -20,8 +20,10 @@ A decisão técnica está na ADR-0096.
 
 ## Instalar e ligar (uma vez por fábrica)
 
+Desde 09/12, uma fábrica nova já nasce no modo harness, com todos os papéis (e o Wonka). Uma fábrica criada antes continua como estava. Para voltar às chaves de API, desmarque em **Configurações › Modo harness** ou rode `loompa setup` e escolha **1) Chaves de API**. O modo de simulação (`--dry-run`) nunca usa a sessão.
+
 1. Instale o Claude Code e entre com a sua conta do plano.
-2. Ligue o modo de um destes jeitos:
+2. Numa fábrica antiga, ligue o modo de um destes jeitos:
    - no painel: **Configurações › Modo harness**. Marque "Ligar o modo harness", escolha os papéis e salve.
    - no terminal: rode `loompa setup` e escolha **2) Modo harness** no primeiro passo. Isso liga todos os papéis.
 3. Gere os arquivos da sessão:

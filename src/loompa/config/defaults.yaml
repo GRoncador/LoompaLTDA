@@ -30,8 +30,32 @@ schedule:
   prompt_ab: []
 
 worker:
-  backend: aci               # aci (Loompa's own tool loop) | harness (the founder's Claude Code session, ADR-0096)
+  backend: harness           # harness (the founder's Claude Code session, ADR-0096; the default since 09/12) | aci (Loompa's own tool loop)
   simple_effort: false        # ADR-0053 §6: run first attempt of SIMPLE tasks at 'low' effort
+
+# The harness mode (ADR-0096): every role's model calls done by a Claude Code session the founder
+# opens, on his plan. On by default since 09/12 (founder's decision); off in Configurações › Modo
+# harness or `loompa setup` (1, chaves de API). A factory saved before has its own choice kept.
+harness:
+  enabled: true
+  plan: claude_code
+  roles:                     # the Worker goes there through `worker.backend`
+    - analyst
+    - architect
+    - compliance
+    - deployer
+    - designer
+    - finance
+    - inspector
+    - kaizen
+    - master
+    - metrics
+    - ops
+    - product
+    - product_manager
+    - product_owner
+    - storyteller
+    - ux
 
 budget:
   period: weekly            # weekly (Monday to Sunday) | monthly
@@ -157,6 +181,13 @@ models:
     compliance: tier3
     metrics: tier3
     storyteller: tier3       # wording only; tier 2 when no free model answers
+    # listed so the harness page offers them (its roles are these keys); tier2 as if absent
+    finance: tier2
+    kaizen: tier2
+    ops: tier2
+    designer: tier2
+    product_manager: tier2
+    ux: tier2
   # Named calls whose profile differs from the role's default tier (loompa/config/schema.py:
   # ROLE_TASKS). Absent keys use the task's own default: tier 2 for all of them (wording on the
   # free tier 3 came back broken or worse on the bench, 2026-10-06), and the Architect's plan

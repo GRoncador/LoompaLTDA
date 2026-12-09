@@ -596,7 +596,9 @@ async def test_wonka_runs_in_the_harness_on_his_own_model_and_effort(factory: Fa
     from loompa.agents.wonka import WonkaAgent
 
     ctx = make_ctx(factory)
-    assert not bridge.routed(ctx, "wonka")  # off by default: his models, as before
+    assert bridge.routed(ctx, "wonka")  # on by default (09/12), in a factory in the harness mode
+    hub.set_wonka_harness(enabled=False)
+    assert not bridge.routed(ctx, "wonka")  # off: his models, as before
     w = hub.set_wonka_harness(enabled=True)
     assert (w.model, w.effort) == ("opus", "medium")  # Opus 5.5 on medium unless changed
     assert bridge.routed(ctx, "wonka")
@@ -616,7 +618,9 @@ def test_the_panel_offers_wonka_in_the_harness_where_the_factory_runs_there(fact
     slug = factory.config.factory.slug
     with TestClient(create_app(dry_run=True, run_engine=False, store=hub)) as cl:
         h = cl.get(f"/api/wonka?factory={slug}").json()["harness"]
-        assert h == {"enabled": False, "model": "opus", "effort": "medium", "available": True}
+        assert h == {"enabled": True, "model": "opus", "effort": "medium", "available": True}
+        h = cl.put(f"/api/wonka/harness?factory={slug}", json={"enabled": False}).json()["harness"]
+        assert not h["enabled"]
         h = cl.put(f"/api/wonka/harness?factory={slug}", json={"enabled": True, "effort": "low"}).json()["harness"]
         assert h["enabled"] and h["effort"] == "low" and h["model"] == "opus"
         assert cl.put("/api/wonka/harness", json={"model": "gpt"}).status_code == 422
@@ -754,3 +758,41 @@ def test_another_subagents_tool_use_never_counts_for_an_open_job(factory: Factor
             "tool_name": "Read", "tool_input": {"file_path": str(tmp_path / "x")}, "agent_id": "other",
             "agent_type": "loompa-reader"}})  # fmt: skip
     assert not board.get(job.id).touched_at
+
+
+# ------------------------------------------------------------------ the shipped default (09/12)
+@pytest.mark.shipped_harness
+def test_a_new_factory_ships_in_the_harness_mode_for_every_role(git_repo: Path, hub):
+    from loompa.config import default_config
+    from loompa.config.services import harness_covers_all
+
+    config = default_config()
+    assert config.harness.enabled and config.worker.backend == "harness"
+    assert harness_covers_all(config)  # the model keys are only a reserve
+    assert set(config.harness.roles) == set(config.models.roles) - {"worker"}
+    f = bootstrap_factory(git_repo, name="Nova", store=hub).factory
+    assert Factory.open(f.root).config.harness.enabled
+    assert hub.wonka_harness().enabled
+
+
+@pytest.mark.shipped_harness
+def test_a_factory_saved_before_the_harness_existed_keeps_running_on_the_router(git_repo: Path, hub):
+    import yaml
+
+    from loompa.config.store import load_config
+
+    f = bootstrap_factory(git_repo, name="Antiga", store=hub).factory
+    path = f.root / ".loompa" / "config.yaml"
+    data = yaml.safe_load(path.read_text())
+    data.pop("harness")
+    data["revision"], data["worker"]["backend"] = 10, "aci"
+    path.write_text(yaml.safe_dump(data))
+    config = load_config(f.root)
+    assert not config.harness.enabled and config.worker.backend == "aci"
+
+
+def test_a_dry_run_never_waits_for_a_session(factory: Factory):
+    ctx = make_ctx(factory)
+    assert bridge.routed(ctx, "architect")
+    ctx.dry_run = True  # the scripted provider answers, with no session and no key
+    assert not bridge.routed(ctx, "architect")

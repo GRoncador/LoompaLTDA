@@ -1,6 +1,7 @@
 # ADR-0096 — The factory's sessions done in the founder's harness (Claude Code)
 
-Date: 2026-11-22 · Status: accepted, built on `harness-integration`, **off by default** ·
+Date: 2026-11-22 · Status: accepted, built on `harness-integration` (merged into `dev`); **on by default for a new
+factory since 2026-12-09** (see "Amendment of 09/12") ·
 Founder's request (Gustavo, 22/11): run each sprint within the quota of his own plan, in a
 harness he opens, without going around its terms, with the dashboard following it live.
 Replaces the B mode of plan 26.2.
@@ -176,7 +177,8 @@ it). The `HarnessWorker` of the first version is gone.
   Google has no public position on its CLI with MCP.
 - The Worker's per-task loop, its read budget, cuts and loop detector do not apply in the
   harness: the harness manages its own context. The gates after the session still do.
-- Nothing is on by default. Which roles go to the harness is the founder's choice, like a route.
+- ~~Nothing is on by default.~~ Amended 09/12: a new factory ships with every role in the harness
+  (see below). Which roles go to the harness is still the founder's choice, like a route.
 - The OpenCode Worker backend (ADR-0007) is gone: it ran an external CLI paid by API key, a
   different proposal the founder no longer wants (22/11). `worker.backend` is `aci` or
   `harness`; a saved `opencode` reads as `aci`.
@@ -235,3 +237,16 @@ S-003 delivered 4 out of 4, but it hit the 5-hour limit twice. Measured on its 1
     - STANDARD: tier 2, then tier 1 from the 3rd try.
     - COMPLEX: tier 2, then tier 1 from the 2nd try.
   - The tier is part of the thread (`<story>:worker:<tier>`). A climb starts a new subagent on the model above with the story's whole brief.
+
+## Amendment of 09/12: on by default
+
+Founder's decision (Gustavo, 09/12): the harness mode is the factory's default.
+- `defaults.yaml` ships `harness.enabled: true` with every role, and `worker.backend: harness`;
+  the roles the harness page lists (`models.roles`) now name finance, kaizen, ops, designer,
+  product_manager and ux, at tier 2 as when they were absent. The hub's `wonka_harness` is on too.
+- A factory saved before the harness existed (config revision < 11, no `harness` block) keeps
+  running on the router: the upgrade writes the mode off. A saved choice is never changed.
+- A dry run never goes to the harness (`bridge.routed`): its scripted provider answers with no
+  session and no key.
+- A bare `LoompaConfig()` (a probe) stays off; tests run on the router unless marked
+  `shipped_harness`.

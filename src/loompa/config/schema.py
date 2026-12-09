@@ -176,8 +176,9 @@ class WorkerConfig(BaseModel):
 
 
 class HarnessConfig(BaseModel):
-    """Sessions done by the coding harness the founder opens (ADR-0096). Off by default: the
-    founder turns it on, and which roles go there is his choice, like any route."""
+    """Sessions done by the coding harness the founder opens (ADR-0096). A new factory ships with
+    it on for every role (`defaults.yaml`, founder's decision of 09/12); a bare `LoompaConfig()`
+    (a probe, a test) stays on the router. Which roles go there stays his choice, like any route."""
 
     enabled: bool = False
     # which harness (`loompa.harness.plans`): only Claude Code is available now
@@ -1136,7 +1137,7 @@ RETIRED_PROVIDERS: tuple[str, ...] = ("groq",)
 
 # Bumped when a default changes in a way an existing config.yaml must pick up (every save writes
 # the whole config, so an old default would otherwise stay forever); see config/store.py.
-CONFIG_REVISION = 10
+CONFIG_REVISION = 11
 
 
 class LoompaConfig(BaseModel):
@@ -1199,9 +1200,10 @@ class WonkaBudget(BaseModel):
 
 class WonkaHarness(BaseModel):
     """Wonka in the founder's harness session (ADR-0096), one setting for the hub: used in a
-    factory whose harness mode is on; elsewhere his models (`wonka_models`) as before."""
+    factory whose harness mode is on; elsewhere his models (`wonka_models`) as before. On by
+    default since 09/12, like the factory's harness mode."""
 
-    enabled: bool = False
+    enabled: bool = True
     model: str = "opus"  # Claude Code's name: opus is Opus 5.5
     effort: str = "medium"
 

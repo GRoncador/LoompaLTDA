@@ -138,6 +138,13 @@ def _upgrade(data: dict) -> dict:
         otlp = (data.get("trace") or {}).get("otlp") if isinstance(data.get("trace"), dict) else None
         if isinstance(otlp, dict) and otlp.get("endpoint") == "":
             del otlp["endpoint"]
+    if int(data.get("revision") or 0) < 11 and "harness" not in data:
+        # 2026-12-09: a new factory ships in the harness mode (ADR-0096); one saved before it
+        # existed keeps running on the router until the founder turns it on
+        data["harness"] = {"enabled": False, "roles": []}
+        worker = data.setdefault("worker", {})
+        if isinstance(worker, dict):
+            worker.setdefault("backend", "aci")
     data["revision"] = max(int(data.get("revision") or 0), CONFIG_REVISION)
     return data
 

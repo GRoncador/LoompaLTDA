@@ -53,7 +53,10 @@ def wonka_harness() -> Any:
 
 
 def routed(ctx: Any, role: str) -> bool:
-    """The role's model calls go to the founder's harness session."""
+    """The role's model calls go to the founder's harness session. Never in a dry run: its
+    scripted provider answers with no session and no key (the harness mode is on by default)."""
+    if getattr(ctx, "dry_run", False):
+        return False
     h = ctx.config.harness
     if role == "wonka":
         # the hub's choice, in a factory whose harness mode is on

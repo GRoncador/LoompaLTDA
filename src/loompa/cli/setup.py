@@ -36,8 +36,9 @@ def _step(out: Console, n: int, title: str) -> None:
 
 
 def setup_mode_interactive(f: Factory, *, out: Console) -> None:
-    """How the factory reaches its models (ADR-0096 §9): API keys (the default) or the harness
-    mode, every role's model calls done by a Claude Code session the founder opens, on his plan.
+    """How the factory reaches its models (ADR-0096 §9): the harness mode (a new factory's
+    default since 09/12), every role's model calls done by a Claude Code session the founder
+    opens, on his plan, or API keys.
     Loompa never opens that session: the wizard writes its files and shows the command."""
     from loompa.harness import setup as harness_setup
 
