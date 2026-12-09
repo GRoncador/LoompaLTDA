@@ -197,7 +197,10 @@ async def probe_tavily(
 
     key = resolve_key(cfg.api_key_env, secrets)
     if not key:
-        return ProbeResult("tavily", False, "chave não configurada")
+        from loompa.mcp.oauth import has_login
+
+        if not has_login(cfg.url):
+            return ProbeResult("tavily", False, "chave não configurada nem login feito")
     config = LoompaConfig()
     config.tools.tavily = cfg
     mcp_hub = hub if isinstance(hub, McpHub) else McpHub(config, secrets)
@@ -212,6 +215,10 @@ async def probe_tavily(
     if result.ok:
         return ProbeResult(
             "tavily", True, "busca web ok (servidor MCP)", latency_ms=result.latency_ms
+        )
+    if not key:  # signed in with the account: no key to tell apart on the REST API
+        return ProbeResult(
+            "tavily", False, f"login feito, mas {_mcp_cause(result.reason)}", reason=result.reason
         )
     rest = await _probe_tavily_rest(cfg, key, client)
     if rest.ok:

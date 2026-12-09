@@ -11,7 +11,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from loompa.config.schema import LoompaConfig
 from loompa.config.secrets import Secrets
@@ -141,6 +141,15 @@ def collect_services(
                 secrets=secrets,
             )
         )
+        if not out[-1].ok and server.transport == "http":
+            from loompa.mcp.oauth import has_login
+
+            if has_login(server.url):  # signed in with the account instead of a key (09/12)
+                out[-1] = replace(out[-1], ok=True, detail="conectada pelo login da conta", fix="")
+            else:
+                out[-1] = replace(
+                    out[-1], fix=f"{out[-1].fix}, ou entre com a conta: loompa mcp login {name}"
+                )
     # ADR-0096: the founder's Claude Code session doing the factory's sessions on his plan
     claude = which("claude")
     wants_harness = config.worker.backend == "harness" or config.harness.enabled

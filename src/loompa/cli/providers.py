@@ -179,12 +179,31 @@ def key_choices(f: Factory, *, web: bool = True) -> list[dict]:
         })  # fmt: skip
     t = f.config.tools.tavily
     if web and t.enabled and t.api_key_env:
+        from loompa.mcp.oauth import has_login
+
         rows.append({
             "name": "tavily", "label": "Tavily", "env": t.api_key_env, "url": t.console_url,
             "purpose": "busca na web: o Analyst pesquisa na internet e cita as fontes",
-            "has": bool(secrets.get(t.api_key_env)),
+            "has": bool(secrets.get(t.api_key_env)) or has_login(t.url),
+            "oauth": t.transport == "http",  # its MCP server takes the account's sign-in (09/12)
         })  # fmt: skip
     return rows
+
+
+def _sign_in_instead(row: dict, out: Console) -> bool:
+    """A server that takes the account's sign-in: entering through the browser (the default) or
+    pasting a key. True when the sign-in worked (no key asked)."""
+    from loompa.cli.mcp_servers import login_server
+
+    out.print(f"\n[bold]{row['label']}[/bold] — {row['purpose']}")
+    out.print("  [cyan]1[/cyan]) Entrar com a sua conta (abre o navegador; sem chave para copiar)")
+    out.print("  [cyan]2[/cyan]) Colar uma chave de API")
+    if typer.prompt("  Escolha", default="1").strip() == "2":
+        return False
+    if login_server(row["name"], out):
+        return True
+    out.print("  Tudo bem: dá para colar uma chave agora.")
+    return False
 
 
 def _picked(answer: str, count: int) -> list[int] | None:
@@ -248,6 +267,8 @@ def setup_providers_interactive(
         return
     for index in chosen:
         row = rows[index]
+        if row.get("oauth") and _sign_in_instead(row, out):
+            continue
         collect_key(
             f,
             name=row["name"],

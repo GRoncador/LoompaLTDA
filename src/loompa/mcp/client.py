@@ -31,6 +31,7 @@ from loompa.config.schema import LoompaConfig, McpServerConfig
 from loompa.config.secrets import redact
 from loompa.llm.probe import ProbeResult
 from loompa.llm.providers import resolve_key
+from loompa.mcp.oauth import has_login
 
 CONNECT_TIMEOUT_S = 30.0
 MAX_RESULT_CHARS = 12_000
@@ -177,7 +178,9 @@ class McpHub:
         if spec.transport == "stdio" and not spec.command:
             return "sem comando configurado"
         if spec.auth != "none" and spec.api_key_env and not self._key(spec):
-            return f"chave não configurada ({spec.api_key_env})"
+            if spec.transport == "http" and has_login(spec.url):
+                return None  # signed in with the founder's account instead (mcp/oauth.py)
+            return f"chave não configurada ({spec.api_key_env}) nem login feito"
         return None
 
     def _redactor(self) -> Callable[[str], str]:
@@ -267,13 +270,18 @@ async def default_connector(
 
     url = spec.url
     headers = dict(spec.headers)
+    auth = None
+    if not key and spec.auth != "none" and has_login(url):
+        from loompa.mcp.oauth import provider
+
+        auth = provider(url)  # the founder's sign-in, refreshed here; never a browser
     if key and spec.auth == "bearer":
         headers["Authorization"] = f"Bearer {key}"
     elif key and spec.auth == "query":
         sep = "&" if "?" in url else "?"
         url = f"{url}{sep}{urlencode({spec.auth_name or 'apiKey': key})}"
     http = await stack.enter_async_context(
-        httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30.0, read=300.0))
+        httpx2.AsyncClient(headers=headers, auth=auth, timeout=httpx2.Timeout(30.0, read=300.0))
     )
     return streamable_http_client(url, http_client=http)
 
@@ -360,7 +368,10 @@ def _brief(exc: BaseException) -> str:
 def _explain(exc: BaseException) -> str:
     if isinstance(exc, TimeoutError):
         return f"sem resposta em {CONNECT_TIMEOUT_S:.0f}s"
-    return _brief(exc)
+    brief = _brief(exc)
+    if brief.startswith("OAuth"):  # the stored sign-in expired for good: only the founder renews it
+        return "o login expirou; entre de novo com `loompa mcp login`"
+    return brief
 
 
 # ------------------------------------------------------------------------------ probe

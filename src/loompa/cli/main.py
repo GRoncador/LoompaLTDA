@@ -444,6 +444,7 @@ for _mod_name in (
     "harness",
     "health",
     "install",
+    "mcp_servers",
     "models",
     "ops",
     "prompts",

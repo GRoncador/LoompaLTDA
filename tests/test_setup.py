@@ -216,11 +216,12 @@ def test_the_keys_are_picked_from_one_list_then_asked_one_by_one(demo: Path, pro
     other = "TAVILY-" + "z" * 20
     new_or = "sk-or-v1-" + "b" * 40
     picks = f"{number['openrouter']}, {number['tavily']}"
-    # an unknown number is asked again; OpenRouter (already there) replaced; Tavily: no page, key
+    # an unknown number is asked again; OpenRouter (already there) replaced; Tavily: 2 = paste a
+    # key instead of signing in, no page, the key
     result = runner.invoke(
         app,
         ["setup", "--factory", "demo"],
-        input=f"1\n99\n{picks}\n{new_or}\nn\n{other}\n\n",
+        input=f"1\n99\n{picks}\n{new_or}\n2\nn\n{other}\n\n",
     )
     assert result.exit_code == 0, result.stdout
     assert "números de 1 a" in result.stdout
