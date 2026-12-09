@@ -263,6 +263,10 @@ def _make_git_repo(repo: Path) -> None:
     git("init", "-q", "-b", "main", cwd=repo)
     git("config", "user.email", "test@loompa.local", cwd=repo)
     git("config", "user.name", "Loompa Test", cwd=repo)
+    # git 2.5x runs its maintenance in the background after a commit; its lock file came and
+    # went while the template was being copied (shutil.Error on maintenance.lock)
+    git("config", "maintenance.auto", "false", cwd=repo)
+    git("config", "gc.auto", "0", cwd=repo)
     (repo / "README.md").write_text("# demo\n")
     # how it runs (ADR-0048): the Inspector requires it; these products have no screens
     (repo / "loompa.run.yaml").write_text("interface: none\n")
