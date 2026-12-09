@@ -353,6 +353,9 @@ class WorktreeManager:
                 return existing
             raise GitError(f"diretório {path} existe mas não é um worktree válido")
         if self.git("rev-parse", "--verify", "--quiet", branch, check=False):
+            # a worktree whose folder is gone (the hub lost on a formatted machine, 09/12) still
+            # holds its branch: git refuses the branch until that entry is pruned
+            self.git("worktree", "prune", check=False)
             self.git("worktree", "add", str(path), branch)
         else:
             self.git("worktree", "add", "-b", branch, str(path), base)

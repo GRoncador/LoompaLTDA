@@ -1220,6 +1220,11 @@ class HubRegistry(BaseModel):
     wonka_models: list[ModelCandidate] = Field(default_factory=list)
     wonka_budget: WonkaBudget = Field(default_factory=WonkaBudget)
     wonka_harness: WonkaHarness = Field(default_factory=WonkaHarness)
+    # How a new factory reaches its models, chosen once in `loompa install`: "harness" (the
+    # founder's Claude Code session, ADR-0096) or "api" (keys). Unset: the shipped default.
+    model_access: Literal["harness", "api"] | None = None
+    # `loompa install` ran on this machine (its first-run questions are not asked again)
+    installed_at: datetime | None = None
 
     def get(self, slug: str) -> FactoryRef | None:
         return next((f for f in self.factories if f.slug == slug), None)

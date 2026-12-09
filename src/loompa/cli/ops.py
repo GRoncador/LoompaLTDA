@@ -38,6 +38,7 @@ def build_context(f: Factory, *, dry_run: bool = False) -> EngineContext:
 
 
 from loompa.cli.main import app, resolve_factory  # noqa: E402
+from loompa.config import ConfigStore  # noqa: E402
 
 console = Console()
 inbox_app = typer.Typer(help="Caixa de Entrada do Founder (decisões em lote).")
@@ -1023,6 +1024,10 @@ def dashboard(
 
     ref_host = host or "127.0.0.1"
     ref_port = port or 8765
+    # the factories in the projects folder, as they were (09/12): a folder copied there or a
+    # hub lost with the machine shows up without a command
+    for ref in ConfigStore().discover():
+        console.print(f"[green]✔[/green] Fábrica encontrada: [bold]{ref.name}[/bold] ({ref.path})")
     try:
         f = resolve_factory(None)
         ref_host = host or f.config.dashboard.host

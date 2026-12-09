@@ -45,11 +45,12 @@ def test_a_pasted_path_with_quotes_lands_in_the_folder_it_names(client: TestClie
 def test_a_new_factory_is_a_folder_name_inside_the_projects_folder(
     client: TestClient, tmp_path: Path
 ):
-    """Chosen once, then every factory is just a folder there (2026-10-03)."""
+    """Every factory is just a folder there (2026-10-03); ~/Projects until another is chosen
+    (09/12)."""
     r = client.post("/api/factories", json={"folder": "novo", "name": "Novo"})
-    assert r.status_code == 400 and "pasta onde ficam" in r.json()["detail"]
-    assert client.get("/api/hub").json()["projects_dir"] is None
-    projects = tmp_path / "Projects"
+    assert r.status_code == 200 and (tmp_path / "Projects" / "novo" / ".loompa").is_dir()
+    assert client.get("/api/hub").json()["projects_dir"] == str(tmp_path / "Projects")
+    projects = tmp_path / "Mine"
     r = client.put("/api/hub", json={"projects_dir": f"'{projects}'"})
     assert r.status_code == 200 and projects.is_dir()
     assert client.get("/api/hub").json()["projects_dir"] == str(projects.resolve())

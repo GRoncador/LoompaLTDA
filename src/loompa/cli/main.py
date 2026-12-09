@@ -18,7 +18,6 @@ from loompa.onboarding import STACK_PRESETS, detect_mode
 app = typer.Typer(
     name="loompa",
     help="Loompa LTDA — fábrica autônoma de software com governança assíncrona.",
-    no_args_is_help=True,
     rich_markup_mode="rich",
 )
 factories_app = typer.Typer(help="Gerencia as múltiplas fábricas (produtos) do Founder.")
@@ -32,13 +31,23 @@ def _version(value: bool) -> None:
         raise typer.Exit()
 
 
-@app.callback()
+@app.callback(invoke_without_command=True)
 def _root(
+    ctx: typer.Context,
     version: bool = typer.Option(
         False, "--version", "-V", callback=_version, is_eager=True, help="Mostra a versão."
     ),
 ) -> None:
-    pass
+    """The first command on a machine with no hub runs `loompa install` first (09/12); a bare
+    `loompa` then shows the commands."""
+    if ctx.resilient_parsing:
+        return
+    from loompa.cli.install import first_run
+
+    first_run(ctx.invoked_subcommand)
+    if ctx.invoked_subcommand is None:
+        console.print(ctx.get_help())
+        raise typer.Exit()
 
 
 def resolve_factory(slug: str | None = None, path: Path | None = None) -> Factory:
@@ -91,6 +100,10 @@ def init(
 ) -> None:
     """Conecta a fábrica a um repositório novo (greenfield) ou existente (brownfield)."""
     path = _init_root(target, yes)
+    if kind is not None and parse_kind(kind) is None:
+        raise typer.BadParameter("use pessoal ou comercial", param_hint="--kind")
+    if _reattach(path):
+        return
     detected = mode or detect_mode(path)
     console.print(
         Panel.fit(
@@ -223,6 +236,11 @@ def init(
 
     if not yes:
         run_setup(f, scope=secrets_scope, out=console)
+    elif f.config.harness.enabled and f.config.worker.backend == "harness":
+        from loompa.harness import setup as harness_setup
+
+        _, command = harness_setup.write(f.root, f.slug)
+        console.print(f"Modo harness. Para abrir a sessão, no seu terminal:\n  {command}")
     else:
         console.print("Chaves dos provedores: [bold]loompa setup[/bold]")
     from loompa.llm.vision_catalog import NO_VISION, lacks_vision
@@ -239,33 +257,41 @@ def init(
     )
 
 
+def _reattach(path: Path) -> bool:
+    """`loompa init` in a folder that already is a factory: registered again, as it was."""
+    from loompa.factory import reattach_factory
+
+    try:
+        result = reattach_factory(path)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from None
+    if result is None:
+        return False
+    f = result.factory
+    console.print(
+        f"[green]✔[/green] [bold]{f.config.factory.name}[/bold] ([cyan]{f.slug}[/cyan]) já era uma "
+        "fábrica: registrada de novo no hub, com histórias, sprints e configuração como estavam. "
+        "Nada foi lido de novo nem reescrito."
+    )
+    console.print("Próximo passo: [bold]loompa dashboard[/bold] (as chaves, se faltarem: [bold]loompa setup[/bold]).")
+    return True
+
+
 def _is_folder_name(text: str) -> bool:
     raw = text.strip().strip("'\"")
     return bool(raw) and raw not in (".", "..") and "/" not in raw and not raw.startswith("~")
 
 
 def _init_root(target: str, yes: bool) -> Path:
-    """`loompa init <nome>`: a bare name is a folder inside the founder's projects folder, asked
-    for once and kept in the hub; a path (`.`, `/…`, `~/…`) is used as given."""
-    from loompa.factory import DEFAULT_PROJECTS_DIR, factory_folder, typed_path
+    """`loompa init <nome>`: a bare name is a folder inside the founder's projects folder
+    (`~/Projects` unless he chose another); a path (`.`, `/…`, `~/…`) is used as given."""
+    from loompa.factory import factory_folder, typed_path
 
     if not _is_folder_name(target):
         return typed_path(target).resolve()
-    store = ConfigStore()
-    projects = store.projects_dir()
-    if projects is None:
-        if yes:
-            console.print(
-                "[red]Ainda não há pasta das fábricas.[/red] Rode "
-                "[bold]loompa projects-dir ~/Projects[/bold] (ou passe o caminho completo)."
-            )
-            raise typer.Exit(code=2)
-        answer = typer.prompt(
-            "Pasta onde ficam todas as suas fábricas", default=str(DEFAULT_PROJECTS_DIR)
-        )
-        projects = _set_projects_dir(store, answer)
     try:
-        return factory_folder(projects, target)
+        return factory_folder(ConfigStore().projects_dir(), target)
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=2) from None
@@ -290,11 +316,10 @@ def projects_dir(
     """A pasta onde ficam todas as fábricas: `loompa init <nome>` cria a fábrica dentro dela."""
     store = ConfigStore()
     if path is None:
-        current = store.projects_dir()
+        chosen = store.load().projects_dir
         console.print(
-            f"Pasta das fábricas: {current}"
-            if current
-            else "Nenhuma pasta das fábricas definida. Ex.: [bold]loompa projects-dir ~/Projects[/bold]"
+            f"Pasta das fábricas: {store.projects_dir()}"
+            + ("" if chosen else " [dim](padrão; troque com loompa projects-dir <pasta>)[/dim]")
         )
         return
     _set_projects_dir(store, path)
@@ -418,6 +443,7 @@ for _mod_name in (
     "docs",
     "harness",
     "health",
+    "install",
     "models",
     "ops",
     "prompts",

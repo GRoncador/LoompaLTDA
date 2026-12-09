@@ -131,6 +131,8 @@ def isolated_loompa_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Story worktrees live under the hub (`~/.loompa/worktrees`): no test may create them in
     the real one. The `hub` fixture narrows this further to its own folder."""
     monkeypatch.setenv("LOOMPA_HOME", str(tmp_path / "loompa-home"))
+    # nor scan the founder's real ~/Projects for factories (09/12: the default projects folder)
+    monkeypatch.setattr(config_store, "DEFAULT_PROJECTS_DIR", tmp_path / "Projects")
 
 
 @pytest.fixture(autouse=True)

@@ -143,6 +143,8 @@ class BootstrapResult:
     skeleton_files: list[Path]
     report: str
     initial_commit: str | None = None  # sha of the first commit `init` made, if any
+    # the folder already was a factory: registered again as it was, nothing scanned or rewritten
+    reattached: bool = False
 
 
 GITIGNORE_LINES = (
@@ -250,9 +252,6 @@ def _unquoted(text: str) -> str:
     return re.sub(r"\\(.)", r"\1", raw)  # "Tamagotchi\ retrô" -> "Tamagotchi retrô"
 
 
-DEFAULT_PROJECTS_DIR = Path("~/Projects")
-
-
 def factory_folder(projects_dir: Path, folder: str) -> Path:
     """The root of a factory named only by its folder inside the founder's projects folder.
     One name, one level: quotes a paste brings are dropped, and a slash, `..` or `~` is refused,
@@ -284,6 +283,54 @@ def inherit_models(config: LoompaConfig, reference: LoompaConfig) -> None:
     config.worker = reference.worker.model_copy(deep=True)
 
 
+def reattach_factory(root: Path, *, store: ConfigStore | None = None) -> BootstrapResult | None:
+    """A folder that already is a factory (its `.loompa/config.yaml` names a slug) is registered
+    again under that slug, with its name, mode, stack, stories, sprints and records as they were:
+    `loompa init` there continues where it stopped (09/12, a reinstall on a formatted machine).
+    Nothing is scanned or rewritten. None when the folder is not a factory yet."""
+    root = Path(root).resolve()
+    paths = FactoryPaths(root)
+    if not paths.config.is_file():
+        return None
+    config = load_config(root)
+    slug = config.factory.slug.strip()
+    if not slug:
+        return None
+    hub = store or ConfigStore()
+    other = hub.load().get(slug)
+    if other is not None and Path(other.path).resolve() != root and Path(other.path).is_dir():
+        raise ValueError(
+            f"Já há uma fábrica '{slug}' registrada em {other.path}. "
+            "Remova-a do hub antes de registrar esta pasta."
+        )
+    hub.register(root, config)
+    if hub.load().active is None:
+        hub.set_active(slug)
+    report = paths.onboarding_report.read_text(encoding="utf-8") if paths.onboarding_report.is_file() else ""
+    return BootstrapResult(
+        factory=Factory(root=root, config=config),
+        mode=config.factory.mode,
+        audit=None,
+        created_git=False,
+        skeleton_files=[],
+        report=report,
+        reattached=True,
+    )
+
+
+def apply_model_access(config: LoompaConfig, access: str | None) -> None:
+    """How a new factory reaches its models, as chosen in `loompa install`: the API keys turn
+    the harness mode off; the harness mode is the shipped default (ADR-0096); unset keeps it."""
+    if access == "api":
+        config.harness.enabled = False
+        config.worker.backend = "aci"  # type: ignore[assignment]
+    elif access == "harness":
+        config.harness.enabled = True
+        config.worker.backend = "harness"  # type: ignore[assignment]
+        if not config.harness.roles:
+            config.harness.roles = sorted(r for r in config.models.roles if r != "worker")
+
+
 def bootstrap_factory(
     root: Path,
     *,
@@ -298,6 +345,8 @@ def bootstrap_factory(
 ) -> BootstrapResult:
     """Implementation of `loompa init`: detect stage, calibrate, create `.loompa/`, register.
     `kind` is the founder's answer (16.1); None keeps what the config has (personal if new)."""
+    if (existing := reattach_factory(root, store=store)) is not None:
+        return existing
     reference = _reference_config(store, models_from) if models_from else None
     parsed_kind = parse_kind(kind)
     if kind is not None and parsed_kind is None:
@@ -318,6 +367,7 @@ def bootstrap_factory(
         inherit_models(config, reference)
     if parsed_kind is not None:
         config.factory.kind = parsed_kind
+    apply_model_access(config, (store or ConfigStore()).load().model_access)
 
     audit: RepoAudit | None = None
     created_git = False

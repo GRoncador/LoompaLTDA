@@ -115,13 +115,12 @@ def test_bootstrap_brownfield_uses_audit(brownfield_repo: Path, hub):
     assert result.factory.paths.audit_json.is_file()
     gi = (brownfield_repo / ".gitignore").read_text()
     assert gi.startswith("*.pyc") and ".loompa/worktrees/" in gi
-    # re-running keeps the hand-edited constitution; only the factory's own code-quality section
-    # (plan 20.1) is added to it
+    # re-running on a factory continues it (09/12): nothing scanned or rewritten; the line's
+    # start brings an older factory's files up to date (scheduler, plan 20.1)
     result.factory.paths.constitution.write_text("# edited\n")
-    bootstrap_factory(brownfield_repo, store=hub)
-    text = result.factory.constitution_text()
-    assert text.startswith("# edited\n")
-    assert "## Code quality" in text
+    again = bootstrap_factory(brownfield_repo, store=hub)
+    assert again.reattached and again.audit is None
+    assert result.factory.constitution_text() == "# edited\n"
 
 
 @pytest.mark.parametrize("preset", ["python-cli", "python-fastapi"])

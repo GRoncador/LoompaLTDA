@@ -33,6 +33,22 @@ def default_config() -> LoompaConfig:
     return LoompaConfig.model_validate(yaml.safe_load(_defaults_text()))
 
 
+DEFAULT_PROJECTS_DIR = Path("~/Projects")
+
+
+def default_projects_dir() -> Path:
+    return DEFAULT_PROJECTS_DIR.expanduser()
+
+
+def _last_used(root: Path) -> float:
+    """When the factory last worked: its state database, else its config."""
+    for name in ("state.db", CONFIG_FILE):
+        path = root / LOOMPA_DIR / name
+        if path.is_file():
+            return path.stat().st_mtime
+    return 0.0
+
+
 def find_factory_root(start: Path | None = None) -> Path | None:
     """Walk upwards from `start` until a directory containing `.loompa/config.yaml` is found."""
     current = (start or Path.cwd()).resolve()
@@ -217,8 +233,49 @@ class ConfigStore:
         self.save(registry)
         return ref
 
-    def projects_dir(self) -> Path | None:
-        return self.load().projects_dir
+    def projects_dir(self) -> Path:
+        """The folder every factory lives in: the one the founder chose, else `~/Projects`
+        (09/12: installing asks nothing; `loompa projects-dir` changes it)."""
+        return self.load().projects_dir or default_projects_dir()
+
+    def discover(self, folder: Path | None = None) -> list[FactoryRef]:
+        """Register every factory found in the projects folder (one level down: a folder with
+        `.loompa/config.yaml`), under the slug its own config keeps, so its stories, sprints and
+        records are found as they were. A slug already registered at a folder that still exists
+        is left alone; one whose folder is gone follows the factory to where it is now. The
+        active factory, when none is set, is the one used last. Returns the refs added."""
+        folder = Path(folder or self.projects_dir()).expanduser()
+        if not folder.is_dir():
+            return []
+        registry = self.load()
+        had_active = registry.active is not None  # `upsert` makes the first one active
+        added: list[FactoryRef] = []
+        found: list[tuple[float, str]] = []
+        for child in sorted(folder.iterdir()):
+            config_path = child / LOOMPA_DIR / CONFIG_FILE
+            if child.name.startswith(".") or not config_path.is_file():
+                continue
+            try:
+                factory = (yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}).get("factory")
+            except (OSError, yaml.YAMLError):
+                continue
+            slug = str((factory or {}).get("slug") or "").strip()
+            if not slug:
+                continue
+            found.append((_last_used(child), slug))
+            known = registry.get(slug)
+            if known is not None and (Path(known.path).resolve() == child.resolve() or Path(known.path).is_dir()):
+                continue
+            ref = FactoryRef(slug=slug, name=str(factory.get("name") or child.name), path=child.resolve())
+            registry.upsert(ref)
+            added.append(ref)
+        changed = bool(added)
+        if not had_active and found:
+            registry.active = max(found)[1]
+            changed = True
+        if changed:
+            self.save(registry)
+        return added
 
     def set_projects_dir(self, path: Path) -> Path:
         """Record the folder every new factory goes in; created when it does not exist."""

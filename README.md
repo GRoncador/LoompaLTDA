@@ -19,8 +19,8 @@ Factory A         Factory B          each: .loompa/{config.yaml, constitution.md
 
 ```bash
 uv tool install loompa-core            # once published; until then: uv tool install --editable <this repo>
-cd my-project
-loompa init                            # greenfield vs brownfield detection + calibration, ends in `loompa setup`
+loompa                                 # first run: `loompa install` (factories in ~/Projects found, harness or API, keys)
+loompa init my-project                 # a folder in ~/Projects; on a folder that already is a factory, it continues it
 loompa setup                           # wizard: models + keys (tested as you type them), web search, OpenCode, GitHub
 loompa doctor                          # is everything still working? (exit 1 when something required is not)
 loompa meeting "Recuperação de senha; refatorar webhook de cobrança"   # goals → backlog

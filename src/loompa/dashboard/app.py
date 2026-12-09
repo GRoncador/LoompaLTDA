@@ -670,12 +670,11 @@ def create_app(
 
     @app.get("/api/hub")
     def hub_settings() -> dict[str, Any]:
-        from loompa.factory import DEFAULT_PROJECTS_DIR
+        from loompa.config.store import default_projects_dir
 
-        projects = hub.store.projects_dir()
         return {
-            "projects_dir": str(projects) if projects else None,
-            "suggested_projects_dir": str(DEFAULT_PROJECTS_DIR.expanduser()),
+            "projects_dir": str(hub.store.projects_dir()),
+            "suggested_projects_dir": str(default_projects_dir()),
         }
 
     @app.put("/api/hub")
@@ -713,11 +712,8 @@ def create_app(
         from loompa.factory import bootstrap_factory, factory_folder, typed_path
 
         if body.folder.strip():
-            projects = hub.store.projects_dir()
-            if projects is None:
-                raise HTTPException(400, "Escolha primeiro a pasta onde ficam todas as fábricas.")
             try:
-                root = factory_folder(projects, body.folder)
+                root = factory_folder(hub.store.projects_dir(), body.folder)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from None
         else:
